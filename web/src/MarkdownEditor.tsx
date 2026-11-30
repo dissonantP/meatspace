@@ -1,0 +1,102 @@
+import {
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  editorViewOptionsCtx,
+  remarkStringifyOptionsCtx,
+  rootCtx,
+  serializerCtx,
+} from "@milkdown/kit/core";
+import { history } from "@milkdown/kit/plugin/history";
+import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { gfm } from "@milkdown/kit/preset/gfm";
+import { Plugin } from "@milkdown/kit/prose/state";
+import { $prose } from "@milkdown/kit/utils";
+import { useEffect, useRef } from "react";
+import { redrawWikiLinks, type WikiLinks, wikiLinkPlugin } from "./wikiLinkPlugin";
+import "@milkdown/kit/prose/view/style/prosemirror.css";
+
+/**
+ * A WYSIWYG markdown editor (Milkdown, which parses and writes markdown with remark, so docs
+ * round-trip as markdown). Kept behind this component so it can be swapped. `initial` is read
+ * once: give it a new `key` to load other markdown. `onChange` gets the markdown after each edit, at
+ * once (not after a pause), so a save on the way out has the last keystroke.
+ * `readOnly` shows it rendered without editing (read once, like `initial`). `label` is its accessible name.
+ * `autoFocus` puts the cursor in it once it's made (or when it turns true). `className` styles its text (e.g. `ms-md`).
+ * With `wikiLinks` (given from the start), `[[links]]` show as links and typing one is reported (see WikiLinks);
+ * they're drawn again whenever its `exists` changes.
+ */
+export function MarkdownEditor({
+  initial,
+  onChange,
+  readOnly = false,
+  label,
+  autoFocus = false,
+  className,
+  wikiLinks,
+}: {
+  initial: string;
+  onChange: (markdown: string) => void;
+  readOnly?: boolean;
+  label?: string;
+  autoFocus?: boolean;
+  className?: string;
+  wikiLinks?: WikiLinks;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const changed = useRef(onChange);
+  changed.current = onChange;
+  const start = useRef({ initial, readOnly, label, wiki: !!wikiLinks });
+  const links = useRef(wikiLinks as WikiLinks);
+  if (wikiLinks) links.current = wikiLinks;
+  const editor = useRef<Promise<Editor>>(undefined);
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const made = Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, el);
+        ctx.set(defaultValueCtx, start.current.initial);
+        const { label } = start.current;
+        ctx.update(editorViewOptionsCtx, (options) => ({
+          ...options,
+          editable: () => !start.current.readOnly,
+          ...(label && { attributes: { "aria-label": label } }),
+        }));
+        // "-" bullets, as most hand-written markdown has, rather than remark's "*".
+        ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, bullet: "-" as const }));
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(history)
+      .use(
+        $prose(
+          (ctx) =>
+            new Plugin({
+              view: () => ({
+                update: (view, prev) => {
+                  if (!view.state.doc.eq(prev.doc)) changed.current(ctx.get(serializerCtx)(view.state.doc));
+                },
+              }),
+            }),
+        ),
+      )
+      .use(start.current.wiki ? [$prose(() => wikiLinkPlugin(links))] : [])
+      .create();
+    editor.current = made;
+    return () => void made.then((editor) => editor.destroy());
+  }, []);
+
+  // Also when it's asked for after the editor was made, while Milkdown was still making it.
+  useEffect(() => {
+    if (autoFocus) void editor.current?.then((e) => e.action((ctx) => ctx.get(editorViewCtx).focus()));
+  }, [autoFocus]);
+
+  const exists = wikiLinks?.exists;
+  useEffect(() => {
+    if (exists) void editor.current?.then((e) => e.action((ctx) => redrawWikiLinks(ctx.get(editorViewCtx))));
+  }, [exists]);
+
+  return <div ref={root} className={className ? `markdown-editor ${className}` : "markdown-editor"} />;
+}

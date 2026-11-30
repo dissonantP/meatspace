@@ -1,0 +1,72 @@
+/* A space's color: the picker (SpaceColorField.tsx) and the row tint. Only tokens. */
+.ms-space-color-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.ms-space-color-name {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ms-space-color-opt {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.ms-space-color-opt input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.ms-space-swatch {
+  width: calc(var(--control-h) / 2);
+  height: calc(var(--control-h) / 2);
+  border-radius: var(--radius);
+  background: var(--sc);
+}
+/* No color of its own: an empty dashed outline. */
+.ms-space-swatch.none {
+  background: transparent;
+  border: var(--bw-mark) dashed var(--sc, var(--border-strong));
+}
+.ms-space-color-opt:has(:checked) {
+  border-color: var(--fg);
+}
+.ms-space-color-opt:has(:focus-visible) {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw);
+}
+
+/* A colored row: the space's color as a light label chip behind its name only, as wide as the name and a little shorter
+   than the row (a small even gap above and below), outlined in a deeper shade of its hue, with dark text of the hue;
+   nothing else in the row is filled. The row sets --sc (Row's `color`); tokens.css derives the chip's colors from it.
+   Selected, the row has its usual selection fill and the chip stays on it, so selection reads the same on every row. */
+.ms-row.colored > .ms-row-text {
+  align-self: center;
+  height: calc(var(--row-h) - 2 * var(--chip-gap));
+  line-height: calc(var(--row-h) - 2 * var(--chip-gap));
+  /* The chip begins where a plain row's text would begin less its padding, which is the end of the icon slot: the name's
+     text starts at the same x as an uncolored sibling's, and the state ring (inside its slot) never reaches the chip. */
+  margin: 0 var(--sp-2) 0 0;
+  padding: 0 var(--chip-pad);
+  background: var(--chip-fill);
+  box-shadow: inset 0 0 0 var(--bw) var(--chip-line);
+  color: var(--chip-fg);
+  font-weight: 600;
+}
+.ms-row.colored > .ms-row-text:first-child {
+  margin-left: calc(var(--sp-4) - var(--chip-pad));
+}
+@media (hover: hover) {
+  .ms-row.colored:not(.disabled):hover > .ms-row-text {
+    background: var(--chip-fill-hover);
+  }
+}

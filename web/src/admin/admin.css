@@ -1,0 +1,307 @@
+/* Admin (Admin.tsx): the section list beside one section; on a phone, one at a time. Only tokens. */
+.ms-admin {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ms-admin-list {
+  flex: none;
+  width: var(--admin-list-w);
+  padding: var(--sp-4);
+  overflow: auto;
+  border-right: var(--bw) solid var(--border);
+}
+
+.ms-admin-section {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+  overflow: auto;
+}
+.ms-admin-section > * {
+  max-width: var(--admin-w);
+}
+
+.ms-admin-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--row-h);
+  margin-bottom: var(--sp-4);
+}
+.ms-admin-head h1 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-l);
+  font-weight: 600;
+}
+/* The section's title lines up with the rows' text under it. */
+.ms-admin-section > .ms-admin-head h1:first-child {
+  padding-left: var(--sp-4);
+}
+
+/* A panel: its heading, then its rows on the panel background. */
+.ms-admin-panel {
+  margin-bottom: var(--sp-5);
+  padding: var(--sp-2) 0;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.ms-admin-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--row-h);
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-admin-panel h2 {
+  flex: none;
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--muted);
+}
+.ms-admin-panel > header code {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--fs-s) var(--mono);
+  color: var(--muted);
+}
+/* Anything in a panel that isn't a row (a field, an editor) keeps the rows' text inset; a dialog keeps its own place. */
+.ms-admin-panel > :not(header, .ms-row, dialog) {
+  margin: var(--sp-2) var(--sp-4);
+}
+
+@media (max-width: 700px) {
+  .ms-admin-list {
+    width: auto;
+    flex: 1;
+    border-right: 0;
+  }
+  .ms-admin-section {
+    padding: var(--sp-4);
+  }
+  .ms-admin[data-show="section"] .ms-admin-list,
+  .ms-admin[data-show="list"] .ms-admin-section {
+    display: none;
+  }
+}
+
+/* An edit dialog's footer: Close, Delete, then the Saved mark at the far end. */
+.ms-dialog footer .ms-save-status {
+  margin-left: auto;
+}
+
+/* Delete in an edit dialog's footer: a plain button in the danger color, apart from Close. */
+.ms .ms-delete {
+  color: var(--danger);
+}
+
+/* The tool groups, one per row. */
+.ms-tools {
+  align-items: flex-start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-tool-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+@media (max-width: 700px) {
+  .ms-tool-groups {
+    grid-template-columns: 1fr;
+  }
+}
+.ms-tools label {
+  flex-direction: row;
+  font-size: var(--fs);
+  color: var(--fg);
+}
+.ms-admin-panel > header .ms-save-status {
+  flex: none;
+  margin-left: auto;
+}
+
+/* A row's detail after its name, e.g. a skill's description. */
+.ms-row-detail {
+  color: var(--muted);
+}
+/* A detail after the name that the name gives way to, e.g. a device's date, which tells same-named ones apart. */
+.ms-row-tail {
+  flex: none;
+  padding-right: var(--sp-2);
+}
+
+/* The global CLAUDE.md, edited in place: as tall as its text, up to most of the screen. */
+.ms-claude-md {
+  display: block;
+  width: calc(100% - 2 * var(--sp-4));
+  field-sizing: content;
+  min-height: calc(12lh + 2 * var(--sp-2));
+  max-height: var(--editor-max-h);
+  resize: vertical;
+}
+
+/* A built-in output style's description, above its switch. */
+.ms-dialog-text {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* This machine's roots in its host dialog: a labelled list, no box; a long path wraps. */
+.ms-host-roots {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-host-roots > div {
+  display: flex;
+  align-items: flex-start;
+}
+.ms-host-roots > div > code {
+  padding-top: var(--sp-2);
+  font: var(--fs) var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* The defaults for new spaces: their fields stacked. */
+.ms-defaults {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* Why a host failed, after its name. */
+.ms-row-error {
+  color: var(--danger);
+}
+
+/* A prompt's text, as tall as it is up to most of the screen; then its safety line, a locked tail of the same text. */
+.ms-prompt-text {
+  field-sizing: content;
+  min-height: calc(6lh + 2 * var(--sp-2));
+  max-height: var(--editor-max-h);
+  resize: vertical;
+}
+.ms-prompt {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ms-prompt-safety {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding-right: var(--sp-2);
+  font: var(--fs) var(--mono);
+  color: var(--muted);
+  background: var(--bg);
+  border: var(--bw) solid var(--border);
+  border-top: 0;
+}
+.ms-prompt-safety > span:last-child {
+  padding: var(--sp-2) 0;
+}
+/* Its text fills a phone's full-screen dialog down to the safety line. */
+@media (max-width: 700px) {
+  .ms-prompt > .ms-field {
+    flex: 1;
+  }
+  .ms-prompt-text {
+    flex: 1;
+    max-height: none;
+  }
+}
+.ms-prompt-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* Rewrite summaries' estimate: each name beside its number. */
+.ms-estimate {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-2) var(--sp-5);
+  margin: 0;
+}
+.ms-estimate dt {
+  color: var(--muted);
+}
+.ms-estimate dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ms-rewrite-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ms-rewrite-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* Switches one under another, e.g. Notifications' alert per event. */
+.ms-switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.ms-notify-warning {
+  color: var(--st-blocked);
+  font-size: var(--fs-s);
+}
+/* An info button beside a panel's heading doesn't make the heading row taller. */
+.ms-admin-panel > header .ms-info {
+  margin-block: calc(-1 * var(--sp-2));
+}
+/* Log in on an agent CLI's row (CliRow.tsx): a bordered button, apart from the status it acts on. */
+.ms-cli-login-button {
+  flex: none;
+  margin-left: var(--sp-3);
+}
+/* On a phone the name and Log in fill the row: the red mark (labelled Not logged in) and Log in say the rest. */
+@media (max-width: 700px) {
+  .ms-row:has(.ms-cli-login-button) .ms-row-detail {
+    display: none;
+  }
+}
+
+/* A skill's row: the name and description take the room, and every row's visibility select is the same width at the right edge,
+   muted while it's the Default. On a phone the description gives way so the name stays whole. */
+.ms-row:has(.ms-skill-vis) > .ms-row-text {
+  flex: 1;
+}
+.ms-skill-vis {
+  flex: none;
+  width: calc(8 * var(--u));
+  margin-right: var(--sp-3);
+}
+.ms-skill-vis.default .ms-select {
+  color: var(--muted);
+}
+@media (max-width: 700px) {
+  .ms-row:has(.ms-skill-vis) .ms-row-detail {
+    display: none;
+  }
+  .ms-row:has(.ms-skill-vis) > .ms-icon {
+    display: none;
+  }
+  .ms-skill-vis {
+    width: calc(6 * var(--u));
+  }
+}

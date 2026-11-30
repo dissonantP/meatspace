@@ -1,0 +1,49 @@
+/* A chat row that opens to its body (ExpandRow.tsx). Only tokens. */
+.ms-xrow {
+  max-width: 80%;
+}
+.ms-xrow .ms-row {
+  color: var(--muted);
+}
+.ms-xrow .ms-row-text {
+  padding-left: 0;
+}
+/* The row's name, e.g. the tool's. */
+.ms-xrow-name {
+  font-weight: var(--fw);
+  color: var(--fg);
+}
+/* The chevron's slot, empty for a row with nothing to open. */
+.ms-xrow-chev {
+  display: flex;
+  flex: none;
+  width: var(--row-h);
+}
+/* Under the label, past the chevron and icon slots. */
+.ms-xrow-out {
+  margin: 0 0 var(--sp-2) calc(2 * var(--row-h));
+  max-height: var(--tool-out-max-h);
+  overflow-y: auto;
+}
+/* Running text in a row's body is body size; code and output stay small. */
+.ms-xrow-out :is(pre, code) {
+  font-size: var(--fs-s);
+}
+.ms-xrow-out .ms-md > :first-child {
+  margin-top: 0;
+}
+.ms-xrow-out .ms-md > :last-child {
+  margin-bottom: 0;
+}
+/* On a phone the row takes the full width and drops the chevron slot (the whole row opens it), so the body starts one slot in. */
+@media (max-width: 700px) {
+  .ms-xrow {
+    max-width: none;
+  }
+  .ms-xrow-chev {
+    display: none;
+  }
+  .ms-xrow-out {
+    margin-left: var(--row-h);
+  }
+}

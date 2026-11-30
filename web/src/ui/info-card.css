@@ -1,0 +1,15 @@
+/* The info card (InfoCard.tsx), an .ms-popover. Only tokens. */
+.ms-info-card {
+  width: calc(20 * var(--u));
+  padding: var(--sp-4) var(--sp-5);
+  font-size: var(--fs-s);
+  line-height: var(--lh);
+}
+/* Sits against its label, keeping its full slot as the tap target. */
+.ms-info {
+  margin-inline-start: calc(-1 * var(--sp-3));
+}
+/* Against the label, the focus ring goes inside the slot so it doesn't cross the text. */
+.ms-info:focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}

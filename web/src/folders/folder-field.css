@@ -1,0 +1,10 @@
+/* A folder field (FolderField.tsx): the chosen path, then Browse. Only tokens. */
+.ms-folder-field {
+  display: flex;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ms-folder-field > input {
+  flex: 1;
+  min-width: 0;
+}

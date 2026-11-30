@@ -1,0 +1,5 @@
+/* The agent's thinking (Thought.tsx). Only tokens. */
+/* Quieter than the agent's reply: it's the agent's reasoning, not its answer. */
+.ms-thought .ms-xrow-out {
+  color: var(--muted);
+}

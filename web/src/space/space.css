@@ -1,0 +1,253 @@
+/* An open space (SpaceView.tsx): its header over the open tab. Only tokens. */
+.ms-space {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* The state pattern for why no space is open, where the space would be. */
+.ms-space > .ms-state {
+  padding: var(--sp-4);
+}
+
+.ms-space-head {
+  flex: none;
+  padding: 0;
+  background: var(--bg);
+}
+/* A colored space has a thin edge along the top, like its dock tab; never a fill behind its name. */
+.ms-space-head.colored {
+  box-shadow: inset 0 var(--bw-mark) var(--sc);
+}
+
+/* The phone hides the space's breadcrumb (ui/crumbs.css). */
+@media (max-width: 700px) {
+  .ms-space-head .ms-crumbs {
+    display: none;
+  }
+}
+
+/* One row: the state dot, the breadcrumb and the title inline, then the ⋯ menu right after the title. */
+.ms-space-titlebar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--band-h);
+  padding-right: var(--sp-5);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-space-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  /* The breadcrumb's size, set apart from it only by weight and full-strength color. */
+  font-size: var(--fs);
+  font-weight: 600;
+  color: var(--fg);
+  line-height: var(--lh);
+}
+.ms-space-name {
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-space-titlebar > .ms-crumbs {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* The same size and line as the title beside it (the breadcrumb elsewhere is the small size), filling the band. */
+  height: 100%;
+  font-size: var(--fs);
+  line-height: var(--lh);
+  /* Beside the title the row is as wide as its names, so a percentage cap would squeeze them. */
+  --crumb-last-max-w: calc(14 * var(--u));
+}
+
+/* The tab strip is the header's second band, reaching its edges; the chat's options button ends it. */
+.ms-space-tabrow {
+  display: flex;
+}
+.ms-space-tabrow > .ms-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ms-space-tabrow > .ms-chat-options-button {
+  flex: none;
+  height: var(--band-h);
+  border-bottom: var(--bw) solid var(--border);
+  border-left: var(--bw) solid var(--border);
+  border-radius: 0;
+}
+
+/* Lays out at the room the pane beside the chat needs, for SpaceView to measure; never seen. */
+.ms-space-probe {
+  position: absolute;
+  width: var(--split-min-w);
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The open tab, and on a wide screen the pane beside the chat. */
+.ms-space-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The pane beside the chat and its strip, one width: by default it leaves the chat its column; dragged,
+   it's what it was dragged to, the chat keeping at least what a space keeps beside the navigator. The
+   percentages are of the space view, which the split and the header's tab row both span. */
+.ms-space {
+  --side-span: clamp(var(--side-min-w), var(--side-w, calc(100% - var(--chat-col-w))), calc(100% - var(--space-min-w)));
+}
+.ms-space-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--side-span);
+  min-height: 0;
+  border-left: var(--bw) solid var(--border);
+}
+.ms-side-grab {
+  left: calc(-1 * var(--grab) / 2);
+}
+/* Its strip, in the header's tab row: the space's tabs over the chat, the pane's over the pane, its
+   border running up from the pane's. */
+.ms-space-tabrow > .ms-space-side-tabs {
+  display: flex;
+  flex: none;
+  width: var(--side-span);
+  border-left: var(--bw) solid var(--border);
+}
+.ms-space-side-tabs > .ms-tabs {
+  flex: 1;
+}
+
+.ms-space-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-4);
+}
+.ms-space-split > .ms-space-body {
+  min-width: 0;
+}
+/* The chat, Files, the terminals and the site scroll by themselves, edge to edge. Clipped, not hidden, so
+   a phone can't scroll the box to show the field you type in (see .ms-shell). */
+.ms-space-body:is([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"]) {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  padding: 0;
+}
+/* Their own loading or error state, when they have nothing else to show, is inset like the others'. */
+.ms-space-body:where([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"]) > .ms-state {
+  padding: var(--sp-4);
+}
+
+/* The Subspaces tab (Subspaces.tsx): a branch rail, a line down from the space's dot with a rounded
+   elbow into each child's row. */
+.ms-subspaces {
+  max-width: var(--content-w);
+}
+.ms-rail-parent {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+}
+.ms-rail {
+  /* Up from the first child's row to just under the space's dot (the margin above, then half the row). */
+  --rail-lead: calc((var(--dot) - var(--row-h)) / 2 - var(--sp-2) + var(--sp-1));
+  margin: 0 0 0 calc(var(--row-h) / 2);
+  padding: 0;
+  list-style: none;
+}
+.ms-rail > li {
+  position: relative;
+  padding-left: var(--sp-5);
+}
+.ms-rail > li::before,
+.ms-rail > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--bw) / -2);
+  border-left: var(--bw) solid var(--tree);
+}
+/* The elbow runs on into the row's dot slot, stopping short of the dot. */
+.ms-rail > li::before {
+  width: calc(var(--sp-5) + (var(--row-h) - var(--dot)) / 2 - var(--sp-3));
+  height: calc(var(--row-h) / 2);
+  border-bottom: var(--bw) solid var(--tree);
+  border-bottom-left-radius: var(--sp-3);
+}
+.ms-rail > li:not(:last-child)::after {
+  bottom: 0;
+}
+/* The first child's line starts just under the space's dot. */
+.ms-rail > li:first-child::before,
+.ms-rail > li:first-child::after {
+  top: var(--rail-lead);
+}
+.ms-rail > li:first-child::before {
+  height: calc(var(--row-h) / 2 - var(--rail-lead));
+}
+/* The empty state and New subspace, lined up with the children. */
+.ms-rail-indent {
+  margin-left: calc(var(--row-h) / 2 + var(--sp-5));
+}
+/* No subspaces lines up with the names. */
+.ms-rail-indent > .ms-state {
+  padding-left: calc(var(--row-h) + var(--sp-2));
+}
+
+.ms-subspaces-count {
+  flex: none;
+  padding-right: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The pane's Space tab (OtherSpace in SpaceView.tsx): the picker, or the other space's title row over its tabs. */
+.ms-other-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+}
+.ms-other-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--band-h);
+  padding: 0 var(--sp-3);
+  background: var(--panel);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-other-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-l);
+}
+.ms-other-title > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A space dragged from the dock over the pane. */
+.ms-space-side[data-dropping] {
+  outline: var(--bw) solid var(--accent);
+  outline-offset: calc(-1 * var(--bw));
+}

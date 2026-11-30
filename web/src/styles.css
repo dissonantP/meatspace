@@ -1,0 +1,780 @@
+/* Base style: dark, compact, blocky. DESIGN.md explains the tokens; every rule below uses them. */
+:root {
+  color-scheme: dark;
+  --font: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  --fs-s: 0.75rem;
+  --fs: 0.8125rem;
+  --fs-l: 0.9375rem;
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 8px;
+  --sp-4: 12px;
+  --radius: 2px;
+  --line: 1px solid var(--border);
+  --control-h: 1.625rem;
+  --row-h: 1.375rem;
+  --bg: #0d0e10;
+  --panel: #15171a;
+  --raised: #1d2024;
+  --border: #2b2f35;
+  --border-strong: #454a52;
+  --fg: #d6d8db;
+  --muted: #868b93;
+  --accent: #f0803c;
+  --accent-fg: #0d0e10;
+  --user: #22190f;
+  --thought: #121316;
+  --danger: #ff5f56;
+  font-family: var(--font);
+  /* The base every rem token scales from; the text-size setting replaces it (textSize.ts). */
+  font-size: 18px;
+  line-height: 1.35;
+}
+/* Phones: controls tall enough to tap; everything else stays dense. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 2.25rem;
+    --row-h: 2rem;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 0 var(--sp-3) var(--sp-4);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--fs);
+}
+
+main {
+  min-width: 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 600;
+  line-height: 1.2;
+}
+h1 {
+  font-size: var(--fs-l);
+  margin: var(--sp-4) 0 var(--sp-3);
+}
+h2 {
+  font-size: var(--fs-l);
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+h3,
+h4 {
+  font-size: var(--fs);
+  margin: var(--sp-3) 0 var(--sp-2);
+}
+p {
+  margin: var(--sp-2) 0;
+}
+a {
+  color: var(--accent);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: var(--fs);
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-3);
+  box-sizing: border-box;
+}
+textarea {
+  padding: var(--sp-2) var(--sp-3);
+}
+input,
+select,
+textarea {
+  background: var(--bg);
+}
+/* Phones zoom into inputs under 16px; keep them at 16px there. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+button {
+  cursor: pointer;
+}
+/* Touch screens keep a hover after a tap, so only a real pointer gets one. */
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    border-color: var(--muted);
+  }
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+}
+/* A field focused by the mouse shows it by its border alone. */
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible) {
+  outline: none;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+/* Nothing may be wider than a phone: that widens the viewport and every fixed view with it. */
+input,
+textarea {
+  max-width: 100%;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--thought);
+  border: var(--line);
+  border-radius: var(--radius);
+  max-height: 20rem;
+  overflow: auto;
+}
+
+[role="alert"] {
+  color: var(--danger);
+}
+
+/* Tabs: the top bar (App and Debug, server health, log out) and the Debug sub-tabs. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+.tabs button {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.tabs button:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--fg);
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--raised);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.topbar {
+  margin: 0 calc(-1 * var(--sp-3)) var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: var(--line);
+  background: var(--panel);
+}
+.topbar .logout {
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+.health {
+  margin-left: var(--sp-3);
+  padding-right: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.subtabs {
+  flex-wrap: nowrap;
+  border-bottom: var(--line);
+}
+
+/* On a phone the row scrolls sideways inside itself rather than widening the page. */
+.subtabs {
+  overflow-x: auto;
+}
+.subtabs button {
+  flex: 0 0 auto;
+  padding-inline: var(--sp-3);
+}
+
+/* Sections, lists and forms inside a view. */
+section > section {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3);
+  border: var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+section > section > :first-child {
+  margin-top: 0;
+}
+section > ul {
+  list-style: none;
+  margin: var(--sp-2) 0;
+  padding: 0;
+  border-top: var(--line);
+}
+section > ul > li {
+  padding: var(--sp-2) 0;
+  border-bottom: var(--line);
+  overflow-wrap: anywhere;
+}
+main form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: end;
+  margin: var(--sp-2) 0;
+}
+main form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+main form h3 {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+main form textarea {
+  flex-basis: 100%;
+  width: 100%;
+}
+fieldset {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--line);
+  border-radius: var(--radius);
+}
+legend {
+  padding: 0 var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+
+/* Chat: one card per item, the user's messages tinted. */
+.chat {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.chat > li {
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.chat > li[data-role="user"] {
+  background: var(--user);
+  border-left: 2px solid var(--accent);
+}
+.chat > li[data-role="thought"] {
+  background: var(--thought);
+  color: var(--muted);
+  font-style: italic;
+}
+.chat > li[data-kind="tool_call"],
+.chat > li[data-kind="notice"] {
+  font-size: var(--fs-s);
+}
+.history {
+  opacity: 0.7;
+}
+
+/* Activity feed: one event per line, small and wrapping. */
+.feed {
+  padding-left: var(--sp-4);
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+.feed > li {
+  padding: var(--sp-1) 0;
+}
+
+/* Terminals: an open terminal fills the screen (the soft keyboard shrinks it, see index.html). */
+:root {
+  --term-bg: var(--bg);
+  --term-fg: var(--fg);
+  --term-cursor: #f5e0dc;
+  --term-selection: #3b4350;
+  --term-black: #45475a;
+  --term-red: #f38ba8;
+  --term-green: #a6e3a1;
+  --term-yellow: #f9e2af;
+  --term-blue: #89b4fa;
+  --term-magenta: #f5c2e7;
+  --term-cyan: #94e2d5;
+  --term-white: #bac2de;
+  --term-bright-black: #585b70;
+  --term-bright-white: #a6adc8;
+}
+
+.terminal-screen {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  color: var(--term-fg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.terminal-bar {
+  flex: none;
+  display: flex;
+  gap: var(--sp-4);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+}
+.terminal-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.terminal-host {
+  touch-action: pan-y;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  padding: var(--sp-2);
+}
+.terminal-state {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-3);
+  z-index: 1;
+  font-size: var(--fs-s);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.terminal-state[data-state="live"] {
+  display: none;
+}
+.terminal-notice {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-3);
+  z-index: 2;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: var(--fs-s);
+  pointer-events: none;
+}
+.keys-bar {
+  flex: none;
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+}
+.key {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0;
+  font-size: var(--fs-s);
+}
+.key[aria-pressed="true"] {
+  font-weight: 600;
+  outline: 2px solid currentColor;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Mockups: throwaway concepts on fake data. A split view puts the landing and the item side by side on a
+   desktop; a replace view, and any view on a phone, shows one at a time. */
+.mock-split,
+.mock-replace {
+  margin-top: var(--sp-4);
+}
+.mock-split {
+  display: grid;
+  grid-template-columns: minmax(14rem, 22rem) 1fr;
+  gap: var(--sp-4);
+  align-items: start;
+}
+.mock-replace[data-open] > .mock-landing {
+  display: none;
+}
+.mock-back {
+  display: none;
+}
+.mock-replace .mock-back {
+  display: inline-block;
+  margin-bottom: var(--sp-3);
+}
+@media (max-width: 40rem) {
+  .mock-split {
+    grid-template-columns: 1fr;
+  }
+  .mock-split[data-open] > .mock-landing,
+  .mock-split:not([data-open]) > .mock-node {
+    display: none;
+  }
+  .mock-split .mock-back {
+    display: inline-block;
+    margin-bottom: var(--sp-3);
+  }
+}
+/* The switcher between sets of mockups. */
+.mock-sets {
+  margin-bottom: var(--sp-3);
+  border-bottom: var(--line);
+}
+.mock-muted {
+  color: var(--muted);
+}
+.mock-node {
+  padding: var(--sp-4);
+  border: var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  min-width: 0;
+}
+.mock-node h3 {
+  margin-top: 0;
+}
+.mock-node .tabs {
+  margin: var(--sp-4) 0 var(--sp-3);
+}
+.mock-link {
+  border: none;
+  background: none;
+  color: inherit;
+  padding: var(--sp-2);
+  text-align: left;
+  cursor: pointer;
+}
+.mock-chip {
+  font-size: var(--fs-s);
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius);
+}
+.mock-owns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  margin-top: var(--sp-3);
+  font-size: var(--fs-s);
+}
+.mock-list {
+  list-style: none;
+  padding: 0;
+}
+.mock-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0;
+  border-bottom: var(--line);
+}
+.mock-list > li > div {
+  flex-basis: 100%;
+}
+.mock-state {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.mock-state[data-state="running"] {
+  color: var(--accent);
+}
+.mock-markers {
+  display: inline-flex;
+  gap: var(--sp-2);
+  margin-left: auto;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.mock-markers > span {
+  padding: 0 var(--sp-2);
+  border: var(--line);
+  border-radius: var(--radius);
+}
+.mock-markers > .mock-running {
+  border: none;
+  color: var(--accent);
+}
+.mock-card {
+  padding: var(--sp-3);
+  border: var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.mock-search {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+}
+main form .mock-search {
+  flex: 1;
+  width: auto;
+}
+
+/* Rows in trees and lists are buttons too, but shorter than other controls. */
+.mock-link,
+.mock-toggle,
+.debug-tree li > button {
+  min-height: var(--row-h);
+}
+
+/* Tree index. */
+.mock-index ul {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--sp-4);
+}
+.mock-index > ul {
+  padding-left: 0;
+}
+.mock-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mock-row[aria-current] {
+  background: var(--raised);
+  border-radius: var(--radius);
+}
+.mock-toggle {
+  width: var(--row-h);
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+/* Inbox first. */
+.mock-feed {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.mock-feed > li {
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--line);
+  border-left-width: 2px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.mock-feed > li[data-kind="question"],
+.mock-feed > li[data-kind="permission"] {
+  border-left-color: var(--accent);
+}
+.mock-handled {
+  opacity: 0.6;
+}
+.mock-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-s);
+}
+.mock-kind {
+  font-weight: 600;
+}
+.mock-when {
+  margin-left: auto;
+}
+.mock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+/* Org chart: nested lists with a line down each level. */
+.mock-org,
+.mock-org ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mock-org ul {
+  margin-left: var(--sp-4);
+  padding-left: var(--sp-4);
+  border-left: var(--line);
+}
+.mock-org li {
+  margin-top: var(--sp-3);
+}
+.mock-you {
+  display: inline-block;
+  background: var(--user);
+}
+
+/* Board: columns side by side on a desktop, stacked on a phone. */
+.mock-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+}
+.mock-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--thought);
+}
+.mock-column h4 {
+  margin: 0;
+}
+.mock-card-button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.mock-card-button > strong {
+  flex-basis: 100%;
+}
+@media (max-width: 40rem) {
+  .mock-board {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Debug's split views (Spaces, Instructions): a tree on the left, the selected thing on the right; stacked on a phone. */
+.debug-split {
+  display: grid;
+  grid-template-columns: minmax(12rem, 20rem) 1fr;
+  gap: var(--sp-4);
+}
+.debug-tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--sp-4);
+}
+.debug-tree > ul {
+  padding-left: 0;
+}
+.debug-tree li > button {
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+  cursor: pointer;
+}
+.debug-tree li > button[aria-current] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.spaces-id {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+@media (max-width: 40rem) {
+  .debug-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A file's save status, then the WYSIWYG editor, plain. */
+.doc-status {
+  color: var(--muted);
+  font-size: var(--fs-s);
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.markdown-editor .ProseMirror {
+  min-height: 8rem;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--line);
+  background: var(--panel);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.markdown-editor .ProseMirror:focus {
+  border-color: var(--accent);
+}
+.markdown-editor .ProseMirror :is(h1, h2, h3, p, ul, ol, pre, blockquote) {
+  margin: var(--sp-3) 0;
+}
+.markdown-editor .ProseMirror pre {
+  overflow-x: auto;
+}
+
+/* An instruction file: its path and save status, then the whole file as plain text. */
+.instruction-file textarea {
+  width: 100%;
+  min-height: 60vh;
+  font-family: var(--mono);
+}
+
+/* The wordmark: "meatspace" after a small orange square, the needs-you square and the app's one motif. */
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.wordmark::before {
+  content: "";
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--accent);
+}
+.debug-home {
+  padding: 0 var(--sp-2);
+  text-decoration: none;
+}
+
+/* The App fills the screen itself. */
+body:has(> #root > :is(.ms-shell, .ms-auth)) {
+  padding: 0;
+}

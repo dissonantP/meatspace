@@ -1,0 +1,147 @@
+import type { ActivityLog } from "../activity/log";
+import type { AppApi } from "../agent-api/call";
+import { AgentManager, type AgentManagerOptions } from "../agents/manager";
+import type { Scheduler } from "../schedule/scheduler";
+import { SpaceAgents } from "../spaces/agent";
+import type { SpaceFolders } from "../spaces/folders";
+import type { SpaceStore } from "../spaces/store";
+import { SpaceUpdates } from "../spaces/updates";
+import { SpaceWorkers } from "../spaces/workers";
+import { Briefings } from "./briefings";
+import { Chain } from "./chain";
+import type { InboxStore } from "./inbox";
+import type { PromptSource } from "./prompts";
+import { SpaceDescriptions } from "./space-descriptions";
+import { SpaceSummaries } from "./space-summaries";
+import { Subscriptions } from "./subscriptions";
+import { BranchSummaries } from "./summaries";
+import type { Summarizer } from "./summarizer";
+import { makeTools } from "./tools";
+
+/**
+ * The agent manager with the chain of command on top: every session gets the meatspace tools,
+ * prompts get the briefings of the subscriptions delivered on them, `chain` delivers inboxes once
+ * started (`chain.start()`), and `subscriptions` deliver the rest once started (and `scheduler`
+ * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates; agents start workers as child spaces through the tools.
+ */
+export function agentsWithChain(
+  opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history"> & {
+    inbox: InboxStore;
+    activity: ActivityLog;
+    summarize: Summarizer;
+    /** The reporting prompts. */
+    prompts: PromptSource;
+    /** The most the summarizer takes in one prompt, in characters. */
+    inputChars: number;
+    scheduler: Scheduler;
+    dataDir: string;
+    spaces: { store: SpaceStore; folders: SpaceFolders };
+    /** The app's own API, for the app_api tool; left out by tests that don't use it. */
+    api?: AppApi;
+    /** The space whose agent handles problems with the agent tools (see settings.supportSpaceId). */
+    supportSpaceId?: string;
+  },
+): {
+  agents: AgentManager;
+  chain: Chain;
+  summaries: BranchSummaries;
+  subscriptions: Subscriptions;
+  spaceAgents: SpaceAgents;
+  spaceSummaries: SpaceSummaries;
+  descriptions: SpaceDescriptions;
+  updates: SpaceUpdates;
+} {
+  const { inbox, activity, summarize, prompts, inputChars, scheduler, dataDir, spaces, api, supportSpaceId, ...rest } =
+    opts;
+  const record = activity.record;
+  const agents: AgentManager = new AgentManager({
+    ...rest,
+    record,
+    history: (id) => activity.events(id),
+    tools: (id) =>
+      makeTools(
+        {
+          chain,
+          agents,
+          roles: opts.roles,
+          inbox,
+          summaries,
+          spaces: spaces.store,
+          folders: spaces.folders,
+          spaceAgents,
+          workers,
+          prompts,
+          descriptions,
+          api,
+          supportSpaceId,
+        },
+        id,
+      ),
+    brief: (id) => subscriptions.prepare(id),
+  });
+  const chain = new Chain({ spaces: spaces.store, agents, inbox, record });
+  const summaries = new BranchSummaries({
+    spaces: spaces.store,
+    agents,
+    activity,
+    summarize,
+    prompts,
+    inputChars,
+    dataDir,
+  });
+  const descriptions = new SpaceDescriptions({
+    spaces: spaces.store,
+    agents,
+    inbox,
+    summaries,
+    summarize,
+    prompts,
+    dataDir,
+  });
+  const briefings = new Briefings({
+    spaces: spaces.store,
+    agents,
+    activity,
+    inbox,
+    summarize,
+    prompts,
+    inputChars,
+    record,
+    dataDir,
+  });
+  const spaceSummaries = new SpaceSummaries({ spaces: spaces.store, activity, briefings, descriptions, dataDir });
+  const subscriptions = new Subscriptions({
+    spaces: spaces.store,
+    agents,
+    briefings,
+    chain,
+    scheduler,
+    record,
+    dataDir,
+  });
+  const updates = new SpaceUpdates(dataDir, spaces.store, agents);
+  const spaceAgents = new SpaceAgents({
+    spaces: spaces.store,
+    agents,
+    chain,
+    updates,
+    folderOf: (id) => spaces.folders.agentFolder(id),
+    pendingBriefing: (id) => subscriptions.pendingBriefing(id),
+  });
+  const workers = new SpaceWorkers({
+    spaces: spaces.store,
+    folders: spaces.folders,
+    spaceAgents,
+    agents,
+    chain,
+    roles: opts.roles,
+  });
+  // An ended agent leaves nothing behind: its follows and its followers (the chain withdraws its
+  // inbox and tells its manager). One replaced by a new conversation hands them over.
+  agents.on((e) => {
+    if (e.type !== "ended") return;
+    if (e.replacedBy) subscriptions.handOver(e.id, e.replacedBy);
+    else subscriptions.forget(e.session);
+  });
+  return { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates };
+}

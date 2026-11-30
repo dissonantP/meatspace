@@ -1,0 +1,54 @@
+/* The login and first-run screens (AuthPage.tsx). Only tokens. */
+.ms-auth {
+  display: grid;
+  /* One column as wide as the page, so a long row inside never widens it. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100dvh;
+  padding: var(--sp-5);
+  box-sizing: border-box;
+  background: var(--bg);
+}
+/* Above centre, so a phone's keyboard leaves the field in view. */
+.ms-auth-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: min(calc(20 * var(--u)), 100%);
+  margin-bottom: 15dvh;
+}
+.ms-auth.wide .ms-auth-box {
+  width: min(calc(30 * var(--u)), 100%);
+}
+.ms-auth-setup > button.primary {
+  margin-top: var(--sp-3);
+}
+@media (max-width: 700px) {
+  .ms-auth-box button.primary {
+    align-self: stretch;
+  }
+}
+.ms-auth-box h1 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-l);
+  font-weight: 600;
+}
+/* Columns that stretch their fields, over the old App's `main form` row. */
+.ms-auth-box :is(form, .ms-auth-setup) {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin: 0;
+  gap: var(--sp-4);
+}
+.ms-auth-box button.primary {
+  align-self: flex-start;
+}
+.ms-auth-box .ms-logo {
+  width: calc(3 * var(--u));
+  height: calc(3 * var(--u));
+}
+.ms-auth-box .ms-wordmark::before {
+  display: none;
+}

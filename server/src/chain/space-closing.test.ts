@@ -1,0 +1,71 @@
+import { afterEach, expect, test } from "vitest";
+import { makeServer, stopServers, summarized, until } from "./testing/server";
+
+// A parent hears what happened in a space (or session) that closed, and that it closed.
+
+afterEach(stopServers);
+
+const briefed = (reply: string) => reply.startsWith("echo: [Meatspace briefing ");
+const lastBriefingPrompt = () => summarized.findLast((p) => p.startsWith("You brief")) ?? "";
+const del = (s: ReturnType<typeof makeServer>, id: string) => s.call(`/spaces/${id}`, { method: "DELETE" });
+
+test("a deleted subspace's last exchanges and the fact it closed reach the parent, once", async () => {
+  const s = makeServer();
+  const { task, lead, worker } = await s.spaceTeam();
+  await s.ask(worker, "final task");
+  expect((await del(s, task.id)).status).toBe(204);
+  const reply = await s.ask(lead, "what's new?");
+  expect(briefed(reply)).toBe(true);
+  expect(reply).toContain("- Team / Task: space closed by the user.");
+  expect(lastBriefingPrompt()).toContain("prompted: final task");
+  expect(briefed(await s.ask(lead, "again?"))).toBe(false);
+}, 30_000);
+
+test("a space with no activity still tells the parent it closed", async () => {
+  const s = makeServer();
+  const { task, lead } = await s.spaceTeam();
+  await del(s, task.id);
+  expect(await s.ask(lead, "hm?")).toContain("- Team / Task: space closed by the user.");
+}, 30_000);
+
+test("a grandchild closing is told through the roll-up, and once", async () => {
+  const s = makeServer();
+  const { task, lead } = await s.spaceTeam();
+  const deepSpace = await s.createSpace("Deep", task.id);
+  const deep = await s.startSpace(deepSpace);
+  await s.ask(deep, "deep final");
+  expect((await del(s, deepSpace.id)).status).toBe(204);
+  const reply = await s.ask(lead, "news?");
+  expect(reply).toContain("Team / Task / Deep: space closed by the user");
+  expect(reply.match(/^- .*space closed by/gm)).toHaveLength(1);
+  expect(summarized.some((p) => p.includes("prompted: deep final"))).toBe(true);
+  expect(briefed(await s.ask(lead, "again?"))).toBe(false);
+}, 30_000);
+
+test("deleting a subtree tells the parent about every space in it, once", async () => {
+  const s = makeServer();
+  const { task, lead } = await s.spaceTeam();
+  const deep = await s.startSpace(await s.createSpace("Deep", task.id));
+  await s.ask(deep, "deep final");
+  await del(s, task.id);
+  const reply = await s.ask(lead, "news?");
+  expect(reply).toContain("Team / Task: space closed by the user (with 1 space under it)");
+  expect(briefed(await s.ask(lead, "again?"))).toBe(false);
+}, 30_000);
+
+test("a new conversation in a subspace tells the parent the old session closed, but not in its own space", async () => {
+  const s = makeServer();
+  const { task, top, lead, worker } = await s.spaceTeam();
+  await s.ask(worker, "old work");
+  expect((await s.call(`/spaces/${task.id}/agent/new-conversation`, { method: "POST" })).status).toBeLessThan(300);
+  const reply = await s.ask(lead, "news?");
+  expect(reply).toContain("closed (replaced by a new conversation)");
+  // The lead's own new conversation isn't news to itself.
+  await s.ask(lead, "my own work");
+  await s.call(`/spaces/${top.id}/agent/new-conversation`, { method: "POST" });
+  const fresh = (await until(() => s.spaceAgents.of(top.id)?.id !== lead || undefined, "the new agent")) as unknown;
+  void fresh;
+  const next = s.spaceAgents.of(top.id)?.id as string;
+  await until(() => s.agents.get(next)?.state === "idle" || undefined, "idle");
+  expect(await s.ask(next, "hi")).not.toContain("my own work");
+}, 30_000);

@@ -1,0 +1,221 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  CreateSpaceRequest,
+  HOME_SPACE_ID,
+  type MoveSpaceRequest,
+  Space,
+  type SpaceColor,
+  type SpaceFolder,
+  type SpaceNode,
+  SpaceSettings,
+} from "@meatspace/shared";
+import { z } from "zod";
+import { writeJsonFile } from "../json-file";
+
+export class SpaceNotFoundError extends Error {}
+/** A change the tree doesn't allow: moving or deleting Home, or moving a space under itself. */
+export class BadSpaceChangeError extends Error {}
+
+const StoredSpaces = z.array(Space);
+const NewSpace = CreateSpaceRequest.extend({ settings: SpaceSettings.default({}) });
+type NewSpace = z.input<typeof NewSpace>;
+/** A new name, and settings to set; a null role, model or description is unset. */
+export type SpaceChange = {
+  name?: string;
+  settings?: Omit<Partial<SpaceSettings>, "role" | "model" | "description" | "preamble" | "color"> & {
+    role?: string | null;
+    model?: string | null;
+    description?: string | null;
+    preamble?: string | null;
+    color?: SpaceColor | null;
+  };
+};
+
+/**
+ * Meatspace's spaces, kept apart from their folders in `<config>/spaces.json`: each space's name,
+ * settings and place in the tree. The list's order is the order among siblings. Home is the root.
+ * The file is the server's own: it's read once at startup, so hand edits while it runs are overwritten.
+ */
+export class SpaceStore {
+  private readonly file: string;
+  private spaces: Space[];
+  private readonly hearingListeners = new Set<(space: Space) => void>();
+  private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
+  private readonly moveListeners = new Set<(id: string, to: string) => void>();
+
+  constructor(
+    dataDir: string,
+    /** What a new space starts with; its host comes from its parent. */
+    private readonly defaults: () => SpaceSettings,
+  ) {
+    this.file = join(dataDir, "spaces.json");
+    this.spaces = existsSync(this.file)
+      ? StoredSpaces.parse(JSON.parse(readFileSync(this.file, "utf8")))
+      : [{ id: HOME_SPACE_ID, name: "Home", parentId: null, settings: defaults() }];
+  }
+
+  /** Every space, Home first. */
+  list(): readonly Space[] {
+    return this.spaces;
+  }
+
+  /** The hosts spaces are on, as their settings say. */
+  hosts(): Set<string> {
+    return new Set(this.spaces.flatMap((s) => s.settings.host ?? []));
+  }
+
+  /** Home, with every space under it nested in sibling order. */
+  tree(): SpaceNode {
+    const node = ({ id, name, settings }: Space): SpaceNode => ({
+      id,
+      name,
+      settings,
+      children: this.childrenOf(id).map(node),
+    });
+    return node(this.get(HOME_SPACE_ID));
+  }
+
+  has(id: string): boolean {
+    return this.spaces.some((s) => s.id === id);
+  }
+
+  get(id: string): Space {
+    const space = this.spaces.find((s) => s.id === id);
+    if (!space) throw new SpaceNotFoundError(`no space ${id}`);
+    return space;
+  }
+
+  /** The request with what it leaves unset filled in: the defaults, and the parent's host (if it isn't this machine). */
+  withDefaults(req: CreateSpaceRequest): CreateSpaceRequest {
+    const { host } = this.get(req.parentId ?? HOME_SPACE_ID).settings;
+    return { ...req, settings: { ...this.defaults(), ...(host && { host }), ...req.settings } };
+  }
+
+  /**
+   * Creates the space with the request's settings as they are (see withDefaults), its folder as
+   * stored: a request's folder choice is SpaceFolders' to turn into a folder.
+   */
+  create(req: NewSpace): Space {
+    const { parentId, index, name, settings } = NewSpace.parse(req);
+    this.checkName(parentId, name);
+    const space = { id: randomUUID(), name, parentId, settings };
+    this.place(space, index);
+    return space;
+  }
+
+  /**
+   * Refuses `name` for a space (`id`, or a new one) under `parentId` if another space there has it:
+   * names are unique among siblings, so a space's path from Home names it (as links to its docs do).
+   */
+  checkName(parentId: string, name: string, id?: string) {
+    const parent = this.get(parentId);
+    if (this.childrenOf(parentId).some((s) => s.id !== id && s.name === name))
+      throw new BadSpaceChangeError(`${parent.name} already has a space named ${name}`);
+  }
+
+  /**
+   * Renames the space and changes its settings, as given; a null setting is unset. Hearing
+   * listeners are told when "Hear about subspaces" is among them.
+   */
+  change(id: string, { name, settings = {} }: SpaceChange): Space {
+    const space = this.get(id);
+    const merged = Object.fromEntries(
+      Object.entries({ ...space.settings, ...settings }).filter(([, v]) => v !== null && v !== undefined),
+    );
+    const changed = this.update({ ...space, name: name ?? space.name, settings: SpaceSettings.parse(merged) });
+    if (settings.hearAboutSubspaces) for (const listener of this.hearingListeners) listener(changed);
+    return changed;
+  }
+
+  /** Calls `listener` with the space whenever its "Hear about subspaces" changes; returns the unsubscribe. */
+  onHearingChange(listener: (space: Space) => void): () => void {
+    this.hearingListeners.add(listener);
+    return () => this.hearingListeners.delete(listener);
+  }
+
+  setFolder(id: string, folder: SpaceFolder): Space {
+    return this.change(id, { settings: { folder } });
+  }
+
+  /** Moves a space, with its subtree, under `parentId`; never under itself or one of its descendants. */
+  move(id: string, { parentId, index }: MoveSpaceRequest): Space {
+    if (id === HOME_SPACE_ID) throw new BadSpaceChangeError("Home can't be moved");
+    const space = this.get(id);
+    if (this.subtree(id).has(parentId))
+      throw new BadSpaceChangeError("a space can't move under itself or one of its subspaces");
+    this.checkName(parentId, space.name, id);
+    if (space.parentId !== parentId) for (const listener of this.moveListeners) listener(id, parentId);
+    this.spaces = this.spaces.filter((s) => s.id !== id);
+    const moved = { ...space, parentId };
+    this.place(moved, index);
+    return moved;
+  }
+
+  /** Calls `listener` with a space's id and its new parent's just before it is reparented; returns the unsubscribe. */
+  onMove(listener: (id: string, to: string) => void): () => void {
+    this.moveListeners.add(listener);
+    return () => this.moveListeners.delete(listener);
+  }
+
+  /** Calls `listener` with the ids of a space and its subspaces (and who deleted them) just before they go; returns the unsubscribe. */
+  onDelete(listener: (ids: Set<string>, by?: string) => void): () => void {
+    this.deleteListeners.add(listener);
+    return () => this.deleteListeners.delete(listener);
+  }
+
+  /** Deletes a space and every space under it; returns their ids. `by` is the agent session that did it, if one did. */
+  delete(id: string, by?: string): Set<string> {
+    if (id === HOME_SPACE_ID) throw new BadSpaceChangeError("Home can't be deleted");
+    const gone = this.subtree(id);
+    for (const listener of this.deleteListeners) listener(new Set(gone), by);
+    this.spaces = this.spaces.filter((s) => !gone.has(s.id));
+    this.save();
+    return gone;
+  }
+
+  /** The names from Home's child down to the space (just Home's name, for Home). */
+  path(id: string): string[] {
+    const names: string[] = [];
+    for (let space = this.get(id); space.parentId !== null; space = this.get(space.parentId)) names.unshift(space.name);
+    return names.length ? names : [this.get(id).name];
+  }
+
+  /** The ids of a space and everything under it. */
+  subtree(id: string): Set<string> {
+    this.get(id);
+    const ids = new Set([id]);
+    for (const s of ids) for (const child of this.childrenOf(s)) ids.add(child.id);
+    return ids;
+  }
+
+  /** Replaces the space with the same id, in place, and saves. */
+  private update(space: Space): Space {
+    this.spaces = this.spaces.map((s) => (s.id === space.id ? space : s));
+    this.save();
+    return space;
+  }
+
+  /** The space's direct children, in sibling order. */
+  children(id: string): Space[] {
+    this.get(id);
+    return this.childrenOf(id);
+  }
+
+  private childrenOf(id: string) {
+    return this.spaces.filter((s) => s.parentId === id);
+  }
+
+  /** Puts a space that isn't in the list under `parentId`, at `index` among its siblings (default last), and saves. */
+  private place(space: Space & { parentId: string }, index?: number) {
+    const before = index === undefined ? undefined : this.childrenOf(space.parentId)[index];
+    const at = before ? this.spaces.indexOf(before) : this.spaces.length;
+    this.spaces = this.spaces.toSpliced(at, 0, space);
+    this.save();
+  }
+
+  private save() {
+    writeJsonFile(this.file, this.spaces);
+  }
+}

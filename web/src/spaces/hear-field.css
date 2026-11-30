@@ -1,0 +1,30 @@
+/* Hear about subspaces (HearField.tsx): the mode, then its schedule or "after [N] turns" on the same line. */
+.ms-hear {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.ms-hear > .ms-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ms-hear > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ms-hear > .ms-hear-turns {
+  flex: none;
+  width: calc(4 * var(--u));
+}
+.ms-hear-word {
+  color: var(--muted);
+}
+@media (max-width: 700px) {
+  .ms-hear {
+    flex-wrap: wrap;
+  }
+  .ms-hear > .ms-select {
+    flex: 1 1 100%;
+  }
+}

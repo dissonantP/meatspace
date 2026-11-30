@@ -1,0 +1,58 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import type { AgentManager } from "../agents/manager";
+import { writeJsonFile } from "../json-file";
+import { SpaceNotFoundError, type SpaceStore } from "./store";
+
+/**
+ * Which spaces have new updates, in `<config>/space-updates.json`: a space gets them when a turn
+ * of its agent that is news ends (the user's, or another agent's message, report, brief or task
+ * result; not a briefing alone), and loses them when the user opens it (`seen`). Push alerts
+ * follow only the user's turns (`fromUser`), so agents talking to each other don't buzz the phone.
+ */
+export class SpaceUpdates {
+  private readonly file: string;
+  private readonly updated: Set<string>;
+  private readonly listeners = new Set<(spaceId: string) => void>();
+
+  constructor(
+    dataDir: string,
+    private readonly spaces: SpaceStore,
+    agents: AgentManager,
+  ) {
+    this.file = join(dataDir, "space-updates.json");
+    this.updated = new Set(
+      existsSync(this.file) ? z.array(z.string()).parse(JSON.parse(readFileSync(this.file, "utf8"))) : [],
+    );
+    agents.on((e) => {
+      if (e.type !== "turn_end" || !e.update) return;
+      const spaceId = agents.get(e.id)?.spaceId;
+      if (!spaceId) return;
+      this.change(() => this.updated.add(spaceId));
+      if (e.fromUser) for (const listener of this.listeners) listener(spaceId);
+    });
+  }
+
+  /** Calls `listener` with each space that gets new updates from a turn of the user's (again, if it already had some). */
+  onUpdated(listener: (spaceId: string) => void) {
+    this.listeners.add(listener);
+  }
+
+  has(spaceId: string): boolean {
+    return this.updated.has(spaceId);
+  }
+
+  /** The user has opened the space: its updates are reviewed. */
+  seen(spaceId: string) {
+    if (!this.spaces.has(spaceId)) throw new SpaceNotFoundError(`no space ${spaceId}`);
+    if (this.updated.has(spaceId)) this.change(() => this.updated.delete(spaceId));
+  }
+
+  /** Makes the change and saves, dropping spaces deleted since. */
+  private change(make: () => void) {
+    make();
+    for (const id of this.updated) if (!this.spaces.has(id)) this.updated.delete(id);
+    writeJsonFile(this.file, [...this.updated]);
+  }
+}

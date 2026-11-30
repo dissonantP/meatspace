@@ -1,0 +1,87 @@
+/* An agent's Markdown text (Markdown.tsx). Only tokens. */
+.ms-md {
+  overflow-wrap: anywhere;
+}
+.ms-md > :first-child {
+  margin-top: 0;
+}
+.ms-md > :last-child {
+  margin-bottom: 0;
+}
+.ms-md :is(p, ul, ol, .ms-md-code, blockquote, table) {
+  margin: var(--sp-4) 0;
+}
+.ms-md :is(ul, ol) {
+  padding-left: var(--md-indent);
+}
+.ms-md li > :is(ul, ol) {
+  margin: 0;
+}
+.ms-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--sp-5) 0 var(--sp-4);
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+}
+.ms-md :is(h1, h2) {
+  font-size: var(--fs-l);
+}
+.ms-md a {
+  color: var(--link);
+}
+.ms-md code {
+  padding: 0 var(--sp-1);
+  background: var(--sunk);
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+}
+.ms-md pre {
+  padding: var(--sp-3) var(--sp-4);
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sunk);
+}
+.ms-md-code {
+  position: relative;
+}
+.ms-md-code pre {
+  margin: 0;
+}
+.ms-md-code > button {
+  position: absolute;
+  top: var(--sp-1);
+  right: var(--sp-1);
+}
+.ms-md pre code {
+  padding: 0;
+  background: none;
+}
+.ms-md blockquote {
+  padding-left: var(--sp-4);
+  border-left: var(--bw-mark) solid var(--border-strong);
+  color: var(--muted);
+}
+/* A wide table scrolls by itself rather than widening the column. */
+.ms-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+/* Cells never break words: the table scrolls instead. */
+.ms-md :is(th, td) {
+  padding: var(--sp-1) var(--sp-3);
+  overflow-wrap: normal;
+  border: var(--bw) solid var(--border);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.ms-md th {
+  white-space: nowrap;
+}
+.ms-md hr {
+  border: none;
+  border-top: var(--bw) solid var(--border);
+}

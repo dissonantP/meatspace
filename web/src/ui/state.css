@@ -1,0 +1,73 @@
+.ms-st {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--st-idle);
+  white-space: nowrap;
+}
+.ms-st::before {
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.ms-st:is([data-state="blocked"], [data-state="crashed"])::before {
+  border-radius: 0;
+}
+.ms-st:is([data-state="working"], [data-state="restarting"]) {
+  color: var(--st-working);
+}
+.ms-st:is([data-state="blocked"], [data-state="crashed"]) {
+  color: var(--st-blocked);
+}
+.ms-st[data-state="new"] {
+  color: var(--st-new);
+}
+/* Working: not a dot but a ring with a bright arc, on a --bg disc so it reads on any row tint and never as a
+   solid (done) green. The arc is the shape cue; it spins unless reduced motion is asked for. */
+.ms-st[data-state="working"]::before {
+  box-sizing: border-box;
+  width: var(--spinner);
+  height: var(--spinner);
+  margin: calc((var(--dot) - var(--spinner)) / 2);
+  background: var(--bg);
+  border: var(--bw-mark) solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+/* On the selection fill the ring's disc is that fill, not a dark patch, and the mark is a darker shade of its own color
+   (a mix toward the selection's text color) so it holds at least 3:1 against that light fill. */
+:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st[data-state="working"]::before {
+  background: var(--hl);
+}
+:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st:is([data-state="working"], [data-state="restarting"]) {
+  /* Nearly the selection's text color, with a trace of the working hue: a solid dark arc on a clearly darker track. */
+  color: color-mix(in srgb, var(--st-working) 10%, var(--hl-fg));
+}
+:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st[data-state="working"]::before {
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  border-top-color: currentColor;
+}
+:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st:is([data-state="blocked"], [data-state="crashed"]) {
+  color: color-mix(in srgb, var(--st-blocked) 30%, var(--hl-fg));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ms-st[data-state="working"]::before {
+    animation: ms-spin var(--spin) linear infinite;
+  }
+  .ms-st[data-state="restarting"]::before {
+    animation: ms-pulse var(--pulse-fast) infinite;
+  }
+}
+@keyframes ms-pulse {
+  50% {
+    opacity: var(--pulse-opacity);
+  }
+}
+@keyframes ms-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

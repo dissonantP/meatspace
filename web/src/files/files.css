@@ -1,0 +1,376 @@
+/* The Files tab (Files.tsx): Docs as a tree beside the open doc or folder, or All as a tree. Only tokens. */
+
+/* A state pattern standing for the whole tab. */
+.ms-space-body[data-tab="files"] > .ms-state {
+  padding: var(--sp-4);
+}
+
+/* Docs, sized by the width the tab has (the container query below). */
+.ms-docs-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container: docs / inline-size;
+}
+/* What a failed move or delete says lies over the top, moving nothing. */
+.ms-docs-failed {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--raised);
+  border-bottom: var(--bw) solid var(--border-strong);
+}
+.ms-docs {
+  /* Read by useNarrow: 1 where the tree and the page take turns. */
+  --docs-narrow: 0;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ms-docs-tree {
+  flex: none;
+  width: var(--docs-tree-w);
+  min-width: var(--docs-tree-min-w);
+  max-width: var(--docs-tree-max-w);
+  padding: var(--sp-3) var(--sp-3) var(--sp-4);
+  overflow: auto;
+  border-right: var(--bw) solid var(--border);
+}
+.ms-docs-page {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  overflow: auto;
+}
+/* Where the page beside the tree would be narrower than a short line (the tree's widest plus about
+   26 characters' worth), the tree and the page take turns, each the whole width. */
+@container docs (max-width: 44rem) {
+  .ms-docs {
+    --docs-narrow: 1;
+  }
+  .ms-docs-tree {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    border-right: 0;
+  }
+  .ms-docs-page {
+    padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  }
+  .ms-docs[data-show="page"] > .ms-docs-tree,
+  .ms-docs[data-show="tree"] > .ms-docs-page {
+    display: none;
+  }
+}
+
+/* The tree's head: the Docs/All picker on a phone, and New doc and New folder at the end. */
+.ms-docs-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  margin-bottom: var(--sp-2);
+}
+.ms-docs-new {
+  display: flex;
+  margin-left: auto;
+}
+
+/* An open doc or folder: the way up, the title with its marks and ⋯, then the doc or the folder's list. */
+.ms-doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: var(--content-w);
+}
+.ms-doc-head {
+  display: flex;
+  flex-direction: column;
+}
+.ms-doc-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--row-h);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ms-doc-crumbs button:not(.icon) {
+  height: auto;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.ms-doc-crumbs button:not(.icon):hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.ms-doc-titlebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ms-doc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-l);
+  font-weight: 600;
+}
+h2.ms-doc-title {
+  line-height: var(--control-h);
+}
+/* The title reads as a heading until it's being edited. */
+input.ms-doc-title {
+  height: var(--control-h);
+  border-color: transparent;
+  background: transparent;
+}
+input.ms-doc-title:hover {
+  border-color: var(--border);
+}
+input.ms-doc-title:focus {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+/* A name that couldn't be taken. */
+input.ms-name-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+/* The title's marks keep their size; the title gives way. */
+.ms-doc-titlebar > :not(.ms-doc-title) {
+  flex: none;
+}
+/* Why it wasn't saved takes a line of its own under the title when they don't fit side by side. */
+.ms-doc-titlebar > .ms-save-status.error {
+  flex: 0 1 auto;
+  padding-left: var(--sp-2);
+}
+
+/* A name edited in its row fills the row's text. */
+.ms-row-text > .ms-name-input {
+  width: 100%;
+  height: calc(var(--row-h) - 2 * var(--sp-1));
+  padding: 0 var(--sp-2);
+  font: inherit;
+}
+.ms-row-text:has(> .ms-name-input) {
+  flex: 1 1 auto;
+  overflow: visible;
+}
+
+.ms-doc-count {
+  flex: none;
+  padding-right: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The code and the image start where the title's text does. The page scrolls a long file; the box is a
+   column wide, or as wide as its longest line up to the page, past which a line scrolls in it. */
+.ms-code .ProseMirror {
+  width: fit-content;
+  min-width: min(100%, var(--content-w));
+  max-width: 100%;
+  margin: 0 0 0 var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  overflow-x: auto;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  min-height: var(--doc-min-h);
+  font: var(--fs-s) / var(--lh) var(--mono);
+  font-variant-ligatures: none;
+  white-space: pre;
+  word-wrap: normal;
+  tab-size: 4;
+}
+/* The editor is one big field: its border marks focus, as a field's does. */
+.ms-code .ProseMirror:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+/* On a touch screen lines wrap, so the page only scrolls one way. */
+@media (pointer: coarse) {
+  .ms-code .ProseMirror {
+    font-size: var(--fs-input);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+/* Syntax colors are the scheme's own, so every scheme highlights code. */
+.ms-code :is(.hljs-keyword, .hljs-built_in, .hljs-selector-tag, .hljs-section) {
+  color: var(--accent);
+}
+.ms-code :is(.hljs-string, .hljs-regexp, .hljs-template-variable, .hljs-addition) {
+  color: var(--ok);
+}
+.ms-code :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
+  color: var(--st-new);
+}
+/* Names stand out by weight, not by a second accent-like hue. */
+.ms-code :is(.hljs-name, .hljs-title, .hljs-selector-class, .hljs-selector-id, .hljs-link) {
+  font-weight: var(--fw-bold);
+}
+.ms-code :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-params) {
+  color: var(--st-working);
+}
+.ms-code :is(.hljs-comment, .hljs-meta, .hljs-doctag, .hljs-quote, .hljs-deletion) {
+  color: var(--muted);
+}
+.ms-code :is(.hljs-comment, .hljs-emphasis) {
+  font-style: italic;
+}
+.ms-code .hljs-strong {
+  font-weight: var(--fw-bold);
+}
+/* The doc's text, in the editor, styled as Markdown elsewhere is (ui/markdown.css). */
+.ms-doc .markdown-editor .ProseMirror {
+  min-height: var(--doc-min-h);
+  padding: var(--sp-2);
+  border: var(--bw) solid transparent;
+  background: transparent;
+  line-height: var(--lh);
+}
+/* With docs linking here, they follow the doc's text straight after it. */
+.ms-doc:has(.ms-linked-from) .markdown-editor .ProseMirror {
+  min-height: 0;
+}
+
+.ms-doc .markdown-editor .ProseMirror:focus {
+  border-color: transparent;
+}
+/* Headings step down from the title above them, so the doc's name stays the biggest thing. */
+.ms-doc .ms-md .ProseMirror h1 {
+  font-size: calc(1.2 * var(--fs-l));
+}
+.ms-doc .ms-md .ProseMirror h2 {
+  margin-top: calc(var(--sp-5) + var(--sp-4));
+  font-size: var(--fs-l);
+}
+.ms-doc .ms-md .ProseMirror :is(h3, h4, h5, h6) {
+  color: var(--muted);
+}
+/* A task: a box before it, filled once it's done. */
+.ms-doc .ProseMirror li[data-item-type="task"] {
+  position: relative;
+  list-style: none;
+}
+.ms-doc .ProseMirror li[data-item-type="task"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--md-indent));
+  top: var(--task-box-top);
+  width: var(--icon);
+  height: var(--icon);
+  box-sizing: border-box;
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-doc .ProseMirror li[data-item-type="task"][data-checked="true"] {
+  color: var(--muted);
+}
+.ms-doc .ProseMirror li[data-item-type="task"][data-checked="true"]::before {
+  border-color: var(--muted);
+  background: var(--muted);
+}
+
+/* Files › All: the tree alone down the tab until a file is open beside it. */
+.ms-files-tree:only-child {
+  flex: 1;
+  max-width: var(--content-w);
+  border-right: 0;
+}
+
+/* The plain viewer: text as it is in the file, an image no bigger than it is, with its size under it. */
+.ms-file {
+  max-width: none;
+}
+.ms-file-image {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0 0 0 var(--sp-2);
+}
+.ms-file-image img {
+  max-width: 100%;
+  max-height: var(--file-image-max-h);
+  border: var(--bw) solid var(--border);
+  background: var(--bg);
+}
+.ms-file-image figcaption {
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Wiki links in a doc (wikiLinkPlugin.ts): links, dimmed where there's no doc yet, brackets hidden away from the caret. */
+.ms-doc .ms-wiki {
+  color: var(--link);
+  cursor: pointer;
+}
+.ms-doc .ms-wiki:hover {
+  text-decoration: underline;
+}
+.ms-doc .ms-wiki.missing {
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+.ms-doc .ms-wiki-hidden {
+  display: none;
+}
+
+/* The docs typing [[ offers, under the caret: each doc's name, then its folder. */
+.ms-wiki-picker {
+  min-width: var(--docs-tree-min-w);
+  padding: 0;
+}
+.ms-wiki-picker-name {
+  flex: none;
+}
+.ms-wiki-picker-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+/* The popover is the list's frame. */
+.ms-wiki-picker > .ms-picker {
+  border: 0;
+  box-shadow: none;
+}
+
+/* The docs that link to the open one, under it. */
+.ms-linked-from {
+  max-width: var(--content-w);
+  margin: var(--sp-5) 0 0 var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: var(--bw) solid var(--border);
+}
+.ms-linked-from h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-weight: var(--fw);
+}
+.ms-linked-from-where {
+  margin-left: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+
+/* Files › Site for a space with no site: No site, under the view picker on a phone, inset like the tree. */
+.ms-files-none {
+  padding: var(--sp-3) var(--sp-3) var(--sp-4);
+}

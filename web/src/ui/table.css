@@ -1,0 +1,102 @@
+/*
+ * The table (Table.tsx): the full width of its container, rows at --row-h, icon columns as --row-h square
+ * slots. The main column takes what the others leave and ellipsizes, so it never scrolls sideways; when
+ * the container is narrow the secondary columns are dropped too.
+ */
+.ms-table {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: var(--table-w);
+}
+.ms-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.ms-table :is(th, td) {
+  height: var(--row-h);
+  padding: 0 var(--sp-5) 0 0;
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: middle;
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-table th {
+  font-weight: var(--fw);
+  font-size: var(--fs-s);
+  color: var(--muted);
+  border-bottom-color: var(--border);
+}
+/*
+ * A sortable header: the whole cell is its button, the sorted one in --fg with a down arrow before the
+ * text. Only the sorted one has the arrow: keeping its space in every sortable header would cost narrow tables room.
+ */
+.ms-table .ms-tsort {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+}
+.ms-table .ms-tcol-num .ms-tsort {
+  justify-content: flex-end;
+}
+.ms-table [aria-sort] .ms-tsort {
+  color: var(--fg);
+}
+@media (hover: hover) {
+  .ms-table .ms-tsort:hover {
+    color: var(--fg);
+  }
+}
+.ms-table :is(th, td).ms-tcol-slot {
+  width: var(--row-h);
+  padding: 0;
+  color: var(--muted);
+}
+/* Cell content sits in the middle; an empty icon slot on the baseline would make its row taller. */
+.ms-table td > * {
+  vertical-align: middle;
+}
+/* Takes what the other columns leave, and no more. */
+.ms-table td.ms-tcol-main {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-table :is(th, td).ms-tcol-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ms-table td.ms-tcol-secondary {
+  color: var(--muted);
+}
+.ms-table .ms-trow-open {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ms-table .ms-trow-open:hover {
+    background: var(--panel);
+  }
+}
+/* Focus rings sit inside the row, so they don't cover the rows around it. */
+.ms-table :is(.ms-trow-open, td :focus-visible):focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+/* Below about where the secondary columns stop fitting beside a readable name. */
+@container (max-width: 40rem) {
+  .ms-table .ms-tcol-secondary {
+    display: none;
+  }
+}
+/* Set widths for the columns beside the name, which takes the rest. */
+.ms-table :is(th, td):is(.ms-tcol-secondary, .ms-tcol-num) {
+  width: calc(9 * var(--u));
+  max-width: calc(9 * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,0 +1,116 @@
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { AgentSession, type acp, RoleFields } from "@meatspace/shared";
+import { z } from "zod";
+import { writeJsonFile } from "../json-file";
+
+/**
+ * What's persisted about a session. Its history lives in Claude's own transcript. A session from
+ * a role keeps the role's settings as they were when it started, to pass again when it's reloaded.
+ */
+export const SessionRecord = AgentSession.pick({
+  id: true,
+  cwd: true,
+  title: true,
+  createdAt: true,
+  lastPromptAt: true,
+  spaceId: true,
+  host: true,
+  context: true,
+}).extend({
+  /** The permission mode it was last in, restored when it's loaded. */
+  mode: z.string().optional(),
+  /** The model picked for it in the App, restored when it's loaded. */
+  model: z.string().optional(),
+  /** The thinking level picked for it in the App, restored when it's loaded. */
+  effort: z.string().optional(),
+  /**
+   * The permission modes and models the agent last offered, so they show (and can be picked, to
+   * apply on its next load) while it isn't loaded.
+   */
+  offered: z
+    .object({
+      modes: AgentSession.shape.modes,
+      model: AgentSession.shape.model,
+      effort: AgentSession.shape.effort,
+      /** Its slash commands, so the `/` menu works while it's asleep. */
+      commands: z.array(z.custom<acp.AvailableCommand>((v) => typeof v === "object" && v !== null)).optional(),
+    })
+    .optional(),
+  /**
+   * Waiting for its agent CLI's login, which expired, with the turn that failed for it, if one did
+   * (its text, and whether it came from the user), to run again after the login. Kept across restarts.
+   */
+  loginWait: z
+    .object({ retry: z.object({ text: z.string(), fromUser: z.boolean(), update: z.boolean().optional() }).optional() })
+    .optional(),
+  /** Put to sleep, so it isn't loaded just to be shown, even after a restart. */
+  asleep: z.boolean().optional(),
+  role: z.object({ id: z.string(), version: z.string(), settings: RoleFields }).optional(),
+});
+export type SessionRecord = z.infer<typeof SessionRecord>;
+
+/** The sessions we know about, in `<config>/sessions.json`. */
+export class Registry {
+  private readonly file: string;
+  private records: SessionRecord[];
+
+  constructor(dataDir: string) {
+    this.file = join(dataDir, "sessions.json");
+    this.records = existsSync(this.file)
+      ? z.array(SessionRecord).parse(JSON.parse(readFileSync(this.file, "utf8")))
+      : [];
+  }
+
+  list(): readonly SessionRecord[] {
+    return this.records;
+  }
+
+  get(id: string): SessionRecord | undefined {
+    return this.records.find((r) => r.id === id);
+  }
+
+  add(record: SessionRecord) {
+    this.records = [...this.records, record];
+    this.save();
+  }
+
+  update(id: string, patch: Partial<Omit<SessionRecord, "id">>) {
+    this.records = this.records.map((r) => (r.id === id ? { ...r, ...patch } : r));
+    this.save();
+  }
+
+  remove(id: string) {
+    this.records = this.records.filter((r) => r.id !== id);
+    this.save();
+  }
+
+  /** Writes to a temporary file and renames it over the old one, so a crash never leaves half a file. */
+  private save() {
+    // Owner-only, like auth.json: titles summarise the chats.
+    writeJsonFile(this.file, this.records);
+  }
+}
+
+export class FolderError extends Error {}
+
+/**
+ * Resolves a working folder by realpath and checks it is an existing directory at or under one
+ * of `roots`, so symlinks and `..` can't escape them.
+ */
+export function resolveWorkingFolder(path: string, roots: readonly string[]): string {
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    throw new FolderError(`no such folder: ${path}`);
+  }
+  if (!statSync(real).isDirectory()) throw new FolderError(`not a folder: ${path}`);
+  const inside = roots.some((root) => {
+    if (!existsSync(root)) return false;
+    const rel = relative(realpathSync(root), real);
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  });
+  if (!inside) throw new FolderError(`${path} is not under an allowed folder (${roots.join(", ")})`);
+  return real;
+}

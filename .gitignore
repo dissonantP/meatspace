@@ -1,0 +1,10 @@
+node_modules/
+node_modules.old/
+/.deps-stage/
+/config/
+/web/dist/
+*.tsbuildinfo
+/server/dist/
+/e2e/.auth.json
+/test-results/
+/playwright-report/

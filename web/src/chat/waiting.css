@@ -1,0 +1,22 @@
+/* Blocked subspaces over a parent's composer (Waiting.tsx). Only tokens. */
+/* Scrolls on its own when tall, so the message box stays on screen. */
+.ms-blocked {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--blocked-max-h);
+  overflow-y: auto;
+  /* A fixed strip, not the log's next line. */
+  border-top: var(--bw) solid var(--border);
+}
+.ms-blocked .ms-xrow {
+  max-width: none;
+}
+/* Its card shows whole, at the chat's text size, as wide as the row. */
+.ms-blocked-row .ms-xrow-out {
+  max-height: none;
+  overflow: visible;
+  font-size: inherit;
+}
+.ms-blocked-row .ms-xrow-out > * {
+  max-width: none;
+}

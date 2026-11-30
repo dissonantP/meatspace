@@ -1,0 +1,69 @@
+# Agents and roles
+
+## Agents
+
+Agents run over ACP (Agent Client Protocol). The server starts one shared [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) adapter process (a pinned npm dependency) the first time a session is created or opened, and the adapter runs one Claude process per session using the local `claude` login. `server/src/agents/runtime.ts` is the only code that spawns processes or speaks ACP.
+
+- Sessions are listed in `<config>/data/sessions.json`; their history is Claude's own transcript, replayed with ACP `session/load` when a session is opened after a restart.
+- A session's working folder must be at or under `~/Desktop/Projects` (set `MEATSPACE_PROJECTS`).
+- A session with a permission request or question open has `waiting` (`{ kind, text }`, the oldest one and what it asks), in the sessions list and on its event stream; that's how the App shows what needs you.
+- Each session's chat streams over SSE at `GET /api/agents/sessions/:id/events`; see `SessionEvent` in `shared/src/agents.ts`.
+- Permission requests wait for an answer in the UI. Which tool calls ask at all is up to the agent's own permission mode and settings.
+- Structured questions (Claude's AskUserQuestion, which arrives as an ACP form elicitation) wait the same way; `POST /api/agents/sessions/:id/questions/:requestId` checks the answer against the question's schema.
+- New sessions start in Claude's `auto` permission mode, set explicitly over ACP rather than taken from Claude's settings (`POST /api/agents/sessions` takes an optional `mode`). A loaded session's mode and the modes it offers are on the session (`modes`) and at `GET /api/agents/sessions/:id/mode`; `PUT` there with `{ "modeId" }` switches it. The server records each session's mode and puts it back when the session is reloaded. Likewise the model: the agent's models (its ACP `model` config option) are on a loaded session (`model`), and `PUT /api/agents/sessions/:id/model` with `{ "value" }` switches it, kept over a role's model on reload. A session that can't get the mode it should start in falls back to `default` (ask first), with an error in its chat.
+- A loaded session's slash commands are at `GET /api/agents/sessions/:id/commands` (and in the event stream); `POST /api/agents/sessions/:id/commands/:name` runs one as the prompt `/name args`.
+- Idle sessions are put to sleep to free memory: every `checkEveryMinutes` (default 5), a loaded session whose last input (prompt, answer, mode change, cancel, or its load) is at least `sleepAfterMinutes` old (default 30), with no turn running and nothing waiting on an answer, is closed in the adapter (ACP `session/close`), which stops its Claude process. Both settings are read at startup from `<config>/settings.json`. A sleeping session (state `asleep`, kept in `sessions.json` across restarts) is still shown as it was without waking it; `POST /api/agents/sessions/:id/sleep` puts an idle one to sleep now (409 while a turn runs or an answer is waiting), `POST /api/agents/sessions/:id/wake` loads it again from its transcript, and a prompt or slash command wakes it first. Watchers get a new epoch with the replayed history.
+- Agent processes are killed when the server exits; nothing restarts on its own.
+
+
+## Other hosts
+
+Agents can also run on other machines (`server/src/agents/hosts.ts`). There is no daemon: for each host in `hosts` of `<config>/settings.json`, the server runs that host's `command` here the first time a session there is created or opened, and the command must start the claude-agent-acp adapter on the host with its stdio as the command's own. ACP and the Meatspace tools travel over that stdio, and the adapter uses the host's own `claude` login and transcripts. For example:
+
+```json
+{
+  "hosts": {
+    "debian": {
+      "command": [
+        "ssh",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "debian",
+        "claude-agent-acp"
+      ],
+      "prefix": ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "debian"],
+      "roots": ["/home/you/Projects"],
+      "sleepAfterMinutes": 10
+    },
+    "sprite": { "command": ["sprite", "exec", "-s", "my-sprite", "claude-agent-acp"], "roots": ["/home/sprite"] }
+  }
+}
+```
+
+- Admin › Hosts edits them while the server runs (`/api/hosts`: list, `PUT /api/hosts/:name` with `command`, `prefix` and `roots` to add or change one, keeping its other settings, `DELETE` to remove one, refused while a space or session is on it, and `POST /api/hosts/:name/check`, which starts its adapter and finds its agent CLIs through its `prefix`). A changed command stops the host's adapter if it's running, so its sessions reload with the new one.
+- This machine is the host `local`: Home is on it, and a new space takes its parent's host. `GET /api/agents/hosts` lists the hosts; `POST /api/agents/sessions` takes an optional `host`, and `cwd` is then a folder on that host, which must be at or under one of its `roots`. Its files can't be seen from here, so it's checked by its normalized path only (no `..` out of a root, but a symlink on the host isn't followed); it never goes through a shell.
+- Sessions record their `host` and are resumed there.
+- `sleepAfterMinutes` on a host overrides the top-level one for its sessions.
+- If the command fails to start (the host is offline), creating or waking a session there fails with 502 and says so; the next try starts it again. If the connection drops, that host's sessions are dead, like an adapter crash, and reload on reopen. Other hosts aren't affected.
+- Keep the command from ever prompting (`BatchMode=yes`) and set timeouts, so a host that's down fails fast and a dropped connection is noticed; a command that hangs instead of exiting (any command, `sprite exec` too) leaves that host's requests waiting. A session whose host is removed from settings can't be opened (404 "no host").
+- A host's `prefix` runs any other command there (`sprite exec -s my-sprite` for a Sprite), for features that reach its files, such as the folder browser; a host without one refuses them. Each operation is one call of `<prefix...> sh` with a fixed script on stdin and the paths in it quoted, so nothing is parsed by a shell on the way; there's no helper on the host. The advice above (never prompt, set timeouts) goes for it too.
+- The folder browser: `GET /api/agents/hosts/:host/folders` gives the host's `roots`; with `?path=` (absolute), that folder's real `path`, the real `root` it's in and its subfolders' real paths in name order, hidden ones and symlinks left out. A path that isn't a folder at or under a root (through `..` or a symlink too) gets 400, without saying which; an unknown host 404; a host that can't be reached 502.
+- Each host's adapter reaches only the sessions on that host.
+- Agent CLIs (`server/src/agents/clis.ts`): `GET /api/agent-clis` runs each supported CLI's own version and login-status commands on this machine and says whether it's ready, not logged in or not found.
+
+
+## Roles
+
+Roles are agent templates: the user's Claude agents, one file each at `~/.claude/agents/<id>.md` (the Claude folder is `MEATSPACE_CLAUDE_DIR`), in a superset of Claude Code's subagent format: YAML frontmatter (`name`, `description`, `model`, `permissionMode`, `tools` as a list or a comma-separated string, and any other fields, which are kept) and the prompt as the body. Hand edits show up at once. Which role is the default is Meatspace's own setting, `defaultRole` in `<config>/settings.json`.
+
+Roles used to live in `<config>/agents/`. At startup, any left there move to the Claude agents folder; one whose name a Claude agent already has stays where it is, and the server logs the clash. A test or second server should set `MEATSPACE_CLAUDE_DIR` to a folder of its own, so its roles stay out of the real `~/.claude/agents`.
+
+- `GET/POST /api/roles` and `GET/PUT/DELETE /api/roles/:id`; see `shared/src/roles.ts`. Every role has a `version` (also its ETag); `PUT` and `DELETE` need it as `If-Match` and get 412 if the file changed since. `POST` never overwrites (409). Files that don't parse are listed with their `error`.
+- `PUT /api/roles/:id/default` makes a role the default; it's listed with `default: true`. Deleting the default role leaves no default.
+- `POST /api/agents/sessions` with `role` starts the session as that role: Claude Code's main-thread agent (like `claude --agent`) with the role's prompt and tools, and its model set through the session's `model` option. The session records the role's id and version, and keeps the role's settings from then on, so editing the role doesn't change it.
+- Every agent session, on any host, has `MEATSPACE=1` in its environment (passed to the adapter with the session), so a CLAUDE.md or skill can tell it runs inside Meatspace and use Meatspace's tools instead of a terminal multiplexer's.

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meatspace: a hierarchical harness for multitaskers</title>
+<meta name="description" content="Each project is a space with its own agent and notes, arranged in a tree. Summaries roll up to you.">
+<link rel="icon" href="logo.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/ibm-plex-sans-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Plex Cond"; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-sans-condensed-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Plex Cond"; font-weight: 600; font-display: swap; src: url(fonts/ibm-plex-sans-condensed-latin-600-normal.woff2) format("woff2"); }
+:root { color-scheme: dark; --bg: #0d0e10; --panel: #15171a; --border: #3a3f47; --fg: #ececec; --muted: #a3a7ad; --accent: #f0803c; --link: #f0a070; --font: "Plex Cond", "Arial Narrow", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 1.125rem/1.55 var(--font); }
+a { color: var(--link); }
+.wrap { max-width: 76rem; margin: 0 auto; padding: 0 1.25rem; }
+nav { display: flex; align-items: center; gap: .625rem; padding: 1.25rem 0; font-weight: 600; font-size: 1.125rem; }
+nav img { width: 1.75rem; height: 1.75rem; }
+nav .gh { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; color: var(--fg); text-decoration: none; font-weight: 400; }
+nav .gh:hover { color: var(--accent); }
+nav .gh svg { width: 1.125rem; height: 1.125rem; }
+.btn { display: inline-block; background: var(--accent); color: #140b04; font-weight: 600; text-decoration: none; padding: .75rem 1.5rem; border-radius: 6px; }
+.btn:hover { background: #f59458; }
+.hero .btn { margin-top: 2rem; }
+.cta { margin-top: 9rem; }
+.cta h2 { font-weight: 600; font-size: clamp(2.5rem, 7.5vw, 4.75rem); line-height: 1.02; letter-spacing: -.02em; margin: 0 0 2rem; max-width: 18ch; text-wrap: balance; }
+@media (max-width: 40rem) { .cta .btn { display: block; text-align: center; } .phone { margin: 0 auto; } }
+
+.hero .wrap { max-width: 84rem; }
+.hero { padding: 4rem 0 0; background: radial-gradient(60rem 22rem at 20% 0, #1d140d 0, transparent 70%); }
+h1 { font-weight: 600; font-size: clamp(2.5rem, 7.5vw, 4.75rem); line-height: 1.02; letter-spacing: -.02em; margin: 0; max-width: 18ch; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--accent); }
+.shot { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.hero .shot { margin-top: 3.5rem; border-bottom: 0; }
+
+.feature { display: grid; gap: 1.5rem 3rem; align-items: center; padding: 6rem 0 0; }
+@media (max-width: 40rem) { .feature { padding-top: 3.5rem; } }
+.feature h2 { font-weight: 600; font-size: clamp(1.625rem, 3.6vw, 2.25rem); line-height: 1.15; margin: 0 0 .5rem; letter-spacing: -.01em; }
+.feature p { margin: 0; color: var(--muted); max-width: 26rem; }
+.phone { max-width: 17rem; padding: .5rem; border: 1px solid var(--border); border-radius: 1.75rem; background: #000; }
+.shot.tall { max-width: 20rem; justify-self: center; }
+.phone img { display: block; width: 100%; height: auto; border-radius: 1.25rem; }
+
+footer.wrap { margin-top: 6rem; padding-top: 2rem; padding-bottom: 3rem; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: 1rem; }
+footer .brand { display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--fg); }
+footer .brand img { width: 1.5rem; height: 1.5rem; }
+footer .gh { display: inline-flex; align-items: center; gap: .5rem; color: var(--fg); text-decoration: none; padding: .5rem .875rem; border: 1px solid var(--border); border-radius: 6px; }
+footer .gh:hover { border-color: var(--accent); }
+footer .gh svg { width: 1.125rem; height: 1.125rem; }
+
+@media (min-width: 52rem) {
+  .feature { grid-template-columns: 2fr 3fr; }
+  .feature.flip { grid-template-columns: 3fr 2fr; }
+  .feature.flip .copy { order: 2; }
+  .feature.phone-row { grid-template-columns: 1fr 17rem; gap: 4rem; align-items: start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero h1, .hero .shot { animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(.75rem); } }
+}
+</style>
+</head>
+<body>
+<div class="hero"><div class="wrap">
+<nav><img src="logo.svg" alt="">Meatspace<a class="gh" href="https://github.com/dissonantP/meatspace"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a></nav>
+<h1>A hierarchical harness for <em>multitaskers</em></h1>
+<a class="btn" href="https://github.com/dissonantP/meatspace">Get started on GitHub</a>
+<picture><source media="(max-width: 40rem)" srcset="img/hero-phone.webp" width="780" height="980"><img class="shot" src="img/hero.webp" width="2240" height="960" alt="Meatspace with seven spaces open in the tab bar, a tree of projects with working, blocked and crashed states, and a summary of the Orchard project."></picture>
+</div></div>
+
+<main class="wrap">
+<section class="feature">
+  <div class="copy">
+    <h2>Automatic upward reporting</h2>
+    <p>Agents report to their parent space's agent, and summaries roll up level by level. A project manager agent knows what each team is doing, and what each worker in each team is doing.</p>
+  </div>
+  <img class="shot" src="img/briefing.webp" width="1592" height="735" alt="A message to the Orchard agent with a briefing on two subspaces attached automatically, and the agent answering from it.">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <h2>Built on ACP</h2>
+    <p>Agents run over ACP, so they use your Claude subscription. More adapters are on the way.</p>
+  </div>
+  <img class="shot" src="img/acp.webp" width="2128" height="707" alt="Admin, Agent CLIs: Claude Code and Codex detected, with defaults for new spaces.">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <h2>Lightweight projects</h2>
+    <p>A project is just a folder on disk. Give it an agent, or don't. Idle agents sleep and wake when messaged, so a large tree stays cheap.</p>
+  </div>
+  <img class="shot tall" src="img/tree.webp" width="646" height="880" alt="The project tree, with agents marked working, blocked or crashed.">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <h2>A shared knowledge base</h2>
+    <p>You and your agents keep linked notes in every space.</p>
+  </div>
+  <img class="shot" src="img/notes.webp" width="1352" height="750" alt="A Markdown note linking to other notes.">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <h2>Schedules, heartbeats, terminals and sites</h2>
+    <p>Agents run recurring jobs, wake on a heartbeat, use terminals and publish web pages.</p>
+  </div>
+  <img class="shot" src="img/chat-site.webp" width="2276" height="970" alt="A chat where the agent updates its space's site, beside the site it published: a weekly garden page.">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <h2>Fully controllable by agents</h2>
+    <p>Agents use the same API as the UI, so they can create spaces, schedule tasks and change settings.</p>
+  </div>
+  <img class="shot" src="img/control.webp" width="1592" height="400" alt="An agent asked to set up a space and a weekly heartbeat, doing it with its create_space and app_api tools.">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <h2>Agents on any machine</h2>
+    <p>One tree runs agents across all your machines.</p>
+  </div>
+  <img class="shot" src="img/hosts.webp" width="1430" height="440" alt="The hosts list: local, pi, build-server and laptop.">
+</section>
+
+<section class="feature phone-row">
+  <div class="copy">
+    <h2>Use it from anywhere</h2>
+    <p>It's a web app that works in any browser.</p>
+  </div>
+  <div class="phone"><img src="img/phone-chat.webp" width="780" height="1510" alt="A chat with an agent in a phone browser."></div>
+</section>
+<section class="cta">
+  <h2>Run it on your own machine</h2>
+  <a class="btn" href="https://github.com/dissonantP/meatspace">Get started on GitHub</a>
+</section>
+</main>
+<footer class="wrap">
+  <span class="brand"><img src="logo.svg" alt="">Meatspace</span>
+  <a class="gh" href="https://github.com/dissonantP/meatspace"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a>
+</footer>
+</body>
+</html>

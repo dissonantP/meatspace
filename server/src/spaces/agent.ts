@@ -1,0 +1,358 @@
+import {
+  type AgentSession,
+  type Attachment,
+  type AttachRequest,
+  type DeliveredEntry,
+  type InboxEntry,
+  LOCAL_HOST,
+  type PendingBriefing,
+  RUNNABLE_AGENT_CLI,
+  type SpaceInboxEntry,
+  type SpaceStatus,
+} from "@meatspace/shared";
+import { type AgentManager, ConflictError, NotFoundError } from "../agents/manager";
+import type { Chain } from "../chain/chain";
+import type { SpaceStore } from "./store";
+import type { SpaceUpdates } from "./updates";
+
+/** The model value an agent CLI offers for its own default (Claude Code's "Default (recommended)"). */
+const CLI_MODEL = "default";
+
+/** A space whose agent can't start as its settings say, e.g. an agent CLI Meatspace doesn't run. */
+export class SpaceAgentError extends Error {}
+
+export type SpaceAgentsOptions = {
+  spaces: SpaceStore;
+  agents: AgentManager;
+  chain: Chain;
+  updates: SpaceUpdates;
+  /** The space's working folder on its host, made first if it needs one. */
+  folderOf: (spaceId: string) => string;
+  /** What the briefing on top of the agent's next prompt would cover (see Subscriptions); none if left out. */
+  pendingBriefing?: (sessionId: string) => PendingBriefing | undefined;
+};
+
+/**
+ * Each space's one agent session. Prompting a space that has none starts it from the space's
+ * settings (folder, host, role, agent CLI, permission mode, model); a prompt sent while it works
+ * waits in its inbox, and one sent while it sleeps wakes it.
+ */
+export class SpaceAgents {
+  /** Agents being started, by space, so two prompts at once start one. */
+  private readonly starting = new Map<string, Promise<AgentSession>>();
+  /** How many of the user's messages each space is taking now (starting or waking its agent first). */
+  private readonly taking = new Map<string, number>();
+
+  constructor(private readonly opts: SpaceAgentsOptions) {}
+
+  /** The space's agent, if it has one; SpaceNotFoundError if there's no such space. */
+  of(spaceId: string): AgentSession | undefined {
+    this.opts.spaces.get(spaceId);
+    return this.opts.agents.ofSpace(spaceId);
+  }
+
+  /** Whether an agent running in permission mode `mode` may start the space's agent: not when the space's mode is another. */
+  mayStart(spaceId: string, mode: string): boolean {
+    return !!this.of(spaceId) || this.opts.spaces.get(spaceId).settings.permissionMode === mode;
+  }
+
+  /** The space's agent; NotFoundError if it has none yet. */
+  mustOf(spaceId: string): AgentSession {
+    const session = this.of(spaceId);
+    if (!session) throw new NotFoundError(`space ${spaceId} has no agent yet`);
+    return session;
+  }
+
+  /**
+   * The space's state, from its agent (see SpaceState), whether it has an agent and new updates,
+   * what it waits on while blocked (a request, or a login), and its host if that's offline.
+   */
+  stateOf(spaceId: string): SpaceStatus {
+    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    const agent = this.of(spaceId);
+    const state = this.agentState(spaceId);
+    return {
+      ...state,
+      ...(agent ? { agentId: agent.id } : {}),
+      ...(state.state === "blocked" && agent?.waiting
+        ? { waiting: agent.waiting.request, waitingSince: agent.waiting.since }
+        : {}),
+      ...(agent?.loginRequired && { loginRequired: true }),
+      newUpdates: this.opts.updates.has(spaceId),
+      ...(this.opts.agents.offline(host) ? { offlineHost: host } : {}),
+    };
+  }
+
+  /** The user has opened the space: its new updates are reviewed. */
+  seen(spaceId: string) {
+    this.opts.updates.seen(spaceId);
+  }
+
+  private agentState(spaceId: string): Pick<SpaceStatus, "state" | "crash"> {
+    const agent = this.of(spaceId);
+    if (agent && this.opts.agents.restarting(agent.id)) return { state: "restarting" };
+    if (agent?.state === "dead") return { state: "crashed", ...(agent.crash ? { crash: agent.crash } : {}) };
+    if (agent?.waiting || agent?.loginRequired) return { state: "blocked" };
+    if (agent?.state === "running" || this.taking.has(spaceId) || (agent && this.opts.chain.isDelivering(agent.id)))
+      return { state: "working" };
+    return { state: "idle" };
+  }
+
+  /**
+   * Sends the user's message to the space's agent, starting it first if there's none; the inbox
+   * entry if it waits. A crashed agent is refused here rather than queued: it takes nothing until it's restarted.
+   */
+  async prompt(spaceId: string, text: string, { skipBriefing = false } = {}): Promise<InboxEntry | undefined> {
+    if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
+    this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
+    const preamble = this.takePreamble(spaceId);
+    try {
+      const session = await this.start(spaceId);
+      return await this.opts.chain.fromUser(session.id, preamble ? `${preamble}\n\n${text}` : text, {
+        queue: true,
+        skipBriefing,
+      });
+    } catch (e) {
+      if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
+      // Deleted meanwhile, which ended its agent.
+      this.opts.spaces.get(spaceId);
+      throw e;
+    } finally {
+      const left = (this.taking.get(spaceId) ?? 1) - 1;
+      if (left) this.taking.set(spaceId, left);
+      else this.taking.delete(spaceId);
+    }
+  }
+
+  /**
+   * A message from the script `sender` to the space's agent's inbox, like an agent's message_agent: delivered between its
+   * turns, starting its agent in the space's own saved settings if there's none. The entry.
+   */
+  async messageFromScript(spaceId: string, sender: string, text: string): Promise<InboxEntry> {
+    this.opts.spaces.get(spaceId);
+    const preamble = this.takePreamble(spaceId);
+    try {
+      const session = await this.start(spaceId);
+      return this.opts.chain.send({
+        to: session.id,
+        from: null,
+        kind: "script",
+        sender,
+        text: preamble ? `${preamble}\n\n${text}` : text,
+      });
+    } catch (e) {
+      if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
+      throw e;
+    }
+  }
+
+  /** The space's preamble, cleared, if this prompt is the one starting its agent; later prompts, restarts and new conversations get none. */
+  takePreamble(spaceId: string): string | undefined {
+    const { preamble } = this.opts.spaces.get(spaceId).settings;
+    if (!preamble || this.of(spaceId) || this.starting.has(spaceId)) return undefined;
+    this.opts.spaces.change(spaceId, { settings: { preamble: null } });
+    return preamble;
+  }
+
+  /** What the briefing on top of your next message to the space would cover; undefined if none would go. */
+  pendingBriefing(spaceId: string): PendingBriefing | undefined {
+    const agent = this.of(spaceId);
+    return agent && this.opts.pendingBriefing?.(agent.id);
+  }
+
+  /**
+   * What waits for the space's agent, oldest first; nothing while it has none. Not a briefing: it waits for the
+   * next prompt (the briefing chip shows it), and listed under an idle chat it looks like a stuck message.
+   */
+  queueOf(spaceId: string): SpaceInboxEntry[] {
+    const agent = this.of(spaceId);
+    return agent
+      ? this.opts.chain
+          .waiting(agent.id)
+          .filter((e) => e.kind !== "briefing")
+          .map((e) => this.chatEntry(e))
+      : [];
+  }
+
+  /** What was delivered to the space's agent from others, oldest first; nothing while it has none. */
+  deliveredOf(spaceId: string): DeliveredEntry[] {
+    const agent = this.of(spaceId);
+    if (!agent) return [];
+    return this.opts.chain
+      .delivered(agent.id)
+      .filter((e) => e.kind !== "user")
+      .map((e) => {
+        const { text: _, ...entry } = this.chatEntry(e);
+        return entry;
+      });
+  }
+
+  private chatEntry({ id, kind, text, taskName, sender, from, about }: InboxEntry): SpaceInboxEntry {
+    const source = from ?? about;
+    const fromSpace = source && this.opts.agents.get(source)?.spaceId;
+    return {
+      id,
+      kind,
+      text,
+      ...(taskName && { taskName }),
+      ...(sender && { sender }),
+      ...(fromSpace && { fromSpace }),
+    };
+  }
+
+  /**
+   * Calls `listener` with the space's queue and what was delivered to its agent, now and whenever
+   * either changes; returns the function that stops it.
+   */
+  watchInbox(
+    spaceId: string,
+    listener: (
+      event: { type: "queue"; entries: SpaceInboxEntry[] } | { type: "delivered"; entries: DeliveredEntry[] },
+    ) => void,
+  ): () => void {
+    const told = { queue: "", delivered: "" };
+    const tell = () => {
+      // Deleted meanwhile: its stream is ending. This runs inside every inbox write, so it must not throw.
+      if (!this.opts.spaces.has(spaceId)) return;
+      const queue = this.queueOf(spaceId);
+      const delivered = this.deliveredOf(spaceId);
+      const json = { queue: JSON.stringify(queue), delivered: JSON.stringify(delivered) };
+      if (json.queue !== told.queue) listener({ type: "queue", entries: queue });
+      if (json.delivered !== told.delivered) listener({ type: "delivered", entries: delivered });
+      Object.assign(told, json);
+    };
+    tell();
+    return this.opts.chain.onInboxChange(tell);
+  }
+
+  /** Replaces the text of a message still waiting for the space's agent. */
+  editQueued(spaceId: string, entryId: string, text: string) {
+    this.opts.chain.editWaiting(this.mustOf(spaceId).id, entryId, text);
+  }
+
+  /** Takes a message still waiting for the space's agent back out. */
+  cancelQueued(spaceId: string, entryId: string) {
+    this.opts.chain.cancelWaiting(this.mustOf(spaceId).id, entryId);
+  }
+
+  /**
+   * Stops the agents of these spaces (ones being deleted): each is ended, so it's no longer listed.
+   * One still starting is ended once it has started.
+   */
+  async end(spaceIds: Set<string>) {
+    await Promise.allSettled([...spaceIds].flatMap((id) => this.starting.get(id) ?? []));
+    const gone = this.opts.agents.list().filter((s) => s.spaceId !== undefined && spaceIds.has(s.spaceId));
+    const ended = await Promise.allSettled(gone.map((s) => this.opts.agents.end(s.id)));
+    for (const r of ended) if (r.status === "rejected") console.error("ending a deleted space's agent:", r.reason);
+  }
+
+  /**
+   * Starts a new conversation: a fresh agent, started from the space's settings, takes
+   * over from the space's agent (its inbox, the reports it owes, its subscriptions), which is ended
+   * with nothing of it carried over; its transcript stays on disk. Prompts meanwhile go to the new one.
+   */
+  newConversation(spaceId: string): Promise<AgentSession> {
+    if (this.starting.has(spaceId)) throw new ConflictError("the space's agent is starting");
+    const old = this.mustOf(spaceId);
+    const replace = (async () => {
+      const fresh = await this.create(spaceId);
+      await this.opts.agents.end(old.id, { replacedBy: fresh.id });
+      return fresh;
+    })().finally(() => this.starting.delete(spaceId));
+    this.starting.set(spaceId, replace);
+    return replace;
+  }
+
+  /**
+   * Saves a file attached to a message in the space's folder, on its host, where the agent can read
+   * it (making an Auto folder first if it has none yet).
+   */
+  async attach(spaceId: string, { name, data }: AttachRequest): Promise<Attachment> {
+    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    return { path: await this.opts.agents.saveAttachment(host, this.opts.folderOf(spaceId), name, data) };
+  }
+
+  /**
+   * Switches the space's agent, if it has one, to a permission mode or model just set in the
+   * space's settings, so it and the conversations after it run as they say. A model unset is the
+   * agent CLI's own: its `default`, where it offers one.
+   */
+  async useSettings(
+    spaceId: string,
+    { permissionMode, model, effort }: { permissionMode?: string; model?: string | null; effort?: string },
+  ) {
+    const agent = this.of(spaceId);
+    if (!agent) return;
+    if (permissionMode !== undefined && agent.modes?.currentModeId !== permissionMode)
+      await this.opts.agents.setMode(agent.id, permissionMode);
+    const to = model === null && agent.model?.options.some((o) => o.value === CLI_MODEL) ? CLI_MODEL : model;
+    if (to && agent.model?.current !== to) await this.opts.agents.setModel(agent.id, to);
+    // After the model, which decides the levels on offer; a level it doesn't offer is left.
+    const after = this.of(spaceId);
+    if (effort && after?.effort?.current !== effort && after?.effort?.options.some((o) => o.value === effort))
+      await this.opts.agents.setEffort(agent.id, effort);
+  }
+
+  /**
+   * The composer's mode and model chips: switches the space's agent and keeps the choice as the
+   * space's setting, so its settings and its next conversation show what it runs on. The agent CLI's
+   * own model is kept as no model set.
+   */
+  async choose(spaceId: string, choice: { permissionMode?: string; model?: string; effort?: string }) {
+    const model = choice.model === CLI_MODEL ? null : choice.model;
+    const settings = { ...choice, ...(model !== undefined && { model }) };
+    await this.useSettings(spaceId, settings);
+    this.opts.spaces.change(spaceId, { settings });
+  }
+
+  /** Cancels the agent's running turn. */
+  cancel(spaceId: string) {
+    return this.opts.agents.cancel(this.mustOf(spaceId).id);
+  }
+
+  /**
+   * Loads the agent again from its transcript, so it starts with the config as it is now (CLAUDE.md,
+   * skills, settings, the space's role) and keeps its chat: a crashed or sleeping one is woken, an idle one put to sleep
+   * first. A crashed one shows as restarting meanwhile. One mid-turn, or waiting on an answer, is refused.
+   */
+  async restart(spaceId: string) {
+    const { id, state } = this.mustOf(spaceId);
+    if (state !== "dead" && state !== "asleep") await this.opts.agents.sleepNow(id);
+    // With the space's role as it is now: edited, or another one picked, since the agent started.
+    this.opts.agents.setRole(id, this.opts.spaces.get(spaceId).settings.role);
+    return this.opts.agents.wake(id);
+  }
+
+  /**
+   * The space's agent, started if it has none. One still starting is waited for, as it's already
+   * listed before its mode and model are set.
+   */
+  async start(spaceId: string): Promise<AgentSession> {
+    const inProgress = this.starting.get(spaceId);
+    if (inProgress) return inProgress;
+    const existing = this.of(spaceId);
+    if (existing) return existing;
+    const start = this.create(spaceId).finally(() => this.starting.delete(spaceId));
+    this.starting.set(spaceId, start);
+    return start;
+  }
+
+  /** Starts an agent for the space from its settings. */
+  private async create(spaceId: string): Promise<AgentSession> {
+    const {
+      host = LOCAL_HOST,
+      role,
+      agentCli = RUNNABLE_AGENT_CLI,
+      ...settings
+    } = this.opts.spaces.get(spaceId).settings;
+    if (agentCli !== RUNNABLE_AGENT_CLI) throw new SpaceAgentError(`agent CLI ${agentCli} isn't supported yet`);
+    return this.opts.agents.create(this.opts.folderOf(spaceId), {
+      host,
+      roleId: role,
+      mode: settings.permissionMode,
+      model: settings.model,
+      effort: settings.effort,
+      spaceId,
+    });
+  }
+}

@@ -1,0 +1,45 @@
+/* What waits for the agent, above the message box (Queue.tsx). Only tokens. */
+/* In a short window (a phone's keyboard up) the open entries give way before the message box does. */
+.ms-queue {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* The Queued row's text sits right after its chevron. */
+.ms-queue > .ms-row .ms-row-text {
+  padding-left: 0;
+}
+/* A long queue scrolls, so the chat and the message box keep their room. */
+.ms-queue-entries {
+  min-height: 0;
+  max-height: var(--queue-max-h);
+  overflow-y: auto;
+}
+/* Room for a message being edited, whole, with the entries either side. */
+.ms-queue-entries:has(.ms-message-box) {
+  max-height: calc(var(--composer-max-h) + 3 * var(--row-h) + 4 * var(--sp-1));
+}
+/* Sender and message each show whole while they fit. When they don't, the sender gives way first,
+   and a long message leaves the sender some room. */
+.ms-queue-entries > .ms-row > .ms-row-text {
+  flex: 1;
+  display: flex;
+  gap: var(--sp-2);
+}
+.ms-queue-from,
+.ms-queue-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-queue-from {
+  flex: 0 1 auto;
+  color: var(--muted);
+}
+.ms-queue-text {
+  flex: 0 0 auto;
+  max-width: 70%;
+}
+.ms-queue .ms-message-box {
+  margin: var(--sp-1) 0;
+}

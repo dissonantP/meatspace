@@ -1,0 +1,182 @@
+import {
+  AllowedFoldersSetting,
+  CreateSpaceRequest,
+  MoveSpaceRequest,
+  type Space,
+  SpaceDefaults,
+  type SpaceDeletion,
+  SpaceId,
+  type SpaceNode,
+  SpacesRootSetting,
+  type SpaceTree,
+  type SpaceWithState,
+  UpdateSpaceRequest,
+  type WhatsNewEntry,
+  whatsNewReason,
+} from "@meatspace/shared";
+import { type ErrorHandler, Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { ZodError, z } from "zod";
+import { HostError } from "../agents/host-exec";
+import { type AgentManager, NotFoundError as HostNotFoundError } from "../agents/manager";
+import { callerMode } from "../agents/modes";
+import { FolderError } from "../agents/registry";
+import { agentError } from "../agents/routes";
+import { modesUsersOnly, usersOnly } from "../auth/middleware";
+import type { SpaceDescriptions } from "../chain/space-descriptions";
+import { idParam, withBody, withQuery } from "../http";
+import type { SpaceAgents } from "./agent";
+import type { AllowedFolders } from "./allowed-folders";
+import type { SpaceDefaultsSetting } from "./defaults";
+import { docRoutes } from "./doc-routes";
+import { DocExistsError, DocNotFoundError, StaleDocError } from "./docs";
+import { NotTextError } from "./files";
+import type { SpaceFolders } from "./folders";
+import type { SpacesRoot } from "./root";
+import { BadSpaceChangeError, SpaceNotFoundError, type SpaceStore } from "./store";
+import { Wiki } from "./wiki";
+
+/**
+ * Spaces under /api/spaces: the tree, one space, create, change (its name and settings), move, and
+ * delete with its subtree (`onDeleted` stops what ran in the spaces gone). And each space's docs,
+ * the markdown files in its folder (doc-routes.ts), with the links between them (wiki.ts). Every space comes with its state from its
+ * agent (`agents`), which a change of mode or model switches too. What's new lists the spaces that
+ * need you; opening a space (`seen`) reviews its updates. One space also comes with the description
+ * written for it automatically (`autoDescription`), if any, for its settings.
+ */
+export const spaceRoutes = (
+  spaces: SpaceStore,
+  folders: SpaceFolders,
+  agents: Pick<SpaceAgents, "stateOf" | "seen" | "useSettings">,
+  /** Agent sessions, for the mode of an agent that makes a space. */
+  sessions: Pick<AgentManager, "get">,
+  onDeleted: (ids: Set<string>) => Promise<void> = async () => {},
+  descriptions?: Pick<SpaceDescriptions, "autoOf">,
+) => {
+  const wiki = new Wiki(spaces, folders);
+  const withState = (space: Space): SpaceWithState => {
+    const auto = descriptions?.autoOf(space.id);
+    return { ...space, ...agents.stateOf(space.id), ...(auto && { autoDescription: auto }) };
+  };
+  /** Every blocked or crashed space in the tree and every one with new updates, in tree order. */
+  const whatsNew = (): WhatsNewEntry[] =>
+    idsOf(spaces.tree()).flatMap((id) => {
+      const space = withState(spaces.get(id));
+      const reason = whatsNewReason(space);
+      return reason ? [{ ...space, reason, path: spaces.path(id) }] : [];
+    });
+  const tree = ({ children, ...node }: SpaceNode): SpaceTree => ({
+    ...node,
+    ...agents.stateOf(node.id),
+    children: children.map(tree),
+  });
+  return (
+    new Hono()
+      .onError(errorResponses)
+      .get("/", (c) => c.json(tree(spaces.tree())))
+      .get("/whats-new", (c) => c.json(whatsNew()))
+      // Every space's docs, for following wiki links across spaces.
+      .get("/doc-index", async (c) => c.json(await wiki.index()))
+      .post("/", withBody(CreateSpaceRequest), modesUsersOnly(), async (c) => {
+        const req = spaces.withDefaults(c.var.body);
+        // A space an agent makes runs in that agent's mode, as its workers do, so it never gets more than its maker.
+        const agent = c.get("agentSession");
+        if (agent) req.settings = { ...req.settings, permissionMode: callerMode(sessions.get(agent)) };
+        return c.json(withState(await folders.create(req)), 201);
+      })
+      .get("/:id", (c) => c.json(withState(spaces.get(idParam(c, SpaceId, "space")))))
+      // Checked first; then its agent switches to a new mode or model, so one it refuses isn't saved.
+      .patch("/:id", withBody(UpdateSpaceRequest), modesUsersOnly(), async (c) => {
+        const id = idParam(c, SpaceId, "space");
+        // An agent changes its own space and the ones below it (a hook sets its color), not other branches.
+        const caller = c.get("agentSession");
+        const own = caller && sessions.get(caller)?.spaceId;
+        if (caller && !(own && spaces.subtree(own).has(id)))
+          throw new HTTPException(403, { message: "agents can only change their own space and the spaces below it" });
+        const change = folders.checked(id, c.var.body);
+        await agents.useSettings(id, change.settings ?? {});
+        // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
+        const save = () => spaces.change(id, change);
+        return c.json(withState(await (change.name === undefined ? save() : wiki.keepLinks(save))));
+      })
+      .post("/:id/move", withBody(MoveSpaceRequest), async (c) => {
+        const id = idParam(c, SpaceId, "space");
+        const to = c.var.body;
+        return c.json(withState(await wiki.keepLinks(() => spaces.move(id, to))));
+      })
+      .post("/:id/seen", (c) => {
+        agents.seen(idParam(c, SpaceId, "space"));
+        return c.body(null, 204);
+      })
+      // What deleting the space takes with it, for the confirmation.
+      .get("/:id/deletion", async (c) => {
+        const ids = spaces.subtree(idParam(c, SpaceId, "space"));
+        const files = (await folders.madeFolders(ids)).some((f) => f.hasFiles);
+        return c.json({ subspaces: ids.size - 1, files } satisfies SpaceDeletion);
+      })
+      // With `?files=true` the folders Meatspace made for them go too, once what ran in them has stopped.
+      .delete("/:id", withQuery(z.object({ files: z.string().optional() })), async (c) => {
+        const id = idParam(c, SpaceId, "space");
+        const made = c.var.query.files === "true" ? await folders.madeFolders(spaces.subtree(id)) : [];
+        await onDeleted(spaces.delete(id, c.get("agentSession")));
+        // The spaces are gone either way.
+        await folders.remove(made).catch((e) => console.error("removing a deleted space's files:", e));
+        return c.body(null, 204);
+      })
+      .route("/", docRoutes(folders, wiki))
+  );
+};
+
+/** The ids in the tree, in tree order. */
+const idsOf = ({ id, children }: SpaceNode): string[] => [id, ...children.flatMap(idsOf)];
+
+/** The defaults new spaces start with, under /api/settings/space-defaults. */
+export const spaceDefaultsRoutes = (defaults: SpaceDefaultsSetting) =>
+  new Hono()
+    .onError(errorResponses)
+    .get("/", (c) => c.json(defaults.get()))
+    .put(
+      "/",
+      withBody(SpaceDefaults),
+      modesUsersOnly(() => defaults.get().permissionMode),
+      async (c) => c.json(defaults.set(c.var.body)),
+    );
+
+/** The spaces root, under /api/settings/spaces-root (Admin › Spaces folder). Changing it is the user's: it widens where agents may work. */
+export const spacesRootRoutes = (root: SpacesRoot) =>
+  new Hono()
+    .onError(errorResponses)
+    .get("/", (c) => c.json({ path: root.get() }))
+    .put("/", usersOnly, withBody(SpacesRootSetting), async (c) => c.json({ path: root.set(c.var.body.path) }));
+
+/** The extra folders agents may work in, under /api/settings/allowed-folders (Admin › Allowed folders). Changing it is the user's. */
+export const allowedFoldersRoutes = (allowed: AllowedFolders) =>
+  new Hono()
+    .onError(errorResponses)
+    .get("/", (c) => c.json({ folders: allowed.get() }))
+    // The folder picker for adding one: unlike the agents' folder listing, it isn't limited to the allowed folders.
+    .get("/browse", usersOnly, withQuery(z.object({ path: z.string().optional() })), async (c) =>
+      c.json(await allowed.browse(c.var.query.path)),
+    )
+    .put("/", usersOnly, withBody(AllowedFoldersSetting), async (c) =>
+      c.json({ folders: allowed.set(c.var.body.folders) }),
+    );
+
+/** What the spaces API answers for each kind of failure. */
+export const errorResponses: ErrorHandler = (e, c) => {
+  if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
+  // A folder that isn't allowed on its host, or a host there's no such one of.
+  if (e instanceof FolderError || e instanceof HostNotFoundError) return c.json({ error: e.message }, 400);
+  if (e instanceof SpaceNotFoundError || e instanceof DocNotFoundError) return c.json({ error: e.message }, 404);
+  if (e instanceof DocExistsError) return c.json({ error: e.message }, 409);
+  if (e instanceof NotTextError) return c.json({ error: e.message }, 415);
+  if (e instanceof StaleDocError) return c.json({ error: e.message }, 412);
+  // The space's host couldn't be reached.
+  if (e instanceof HostError) return c.json({ error: e.message }, 503);
+  if (e instanceof BadSpaceChangeError) return c.json({ error: e.message }, 409);
+  if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
+  // A mode or model the space's agent refused, as its settings changed.
+  const res = agentError(e, c);
+  if (res) return res;
+  throw e;
+};

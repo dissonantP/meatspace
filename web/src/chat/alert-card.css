@@ -1,0 +1,46 @@
+/* A card at the end of the chat for what stops the agent until you act (AlertCard.tsx). Only tokens. */
+.ms-alert-card-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+/* A "needs you" card like the permission card's, its rule in the danger color; a row past the chevron slot. */
+.ms-alert-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  max-width: 80%;
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--row-h);
+  background: var(--danger-wash);
+  box-shadow: inset var(--bw-mark) 0 var(--danger);
+  border-radius: var(--radius);
+}
+.ms-alert-card.restarting {
+  background: var(--panel);
+  box-shadow: inset var(--bw-mark) 0 var(--border-strong);
+}
+.ms-alert-card-mark {
+  color: var(--danger);
+}
+.ms-alert-card-text {
+  flex: 1;
+  text-wrap: balance;
+  color: var(--fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ms-alert-card.restarting .ms-alert-card-text {
+  color: var(--muted);
+}
+.ms-alert-card > button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+@media (max-width: 700px) {
+  .ms-alert-card {
+    max-width: none;
+    padding-left: 0;
+  }
+}

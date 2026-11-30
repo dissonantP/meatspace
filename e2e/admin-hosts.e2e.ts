@@ -1,0 +1,184 @@
+import { mkdirSync } from "node:fs";
+import { basename, join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { FAKE_HOST, projectsFixture } from "../playwright.config";
+import { joinWords } from "../web/src/admin/shellWords";
+
+// Admin › Hosts, Agent CLIs and Spaces folder (tasks 127, 161, 131, 138, 134).
+test.skip(
+  !!process.env.MEATSPACE_E2E_URL,
+  "needs the hosts and fixture folder of the server playwright.config.ts starts",
+);
+
+const unique = (label: string) => `${label}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const section = (page: Page) => page.locator(".ms-admin-section");
+
+async function openSection(page: Page, name: string) {
+  await page.goto("/");
+  await page.getByRole("banner").getByRole("button", { name: "Admin" }).click();
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("button", { name }).click();
+}
+
+/** The fake host's agent command, which starts the scripted agent. */
+async function fakeCommand(page: Page): Promise<string[]> {
+  const hosts: { name: string; command?: string[] }[] = await (await page.request.get("/api/hosts")).json();
+  const command = hosts.find((h) => h.name === FAKE_HOST)?.command;
+  if (!command) throw new Error("no fake host");
+  return command;
+}
+
+test("hosts: add one with a command and a root, check it, edit its roots, delete it; no default host", async ({
+  page,
+}, info) => {
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) });
+  const name = unique("h");
+  await openSection(page, "Hosts");
+  await expect(section(page).getByRole("button", { name: "local" })).toBeVisible();
+  await expect(section(page).getByRole("img", { name: /default/i })).toHaveCount(0);
+  await shot("1-list");
+
+  // A command that fails at once.
+  await section(page).getByRole("button", { name: "Add host" }).click();
+  const add = page.getByRole("dialog", { name: "Add host" });
+  await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
+  await add.getByRole("textbox", { name: "Name" }).fill(name);
+  await add.getByRole("textbox", { name: "Command", exact: true }).fill("false");
+  await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+  await shot("2-add");
+  await add.getByRole("button", { name: "Add" }).click();
+  await expect(add).toBeHidden();
+
+  const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
+  await row.click();
+  const dialog = page.getByRole("dialog", { name });
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await expect(dialog.getByText("Not connected")).toBeVisible();
+  await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
+  await shot("3-error");
+
+  // A command that works (the fake host's, with a quoted script for sh -c): connected.
+  await dialog.getByRole("textbox", { name: "Command", exact: true }).fill(joinWords(await fakeCommand(page)));
+  await expect(dialog.getByRole("status")).toHaveText("Saved");
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await expect(dialog.getByText("Connected", { exact: true })).toBeVisible();
+
+  // Roots save as you type.
+  await dialog.getByRole("textbox", { name: "Roots" }).fill("/srv/work\n/srv/other");
+  await expect(dialog.getByRole("status")).toHaveText("Saved");
+  await shot("4-saved");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await row.click();
+  await expect(dialog.getByRole("textbox", { name: "Roots" })).toHaveValue("/srv/work\n/srv/other");
+
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${name}?` })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(row).toBeHidden();
+});
+
+test("hosts: this machine shows its roots", async ({ page }) => {
+  await openSection(page, "Hosts");
+  await section(page).getByRole("button", { name: "local" }).click();
+  const dialog = page.getByRole("dialog", { name: "local" });
+  await expect(dialog.getByText(projectsFixture, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+});
+
+test("a new top-level space is on this machine; a child of a space on another host is on that host", async ({
+  page,
+}) => {
+  const top = await (await page.request.post("/api/spaces", { data: { name: unique("Top") } })).json();
+  expect(top.settings.host).toBeUndefined();
+  const far = await (
+    await page.request.post("/api/spaces", { data: { name: unique("Far"), settings: { host: FAKE_HOST } } })
+  ).json();
+  const child = await (
+    await page.request.post("/api/spaces", { data: { name: unique("Child"), parentId: far.id } })
+  ).json();
+  expect(child.settings.host).toBe(FAKE_HOST);
+});
+
+// Each CLI's status and Check again: e2e/admin-hosts-qa.e2e.ts, with scripted CLIs.
+test("agent CLIs: the defaults new spaces get", async ({ page }, info) => {
+  // The defaults are app-wide, so only one project changes them.
+  test.skip(info.project.name !== "laptop", "app-wide defaults");
+  await openSection(page, "Agent CLIs");
+  const older = await (await page.request.post("/api/spaces", { data: { name: unique("Older") } })).json();
+  await section(page).getByRole("combobox", { name: "Permission mode" }).click();
+  await page.getByRole("option", { name: "Plan" }).click();
+  await expect(section(page).locator(".ms-save-status")).toHaveText("Saved");
+  try {
+    const created = await (await page.request.post("/api/spaces", { data: { name: unique("Newer") } })).json();
+    expect(created.settings.permissionMode).toBe("plan");
+    const kept = await (await page.request.get(`/api/spaces/${older.id}`)).json();
+    expect(kept.settings.permissionMode).toBe("auto");
+  } finally {
+    await section(page).getByRole("combobox", { name: "Permission mode" }).click();
+    await page.getByRole("option", { name: "Auto" }).click();
+    await expect(section(page).locator(".ms-save-status")).toHaveText("Saved");
+  }
+});
+
+test("spaces folder: pick a new one; Auto folders made afterwards go there, earlier ones stay", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "laptop", "the spaces folder is app-wide");
+  const was: string = (await (await page.request.get("/api/settings/spaces-root")).json()).path;
+  const target = join(projectsFixture, unique("spaces"));
+  mkdirSync(target, { recursive: true });
+  const before = await (await page.request.post("/api/spaces", { data: { name: unique("Before") } })).json();
+  await page.request.put(`/api/spaces/${before.id}/docs/notes`, { data: { text: "x" } });
+  try {
+    await openSection(page, "Spaces folder");
+    await expect(section(page).getByRole("textbox", { name: "Spaces folder" })).toHaveValue(was);
+    // Its info card says what it is, as first run's does.
+    await section(page).getByRole("button", { name: "About Spaces folder" }).click();
+    await expect(page.getByRole("dialog", { name: "Spaces folder" })).toContainText("new spaces get their own folders");
+    await page.keyboard.press("Escape");
+    await section(page).getByRole("button", { name: "Browse…" }).click();
+    const browser = page.getByRole("dialog", { name: "Pick a folder" });
+    await browser.getByRole("button", { name: "Expand projects" }).click();
+    await browser.getByRole("button", { name: basename(target), exact: true }).click();
+    await browser.getByRole("button", { name: `Choose ${basename(target)}` }).click();
+    await expect(section(page).getByRole("textbox", { name: "Spaces folder" })).toHaveValue(target);
+    await page.screenshot({ path: info.outputPath("spaces-folder.png") });
+
+    const after = await (await page.request.post("/api/spaces", { data: { name: unique("After") } })).json();
+    await page.request.put(`/api/spaces/${after.id}/docs/notes`, { data: { text: "x" } });
+    const folderOf = async (id: string) =>
+      (await (await page.request.get(`/api/spaces/${id}`)).json()).settings.folder.path as string;
+    expect(await folderOf(after.id)).toMatch(new RegExp(`^${target}/`));
+    expect(await folderOf(before.id)).toMatch(new RegExp(`^${was}/`));
+  } finally {
+    await page.request.put("/api/settings/spaces-root", { data: { path: was } });
+  }
+});
+
+test("hosts: the command fills in from the prefix until it's edited, and an edited one is kept", async ({ page }) => {
+  const name = unique("p");
+  await openSection(page, "Hosts");
+  await section(page).getByRole("button", { name: "Add host" }).click();
+  const add = page.getByRole("dialog", { name: "Add host" });
+  const command = add.getByRole("textbox", { name: "Command", exact: true });
+  await add.getByRole("textbox", { name: "Name" }).fill(name);
+  await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
+  await expect(command).toHaveValue("sh -c claude-agent-acp");
+  await command.fill("sh -c 'exec /opt/acp'");
+  await add.getByRole("textbox", { name: "Command prefix" }).fill("env");
+  await expect(command).toHaveValue("sh -c 'exec /opt/acp'");
+  await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+  await add.getByRole("button", { name: "Add" }).click();
+  await expect(add).toBeHidden();
+  try {
+    await section(page)
+      .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
+      .click();
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog.getByRole("textbox", { name: "Command", exact: true })).toHaveValue("sh -c 'exec /opt/acp'");
+    await expect(dialog.getByRole("textbox", { name: "Command prefix" })).toHaveValue("env");
+  } finally {
+    await page.request.delete(`/api/hosts/${name}`);
+  }
+});

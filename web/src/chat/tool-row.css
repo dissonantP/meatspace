@@ -1,0 +1,34 @@
+/* A tool call's row and its output (ToolRow.tsx). Only tokens. */
+.ms-tool-arg {
+  font: var(--fs-s) var(--mono);
+}
+/* What became of the call: failed, or how its permission request was answered. */
+.ms-tool-mark {
+  flex: none;
+  margin-left: var(--sp-3);
+  padding-right: var(--sp-4);
+  white-space: nowrap;
+  font-size: var(--fs-s);
+}
+.ms-tool-mark.bad {
+  color: var(--danger);
+}
+/* Read's line numbers are tab-separated. */
+.ms-tool .ms-xrow-out pre {
+  tab-size: 4;
+}
+.ms-tool-diff {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  overflow-x: auto;
+  font: var(--fs-s) / var(--lh) var(--mono);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sunk);
+}
+.ms-tool-del {
+  color: var(--danger);
+}
+.ms-tool-ins {
+  color: var(--ok);
+}

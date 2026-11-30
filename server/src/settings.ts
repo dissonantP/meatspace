@@ -1,0 +1,109 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HostId, LOCAL_HOST, PromptId, RoleId, SkillOverrides, SpaceDefaults, SpaceId } from "@meatspace/shared";
+import { z } from "zod";
+import { RemoteHostSettings } from "./agents/hosts";
+import { DEFAULT_MODE } from "./agents/modes";
+import { writeJsonFile } from "./json-file";
+import { CLAUDE_USAGE_COMMAND } from "./usage/claude-usage";
+
+/** User settings, in `<config>/settings.json`. Every field is optional there; read at startup. */
+export const Settings = z.object({
+  /** An agent with no input for this long, and nothing running or waiting, is put to sleep. */
+  sleepAfterMinutes: z.number().positive().default(30),
+  /** How often the sleep check runs (it also tries inbox deliveries to unreachable hosts again, and the hosts spaces are on); at most what setInterval can take (2^31 - 1 ms, about 24 days). */
+  checkEveryMinutes: z
+    .number()
+    .positive()
+    // Checked in ms, as setInterval gets it, so rounding at the limit can't slip past.
+    .refine((m) => m * 60_000 <= 2 ** 31 - 1, "too long for a timer (about 24 days at most)")
+    .default(5),
+  /** Other machines agents can run on, by name (see agents/hosts.ts). This machine is `local`. */
+  hosts: z
+    .record(
+      HostId.refine((h) => h !== LOCAL_HOST, `${LOCAL_HOST} is this machine`),
+      RemoteHostSettings,
+    )
+    .default({}),
+  /** The space whose agent agents are told to message about problems with the Meatspace tools. Left out, they aren't told to. */
+  supportSpaceId: SpaceId.optional(),
+  /** The default role's id; roles themselves are the user's Claude agents. */
+  defaultRole: RoleId.optional(),
+  /**
+   * The spaces root, where Auto space folders are made (one flat folder per space); relative to
+   * the config folder. Changing it doesn't move folders already made.
+   */
+  spacesRoot: z.string().min(1).default("spaces"),
+  /** More folders agents on this machine may work in, besides the projects folder and the spaces roots (absolute paths). */
+  allowedFolders: z.array(z.string().startsWith("/")).default([]),
+  /**
+   * Branch summaries and managers' briefings, written by a cheap model through the agent CLI the
+   * user is logged into (never the API). The prompt goes on stdin; the reply on stdout is the text.
+   */
+  summaries: z
+    .object({
+      /** The command, run as `<command...> --model <model>`. */
+      command: z
+        .array(z.string())
+        .min(1)
+        .default([
+          "claude",
+          "-p",
+          "--no-session-persistence",
+          "--tools",
+          "",
+          "--strict-mcp-config",
+          "--disable-slash-commands",
+          "--setting-sources",
+          "",
+        ]),
+      model: z.string().min(1).default("haiku"),
+      /** A run that takes longer is stopped and counts as failed (a briefing then goes with its facts only). */
+      timeoutSeconds: z.number().positive().default(120),
+      /** How many runs at once: each is a Claude process. */
+      concurrency: z.number().int().positive().default(2),
+      /**
+       * The model's context window, in tokens (Haiku's by default). A summarizer prompt is kept to
+       * this many characters, which fits for ordinary text (a token is a character or more of it);
+       * a longer log is folded in in parts.
+       */
+      contextTokens: z.number().int().positive().default(200_000),
+    })
+    .prefault({}),
+  /** The command the plan's usage limits are read with (see usage/claude-usage.ts). */
+  usage: z.object({ command: z.array(z.string()).min(1).default(CLAUDE_USAGE_COMMAND) }).prefault({}),
+  /**
+   * Skill visibility for every session Meatspace starts, by skill name (Claude Code's `skillOverrides`,
+   * passed as the session's flag settings, above ~/.claude). Set from Admin › Skills.
+   */
+  skillOverrides: SkillOverrides.default({}),
+  /** The reporting prompts' editable parts, those edited in Admin (see chain/prompts.ts). */
+  prompts: z.partialRecord(PromptId, z.string().min(1)).default({}),
+  /** What a new space starts with (see SpaceDefaults); set from Admin. */
+  spaceDefaults: SpaceDefaults.extend({
+    agentCli: SpaceDefaults.shape.agentCli.default("claude"),
+    permissionMode: SpaceDefaults.shape.permissionMode.default(DEFAULT_MODE),
+    hearAboutSubspaces: SpaceDefaults.shape.hearAboutSubspaces.default({ mode: "with-next-message" }),
+  }).prefault({}),
+});
+export type Settings = z.infer<typeof Settings>;
+
+export function loadSettings(configDir: string): Settings {
+  return Settings.parse(readRaw(configDir));
+}
+
+/**
+ * Changes `settings.json` in place with `edit`, keeping everything else in it as written (so
+ * defaults aren't filled in); the result must still be valid settings.
+ */
+export function editSettings(configDir: string, edit: (raw: Record<string, unknown>) => void) {
+  const raw = readRaw(configDir);
+  edit(raw);
+  Settings.parse(raw);
+  writeJsonFile(join(configDir, "settings.json"), raw);
+}
+
+const readRaw = (configDir: string): Record<string, unknown> => {
+  const file = join(configDir, "settings.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+};

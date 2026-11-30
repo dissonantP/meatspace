@@ -1,0 +1,9 @@
+/* Collapsed tool calls (ToolGroup.tsx). Only tokens. */
+.ms-tool-group .ms-xrow-out {
+  max-height: none;
+  overflow: visible;
+  font-size: inherit;
+}
+.ms-tool-group .ms-xrow {
+  max-width: none;
+}

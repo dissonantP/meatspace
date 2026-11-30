@@ -1,0 +1,321 @@
+/* The App's shell: the top bar with the dock, over the body. Only tokens. */
+.ms-shell {
+  display: flex;
+  flex-direction: column;
+  height: var(--app-h);
+  /* Not hidden: a hidden box can still be scrolled, and a phone scrolls it to show the field you type in,
+     taking the top bar off the screen. */
+  overflow: clip;
+  /* A pinch sets the text size (textZoom.ts), never the browser's zoom, even over a scroller. */
+  touch-action: pan-x pan-y;
+}
+
+.ms-topbar {
+  display: flex;
+  align-items: stretch;
+  height: var(--band-h);
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: 0;
+  background: var(--bg);
+  border-bottom: var(--bw) solid var(--border);
+}
+
+/* The top bar is a band: its buttons fill it (its line is inside its height). */
+.ms-topbar > .icon {
+  height: 100%;
+}
+
+/* The login page's wordmark (auth/AuthPage.tsx). */
+.ms-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-shrink: 0;
+  font-weight: var(--fw-bold);
+  color: var(--fg);
+  white-space: nowrap;
+}
+.ms-wordmark::before {
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  background: var(--accent);
+}
+
+/* The dock scrolls sideways when its spaces don't fit; the page never does. New space follows its
+   last space. */
+.ms-dock {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-left: var(--bw) solid var(--border);
+}
+/* The dock clips its overflow, so focus rings sit inside its items. */
+.ms-dock :focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+.ms-dock-name {
+  max-width: var(--dock-name-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-dock-item {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  /* One tab always fits the dock whole, its name ellipsized. */
+  max-width: 100%;
+  height: 100%;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--fs);
+  font-weight: var(--fw);
+}
+.ms-dock-item {
+  border-right: var(--bw) solid var(--border);
+}
+/* A colored space's tab has a thin edge along the top (not a dot, so it never reads as state). */
+.ms-dock-item.colored {
+  box-shadow: inset 0 var(--bw-mark) var(--sc);
+}
+/* The open tab is the inverted selection fill. */
+.ms-dock-item[aria-current="page"] {
+  color: var(--hl-fg);
+  background: var(--hl);
+  font-weight: var(--fw-bold);
+}
+@media (hover: hover) {
+  .ms-dock-item:not([aria-current="page"]):hover {
+    color: var(--fg);
+    background: var(--panel);
+  }
+}
+/* The tab's menu button is only the anchor for its right-click menu: invisible, over the whole tab. */
+.ms-dock-item {
+  position: relative;
+}
+.ms-dock-item .ms-dock-more {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  opacity: 0;
+  pointer-events: none;
+}
+.ms-dock-open {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 100%;
+  padding: 0 var(--sp-2) 0 var(--sp-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.ms-dock-item .icon {
+  color: inherit;
+}
+
+.ms-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* What's new's count on the sidebar toggle, at its corner, so it shows with the navigator closed; room for it before the dock. */
+.ms-nav-toggle {
+  position: relative;
+  margin-right: var(--sp-3);
+}
+/* Tucked in beside the toggle; the toggle's margin is its gap. */
+.ms-nav-toggle + .ms-nav-search {
+  margin-left: calc(-1 * var(--sp-2));
+  margin-right: var(--sp-3);
+}
+.ms-nav-toggle > .ms-count {
+  position: absolute;
+  top: calc(-1 * var(--sp-1));
+  right: calc(-1 * var(--sp-2));
+  pointer-events: none;
+}
+
+/* The Admin gear while Admin is showing. */
+.ms-admin-toggle[aria-pressed="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+  border-color: var(--hl);
+}
+
+/* The status bar along the bottom: usage limits, then this machine's load at the far end. It steps aside
+   while a touch screen's keyboard is up (keyboard.ts), so what you type into sits right on the keyboard. */
+.ms-statusbar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--sp-3);
+  background: var(--bg);
+  border-top: var(--bw) solid var(--border);
+  font-size: var(--fs-s);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+:root[data-keyboard] .ms-statusbar {
+  display: none;
+}
+/* The limits and the load are buttons that look like the bar's text; the rules after this add their borders. */
+:is(.ms-statusbar-limit, .ms-statusbar-load) {
+  min-height: var(--control-h);
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+}
+/* The bar clips its overflow, so the focus ring sits inside the button. */
+:is(.ms-statusbar-limit, .ms-statusbar-load):focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+:is(.ms-statusbar-limit, .ms-statusbar-load):hover {
+  color: var(--fg);
+}
+/* Each limit is a group of its own, ruled off from the next; it gives way (its reset first) before the load does. */
+.ms-statusbar-limit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--sp-4);
+}
+/* Some room before the first, so its focus ring clears the text. */
+.ms-statusbar-limit:first-child {
+  padding-left: var(--sp-2);
+}
+/* Tabular figures only on the figures: they also widen the hyphen in "5-hour". */
+:is(.ms-statusbar-percent, .ms-statusbar-reset, .ms-statusbar-until, .ms-statusbar-load) {
+  font-variant-numeric: tabular-nums;
+}
+.ms-statusbar-limit + .ms-statusbar-limit {
+  border-left: var(--bw) solid var(--border);
+}
+.ms-statusbar-limit > * {
+  flex-shrink: 0;
+}
+.ms-statusbar-limit[data-high] .ms-statusbar-percent {
+  color: var(--st-blocked);
+}
+/* A usage meter: a flat bar, in the blocked color from 80% up. */
+.ms-meter {
+  width: var(--meter-w);
+  height: var(--sp-1);
+  background: var(--border);
+}
+.ms-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--fg);
+}
+[data-high] .ms-meter > span {
+  background: var(--st-blocked);
+}
+.ms-statusbar .ms-statusbar-reset {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-statusbar-load {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-left: auto;
+  padding: 0 var(--sp-2);
+}
+/* Each half stays whole, so a narrow dialog breaks the line at the "·". */
+.ms-taskmanager-part {
+  white-space: nowrap;
+}
+.ms-taskmanager-total {
+  margin: 0 0 var(--sp-3);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrower, the meters and total memory give way, so both limits with their reset times and the load still fit (a phone shows the total again, on a row of its own). */
+@media (max-width: 900px) {
+  .ms-statusbar .ms-meter,
+  .ms-statusbar-total {
+    display: none;
+  }
+}
+.ms-statusbar-until {
+  display: none;
+}
+@media (max-width: 700px) {
+  .ms-statusbar-limit {
+    padding: 0 var(--sp-3);
+  }
+  .ms-statusbar-load {
+    border-left: var(--bw) solid var(--border);
+  }
+}
+/*
+ * On a phone the bar is one row: the limits share it, each with the time until its reset (· 4h). The load
+ * doesn't fit and gives way (the task manager is still on the desktop).
+ */
+@media (max-width: 480px) {
+  .ms-statusbar {
+    padding: 0 var(--sp-2);
+  }
+  .ms-statusbar-limit {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 var(--sp-2);
+  }
+  .ms-statusbar-limit .ms-statusbar-reset {
+    display: none;
+  }
+  .ms-statusbar-until {
+    display: inline;
+  }
+  .ms-statusbar-load {
+    display: none;
+  }
+}
+/* The smallest phones: tighter, so both limits still read whole. */
+@media (max-width: 360px) {
+  .ms-statusbar-limit {
+    gap: var(--sp-1);
+    padding: 0 var(--sp-1);
+  }
+}
+/* The usage details (UsageDetails.tsx): each limit's name beside its share used and its reset, one per line. */
+.ms-usage {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-4) var(--sp-5);
+  margin: 0;
+}
+.ms-usage dt {
+  color: var(--muted);
+}
+.ms-usage dd {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ms-usage-resets > * {
+  white-space: nowrap;
+}
+.ms-usage dd[data-high] .ms-usage-percent {
+  color: var(--st-blocked);
+}

@@ -1,0 +1,16 @@
+/* A picker's list of matches (Picker.tsx), over or under what's being typed. Only tokens. */
+.ms-picker {
+  z-index: 2;
+  max-height: calc(10 * var(--row-h) + 2 * var(--sp-1));
+  overflow-y: auto;
+  padding: var(--sp-1);
+  background: var(--raised);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-picker .ms-row-text {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: 1;
+}

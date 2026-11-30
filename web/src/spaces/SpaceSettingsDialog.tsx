@@ -1,0 +1,191 @@
+import { useEffect, useState } from "react";
+import { errorText } from "../api";
+import { HostFolderBrowser } from "../folders/FolderBrowser";
+import { FolderField } from "../folders/FolderField";
+import { MODELS, optionsWith, START_MODES } from "../roles";
+import { SiteFolderBrowser } from "../site/SiteFolderBrowser";
+import { siteFolderError } from "../site/site";
+import { useAutosavedFile } from "../ui/autosave";
+import { Dialog } from "../ui/Dialog";
+import { Select, TextArea, TextField, withValue } from "../ui/Field";
+import { InfoCard } from "../ui/InfoCard";
+import { SaveStatus } from "../ui/SaveStatus";
+import { SpaceColorField } from "../ui/SpaceColorField";
+import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { HearField } from "./HearField";
+import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
+import {
+  changesFrom,
+  getSpace,
+  missingFolder,
+  type SettingsDraft,
+  toSettingsDraft,
+  updateSpace,
+  validDraft,
+} from "./spaceSettings";
+
+type Props = {
+  spaceId: string;
+  /** After each save, so the navigator, dock and breadcrumb show it. */
+  onSaved: () => void;
+  onClose: () => void;
+};
+
+const DESCRIPTION_INFO =
+  "What the space is for, in a paragraph at most. Agents see it when they look for a space to message. Left empty, it's written automatically from the space's summaries; what you write here replaces that until you clear it.";
+
+const PREAMBLE_INFO =
+  "Context for the agent, sent with the first message you send the space, when its agent starts. It's used once and then cleared, so for a space with no agent yet, e.g. queued work.";
+
+/** A space's settings, saved as you change them; the space and the choices load together. */
+export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
+  const [choices, setChoices] = useState<NewSpaceChoices | { error: string }>();
+  const loadChoicesNow = () => {
+    setChoices(undefined);
+    loadChoices().then(setChoices, (e) => setChoices({ error: errorText(e) }));
+  };
+  useEffect(loadChoicesNow, []);
+  const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
+    load: () => getSpace(spaceId),
+    save: async (d: SettingsDraft, saved) => {
+      const space = await updateSpace(spaceId, changesFrom(d, toSettingsDraft(saved)));
+      onSaved();
+      return space;
+    },
+    toDraft: toSettingsDraft,
+    valid: validDraft,
+  });
+  /** Which folder Browse is picking, if any. */
+  const [browsing, setBrowsing] = useState<"folder" | "site">();
+  const close = () => void flush().finally(onClose);
+  const error = loadError ?? (choices && "error" in choices ? choices.error : undefined);
+
+  return (
+    <>
+      <Dialog title={file?.name ?? "Space settings"} onClose={close} footer={<SaveStatus state={state} />}>
+        {error ? (
+          <ErrorState
+            message={error}
+            onRetry={() => {
+              reload();
+              loadChoicesNow();
+            }}
+          />
+        ) : !draft || !choices || "error" in choices ? (
+          <LoadingState />
+        ) : (
+          <Fields draft={draft} onChange={setDraft} choices={choices} onBrowse={setBrowsing} />
+        )}
+      </Dialog>
+      {browsing === "folder" && draft && (
+        <HostFolderBrowser
+          host={draft.host}
+          onChoose={(path) => {
+            setDraft({ ...draft, folder: { kind: "existing", path } });
+            setBrowsing(undefined);
+          }}
+          onClose={() => setBrowsing(undefined)}
+        />
+      )}
+      {/* The saved folder, the one the server lists, even while a changed one is being saved. */}
+      {browsing === "site" && draft && file?.settings.folder?.path && (
+        <SiteFolderBrowser
+          space={{ id: spaceId, folder: file.settings.folder.path }}
+          onChoose={(siteFolder) => {
+            setDraft({ ...draft, siteFolder });
+            setBrowsing(undefined);
+          }}
+          onClose={() => setBrowsing(undefined)}
+        />
+      )}
+    </>
+  );
+}
+
+const SITE_INFO =
+  "Where this space's agent builds its site: pages that show its work, with handlers behind them. It shows in the Site tab and at its permalink. Changing it points the site at another folder; nothing is moved.";
+
+function Fields({
+  draft,
+  onChange,
+  choices,
+  onBrowse,
+}: {
+  draft: SettingsDraft;
+  onChange: (d: SettingsDraft) => void;
+  choices: NewSpaceChoices;
+  onBrowse: (which: "folder" | "site") => void;
+}) {
+  const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => onChange({ ...draft, [key]: value });
+  const agentOptions = useAgentOptions(draft.agentCli);
+  const roles = withValue([{ value: "", label: "None" }, ...choices.roles], draft.role);
+  return (
+    <>
+      <TextField
+        label="Name"
+        required
+        value={draft.name}
+        onChange={(e) => set("name", e.currentTarget.value)}
+        invalid={!draft.name.trim()}
+      />
+      <SpaceColorField value={draft.color} onChange={(c) => set("color", c)} />
+      <Select label="Agent" options={agentOptions} value={draft.agentCli} onChange={(v) => set("agentCli", v)} />
+      <Select label="Role" options={roles} value={draft.role} onChange={(v) => set("role", v)} />
+      <Select
+        label="Host"
+        options={withValue(choices.hosts, draft.host)}
+        value={draft.host}
+        // A folder is on one host: another host starts from Auto.
+        onChange={(host) => host !== draft.host && onChange({ ...draft, host, folder: { kind: "auto" } })}
+      />
+      <FolderField
+        label="Folder"
+        path={draft.folder?.path}
+        placeholder={draft.folder?.kind === "existing" ? undefined : "Auto"}
+        invalid={missingFolder(draft)}
+        onCommit={(path) => set("folder", { kind: "existing", path })}
+        onBrowse={() => onBrowse("folder")}
+      />
+      {draft.siteFolder !== undefined && (
+        <FolderField
+          label="Site folder"
+          aside={<InfoCard label="Site folder">{SITE_INFO}</InfoCard>}
+          path={draft.siteFolder}
+          onCommit={(folder) => set("siteFolder", folder)}
+          onBrowse={() => onBrowse("site")}
+          error={siteFolderError(draft.siteFolder)}
+        />
+      )}
+      <div className="ms-field-pair">
+        <Select
+          label="Permission mode"
+          options={optionsWith(START_MODES, draft.permissionMode)}
+          value={draft.permissionMode}
+          onChange={(v) => set("permissionMode", v)}
+        />
+        <Select
+          label="Model"
+          options={optionsWith(MODELS, draft.model)}
+          value={draft.model}
+          onChange={(v) => set("model", v)}
+        />
+      </div>
+      <HearField draft={draft} onChange={(h) => onChange({ ...draft, ...h })} />
+      <TextArea
+        label="Description"
+        aside={<InfoCard label="Description">{DESCRIPTION_INFO}</InfoCard>}
+        rows={4}
+        value={draft.description}
+        placeholder={draft.autoDescription}
+        onChange={(e) => set("description", e.currentTarget.value)}
+      />
+      <TextArea
+        label="First-prompt preamble"
+        aside={<InfoCard label="First-prompt preamble">{PREAMBLE_INFO}</InfoCard>}
+        rows={4}
+        value={draft.preamble}
+        onChange={(e) => set("preamble", e.currentTarget.value)}
+      />
+    </>
+  );
+}

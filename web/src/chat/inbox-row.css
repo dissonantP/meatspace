@@ -1,0 +1,6 @@
+/* Reports, task turns and briefings in the chat (InboxRow.tsx). Only tokens. */
+/* Their text is prose to read, at the chat's size and whole, unlike a tool's output. */
+.ms-inbox-row .ms-xrow-out {
+  max-height: none;
+  font-size: inherit;
+}

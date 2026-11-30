@@ -1,0 +1,46 @@
+/* A breadcrumb: one row-height line, smaller and muted, of links or buttons. Far ones shrink first,
+   so the last stays whole. Only tokens. */
+.ms-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--row-h);
+  font-size: var(--fs-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ms-crumbs-sep {
+  flex: none;
+  padding: 0 var(--sp-2);
+}
+.ms-crumbs :is(a, button, [aria-current]) {
+  min-width: var(--crumb-min-w);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  text-decoration: none;
+}
+.ms-crumbs button {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+.ms-crumbs [aria-current] {
+  color: var(--fg);
+}
+/* The space header's last link and the navigator's last button are the parent (the space itself isn't a crumb);
+   elsewhere the current one is last. */
+.ms-crumbs a:last-of-type,
+.ms-crumbs button:last-child,
+.ms-crumbs [aria-current] {
+  flex-shrink: 0;
+  max-width: var(--crumb-last-max-w);
+}
+@media (hover: hover) {
+  .ms-crumbs :is(a, button):hover {
+    color: var(--fg);
+    text-decoration: underline;
+  }
+}

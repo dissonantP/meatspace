@@ -1,0 +1,30 @@
+/* A space whose host is offline (HostOffline.tsx). Only tokens. */
+.ms-offline {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--st-blocked);
+}
+/* Apart from the title, and shrinking after it does, its host name ellipsized. */
+.ms-offline-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  margin-left: var(--sp-4);
+  font-size: var(--fs-s);
+  font-weight: var(--fw);
+  white-space: nowrap;
+}
+.ms-offline-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-offline-chip > .i {
+  flex: none;
+}
+/* After a row's name, kept off the row's edge. */
+.ms-row > .ms-offline {
+  padding-right: var(--sp-4);
+}

@@ -1,0 +1,28 @@
+{
+  "name": "meatspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"tsx watch server/src/main.ts\" \"vite web\"",
+    "build": "vite build web && npm run build -w server",
+    "start": "node --enable-source-maps server/dist/main.js",
+    "set-password": "tsx server/src/auth/set-password.ts",
+    "check": "npm run check:static && base=$(git merge-base HEAD origin/main) && vitest run --changed $base --passWithNoTests",
+    "check:static": "biome check . && node scripts/token-lint.ts && tsc -b",
+    "test": "vitest run",
+    "format": "biome check --write .",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@playwright/test": "^1.65.0",
+    "concurrently": "^10.0.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

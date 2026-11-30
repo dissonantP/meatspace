@@ -1,0 +1,32 @@
+import type { ComponentType } from "react";
+import type { Spaces } from "../spaces/spaces";
+import { TasksTable } from "../tasks/TasksTable";
+import type { IconName } from "../ui/icons";
+import { AccountSection } from "./AccountSection";
+import { AgentClisSection } from "./AgentClisSection";
+import { AllowedFoldersSection } from "./AllowedFoldersSection";
+import { AppSettingsSection } from "./AppSettingsSection";
+import { HostsSection } from "./HostsSection";
+import { InstructionsSection } from "./InstructionsSection";
+import { NotificationsSection } from "./NotificationsSection";
+import { ReportingSection } from "./ReportingSection";
+import { RolesSection } from "./RolesSection";
+import { SpacesFolderSection } from "./SpacesFolderSection";
+
+/** One of Admin's sections: its id (in the URL), its name and icon in the list, and what it shows. */
+export type AdminSection = { id: string; label: string; icon: IconName; Body: ComponentType<{ spaces: Spaces }> };
+
+/** Admin's sections, in the order its list shows them. */
+export const ADMIN_SECTIONS: AdminSection[] = [
+  { id: "tasks", label: "All schedules", icon: "clock", Body: TasksTable },
+  { id: "roles", label: "Roles", icon: "role", Body: RolesSection },
+  { id: "instructions", label: "Instructions & skills", icon: "book", Body: InstructionsSection },
+  { id: "hosts", label: "Hosts", icon: "server", Body: HostsSection },
+  { id: "reporting", label: "Reporting", icon: "layers", Body: ReportingSection },
+  { id: "notifications", label: "Notifications", icon: "bell", Body: NotificationsSection },
+  { id: "agent-clis", label: "Agent CLIs", icon: "term", Body: AgentClisSection },
+  { id: "spaces-folder", label: "Spaces folder", icon: "dir", Body: SpacesFolderSection },
+  { id: "allowed-folders", label: "Allowed folders", icon: "dir", Body: AllowedFoldersSection },
+  { id: "account", label: "Account", icon: "lock", Body: AccountSection },
+  { id: "app", label: "App settings", icon: "sliders", Body: AppSettingsSection },
+];

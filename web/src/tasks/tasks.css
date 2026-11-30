@@ -1,0 +1,68 @@
+/* The tasks table (TasksTable.tsx) and a task's runs (TaskRuns.tsx). Only tokens. */
+.ms-tasks {
+  max-width: var(--content-w);
+}
+.ms-tasks code {
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+}
+.ms-task-note {
+  color: var(--muted);
+}
+.ms-task-error {
+  color: var(--danger);
+}
+
+/* Last run: how it went, then when; it opens that run. A narrow table keeps only how. */
+.ms-task-last {
+  display: flex;
+  align-items: center;
+  height: var(--row-h);
+  padding: 0 var(--sp-2) 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ms-task-last:hover {
+    color: var(--fg);
+  }
+}
+@container (max-width: 40rem) {
+  .ms-task-last-at {
+    display: none;
+  }
+}
+.ms-task-off {
+  color: var(--muted);
+}
+
+.ms-task-runs > h3 {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-s);
+  font-weight: var(--fw);
+  color: var(--muted);
+}
+.ms-task-output {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  max-height: var(--tool-out-max-h);
+  overflow: auto;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A heartbeat's weekdays: a row of the radio boxes, wrapping on a narrow screen. */
+.ms-heartbeat-day-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ms-heartbeat-day-opts abbr {
+  text-decoration: none;
+}

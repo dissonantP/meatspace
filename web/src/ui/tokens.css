@@ -1,0 +1,226 @@
+/*
+ * The App's design tokens (DESIGN.md describes them). Everything inside `.ms` (the App's root) uses
+ * only these. Every color is a scheme token: a color scheme replaces them all at once. These values are
+ * the Swiss scheme (appearance/schemes.ts), and the fonts the defaults; appearance/look.ts applies the
+ * look picked in App settings over them.
+ */
+
+.ms {
+  color-scheme: dark;
+
+  /* Scheme: backgrounds */
+  --bg: #0a0a0a;
+  --panel: #121211;
+  --raised: #171715;
+  --sunk: #070707;
+  /* The color picker's own hues, which no scheme sets: its saturation and brightness square and hue strip. */
+  --cp-hue: linear-gradient(
+    to right,
+    hsl(0 100% 50%),
+    hsl(60 100% 50%),
+    hsl(120 100% 50%),
+    hsl(180 100% 50%),
+    hsl(240 100% 50%),
+    hsl(300 100% 50%),
+    hsl(360 100% 50%)
+  );
+  --cp-light: linear-gradient(to right, hsl(0 0% 100%), hsl(0 0% 100% / 0));
+  --cp-dark: linear-gradient(to top, hsl(0 0% 0%), hsl(0 0% 0% / 0));
+  --overlay: #000000aa;
+  --shadow: #000000cc;
+  /* Scheme: text */
+  --fg: #f2f0e8;
+  --muted: #8d8b82;
+  --link: #f2f0e8;
+  /* Scheme: selection, an inverted fill for what is selected (a row, the open tab, a segment, the primary button) */
+  --hl: #c9c7bd;
+  --hl-fg: #0a0a0a;
+  /* Scheme: borders */
+  --border: #34342f;
+  --border-strong: #4a4a45;
+  --turn-line: #55544e;
+  --hair: #1c1c1a;
+  --tree: #55544e;
+  /* Scheme: accent */
+  --accent: #c9c7bd;
+  --accent-fg: #0a0a0a;
+  --accent-wash: #c9c7bd14;
+  --accent-line: #c9c7bd73;
+  /* Scheme: the user's messages */
+  --user: #171715;
+  --user-line: #34342f;
+  /* Scheme: danger and success */
+  --danger: #ff5a3c;
+  --danger-fg: #0a0a0a;
+  --danger-wash: #ff5a3c0f;
+  --danger-line: #ff5a3c73;
+  --ok: #86b574;
+  /* Scheme: states. Working has its own color, apart from the accent. */
+  --st-working: #e8743b;
+  --st-idle: #8d8b82;
+  --st-blocked: #ff5a3c;
+  --st-new: #8db3a0;
+  /* Scheme: space colors, a space's own tint in the sidebar and dock */
+  --sc-red: #e5645c;
+  --sc-amber: #e0b040;
+  --sc-green: #6cc47e;
+  --sc-cyan: #4fb8d8;
+  --sc-blue: #6a9cf0;
+  --sc-violet: #a888e8;
+  --sc-pink: #e87fb0;
+  --sc-slate: #8a95a5;
+
+  /* Type. Sizes scale with --u, which phones and coarse pointers raise. */
+  --u: 1rem;
+  --font: "Archivo Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --fw: 400;
+  /* Two weights: regular, and strong (600) for the space's title, a selected row and real headings only. */
+  --fw-bold: 600;
+  --lh: 1.4;
+  --fs-s: calc(0.8125 * var(--u));
+  --fs: calc(0.9375 * var(--u));
+  /* The one title size (a space, a dialog, Admin, a doc), only a little above body and told apart by weight. */
+  --fs-l: calc(1.0625 * var(--u));
+  /* Phones zoom into a field whose text is under 16px. */
+  --fs-input: max(var(--fs), 16px);
+
+  /* Sizes: every row is --row-h tall; every icon slot is a --row-h square holding an --icon glyph. */
+  --control-h: calc(1.75 * var(--u));
+  --row-h: calc(1.75 * var(--u));
+  /* A band is one row tall, border included: the dock, the mode strip, the search, the space's title row and its
+     tab strip, so the navigator's bands line up with the space view's across the divider. */
+  --band-h: var(--row-h);
+  /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */
+  --tree-step: calc(var(--row-h) / 2);
+  --icon: var(--u);
+  /* Above and below a row's text when it wraps, so its first line sits where a one-line row's would. */
+  --row-wrap-pad: calc((var(--row-h) - 1lh) / 2);
+  /* A state mark: a dot, or a square for blocked and crashed. */
+  --dot: calc(0.4375 * var(--u));
+  /* A switch's track; its knob fills the height less --sp-1 around it. */
+  --switch-w: calc(1.625 * var(--u));
+  --switch-h: var(--u);
+  /* The App fills the window. */
+  --app-h: 100dvh;
+  /* A dock tab's name ellipsizes past this. */
+  --dock-name-max: calc(12 * var(--u));
+  --meter-w: calc(4 * var(--u));
+  /* A news pop-up's width. */
+  --toast-w: calc(22 * var(--u));
+
+  /* Spacing, shape and lines */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --radius: 0;
+  --bw: 1px;
+  --bw-mark: 2px;
+  --stroke: 2;
+  --disabled-opacity: 0.45;
+
+  /* Motion: working and restarting pulse, restarting faster. */
+  --pulse: 1.4s;
+  --pulse-fast: 1s;
+  --pulse-opacity: 0.55;
+  /* How far the working dot's ring spreads. */
+  --spinner: calc(0.75 * var(--u));
+  --spin: 0.8s;
+  --switch-slide: 0.12s;
+
+  /* How wide content that reads as a column gets (docs, lists, the summary), so a line stays
+     readable and a trailing count stays near its name. It starts at the left, under the space's tabs. */
+  --content-w: 72ch;
+  /* A table stops here, columns at set widths, left-aligned. */
+  --table-w: 820px;
+  /* The chat's width beside the pane by default, with the padding either side of it. The chat itself has no cap: with no room for the pane it fills the screen. */
+  --chat-col-w: calc(var(--content-w) + 2 * var(--sp-4));
+  /* Admin: its section list, and a section's content, capped at about 44rem. */
+  --admin-list-w: calc(14 * var(--u));
+  --admin-w: calc(44 * var(--u));
+  /* App settings: the least width of a font choice and of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
+  --font-pick-w: calc(12 * var(--u));
+  --scheme-card-w: calc(8 * var(--u));
+  --swatch-h: calc(1.25 * var(--u));
+  --hex-w: calc(7.5 * var(--u));
+  /* An editor that grows with its text stops at most of the screen's height. */
+  --editor-max-h: 60vh;
+  /* Files › Docs: the docs tree's width, and the least height of a doc's text, so all of it takes a click. */
+  --docs-tree-w: 34%;
+  --docs-tree-min-w: calc(13 * var(--u));
+  --docs-tree-max-w: calc(18 * var(--u));
+  --doc-min-h: 40vh;
+  /* An image in the file viewer stays within the screen. */
+  --file-image-max-h: 70vh;
+  /* A task's box sits in the middle of its first line. */
+  --task-box-top: calc((1lh - var(--icon)) / 2);
+  /* Between turns in the chat, more than between paragraphs in one. */
+  --chat-gap: 20px;
+  /* Tool, thinking and inbox rows in the chat are shorter than other rows, so a run of calls takes little room. */
+  /* The composer's box grows to about 8 lines, then scrolls; less in a short window (a phone's keyboard up), so the chat keeps room. */
+  --composer-max-h: min(calc(8lh + 2 * var(--row-wrap-pad)), 30dvh);
+  /* The chat's queue opens to about 5 entries, then scrolls. */
+  --queue-max-h: calc(5 * var(--row-h));
+  /* Blocked subspaces over the composer: room for a card, leaving the chat above it. */
+  --blocked-max-h: 50dvh;
+  /* A tool call's output grows to about 20 lines, then scrolls. */
+  --tool-out-max-h: 20lh;
+  /* How far a list in Markdown is indented. */
+  --md-indent: calc(1.25 * var(--u));
+
+  /* The most of a breadcrumb its last ancestor takes, so the ones before it keep some room. */
+  --crumb-last-max-w: 50%;
+  /* The least a squeezed crumb keeps: a letter and its ellipsis. */
+  --crumb-min-w: calc(2 * var(--u));
+
+  /* How far a scrolled tab strip fades out at the side with more tabs. */
+  --tabs-fade: calc(1.5 * var(--u));
+
+  /* The navigator: its default width (room for its three modes' names and What's new's count, more
+     on a wide screen), how narrow it gets, the room it leaves the space view, its edge's grab zone. */
+  --nav-w: clamp(calc(18 * var(--u)), 16vw, calc(24 * var(--u)));
+  --nav-min-w: calc(6 * var(--u));
+  --space-min-w: calc(20 * var(--u));
+  /* The pane beside the chat: how narrow it gets, and the room the space needs before it shows (the
+     chat's column, its padding and the pane). */
+  --side-min-w: calc(36 * var(--u));
+  --split-min-w: calc(var(--chat-col-w) + var(--side-min-w));
+  --grab: var(--sp-3);
+
+  font: var(--fw) var(--fs) / var(--lh) var(--font);
+  color: var(--fg);
+  background: var(--bg);
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  .ms {
+    --u: 1.0625rem;
+    --control-h: calc(2.25 * var(--u));
+    --row-h: calc(2.25 * var(--u));
+    --switch-w: calc(2.5 * var(--u));
+    --switch-h: calc(1.5 * var(--u));
+    --grab: var(--u);
+  }
+}
+
+/* The picker's square, in the pure color of its hue (--cp-h, 0–360, set on .ms-cp). */
+.ms-cp-sv {
+  --cp-pure: hsl(var(--cp-h) 100% 50%);
+}
+
+/* A colored row's name chip, derived from the row's --sc (a scheme color or a picked #rrggbb) by relative color: the
+   hue is kept and every hue shares one lightness and chroma, so none shouts over another; a gray color stays gray
+   (chroma is capped at the color's own). A light fill, a crisp deeper outline of the hue, and a dark shade of it for the text. */
+.ms-row.colored {
+  --chip-fill: oklch(from var(--sc) 0.88 min(0.08, c) h);
+  --chip-fill-hover: oklch(from var(--sc) 0.85 min(0.09, c) h);
+  --chip-line: oklch(from var(--sc) 0.62 min(0.13, c) h);
+  --chip-fg: oklch(from var(--sc) 0.24 min(0.045, c) h);
+  /* Shorter than the row, so there is a gap above and below it; both scale with the text size. */
+  --chip-gap: calc(0.1875 * var(--u));
+  /* The same inset for a name's text in any row, colored or not (its chip's padding, or a plain row's text padding), so a
+     name starts at the same x either way and depth reads only from the indent. */
+  --chip-pad: calc(0.375 * var(--u));
+}

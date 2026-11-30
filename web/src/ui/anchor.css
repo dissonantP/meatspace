@@ -1,0 +1,21 @@
+/* A popover placed by useAnchored (anchor.ts): InfoCard's card and Menu's list. Only tokens; its percentages are of the viewport, since a popover is fixed to it. */
+.ms-popover {
+  inset: auto;
+  margin: 0;
+  max-width: calc(100% - 2 * var(--sp-4));
+  overflow-y: auto;
+  color: var(--fg);
+  background: var(--raised);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+/* Hidden for the moment between opening and being placed at its button. */
+.ms-popover:not([data-placed]) {
+  visibility: hidden;
+}
+/* Its button, just before it, looks pressed while it's open. */
+.ms button:has(+ .ms-popover:popover-open) {
+  color: var(--fg);
+  background: var(--raised);
+  border-color: var(--border);
+}

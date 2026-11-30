@@ -1,0 +1,221 @@
+import { z } from "zod";
+import { CronSchedule } from "./schedule";
+
+/** Home's id. Home is the root space: it always exists and can't be moved or deleted. */
+export const HOME_SPACE_ID = "home";
+
+export const SpaceId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "ids are 1 to 64 letters, digits, dashes or underscores");
+
+export const SpaceName = z.string().trim().min(1, "a name is required").max(200);
+/**
+ * A name given to a space now: none of what a wiki link to its docs gives meaning to, since links
+ * name the space by its path from Home (`[[Parent/Space:doc]]`; see wiki.ts). Spaces named before
+ * keep their names.
+ */
+export const NewSpaceName = SpaceName.regex(
+  /^[^/\\|#@^[\]]+$/,
+  "space names can't have backslashes or any of / | # @ ^ [ ]",
+);
+
+/**
+ * How a space hears about what its subspaces did: in a briefing with your next message, on a
+ * schedule, once enough turns have ended in them, or never.
+ */
+export const HearAboutSubspaces = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("with-next-message") }),
+  z.object({ mode: z.literal("schedule"), schedule: CronSchedule }),
+  z.object({ mode: z.literal("after-turns"), turns: z.number().int().positive() }),
+  z.object({ mode: z.literal("never") }),
+]);
+export type HearAboutSubspaces = z.infer<typeof HearAboutSubspaces>;
+
+export const AbsolutePath = z.string().startsWith("/", "the folder must be an absolute path");
+
+/** A folder in a space's folder, as its path from there: names joined by slashes, e.g. `site` or `docs/site`. */
+export const InnerFolder = z
+  .string()
+  .refine(
+    (path) => path.split("/").every((p) => p !== "" && p !== "." && p !== ".." && !/[\\\0]/.test(p)),
+    "the folder must be a path in the space's folder, like site or docs/site",
+  );
+
+/**
+ * Where a space's working folder is. Auto (the default, also when unset): Meatspace makes a flat
+ * folder under the spaces root the first time one is needed, and `path` is set from then on; it
+ * never moves. Existing: any folder allowed on the space's host, e.g. a repo. New git repo and New
+ * worktree: a flat folder under the spaces root too, made when the space is, with `git init` run in
+ * it, or as a worktree of `repo` on a new `branch` cut from the repo's main branch.
+ */
+export const SpaceFolder = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("auto"), path: AbsolutePath.optional() }),
+  z.object({ kind: z.literal("existing"), path: AbsolutePath }),
+  z.object({ kind: z.literal("new-repo"), path: AbsolutePath }),
+  z.object({ kind: z.literal("new-worktree"), path: AbsolutePath, repo: AbsolutePath, branch: z.string().min(1) }),
+]);
+export type SpaceFolder = z.infer<typeof SpaceFolder>;
+
+const AutoFolderChoice = z.strictObject({ kind: z.literal("auto") });
+const ExistingFolderChoice = z.object({ kind: z.literal("existing"), path: AbsolutePath });
+
+/** The folder setting as it's chosen: the paths of folders Meatspace makes are Meatspace's to set. */
+export const SpaceFolderChoice = z.discriminatedUnion("kind", [
+  AutoFolderChoice,
+  ExistingFolderChoice,
+  z.strictObject({ kind: z.literal("new-repo") }),
+  /** `repo` is the repo's top folder, on the space's host. */
+  z.strictObject({ kind: z.literal("new-worktree"), repo: AbsolutePath }),
+]);
+export type SpaceFolderChoice = z.infer<typeof SpaceFolderChoice>;
+
+/** The named colors a space can be marked with; each is a scheme token `--sc-<name>`. */
+export const SPACE_COLORS = ["red", "amber", "green", "cyan", "blue", "violet", "pink", "slate"] as const;
+export const NamedSpaceColor = z.enum(SPACE_COLORS);
+export type NamedSpaceColor = z.infer<typeof NamedSpaceColor>;
+/** A space's color: one of the scheme's named colors, or any color picked as `#rrggbb`. */
+export const SpaceColor = z.union([NamedSpaceColor, z.string().regex(/^#[0-9a-f]{6}$/i)]);
+export type SpaceColor = z.infer<typeof SpaceColor>;
+
+/** A space's own settings. Each is unset until it's chosen. */
+export const SpaceSettings = z.object({
+  /** The space's working folder; unset is Auto with no folder yet. */
+  folder: SpaceFolder.optional(),
+  /** The host its agent and folder are on. */
+  host: z.string().min(1).optional(),
+  /** The role its agent starts from. */
+  role: z.string().min(1).optional(),
+  /** The agent CLI its agent runs, e.g. `claude`. */
+  agentCli: z.string().min(1).optional(),
+  permissionMode: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
+  /** The thinking level (effort), applied when the model offers it. */
+  effort: z.string().min(1).optional(),
+  hearAboutSubspaces: HearAboutSubspaces.optional(),
+  /** Where the space's site is, in its folder; unset while it has no site. */
+  siteFolder: InnerFolder.optional(),
+  /** What the space is for, as set by the user or its agent; unset, the one written automatically counts. */
+  description: z.string().trim().min(1).optional(),
+  /** Context for the agent, sent on top of the first prompt that starts it, then cleared: it's for that start only. */
+  preamble: z.string().trim().min(1).optional(),
+  /** Its marker color; unset, it takes its parent's. */
+  color: SpaceColor.optional(),
+  /** Whether the space needs something from the user (input or work): a yellow mark by its name. */
+  needsYou: z.boolean().optional(),
+});
+export type SpaceSettings = z.infer<typeof SpaceSettings>;
+
+/**
+ * The app's defaults for new spaces (set in Admin), copied into a space when it's created; the
+ * default role is copied in too, but is RoleStore's `defaultRole` setting. There's no default
+ * host: a space takes its parent's, and Home is on this machine.
+ * Changing one affects new spaces only. Model may be unset: the agent CLI's own.
+ */
+export const SpaceDefaults = SpaceSettings.pick({
+  agentCli: true,
+  permissionMode: true,
+  model: true,
+  hearAboutSubspaces: true,
+}).required({ agentCli: true, permissionMode: true, hearAboutSubspaces: true });
+export type SpaceDefaults = z.infer<typeof SpaceDefaults>;
+
+/** The spaces root: the folder Auto, New git repo and New worktree folders are made in. */
+export const SpacesRootSetting = z.object({ path: AbsolutePath });
+export type SpacesRootSetting = z.infer<typeof SpacesRootSetting>;
+
+/** The extra folders agents on this machine may work in (besides the projects folder and the spaces roots). */
+// Paths may start with ~; the server expands and checks them.
+export const AllowedFoldersSetting = z.object({ folders: z.array(z.string().min(1, "type a folder path")) });
+export type AllowedFoldersSetting = z.infer<typeof AllowedFoldersSetting>;
+
+/** One space, as stored: its place in the tree is its parent and its position among its siblings. */
+export const Space = z.object({
+  id: SpaceId,
+  name: SpaceName,
+  /** Null only for Home. */
+  parentId: SpaceId.nullable(),
+  settings: SpaceSettings,
+});
+export type Space = z.infer<typeof Space>;
+
+export type SpaceNode = Omit<Space, "parentId"> & { children: SpaceNode[] };
+export const SpaceNode: z.ZodType<SpaceNode> = z.lazy(() =>
+  z.object({ id: SpaceId, name: SpaceName, settings: SpaceSettings, children: z.array(SpaceNode) }),
+);
+
+/** Where a space goes: under `parentId`, at `index` among its siblings (default last). */
+export const MoveSpaceRequest = z.object({
+  parentId: SpaceId,
+  index: z.number().int().nonnegative().optional(),
+});
+export type MoveSpaceRequest = z.infer<typeof MoveSpaceRequest>;
+
+/** Only the name is required; it goes last under Home unless `parentId` says otherwise. */
+export const CreateSpaceRequest = MoveSpaceRequest.extend({
+  parentId: SpaceId.default(HOME_SPACE_ID),
+  name: NewSpaceName,
+  settings: SpaceSettings.extend({ folder: SpaceFolderChoice.optional() }).default({}),
+});
+export type CreateSpaceRequest = z.input<typeof CreateSpaceRequest>;
+
+/**
+ * A change to a space from its settings: only what's given changes. A null role or model unsets it
+ * (no role; the agent CLI's own model). The folder is Auto or an Existing folder: a folder Meatspace
+ * made is never picked again. A new host without a folder starts from Auto. Host, folder and agent
+ * CLI apply when the space's agent next starts;
+ * permission mode and model switch its running agent too. A null description clears it, so the
+ * automatic one counts again; a null preamble clears it.
+ */
+export const UpdateSpaceRequest = z.strictObject({
+  name: NewSpaceName.optional(),
+  settings: z
+    .strictObject({
+      folder: z.discriminatedUnion("kind", [AutoFolderChoice, ExistingFolderChoice]),
+      host: SpaceSettings.shape.host.unwrap(),
+      role: SpaceSettings.shape.role.unwrap().nullable(),
+      agentCli: SpaceSettings.shape.agentCli.unwrap(),
+      permissionMode: SpaceSettings.shape.permissionMode.unwrap(),
+      model: SpaceSettings.shape.model.unwrap().nullable(),
+      effort: SpaceSettings.shape.effort.unwrap(),
+      hearAboutSubspaces: HearAboutSubspaces,
+      description: SpaceSettings.shape.description.unwrap().nullable(),
+      preamble: SpaceSettings.shape.preamble.unwrap().nullable(),
+      /** A null color unsets it, so the space takes its parent's. */
+      color: SpaceColor.nullable(),
+      /** The "needs you" mark: true sets it, false clears it. */
+      needsYou: z.boolean(),
+      /** Points the space's site at another folder in its folder; only a space that has a site. */
+      siteFolder: InnerFolder,
+    })
+    .partial()
+    .optional(),
+});
+export type UpdateSpaceRequest = z.infer<typeof UpdateSpaceRequest>;
+
+/** Creates the space's site in a new folder (POST /api/spaces/:id/site); a folder that's already there is refused. */
+export const CreateSiteRequest = z.object({ folder: InnerFolder });
+export type CreateSiteRequest = z.infer<typeof CreateSiteRequest>;
+
+/** Where a space's site is served: its permalink, with the page's path after it. */
+export const sitePath = (spaceId: string, page = "") => `/site/${spaceId}/${page}`;
+
+export const WriteSpaceDocRequest = z.object({ text: z.string() });
+export type WriteSpaceDocRequest = z.infer<typeof WriteSpaceDocRequest>;
+
+/**
+ * A file attached to a message (POST /api/spaces/:id/attachments), its bytes as base64. It's saved
+ * in the hidden `.attachments` folder in the space's folder, on its host, under a name not taken yet.
+ */
+export const AttachRequest = z.object({ name: z.string().trim().min(1).max(200), data: z.base64() });
+export type AttachRequest = z.infer<typeof AttachRequest>;
+
+/** Where an attachment was saved: its full path on the space's host, which the message gives the agent. */
+export const Attachment = z.object({ path: z.string() });
+export type Attachment = z.infer<typeof Attachment>;
+
+/**
+ * What deleting a space takes with it: how many spaces under it go too, and whether "also delete
+ * its files" would remove anything (some of their folders that Meatspace made have files in them).
+ */
+export const SpaceDeletion = z.object({ subspaces: z.number().int().nonnegative(), files: z.boolean() });
+export type SpaceDeletion = z.infer<typeof SpaceDeletion>;

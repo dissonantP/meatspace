@@ -1,0 +1,116 @@
+import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
+import { expect, test } from "vitest";
+import { chatFromLog, interruptsFromLog } from "./history";
+
+const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
+  payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
+
+test("a logged session reads back as its chat: prompts, replies, thoughts and tool calls with their updates", () => {
+  const chat = chatFromLog(
+    log(
+      { type: "session_created", cwd: "/w" } as ActivityPayload,
+      { type: "prompt", text: "list files" },
+      { type: "message", role: "thought", text: "I'll look" },
+      { type: "tool_call", toolCallId: "t1", title: "ls", kind: "execute", status: "pending", input: '{"cmd":"ls"}' },
+      {
+        type: "tool_call",
+        toolCallId: "t1",
+        status: "completed",
+        output: '[{"type":"content","content":{"type":"text","text":"a b"}}]',
+      },
+      { type: "tool_call", toolCallId: "t2", title: "cat", status: "failed", output: "no such file" },
+      { type: "message", role: "agent", text: "a and b" },
+      { type: "turn_end", stopReason: "end_turn" },
+      { type: "error", message: "turn stopped: max_tokens" },
+    ),
+  );
+  expect(chat).toEqual([
+    { kind: "message", role: "user", content: [{ type: "text", text: "list files" }] },
+    { kind: "message", role: "thought", content: [{ type: "text", text: "I'll look" }] },
+    {
+      kind: "tool_call",
+      toolCall: {
+        toolCallId: "t1",
+        title: "ls",
+        kind: "execute",
+        status: "completed",
+        rawInput: { cmd: "ls" },
+        content: [{ type: "content", content: { type: "text", text: "a b" } }],
+      },
+    },
+    {
+      kind: "tool_call",
+      toolCall: {
+        toolCallId: "t2",
+        title: "cat",
+        status: "failed",
+        content: [{ type: "content", content: { type: "text", text: "no such file" } }],
+      },
+    },
+    { kind: "message", role: "agent", content: [{ type: "text", text: "a and b" }] },
+    { kind: "error", message: "turn stopped: max_tokens" },
+  ]);
+});
+
+test("requests show with their answers, and ones never answered as cancelled", () => {
+  const schema = { type: "object", properties: { pick: { type: "string", enum: ["red"] } } };
+  const chat = chatFromLog(
+    log(
+      {
+        type: "permission_request",
+        requestId: "p1",
+        toolCallId: "t1",
+        title: "rm",
+        options: [{ optionId: "ok", name: "Allow" }],
+      },
+      { type: "permission_answer", requestId: "p1", optionId: "ok" },
+      { type: "question_request", requestId: "q1", message: "Which?", requestedSchema: schema },
+      { type: "question_answer", requestId: "q1", action: "accept", content: '{"pick":"red"}' },
+      { type: "question_request", requestId: "q2", message: "Cut short?" },
+      { type: "question_answer", requestId: "q2", action: "accept", content: '{"pick":"lo…' },
+      { type: "question_request", requestId: "q3", message: "Left hanging?" },
+    ),
+  );
+  expect(chat.map((i) => ("outcome" in i ? i.outcome : undefined))).toEqual([
+    { outcome: "selected", optionId: "ok" },
+    { action: "accept", content: { pick: "red" } },
+    { action: "accept", content: { answer: '{"pick":"lo…' } },
+    { action: "cancel" },
+  ]);
+  // Only the one never answered was cut off by a restart.
+  expect(chat.map((i) => "lost" in i && i.lost)).toEqual([false, false, false, true]);
+  expect(chat[0]).toMatchObject({
+    toolCall: { toolCallId: "t1", title: "rm" },
+    options: [{ optionId: "ok", name: "Allow" }],
+  });
+  // A question shows its form as asked; one logged without it (before 105), an empty one.
+  expect(chat[1]).toMatchObject({ requestedSchema: schema });
+  expect(chat[2]).toMatchObject({ requestedSchema: { type: "object", properties: {} } });
+});
+
+test("a logged tool call keeps the agent's name for its tool", () => {
+  const chat = chatFromLog(
+    log(
+      { type: "tool_call", toolCallId: "t", name: "Read", title: "Read a.md", status: "pending" },
+      { type: "tool_call", toolCallId: "t", status: "completed" },
+    ),
+  );
+  expect(chat).toEqual([
+    { kind: "tool_call", name: "Read", toolCall: { toolCallId: "t", title: "Read a.md", status: "completed" } },
+  ]);
+});
+
+test("turns that didn't end normally are told apart: a stop, or no end logged (a restart)", () => {
+  expect(
+    interruptsFromLog(
+      log(
+        { type: "prompt", text: "a" },
+        { type: "turn_end", stopReason: "end_turn" },
+        { type: "prompt", text: "b" },
+        { type: "turn_end", stopReason: "cancelled" },
+        { type: "prompt", text: "c" },
+        { type: "prompt", text: "d" },
+      ),
+    ),
+  ).toEqual(["Stopped", "Cut off by a Meatspace restart", "Cut off by a Meatspace restart"]);
+});

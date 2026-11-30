@@ -1,0 +1,40 @@
+/* The color picker (ColorPicker.tsx): a saturation and brightness square, a hue strip and a hex field. Only tokens. */
+.ms-cp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  touch-action: none;
+}
+.ms-cp-sv,
+.ms-cp-hue {
+  position: relative;
+  border: var(--bw) solid var(--border-strong);
+  cursor: crosshair;
+  touch-action: none;
+}
+.ms-cp-sv {
+  height: calc(9 * var(--u));
+  background: var(--cp-light), var(--cp-dark), var(--cp-pure);
+}
+.ms-cp-hue {
+  height: var(--row-h);
+  background: var(--cp-hue);
+}
+.ms-cp-knob {
+  position: absolute;
+  width: var(--sp-5);
+  height: var(--sp-5);
+  translate: -50% -50%;
+  border: var(--bw-mark) solid var(--fg);
+  outline: var(--bw) solid var(--bg);
+  pointer-events: none;
+}
+.ms-cp-hue > .ms-cp-knob {
+  top: 50%;
+  height: calc(100% + var(--sp-2));
+  width: var(--sp-3);
+}
+.ms-cp .ms-cp-hex {
+  font-family: var(--mono);
+  text-transform: lowercase;
+}

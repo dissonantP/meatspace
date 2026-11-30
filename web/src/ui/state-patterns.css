@@ -1,0 +1,16 @@
+/* The three state patterns (StatePatterns.tsx): one row each, at --row-h, like the rows they stand in for. */
+.ms-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  min-height: var(--row-h);
+  color: var(--muted);
+}
+.ms-state-error {
+  color: var(--danger);
+}
+.ms-state-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

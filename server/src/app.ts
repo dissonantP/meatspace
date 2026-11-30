@@ -1,0 +1,254 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { csrf } from "hono/csrf";
+import type { ActivityLog } from "./activity/log";
+import { activityRoutes } from "./activity/routes";
+import { askOnPermissionCard } from "./agent-api/approval";
+import { routeList } from "./agent-api/routes";
+import type { AgentTokens } from "./agent-api/tokens";
+import type { HostAdmin } from "./agents/host-admin";
+import { agentCliRoutes, hostRoutes } from "./agents/host-routes";
+import { AgentLogins } from "./agents/logins";
+import type { AgentManager } from "./agents/manager";
+import { agentRoutes } from "./agents/routes";
+import { requireSession, usersOnly } from "./auth/middleware";
+import { type AuthRouteOptions, authRoutes } from "./auth/routes";
+import type { ScriptToken } from "./auth/script-token";
+import type { Auth } from "./auth/store";
+import type { Chain } from "./chain/chain";
+import type { InboxStore } from "./chain/inbox";
+import { type Reporting, reportingRoutes } from "./chain/reporting-routes";
+import type { SpaceDescriptions } from "./chain/space-descriptions";
+import type { SpaceSummaries } from "./chain/space-summaries";
+import { spaceSummaryRoutes } from "./chain/space-summary-routes";
+import { subscriptionRoutes } from "./chain/subscription-routes";
+import type { Subscriptions } from "./chain/subscriptions";
+import { healthRoutes } from "./health/routes";
+import type { SkillOverridesSetting } from "./instructions/overrides";
+import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
+import type { InstructionsStore } from "./instructions/store";
+import type { Notifications } from "./notify";
+import { notificationRoutes } from "./notify/routes";
+import { roleRoutes } from "./roles/routes";
+import type { RoleStore } from "./roles/store";
+import { siteApiRoutes, siteRoutes } from "./site/routes";
+import { Sites } from "./site/sites";
+import type { SpaceAgents } from "./spaces/agent";
+import { spaceAgentRoutes } from "./spaces/agent-routes";
+import type { AllowedFolders } from "./spaces/allowed-folders";
+import type { SpaceDefaultsSetting } from "./spaces/defaults";
+import type { SpaceFolders } from "./spaces/folders";
+import type { SpacesRoot } from "./spaces/root";
+import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
+import { scriptRoutes } from "./spaces/script-routes";
+import type { SpaceStore } from "./spaces/store";
+import { type System, systemRoutes } from "./system/routes";
+import { spaceMovesApproved, taskRoutes } from "./tasks/routes";
+import type { Tasks } from "./tasks/tasks";
+import type { TerminalBackend } from "./terminals/backend";
+import { terminalRoutes } from "./terminals/routes";
+import { usageRoutes } from "./usage/routes";
+import { type SpaceUsage, spaceUsageRoutes } from "./usage/space-usage";
+
+/**
+ * Runs `check` only on requests from a browser, which (every one since about 2019) sends Origin or
+ * Sec-Fetch-Site with a POST. Others (curl, scripts) can't be forged by a page, so a body-less POST
+ * from them isn't refused.
+ */
+const fromBrowser =
+  (check: MiddlewareHandler): MiddlewareHandler =>
+  (c, next) =>
+    c.req.header("origin") || c.req.header("sec-fetch-site") ? check(c, next) : next();
+
+/** Builds the HTTP app. Each feature module mounts its routes under /api. */
+export function createApp({
+  auth,
+  agentTokens,
+  scriptToken,
+  agents,
+  inbox,
+  chain,
+  roles,
+  spaces,
+  spaceAgents,
+  spaceDefaults,
+  hosts,
+  spacesRoot,
+  allowedFolders,
+  skillOverrides,
+  activity,
+  instructions,
+  terminals,
+  subscriptions,
+  spaceSummaries,
+  descriptions,
+  reporting,
+  onLogout,
+  setupToken,
+  cliReady,
+  logins,
+  tasks,
+  notifications,
+  usage,
+  spaceUsage,
+  system,
+  webDist,
+}: {
+  auth: Auth;
+  /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
+  agentTokens?: AgentTokens;
+  /** What host scripts post messages with (see scriptRoutes); left out by tests that don't use it. */
+  scriptToken?: ScriptToken;
+  agents: AgentManager;
+  inbox: InboxStore;
+  /** Left out by tests that don't use the chain of command. */
+  chain?: Chain;
+  roles: RoleStore;
+  /** Left out by tests that don't use it. */
+  spaces?: { store: SpaceStore; folders: SpaceFolders };
+  /** Each space's agent, which its state comes from; the spaces API needs it. Left out by tests that don't use it. */
+  spaceAgents?: SpaceAgents;
+  spaceDefaults?: SpaceDefaultsSetting;
+  /** Left out by tests that don't use them. */
+  hosts?: HostAdmin;
+  spacesRoot?: SpacesRoot;
+  allowedFolders?: AllowedFolders;
+  /** Left out by tests that don't use it. */
+  skillOverrides?: SkillOverridesSetting;
+  activity: ActivityLog;
+  /** Left out by tests that don't use it. */
+  instructions?: InstructionsStore;
+  terminals: TerminalBackend;
+  /** Left out by tests that don't use the chain of command. */
+  subscriptions?: Subscriptions;
+  /** Left out by tests that don't use the chain of command. */
+  spaceSummaries?: SpaceSummaries;
+  /** Left out by tests that don't use the chain of command. */
+  descriptions?: SpaceDescriptions;
+  reporting?: Reporting;
+  /** Runs on every logout and password change (main closes the terminal sockets). */
+  onLogout?: AuthRouteOptions["onLogout"];
+  setupToken?: string;
+  cliReady?: AuthRouteOptions["cliReady"];
+  /** Agent CLI logins; one on `terminals` and `agents` if left out. */
+  logins?: AgentLogins;
+  tasks?: Tasks;
+  /** Left out by tests that don't use them. */
+  notifications?: Notifications;
+  /** Reads the plan's usage limits; left out by tests that don't use them. */
+  usage?: () => Promise<import("@meatspace/shared").Usage>;
+  /** Each space's share of the weekly usage; left out by tests that don't use it. */
+  spaceUsage?: SpaceUsage;
+  /** The task manager's readings; left out by tests that don't use them. */
+  system?: System;
+  webDist?: string;
+}) {
+  const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
+  const sites = spaces && new Sites(spaces.store, spaces.folders);
+  const approve = askOnPermissionCard(agents);
+  const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
+  const app = new Hono()
+    // SameSite=Strict still lets same-site pages (other ports on this host) post forms; check their origin.
+    .use("/api/*", fromBrowser(csrf()))
+    .route("/api", authApi.open)
+    // Host scripts, with their own token and nothing else.
+    .route("/api", scriptToken && spaceAgents ? scriptRoutes(scriptToken, spaceAgents) : new Hono())
+    // Everything under /api after this needs a session: the user's, or an agent's.
+    .use("/api/*", requireSession(auth, { agents: agentTokens }))
+    .route("/api", authApi.session)
+    // What agents can use: every route behind a session, but the user's own.
+    .get("/api/routes", (c): Response => {
+      const routes = routeList(app, (r) => open.has(`${r.method} ${r.path}`) || r.handlers.includes(usersOnly));
+      // `?path=` keeps the routes whose path contains it; `?compact=true` lists just "METHOD /path" lines.
+      const { path, compact } = c.req.query();
+      const found = path ? routes.filter((r) => r.path.includes(path)) : routes;
+      return c.json(compact === "true" ? found.map((r) => `${r.method} ${r.path}`) : found);
+    })
+    .route("/api/health", healthRoutes)
+    .route("/api/agents", agentRoutes(agents, inbox, chain))
+    .route("/api/roles", roleRoutes(roles))
+    // Re-pointing a space's folder moves where its tasks run, so an agent's is asked first (before the spaces routes).
+    .route("/api/spaces", tasks ? spaceMovesApproved(tasks, approve) : new Hono())
+    .route(
+      "/api/spaces",
+      spaces && spaceAgents
+        ? spaceRoutes(
+            spaces.store,
+            spaces.folders,
+            spaceAgents,
+            agents,
+            async (ids) => {
+              await Promise.all([spaceAgents.end(ids), endTerminals(terminals, ids)]);
+            },
+            descriptions,
+          )
+        : new Hono(),
+    )
+    .route("/api/spaces", spaceAgents ? spaceAgentRoutes(spaceAgents, agents) : new Hono())
+    .route("/api/spaces", sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id)) : new Hono())
+    .route("/api/spaces", spaceSummaries ? spaceSummaryRoutes(spaceSummaries) : new Hono())
+    .route("/api/spaces", spaceUsage ? spaceUsageRoutes(spaceUsage) : new Hono())
+    .route("/api/reporting", reporting ? reportingRoutes(reporting) : new Hono())
+    .route("/api/settings/space-defaults", spaceDefaults ? spaceDefaultsRoutes(spaceDefaults) : new Hono())
+    .route("/api/settings/allowed-folders", allowedFolders ? allowedFoldersRoutes(allowedFolders) : new Hono())
+    .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
+    .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
+    .route("/api/hosts", hosts ? hostRoutes(hosts, approve) : new Hono())
+    .route(
+      "/api/agent-clis",
+      spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),
+    )
+    .route("/api/subscriptions", subscriptions ? subscriptionRoutes(subscriptions) : new Hono())
+    .route("/api/instructions", instructions ? instructionRoutes(instructions) : new Hono())
+    .route("/api/tasks", tasks ? taskRoutes(tasks, approve) : new Hono())
+    .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
+    .route("/api/system", system ? systemRoutes(system) : new Hono())
+    .route("/api/notifications", notifications ? notificationRoutes(notifications) : new Hono())
+    .route(
+      "/api/activity",
+      activityRoutes(activity, (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set())),
+    )
+    .route("/api/terminals", spaces ? terminalRoutes(terminals, spaces.store, spaces.folders, agents) : new Hono())
+    // Unknown API paths must not fall through to the UI's index.html.
+    .all("/api/*", (c) => c.json({ error: "not found" }, 404))
+    // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.
+    .use("/site/*", fromBrowser(csrf()))
+    .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
+    .route("/site", sites && spaceAgents ? siteRoutes(sites, (id, text) => spaceAgents.prompt(id, text)) : new Hono());
+  if (webDist && existsSync(webDist)) {
+    // The built UI, with index.html for any other path so client-side routes work.
+    app.use("*", serveStatic({ root: webDist }));
+    app.get("*", serveStatic({ root: webDist, path: "index.html" }));
+  }
+  return app;
+}
+
+/** The UI's index.html, which shows the login page, as a 401; without the UI, just the 401. */
+function loginPage(c: Context, webDist?: string) {
+  const index = webDist && join(webDist, "index.html");
+  return index && existsSync(index)
+    ? c.html(readFileSync(index, "utf8"), 401)
+    : c.json({ error: "not logged in" }, 401);
+}
+
+/**
+ * Ends the terminals of spaces that were deleted, so no terminal is left without a space. If
+ * herdr-core can't be reached they're left there, and the spaces are deleted all the same.
+ */
+async function endTerminals(terminals: TerminalBackend, spaceIds: Set<string>) {
+  try {
+    const gone = (await terminals.list()).filter((t) => spaceIds.has(t.spaceId));
+    await Promise.all(gone.map((t) => terminals.kill(t.id)));
+  } catch (e) {
+    console.error("ending a deleted space's terminals:", e);
+  }
+}
+
+/** The logs of a space and everything in it: every agent recorded there (asleep or gone too); none for a space that's gone. */
+function spaceLogs(id: string, spaces: SpaceStore, agents: AgentManager): Set<string> {
+  if (!spaces.has(id)) return new Set();
+  const ids = spaces.subtree(id);
+  return new Set(agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) ? [s.id] : [])));
+}

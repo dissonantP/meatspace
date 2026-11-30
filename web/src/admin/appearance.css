@@ -1,0 +1,189 @@
+/* Admin › App settings (AppSettingsSection.tsx, SchemeCard.tsx, SchemeEditor.tsx). Only tokens. */
+
+/* Text size: A−, the size, A+ and reset on one line. */
+.ms-text-size {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.ms-text-size output {
+  min-width: calc(4 * var(--u));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The three font choices side by side, stacking where they don't fit. */
+.ms-fonts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--font-pick-w), 1fr));
+  gap: var(--sp-5);
+}
+
+/* The schemes: radio-style cards, the picked one outlined, with a bar down its left. */
+.ms-schemes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--scheme-card-w), 1fr));
+  gap: var(--sp-4);
+}
+.ms-scheme {
+  position: relative;
+  min-width: 0;
+}
+.ms .ms-scheme > label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  color: var(--fg);
+  background: var(--bg);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ms-scheme > label:hover {
+    border-color: var(--border-strong);
+  }
+}
+.ms .ms-scheme > label:has(:checked) {
+  border-color: var(--hl);
+  box-shadow: inset var(--sp-2) 0 var(--hl);
+}
+.ms .ms-scheme > label:has(:focus-visible) {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw-mark);
+}
+.ms-scheme input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.ms-scheme-name {
+  display: block;
+  min-width: 0;
+  line-height: var(--row-h);
+  padding-right: var(--row-h);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A custom scheme's edit button, in its card's top corner. */
+.ms-scheme > button.icon {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-2);
+}
+
+/* A swatch: the scheme's main colors as one bar, its state colors as dots under it. */
+.ms-swatch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.ms-swatch-bar {
+  display: flex;
+  height: var(--swatch-h);
+  overflow: hidden;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.ms-swatch-bar > i {
+  flex: 1;
+}
+.ms-swatch-dots {
+  display: flex;
+  gap: var(--sp-3);
+}
+.ms-swatch-dots > b {
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+}
+
+/* The scheme editor: a preview strip, then each group's tokens, one per line. */
+.ms-scheme-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--panel);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.ms-scheme-preview-msg {
+  padding: var(--sp-1) var(--sp-4);
+  background: var(--user);
+  font-weight: var(--fw-bold);
+}
+/* The state marks stay together when the strip wraps. */
+.ms-scheme-preview-states {
+  display: flex;
+  gap: var(--sp-4);
+}
+.ms-scheme-preview-link {
+  color: var(--link);
+  text-decoration: underline;
+}
+.ms-tokens {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-tokens > legend {
+  padding: 0;
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+/* The picker, the name (ellipsized), and the hex at the far end, in one column down the groups. */
+.ms-token {
+  display: grid;
+  grid-template-columns: var(--row-h) minmax(0, 1fr) var(--hex-w);
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+}
+/* The picker: the color over a checkerboard, so its opacity shows; the native input covers it, unseen. */
+.ms-token-pick {
+  position: relative;
+  flex: none;
+  width: var(--row-h);
+  height: var(--row-h);
+  padding: var(--sp-2);
+  background: repeating-conic-gradient(var(--muted) 0 25%, var(--bg) 0 50%) 50% / var(--sp-4) var(--sp-4) content-box;
+}
+.ms-token-pick > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius);
+  outline: var(--bw) solid var(--border-strong);
+}
+.ms .ms-token-pick > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ms-token-pick:has(:focus-visible) {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw-mark);
+}
+.ms-token-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms .ms-token-hex {
+  width: var(--hex-w);
+  font-family: var(--mono);
+}

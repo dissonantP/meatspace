@@ -1,0 +1,124 @@
+/* Layout of Debug's Components page; only tokens, like the App. */
+.cp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding: var(--sp-5) var(--sp-4);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.cp-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.cp-section h2 {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: var(--fw-bold);
+}
+.cp code {
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+}
+.cp-muted {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.cp-mono {
+  font-family: var(--mono);
+}
+.cp-swatches {
+  display: grid;
+  /* Columns fit the longest name (15 monospace characters) beside its swatch. */
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  grid-template-columns: repeat(auto-fill, minmax(calc(15ch + var(--row-h) + var(--sp-3)), 1fr));
+  gap: var(--sp-3);
+}
+.cp-swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.cp-swatch span {
+  /* Painted over half --fg so a translucent color shows. */
+  box-shadow: inset 0 0 0 var(--row-h) var(--swatch);
+  background: linear-gradient(to right, var(--fg) 50%, var(--bg) 50%);
+  width: var(--row-h);
+  height: var(--row-h);
+  flex-shrink: 0;
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.cp-swatch code {
+  white-space: nowrap;
+}
+.cp-type,
+.cp-size {
+  display: grid;
+  grid-template-columns: calc(6 * var(--u)) 1fr;
+  align-items: baseline;
+  gap: var(--sp-4);
+}
+.cp-size {
+  grid-template-columns: var(--row-h) auto 1fr;
+  align-items: center;
+  min-height: var(--row-h);
+}
+.cp-bar {
+  height: var(--sp-4);
+  /* A viewport-sized token (--app-h) would widen the page. */
+  max-width: 100%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.cp-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.cp-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.cp-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: calc(24 * var(--u));
+}
+.cp-icons {
+  display: grid;
+  /* Columns fit the longest name (8 monospace characters) beside its icon. */
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  grid-template-columns: repeat(auto-fill, minmax(calc(8ch + var(--row-h) + var(--sp-3)), 1fr));
+  column-gap: var(--sp-5);
+}
+.cp-icon {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cp-spread {
+  justify-content: space-between;
+}
+.cp-rows {
+  display: flex;
+  flex-direction: column;
+  max-width: calc(24 * var(--u));
+  /* Scrolls like the navigator, which the rows' ⋯ menus must not be clipped by. */
+  overflow: auto;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Narrow enough that the sample tab strip scrolls. */
+.cp-narrow {
+  max-width: 16rem;
+  border: var(--bw) solid var(--hair);
+}

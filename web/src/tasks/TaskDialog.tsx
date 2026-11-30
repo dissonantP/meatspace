@@ -1,0 +1,289 @@
+import { type CreateTaskRequest, CronSchedule, HOME_SPACE_ID, LOCAL_HOST, type TaskView } from "@meatspace/shared";
+import { type ReactNode, useState } from "react";
+import { errorText } from "../api";
+import { HostFolderBrowser } from "../folders/FolderBrowser";
+import { FolderField } from "../folders/FolderField";
+import { type Space, type Spaces, spaceOptions } from "../spaces/spaces";
+import { useAutosavedFile } from "../ui/autosave";
+import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
+import { Dialog } from "../ui/Dialog";
+import { RadioOptions, Select, Switch, TextArea, TextField } from "../ui/Field";
+import { InfoCard } from "../ui/InfoCard";
+import { SaveStatus } from "../ui/SaveStatus";
+import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { TaskRuns } from "./TaskRuns";
+import { createTask, deleteTask, getTask, saveTask } from "./tasks";
+
+type Does = "prompt" | "process";
+const DOES = [
+  { value: "prompt", label: "Prompt" },
+  { value: "process", label: "Command" },
+] satisfies { value: Does; label: string }[];
+
+/** A task as its dialog edits it: the prompt and the command each kept while the other is picked. */
+type Draft = {
+  name: string;
+  spaceId: string;
+  schedule: string;
+  does: Does;
+  prompt: string;
+  command: string;
+  /** The command's folder, if it's not the space's. */
+  cwd?: string;
+  /** The Result to space's id, or "" for none. */
+  output: string;
+  enabled: boolean;
+  showInWhatsNew: boolean;
+};
+
+const NO_OUTPUT = "";
+/** What a new task's schedule starts as: daily at 09:00. */
+const FIRST_SCHEDULE = "0 9 * * *";
+
+const newDraft = (spaceId: string): Draft => ({
+  name: "",
+  spaceId,
+  schedule: FIRST_SCHEDULE,
+  does: "prompt",
+  prompt: "",
+  command: "",
+  output: NO_OUTPUT,
+  enabled: true,
+  showInWhatsNew: true,
+});
+
+function toDraft(t: TaskView): Draft {
+  const { action } = t;
+  return {
+    ...newDraft(t.spaceId),
+    name: t.name,
+    schedule: t.schedule,
+    does: action.kind,
+    ...(action.kind === "prompt"
+      ? { prompt: action.text }
+      : { command: action.command, ...(action.cwd && { cwd: action.cwd }) }),
+    output: t.output?.spaceId ?? NO_OUTPUT,
+    enabled: t.enabled,
+    showInWhatsNew: t.showInWhatsNew,
+  };
+}
+
+/** The task the draft makes, if it's a valid one. */
+function toRequest(d: Draft): CreateTaskRequest | undefined {
+  if (!d.name.trim() || !CronSchedule.safeParse(d.schedule).success) return undefined;
+  const text = (d.does === "prompt" ? d.prompt : d.command).trim();
+  if (!text) return undefined;
+  return {
+    name: d.name.trim(),
+    spaceId: d.spaceId,
+    schedule: d.schedule.trim(),
+    action:
+      d.does === "prompt" ? { kind: "prompt", text } : { kind: "process", command: text, ...(d.cwd && { cwd: d.cwd }) },
+    ...(d.output !== NO_OUTPUT && { output: { spaceId: d.output } }),
+    enabled: d.enabled,
+    showInWhatsNew: d.showInWhatsNew,
+  };
+}
+
+const local = (space?: Space) => (space?.host ?? LOCAL_HOST) === LOCAL_HOST;
+
+type Props = {
+  spaces: Spaces;
+  /** The schedule to show, or none for New schedule. */
+  task?: TaskView;
+  /** The space a new task starts in; Home when none is given. */
+  newIn?: string;
+  /** Opens on the newest run (Last run in the table). */
+  openRun?: boolean;
+  onClose: () => void;
+};
+
+/** A task's dialog: New schedule creates one; a task saves as you edit it, and lists its runs. */
+export function TaskDialog({ task, ...props }: Props) {
+  return task ? <EditTask task={task} {...props} /> : <NewTask {...props} />;
+}
+
+function NewTask({ spaces, newIn = HOME_SPACE_ID, onClose }: Props) {
+  const [draft, setDraft] = useState(() => newDraft(newIn));
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string>();
+  const req = toRequest(draft);
+  const create = async () => {
+    if (!req) return;
+    setCreating(true);
+    setError(undefined);
+    try {
+      await createTask(req);
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+      setCreating(false);
+    }
+  };
+  return (
+    <TaskFields
+      title="New schedule"
+      spaces={spaces}
+      draft={draft}
+      onChange={setDraft}
+      dialog={{
+        primary: creating ? "Creating…" : "Create",
+        primaryDisabled: creating || !req,
+        onPrimary: () => void create(),
+        onClose,
+      }}
+    >
+      {error && <ErrorState message={error} />}
+    </TaskFields>
+  );
+}
+
+function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }) {
+  const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
+    load: () => getTask(task.id),
+    // Only a valid draft is saved.
+    save: (d: Draft) => saveTask(task.id, toRequest(d) as CreateTaskRequest),
+    toDraft,
+    valid: (d) => !!toRequest(d),
+  });
+  const [removing, setRemoving] = useState(false);
+  // Saved first, so the table behind shows the edit.
+  const close = () => void flush().finally(onClose);
+  if (removing)
+    return (
+      <ConfirmDelete
+        name={task.name}
+        onDelete={async () => {
+          await deleteTask(task.id);
+          onClose();
+        }}
+        onClose={() => setRemoving(false)}
+      />
+    );
+  const footer = (
+    <>
+      <DeleteButton onClick={() => void flush().finally(() => setRemoving(true))} />
+      {draft && <SaveStatus state={state} />}
+    </>
+  );
+  if (loadError || !draft || !file)
+    return (
+      <TaskFields title={task.name} spaces={spaces} dialog={{ onClose: close, footer }}>
+        {loadError ? <ErrorState message={loadError} onRetry={reload} /> : <LoadingState />}
+      </TaskFields>
+    );
+  return (
+    <TaskFields title={task.name} spaces={spaces} draft={draft} onChange={setDraft} dialog={{ onClose: close, footer }}>
+      <TaskRuns id={task.id} version={`${task.lastRun}${task.running}`} openNewest={openRun} />
+    </TaskFields>
+  );
+}
+
+/** The dialog with the task's fields (once there's a draft), then `children`. */
+function TaskFields({
+  title,
+  spaces,
+  draft,
+  onChange,
+  dialog,
+  children,
+}: {
+  title: string;
+  spaces: Spaces;
+  draft?: Draft;
+  onChange?: (d: Draft) => void;
+  dialog: { onClose: () => void; footer?: ReactNode } & (
+    | { primary: string; primaryDisabled: boolean; onPrimary: () => void }
+    | { primary?: never }
+  );
+  children?: ReactNode;
+}) {
+  const [browsing, setBrowsing] = useState(false);
+  const set = (patch: Partial<Draft>) => draft && onChange?.({ ...draft, ...patch });
+  const space = draft && spaces.space(draft.spaceId);
+  const options = spaceOptions(spaces);
+  const badSchedule = !!draft && !CronSchedule.safeParse(draft.schedule).success;
+  return (
+    <>
+      <Dialog title={title} {...dialog}>
+        {draft && (
+          <>
+            <TextField label="Name" required value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+            <Select label="Space" options={options} value={draft.spaceId} onChange={(spaceId) => set({ spaceId })} />
+            <RadioOptions
+              label="Does"
+              options={DOES}
+              value={draft.does}
+              onChange={(does) => set({ does: does as Does })}
+            />
+            {draft.does === "prompt" ? (
+              <TextArea
+                label="Prompt"
+                required
+                rows={4}
+                value={draft.prompt}
+                onChange={(e) => set({ prompt: e.target.value })}
+              />
+            ) : (
+              <>
+                <TextArea
+                  label="Command"
+                  mono
+                  required
+                  rows={2}
+                  value={draft.command}
+                  onChange={(e) => set({ command: e.target.value })}
+                />
+                {/* A command runs on this machine: in the space's folder when that's here, else in the one picked. */}
+                <FolderField
+                  label="Folder"
+                  path={draft.cwd ?? (local(space) ? space?.folder : undefined)}
+                  // A task being edited saves as you go: its folder only once it's typed and left.
+                  {...(dialog.primary === undefined
+                    ? { onCommit: (cwd: string) => set({ cwd }) }
+                    : { onEdit: (cwd: string) => set({ cwd }) })}
+                  onBrowse={() => setBrowsing(true)}
+                />
+              </>
+            )}
+            <TextField
+              label="Schedule"
+              className="ms-mono"
+              required
+              invalid={badSchedule}
+              aside={<InfoCard label="Schedule">{SCHEDULE_INFO}</InfoCard>}
+              value={draft.schedule}
+              onChange={(e) => set({ schedule: e.target.value })}
+            />
+            <Select
+              label="Result to"
+              options={[{ value: NO_OUTPUT, label: "None" }, ...options]}
+              value={draft.output}
+              onChange={(output) => set({ output })}
+            />
+            <Switch
+              label="Show in What's new"
+              checked={draft.showInWhatsNew}
+              onChange={(showInWhatsNew) => set({ showInWhatsNew })}
+            />
+            <Switch label="Enabled" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />
+          </>
+        )}
+        {children}
+      </Dialog>
+      {browsing && (
+        <HostFolderBrowser
+          host={LOCAL_HOST}
+          onChoose={(cwd) => {
+            set({ cwd });
+            setBrowsing(false);
+          }}
+          onClose={() => setBrowsing(false)}
+        />
+      )}
+    </>
+  );
+}
+
+const SCHEDULE_INFO =
+  "A cron expression in the server's time zone: minute, hour, day of the month, month and day of the week. “0 9 * * *” runs daily at 09:00, “*/15 * * * *” every 15 minutes, “0 9 * * 1” on Mondays at 09:00.";

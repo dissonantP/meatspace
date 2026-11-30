@@ -1,0 +1,66 @@
+/*
+ * The segmented control (Segmented.tsx): segments share one border; the selected one is filled with the
+ * selection fill. Each segment is a label around a
+ * hidden native radio. A label that doesn't fit wraps rather than being cut off.
+ */
+.ms-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-seg > label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  min-height: calc(var(--control-h) - 2 * var(--bw));
+  padding: 0 var(--sp-4);
+  color: var(--muted);
+  font-size: var(--fs);
+  font-weight: var(--fw);
+  text-align: center;
+  cursor: pointer;
+}
+.ms-seg > label + label {
+  border-left: var(--bw) solid var(--border-strong);
+}
+.ms-seg > label > input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+@media (hover: hover) {
+  .ms-seg > label:hover:not(:has(:checked)) {
+    color: var(--fg);
+  }
+}
+.ms-seg > label:has(:checked) {
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-weight: var(--fw-bold);
+}
+.ms-seg > label:has(:focus-visible) {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw-mark);
+}
+/* A small one is a row tall, a little inside it. */
+.ms-seg.small {
+  align-self: center;
+}
+.ms-seg.small > label {
+  min-height: calc(var(--row-h) - 2 * var(--sp-1) - 2 * var(--bw));
+  padding: 0 var(--sp-3);
+}
+/* On a phone a full-size one spans its row, the segments sharing the width. */
+@media (max-width: 700px) {
+  .ms-seg:not(.small) {
+    display: flex;
+    align-self: stretch;
+  }
+  .ms-seg:not(.small) > label {
+    flex: 1 1 auto;
+  }
+}

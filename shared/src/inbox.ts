@@ -1,0 +1,99 @@
+import { z } from "zod";
+import { SpaceId } from "./spaces";
+
+/**
+ * What an inbox entry is: a brief that starts a sub-agent, a message between agents, a report to a
+ * manager, a report Meatspace posted itself because a session crashed or ended a turn it owed
+ * a report for without reporting, a briefing for a subscription delivered on a schedule or once
+ * enough changes piled up, a scheduled task's prompt, a task run's output, or the user's own message
+ * sent while the agent's host was offline, or a message from a script on the host (see the server's script route).
+ */
+export const InboxKind = z.enum([
+  "brief",
+  "message",
+  "report",
+  "auto_report",
+  "briefing",
+  "task",
+  "task_output",
+  "user",
+  "script",
+]);
+export type InboxKind = z.infer<typeof InboxKind>;
+
+/** One entry in an agent's inbox. It's delivered to the agent as a prompt, one at a time, between turns. */
+export const InboxEntry = z.object({
+  id: z.string(),
+  /** The session it's for. */
+  to: z.string(),
+  /** The session that sent it; null when Meatspace posted it. */
+  from: z.string().nullable(),
+  kind: InboxKind,
+  /** For an automatic report, the session it's about. */
+  about: z.string().optional(),
+  /** For a briefing, the subscription it's for. */
+  subscription: z.string().optional(),
+  /** For a script's message, the name the script gave itself. */
+  sender: z.string().optional(),
+  /** For a task's prompt or output, the task it's from, and its name then. */
+  task: z.string().optional(),
+  taskName: z.string().optional(),
+  /** For a task's prompt, whether the turn it's delivered in gives its space new updates. */
+  showInWhatsNew: z.boolean().optional(),
+  text: z.string(),
+  createdAt: z.iso.datetime(),
+  /** When it was delivered; absent while it waits. */
+  deliveredAt: z.iso.datetime().optional(),
+  /** A brief or message from the recipient's manager that it hasn't reported back on yet. */
+  owed: z.boolean().optional(),
+  /** For the user's own message: it goes without the briefing that would be on top of it. */
+  skipBriefing: z.boolean().optional(),
+});
+export type InboxEntry = z.infer<typeof InboxEntry>;
+
+export const InboxEntryList = z.array(InboxEntry);
+
+/**
+ * An entry for a space's agent as its chat shows it: waiting, in the Queued row, or delivered, as a
+ * row in place of its prompt. `fromSpace` is the space whose agent sent it (or, for a report
+ * Meatspace posted, the one it's about), if there is one.
+ */
+export const SpaceInboxEntry = InboxEntry.pick({
+  id: true,
+  kind: true,
+  text: true,
+  taskName: true,
+  sender: true,
+}).extend({
+  fromSpace: SpaceId.optional(),
+});
+export type SpaceInboxEntry = z.infer<typeof SpaceInboxEntry>;
+
+/**
+ * An entry delivered to a space's agent, for its chat to show in place of the prompt it went as
+ * (whose text it has): who it's from. The user's own messages go as they are, so aren't among them.
+ */
+export const DeliveredEntry = SpaceInboxEntry.omit({ text: true });
+export type DeliveredEntry = z.infer<typeof DeliveredEntry>;
+
+/**
+ * An automatic report's text: Meatspace on what the agent `title` (`id`) did, `what` (e.g. "ended its
+ * turn without reporting."). Its manager's agent needs the id; `whatOfAutoReport` gives people `what`.
+ */
+export const autoReportText = (title: string, id: string, what: string) => `${title} (agent ${id}) ${what}`;
+export const whatOfAutoReport = (text: string) => {
+  const what = text.replace(/^[^\n]*?\(agent [^)\s]+\) /, "");
+  return `${what[0]?.toUpperCase() ?? ""}${what.slice(1)}`;
+};
+
+/** The start of the prompt an inbox entry is delivered as (see the server's Chain). */
+export const inboxPromptStart = (entryId: string) => `[Meatspace inbox, entry ${entryId}]`;
+
+/** A prompt's slash command's name, if it starts with one of `commands` (which then takes no briefing). */
+export function commandOf(prompt: string, commands: readonly { name: string }[]) {
+  const name = /^\/(\S+)/.exec(prompt)?.[1];
+  return commands.some((c) => c.name === name) ? name : undefined;
+}
+
+/** The id of the inbox entry a prompt delivered, if it delivered one. */
+export const inboxEntryOf = (prompt: string) => /^\[Meatspace inbox, entry ([^\]\s]+)\]/.exec(prompt)?.[1];

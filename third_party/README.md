@@ -1,0 +1,5 @@
+# Third-party notices
+
+- `collie-LICENSE`: `server/src/terminals/herdr-core/client.ts` and `json.ts` come from AltanS/collie by way of herdr.
+- `herdr-web-LICENSE`: files under `web/src/debug/terminals/terminal/` marked "Borrowed from kcosr/herdr-web" come from kcosr/herdr-web by way of herdr.
+- `meatball/source.jpg`: the logo's source photo, a 900px crop of "Meatballs for Italian wedding soup" by Sarah Stierch (November 2024), Wikimedia Commons, <https://commons.wikimedia.org/wiki/File:Meatballs_for_Italian_wedding_soup_-_November_2024_-_Sarah_Stierch.jpg>, released under CC0 1.0 (public domain dedication, <https://creativecommons.org/publicdomain/zero/1.0/>), so no attribution is required; it is given here anyway. `scripts/meatball-logo.py` crops it to one ball and dithers it (Floyd-Steinberg, four browns) into `web/public/logo.svg` (copied to `site/landing/logo.svg`), `icon-192.png`, `icon-512.png` and `apple-touch-icon.png`; run `python3 -I scripts/meatball-logo.py` to regenerate them.

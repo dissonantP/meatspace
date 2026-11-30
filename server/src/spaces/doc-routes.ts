@@ -1,0 +1,94 @@
+import { CreateDocFolderRequest, MoveDocRequest, SpaceId, WriteSpaceDocRequest } from "@meatspace/shared";
+import { type Context, Hono } from "hono";
+import { z } from "zod";
+import { idParam, ifMatch, withBody, withEtag, withQuery } from "../http";
+import { DocNotFoundError } from "./docs";
+import { contentType } from "./files";
+import type { SpaceFolders } from "./folders";
+import { readVersioned, writeVersioned } from "./space-files";
+import type { Wiki } from "./wiki";
+
+/**
+ * A space's docs under /api/spaces/:id: the docs tree, each doc (with its version as ETag; a save
+ * with If-Match is refused if the doc changed since), docs folders, moving and deleting either, and
+ * the entries of any folder in the space's folder for Files › All, any file's bytes for its viewer,
+ * and any file as text with its version, saved like a doc but only with If-Match.
+ * The folder can be on any host (see SpaceFolders.files). Reading an Auto space with no
+ * folder yet finds nothing; writing makes its folder first. Moving docs keeps links to them working,
+ * in every space (see Wiki).
+ */
+export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
+  const space = (c: Context) => idParam(c, SpaceId, "space");
+  /** The space's files if it has a folder yet. */
+  const found = (c: Context) => folders.files(space(c));
+  /** The space's files, its folder made first if it's Auto and has none yet. */
+  const made = (c: Context) => folders.ensureFiles(space(c));
+  /** The space's files, to find something in; an Auto space with no folder yet has nothing in it. */
+  const readIn = (c: Context) => {
+    const files = found(c);
+    if (!files) throw new DocNotFoundError("the space has no folder yet");
+    return files;
+  };
+  const done = (c: Context) => c.body(null, 204);
+  return (
+    new Hono()
+      .get("/:id/docs", async (c) => c.json(await folders.docs(space(c))))
+      .get("/:id/doc-tree", async (c) => c.json((await found(c)?.docTree()) ?? { docs: [], folders: [] }))
+      .get("/:id/docs/:name{.+}", async (c) => withEtag(c, await readIn(c).readDoc(c.req.param("name"))))
+      // The docs that link to it, in any space.
+      .get("/:id/linked-from/:name{.+}", async (c) => c.json(await wiki.linkedFrom(space(c), c.req.param("name"))))
+      .put("/:id/docs/:name{.+}", withBody(WriteSpaceDocRequest), async (c) => {
+        const { text } = c.var.body;
+        const version = c.req.header("if-match")?.replace(/^"(.*)"$/, "$1");
+        return withEtag(c, await made(c).writeDoc(c.req.param("name"), text, version));
+      })
+      .delete("/:id/docs/:name{.+}", async (c) => {
+        await readIn(c).removeDoc(c.req.param("name"));
+        return done(c);
+      })
+      .post("/:id/move-doc", withBody(MoveDocRequest), async (c) => {
+        const { from, to } = c.var.body;
+        const id = space(c);
+        await wiki.keepLinks(
+          () => readIn(c).moveDoc(from, to),
+          (s, doc) => (s === id && doc === from ? to : undefined),
+        );
+        return done(c);
+      })
+      .post("/:id/doc-folders", withBody(CreateDocFolderRequest), async (c) => {
+        await made(c).makeDocFolder(c.var.body.name);
+        return c.body(null, 201);
+      })
+      .get("/:id/doc-folders/:name{.+}", async (c) => c.json(await readIn(c).docFolderContents(c.req.param("name"))))
+      .delete("/:id/doc-folders/:name{.+}", async (c) => {
+        await readIn(c).removeDocFolder(c.req.param("name"));
+        return done(c);
+      })
+      .post("/:id/move-doc-folder", withBody(MoveDocRequest), async (c) => {
+        const { from, to } = c.var.body;
+        const id = space(c);
+        await wiki.keepLinks(
+          () => readIn(c).moveDocFolder(from, to),
+          (s, doc) => (s === id && doc.startsWith(`${from}/`) ? to + doc.slice(from.length) : undefined),
+        );
+        return done(c);
+      })
+      .get("/:id/files", withQuery(z.object({ dir: z.string().optional() })), async (c) =>
+        c.json((await found(c)?.listFiles(c.var.query.dir ?? "")) ?? []),
+      )
+      .get("/:id/text/:path{.+}", async (c) => withEtag(c, await readVersioned(readIn(c), c.req.param("path"))))
+      .put("/:id/text/:path{.+}", withBody(WriteSpaceDocRequest), async (c) =>
+        withEtag(c, await writeVersioned(readIn(c), c.req.param("path"), c.var.body.text, ifMatch(c, "file"))),
+      )
+      // A file's bytes, for the plain viewer: an image as itself, anything else as plain text. The
+      // sandbox keeps a file opened on its own (an SVG, say) from running anything as the app.
+      .get("/:id/file/:path{.+}", (c) => {
+        const path = c.req.param("path");
+        return readIn(c).fileResponse(path, c.req.method, {
+          "content-type": contentType(path),
+          "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+          "cache-control": "no-store",
+        });
+      })
+  );
+};

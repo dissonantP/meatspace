@@ -1,0 +1,1737 @@
+/* App-flow mockups: proposals for the real App UI on fake data. Built on DESIGN.md's tokens, plus the few
+   extra ones below (scoped to .af, so nothing leaks into the debug views). Delete with the mockups. */
+
+.af {
+  --sunk: #090a0b;
+  --hair: #1e2125;
+  --accent-wash: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
+  --fs-xs: 0.6875rem;
+  --fs-xl: 1.25rem;
+  --fs-num: 1.75rem;
+  --af-indent: 12px;
+  --pane-head: 1.75rem;
+}
+
+/* ---- Switcher chrome: proposals, device, journeys ---- */
+.af > .tabs {
+  margin-bottom: var(--sp-2);
+}
+.af-spacer {
+  flex: 1;
+}
+.af-journeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-s);
+  border: var(--line);
+  background: var(--panel);
+  width: fit-content;
+  max-width: 100%;
+}
+.af-journeys > li {
+  padding: var(--sp-1) var(--sp-3);
+  color: var(--muted);
+  border-right: 1px solid var(--hair);
+}
+.af-journeys > li:last-child {
+  border-right: none;
+}
+.af-journeys > li > b {
+  font-family: var(--mono);
+  font-weight: 400;
+  margin-right: var(--sp-2);
+}
+.af-journeys > li[data-done] {
+  color: var(--fg);
+}
+.af-journeys > li[data-done] > b {
+  color: var(--accent);
+}
+.af-device[data-phone] {
+  width: 390px;
+  max-width: 100%;
+  margin: 0 auto;
+}
+/* The frame fills the screen below the harness (about 13rem of tabs above it). */
+.af-host {
+  height: max(28rem, calc(100dvh - 13rem));
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  overflow: hidden;
+}
+.af-device[data-phone] .af-host {
+  height: min(max(28rem, calc(100dvh - 13rem)), 780px);
+  border-width: 6px 1px;
+  border-color: var(--raised);
+  outline: 1px solid var(--border-strong);
+}
+
+/* ---- Base ---- */
+:where(.af-host button) {
+  white-space: nowrap;
+}
+/* The debug views' form layout (main form) doesn't apply here. */
+.af-host form {
+  margin: 0;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.af-muted {
+  color: var(--muted);
+}
+.af-empty {
+  margin: var(--sp-3) 0;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  vertical-align: -1px;
+}
+.af-host time {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.af-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.af-primary:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+.af-primary:disabled {
+  opacity: 1;
+  background: var(--raised);
+  border-color: var(--border);
+  color: var(--muted);
+  font-weight: 400;
+}
+/* Zero specificity, so a layout rule on a particular button (grid, column) wins. */
+:where(.af-host button:has(> .af-icon)) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ---- Frames ---- */
+.af-frame {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+}
+.af-three {
+  grid-template-columns: 14rem minmax(0, 1fr) 24rem;
+}
+.af-chatfirst {
+  grid-template-columns: 14rem minmax(0, 1fr) 17rem;
+}
+.af-two {
+  grid-template-columns: 14rem minmax(0, 1fr);
+}
+.af-tabs-layout {
+  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.af-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-3) var(--sp-4);
+  box-sizing: border-box;
+}
+.af-frame > .af-pane + .af-pane,
+.af-frame > .af-pane + .af-groups {
+  border-left: var(--line);
+}
+.af-side,
+.af-sidepanel {
+  background: var(--panel);
+  padding: var(--sp-2);
+  overflow-x: hidden;
+}
+.af-chatpane {
+  padding: 0;
+  background: var(--sunk);
+}
+
+/* Section headings: small caps label, count, action on the right. */
+.af-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  margin: var(--sp-4) 0 var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.af-head:first-child {
+  margin-top: 0;
+}
+.af-side .af-head {
+  margin: var(--sp-3) var(--sp-1) var(--sp-1);
+}
+.af-count {
+  font-family: var(--mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.af-head-act {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+/* Item header: path, title, what it carries. */
+.af-itemhead {
+  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
+  padding: 0 var(--sp-4) var(--sp-3);
+  border-bottom: var(--line);
+}
+.af-itemhead-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.af-itemhead-row > :last-child:not(h3) {
+  margin-left: auto;
+}
+.af-itemhead h3,
+.af-convhead h3 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.af-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-1);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.af-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 1rem;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.af-crumbs button {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.af-crumbs button:hover {
+  color: var(--fg);
+}
+.af-sep {
+  margin: 0 var(--sp-2);
+  color: var(--border-strong);
+}
+.af-back {
+  margin-bottom: var(--sp-3);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  padding: 0 var(--sp-1);
+}
+
+/* ---- Tree ---- */
+.af-tree,
+.af-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.af-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  padding-right: var(--sp-1);
+}
+.af-row:hover {
+  background: var(--raised);
+}
+.af-row[aria-current] {
+  background: var(--accent-wash);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.af-toggle,
+.af-name,
+.af-file {
+  border: none;
+  background: none;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-1);
+  color: inherit;
+  text-align: left;
+}
+.af-toggle {
+  width: 1rem;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.af-toggle:disabled {
+  opacity: 1;
+}
+.af-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-name > .af-icon {
+  color: var(--muted);
+}
+.af-row[aria-current] .af-name {
+  color: var(--fg);
+  font-weight: 600;
+}
+.af-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-file > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-file:hover {
+  color: var(--fg);
+  background: var(--raised);
+}
+.af-file .af-avatar {
+  margin-left: auto;
+}
+.af-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.af-ask {
+  min-width: 1rem;
+  padding: 0 var(--sp-1);
+  box-sizing: border-box;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1rem;
+  text-align: center;
+  border-radius: var(--radius);
+}
+/* The one motion in the mockups: a running agent's dot breathes. */
+.af-run {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  animation: af-pulse 1.6s ease-in-out infinite;
+}
+@keyframes af-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-run {
+    animation: none;
+  }
+}
+.af-needs {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: var(--border);
+  background: var(--bg);
+}
+.af-needs > .af-count,
+.af-needs > .af-ask {
+  margin-left: auto;
+}
+.af-needs[data-on] {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.af-needs[aria-current] {
+  background: var(--accent-wash);
+}
+
+/* ---- Agents ---- */
+.af-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: var(--line);
+  background: var(--raised);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+}
+.af-avatar[data-state="running"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.af-avatar[data-state="waiting"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.af-state {
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.af-state[data-state="running"] {
+  color: var(--accent);
+}
+.af-state[data-state="waiting"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.af-agents {
+  display: flex;
+  flex-direction: column;
+  border: var(--line);
+  background: var(--bg);
+}
+.af-agent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: none;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.af-agent:last-child {
+  border-bottom: none;
+}
+.af-agent:hover {
+  background: var(--raised);
+}
+.af-agent[aria-current] {
+  background: var(--accent-wash);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.af-agent-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.af-agent-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.af-agent-top > time {
+  margin-left: auto;
+}
+.af-agent-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-start {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.af-start select {
+  background: var(--raised);
+}
+
+/* Dense clickable rows: docs, tasks, children. */
+.af-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hair);
+}
+.af-rows > li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: var(--sp-1) var(--sp-2);
+  border: none;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+@media (hover: hover) {
+  .af-rows > li > button:hover {
+    background: var(--raised);
+  }
+}
+.af-rows > li > button > .af-icon {
+  color: var(--muted);
+}
+.af-rows time {
+  margin-left: auto;
+}
+.af-taskline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1;
+  min-width: 0;
+}
+.af-taskline > .af-icon {
+  color: var(--muted);
+}
+.af-taskline > .af-muted {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+.af-taskline[data-off] > span:nth-child(2) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.af-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+}
+
+/* ---- Summary ---- */
+.af-summary > p {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-l);
+  line-height: 1.4;
+  max-width: 40rem;
+}
+.af-summary > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--border-strong);
+}
+.af-summary > ul > li > button {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: var(--sp-1) var(--sp-3);
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.af-summary > ul > li > button:hover {
+  background: var(--raised);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.af-summary-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+.af-summary > ul .af-muted {
+  font-size: var(--fs-s);
+}
+.af-summary > ul .af-icon {
+  color: var(--muted);
+}
+
+/* ---- Questions ---- */
+.af-question {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent-line);
+  border-left: 2px solid var(--accent);
+  background: var(--accent-wash);
+}
+.af-question[data-answered] {
+  border-color: var(--border);
+  border-left-color: var(--border-strong);
+  background: none;
+}
+.af-question-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.af-question[data-answered] .af-question-label {
+  color: var(--muted);
+}
+.af-question-text {
+  margin: var(--sp-1) 0;
+  font-size: var(--fs-l);
+}
+.af-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+.af-asks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.af-from {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.af-from > time {
+  margin-left: auto;
+}
+.af-link {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.af-link:hover {
+  text-decoration-color: var(--accent);
+}
+
+/* ---- Chat ---- */
+.af-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 18rem;
+}
+.af-chat[data-compact] {
+  height: auto;
+  min-height: 0;
+}
+.af-chat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--pane-head);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: var(--line);
+  background: var(--panel);
+}
+.af-chat-head > .af-state {
+  margin-left: auto;
+}
+.af-msgs {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.af-msgs > li {
+  line-height: 1.45;
+}
+.af-msg-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-s);
+}
+.af-msgs > li[data-from="agent"] .af-msg-head > strong {
+  color: var(--accent);
+}
+.af-msgs > li[data-from="you"] {
+  width: fit-content;
+  max-width: 72ch;
+  box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--user);
+  border-left: 2px solid var(--accent-line);
+}
+.af-working {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-compose {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border-top: var(--line);
+  background: var(--panel);
+}
+.af-compose input {
+  flex: 1;
+  min-width: 0;
+}
+.af-chat[data-compact] .af-msgs {
+  max-height: 22rem;
+}
+.af-card {
+  display: block;
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--line);
+  background: var(--panel);
+}
+.af-card-link {
+  display: flex;
+  width: 100%;
+  max-width: 24rem;
+  text-align: left;
+  border-radius: 0;
+}
+.af-card-link > .af-icon:last-child {
+  margin-left: auto;
+}
+.af-msgs .af-agent {
+  max-width: 24rem;
+  margin-top: var(--sp-2);
+  border: var(--line);
+  background: var(--panel);
+}
+
+/* ---- Doc and task ---- */
+.af-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.af-bar > .af-icon {
+  color: var(--muted);
+}
+.af-bar > .af-muted {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+.af-bar > button {
+  margin-left: auto;
+}
+.af-doc {
+  display: flex;
+  flex-direction: column;
+}
+.af-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--hair);
+  background: var(--panel);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.af-live > span {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.af-doc textarea {
+  width: 100%;
+  min-height: 18rem;
+  padding: var(--sp-4);
+  background: var(--sunk);
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  line-height: 1.6;
+  resize: vertical;
+}
+.af-task {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: 40rem;
+}
+.af-fields {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3);
+  border: var(--line);
+  background: var(--panel);
+}
+.af-fields > label {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-fields textarea {
+  min-height: 8rem;
+  width: 100%;
+}
+.af-fields input:not([type="checkbox"]) {
+  width: 100%;
+}
+.af-cron {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.af-cron input {
+  font-family: var(--mono);
+}
+.af-cron > .af-muted {
+  font-size: var(--fs-s);
+}
+.af-docfull {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: var(--sp-4);
+}
+
+/* ---- B: timeline ---- */
+.af-hero {
+  padding: var(--sp-3);
+  border: var(--line);
+  border-top: 2px solid var(--accent);
+  background: var(--panel);
+}
+.af-pinned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: var(--sp-2) 0;
+}
+.af-pinned > button {
+  font-size: var(--fs-s);
+}
+.af-pinned > button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.af-pinned > .af-start {
+  margin-left: auto;
+}
+.af-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.af-feed > li {
+  display: grid;
+  grid-template-columns: 2.75rem 1.25rem minmax(0, 1fr);
+  gap: var(--sp-2);
+  position: relative;
+}
+/* The rail joining the entries. */
+.af-feed > li::before {
+  content: "";
+  position: absolute;
+  left: calc(2.75rem + var(--sp-2) + 0.625rem - 0.5px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+.af-feed > li > time {
+  padding-top: 0.3rem;
+  text-align: right;
+}
+.af-dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.1rem;
+  border: var(--line);
+  background: var(--bg);
+  color: var(--muted);
+}
+.af-feed > li[data-kind="question"]:not([data-answered]) .af-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.af-entry-body {
+  min-width: 0;
+  padding-bottom: var(--sp-2);
+}
+.af-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border: none;
+  background: none;
+  text-align: left;
+}
+.af-entry:hover {
+  background: var(--raised);
+}
+.af-entry > .af-icon {
+  order: 2;
+  color: var(--muted);
+}
+.af-entry-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-kind {
+  flex: none;
+  width: 3.75rem;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.af-feed > li[data-kind="question"]:not([data-answered]) .af-kind {
+  color: var(--accent);
+}
+.af-where {
+  flex: none;
+  order: 1;
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--hair);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.af-feed .af-question {
+  margin-left: var(--sp-2);
+}
+.af-expand {
+  margin: var(--sp-1) 0 var(--sp-2) var(--sp-2);
+  border: var(--line);
+  background: var(--sunk);
+}
+.af-expand > .af-doc,
+.af-expand > .af-task {
+  padding: var(--sp-3);
+}
+.af-expand-top {
+  margin-left: 0;
+}
+
+/* ---- C: chat first ---- */
+.af-chatmain {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: var(--sunk);
+}
+.af-convhead {
+  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+  border-bottom: var(--line);
+  background: var(--bg);
+}
+.af-convhead .af-back {
+  margin: var(--sp-1) 0 0;
+}
+.af-chatmain > .af-relay {
+  margin: var(--sp-3) var(--sp-4) 0;
+}
+.af-relay .af-head {
+  color: var(--accent);
+}
+.af-chatmain > .af-chat {
+  flex: 1;
+  min-height: 0;
+}
+.af-chatmain .af-chat-head {
+  display: none;
+}
+.af-chatmain .af-msgs {
+  padding: var(--sp-4);
+  font-size: 0.875rem;
+}
+.af-chatmain .af-msgs > li {
+  max-width: 44rem;
+}
+.af-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-2) 0;
+  border-top: var(--line);
+  background: var(--panel);
+}
+.af-suggest + .af-compose {
+  border-top: none;
+}
+.af-chip {
+  font-size: var(--fs-s);
+  color: var(--muted);
+  border-color: var(--border);
+  background: var(--bg);
+}
+.af-chip:hover:not(:disabled) {
+  color: var(--fg);
+}
+.af-empty-block {
+  margin: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px dashed var(--border-strong);
+}
+.af-empty-block > p {
+  margin: 0 0 var(--sp-3);
+}
+
+/* ---- D: editor tabs ---- */
+.af-tabs-layout > .af-status {
+  grid-column: 1 / -1;
+}
+.af-groups {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.af-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.af-group + .af-group {
+  border-left: var(--line);
+}
+.af-group > .af-main {
+  flex: 1;
+}
+.af-group > .af-main:has(> .af-chat) {
+  padding: 0;
+  background: var(--sunk);
+}
+.af-tabstrip {
+  display: flex;
+  flex: none;
+  min-height: var(--pane-head);
+  overflow-x: auto;
+  background: var(--panel);
+  border-bottom: var(--line);
+}
+.af-tab {
+  display: flex;
+  align-items: stretch;
+  border-right: var(--line);
+}
+.af-tab > button {
+  min-height: var(--pane-head);
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 0 var(--sp-2);
+}
+.af-tab > button:last-child {
+  padding: 0 var(--sp-2) 0 0;
+  opacity: 0.5;
+}
+.af-tab > button:last-child:hover {
+  opacity: 1;
+}
+.af-tab[aria-current] {
+  background: var(--bg);
+  margin-bottom: -1px;
+}
+.af-tab[aria-current] > button:first-child {
+  color: var(--fg);
+}
+.af-group[data-focus] .af-tab[aria-current] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.af-term {
+  margin: 0;
+  max-height: none;
+  min-height: 12rem;
+  padding: var(--sp-3);
+  background: var(--sunk);
+  line-height: 1.5;
+}
+.af-caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  vertical-align: -2px;
+  background: var(--fg);
+}
+.af-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 1.5rem;
+  padding: 0 var(--sp-2);
+  border-top: var(--line);
+  background: var(--panel);
+  font-size: var(--fs-s);
+}
+.af-status > button {
+  min-height: 1.25rem;
+  padding: 0 var(--sp-2);
+  border-color: transparent;
+  background: none;
+  font-size: var(--fs-s);
+}
+.af-status > button[data-on] {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.af-status > button:last-child {
+  margin-left: auto;
+}
+.af-switcher {
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-3);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  align-content: start;
+  overflow: auto;
+  background: var(--sunk);
+}
+.af-switcher > li {
+  display: flex;
+  align-items: flex-start;
+  border: var(--line);
+  background: var(--panel);
+}
+.af-switcher-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.af-tabcount {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--fg);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+
+/* ---- E: dashboard ---- */
+.af-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: var(--line);
+  margin-bottom: var(--sp-3);
+  background: var(--panel);
+}
+.af-stat {
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-2) var(--sp-3);
+  border-right: 1px solid var(--hair);
+}
+.af-stat:last-child {
+  border-right: none;
+}
+.af-stat-n {
+  font-family: var(--mono);
+  font-size: var(--fs-num);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.af-stat[data-hot] {
+  background: var(--accent-wash);
+}
+.af-stat[data-hot] .af-stat-n {
+  color: var(--accent);
+}
+.af-stat-l {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.af-blocks {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--sp-2);
+  align-items: start;
+}
+.af-blocks > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.af-block .af-rows > li:last-child > button {
+  border-bottom: none;
+}
+.af-block {
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: var(--line);
+  background: var(--panel);
+}
+.af-block[data-hot] {
+  border-color: var(--accent-line);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.af-block > header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  margin-bottom: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.af-block > header > strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.af-more {
+  margin-left: auto;
+  min-height: 0;
+  padding: 0 var(--sp-1);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-s);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.af-block .af-summary > p {
+  font-size: var(--fs);
+}
+.af-block .af-start {
+  margin-top: var(--sp-2);
+}
+.af-two-line {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.af-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-s);
+}
+.af-log > li {
+  display: grid;
+  grid-template-columns: 2.75rem max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  border-bottom: 1px solid var(--hair);
+}
+.af-docfull > aside {
+  display: flex;
+  flex-direction: column;
+}
+.af-docfull > aside > .af-agent {
+  border: var(--line);
+  border-bottom: none;
+}
+.af-docfull > aside > .af-agent:last-child {
+  border-bottom: var(--line);
+}
+
+/* ---- Phone: one screen at a time, between a top bar and/or a bottom bar, with tappable rows ---- */
+.af-phone {
+  --control-h: 2.25rem;
+  --row-h: 2rem;
+  --af-indent: 16px;
+  display: flex;
+  flex-direction: column;
+}
+.af-phone input,
+.af-phone select,
+.af-phone textarea {
+  font-size: 1rem;
+}
+.af-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.af-screen > * {
+  flex: 1;
+}
+.af-phone .af-pane {
+  padding: var(--sp-3);
+}
+.af-phone .af-side {
+  padding: var(--sp-2);
+}
+.af-phone .af-chatpane,
+.af-phone .af-chatmain {
+  padding: 0;
+}
+.af-phone .af-itemhead {
+  margin: 0 calc(-1 * var(--sp-3)) var(--sp-3);
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+.af-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  padding: 0 var(--sp-2);
+  border-bottom: var(--line);
+  background: var(--panel);
+}
+.af-topbar > strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-l);
+}
+.af-topbar > button {
+  border-color: transparent;
+  background: none;
+  min-width: var(--control-h);
+  justify-content: center;
+}
+.af-topbar .af-icon {
+  width: 16px;
+  height: 16px;
+}
+.af-bottombar {
+  display: flex;
+  border-top: var(--line);
+  background: var(--panel);
+}
+.af-bottombar > button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 3.25rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--sp-1);
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.af-bottombar > button > span:not(.af-ask) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-bottombar .af-icon {
+  width: 16px;
+  height: 16px;
+}
+.af-bottombar > button[aria-pressed="true"] {
+  color: var(--fg);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.af-bottombar .af-ask {
+  position: absolute;
+  top: var(--sp-2);
+  left: calc(50% + 6px);
+}
+.af-phone .af-cols,
+.af-phone .af-docfull {
+  grid-template-columns: 1fr;
+}
+.af-phone .af-docfull > aside {
+  order: -1;
+}
+.af-phone .af-summary > ul > li > button {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.af-phone .af-summary > ul > li > button > .af-muted {
+  grid-column: 1;
+  grid-row: 2;
+}
+.af-phone .af-summary > ul > li > button > .af-icon {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+.af-phone .af-convhead h3,
+.af-phone .af-convhead .af-crumbs {
+  display: none;
+}
+.af-phone .af-convhead {
+  padding: 0;
+  border: none;
+}
+.af-phone .af-convhead .af-back {
+  margin: var(--sp-2) var(--sp-3) 0;
+}
+.af-phone .af-chatmain > .af-relay {
+  margin: var(--sp-3) var(--sp-3) 0;
+}
+.af-phone .af-chatmain .af-msgs {
+  padding: var(--sp-3);
+}
+.af-phone .af-suggest {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: var(--sp-1);
+}
+.af-phone .af-pinned > .af-start {
+  margin-left: 0;
+}
+.af-phone .af-feed > li {
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+}
+.af-phone .af-feed > li > time {
+  display: none;
+}
+.af-phone .af-feed > li::before {
+  left: 0.625rem;
+}
+.af-phone .af-entry {
+  height: auto;
+  flex-wrap: wrap;
+  padding: var(--sp-1) var(--sp-2);
+}
+.af-phone .af-entry-text {
+  flex-basis: 100%;
+  white-space: normal;
+}
+.af-phone .af-entry > .af-icon {
+  display: none;
+}
+.af-phone .af-stats {
+  grid-template-columns: 1fr 1fr;
+}
+.af-phone .af-stat:nth-child(2) {
+  border-right: none;
+}
+.af-phone .af-stat:nth-child(-n + 2) {
+  border-bottom: 1px solid var(--hair);
+}
+.af-phone .af-blocks {
+  grid-template-columns: 1fr;
+}
+.af-phone .af-fields {
+  grid-template-columns: 1fr;
+  gap: var(--sp-1);
+}
+.af-phone .af-fields > label {
+  margin-top: var(--sp-2);
+}
+.af-phone .af-status {
+  min-height: 2.25rem;
+}
+.af-phone .af-status > button {
+  min-height: 1.75rem;
+}
+.af-phone .af-switcher > li > button:first-child {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-height: 5.5rem;
+  padding: var(--sp-2) var(--sp-3);
+  border: none;
+  background: none;
+  white-space: normal;
+  text-align: left;
+}
+.af-phone .af-switcher > li > button:last-child {
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.af-phone .af-file .af-avatar {
+  margin-right: var(--sp-3);
+}
+
+/* On a phone the top bar already names the item. */
+.af-topbar ~ .af-screen .af-itemhead-row > h3 {
+  display: none;
+}
+.af-with {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  font-size: var(--fs-s);
+}
+.af-phone .af-with {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--hair);
+}
+
+/* A pane holding a full chat lets the chat fill it, so the composer stays at the bottom. */
+.af-main:has(> .af-chat) {
+  display: flex;
+  flex-direction: column;
+}
+.af-main > .af-chat {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  border: var(--line);
+}
+/* Where the chat is the whole pane, the pane's edges are its border. */
+.af-chatmain > .af-chat,
+.af-group > .af-main > .af-chat {
+  border: none;
+}
+.af-crumbs:empty {
+  display: none;
+}
+.af-chatfirst[data-wide] {
+  grid-template-columns: 14rem minmax(0, 1fr) 26rem;
+}
+.af-phone .af-back {
+  min-height: var(--control-h);
+  font-size: var(--fs);
+}
+@media (max-width: 40rem) {
+  .af-host {
+    height: 100dvh;
+  }
+}
+.af-counter {
+  display: inline-flex;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+}
+
+/* ---- Root briefing: since you last looked, across the whole tree ---- */
+.af-brief {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 56rem;
+}
+.af-brief-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-3);
+  border-bottom: var(--line);
+}
+.af-brief-head h3 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  letter-spacing: -0.01em;
+}
+.af-brief-head > button {
+  margin-left: auto;
+}
+.af-brief-asks {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--accent-line);
+  box-shadow: inset 0 2px 0 var(--accent);
+  background: var(--panel);
+}
+.af-brief-asks .af-head {
+  margin-top: 0;
+  color: var(--accent);
+}
+.af-brief-branch {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: var(--line);
+  background: var(--panel);
+}
+.af-brief-branch > header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+}
+.af-brief-branch > header > .af-icon {
+  color: var(--muted);
+}
+.af-brief-branch > header > .af-link {
+  font-weight: 600;
+  font-size: var(--fs-l);
+}
+.af-brief-branch > header > .af-count {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+}
+.af-brief-branch > p {
+  margin: var(--sp-1) 0 var(--sp-2);
+  max-width: 44rem;
+}
+.af-log .af-where {
+  order: 0;
+  justify-self: start;
+}
+.af-log button.af-where {
+  min-height: 0;
+  padding: 0 var(--sp-1);
+  background: none;
+  border-radius: 0;
+  font-size: var(--fs-xs);
+}
+.af-log button.af-where:hover {
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+.af-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+.af-quiet-toggle {
+  min-height: 0;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.af-quiet-toggle:hover {
+  color: var(--fg);
+}
+.af-brief > .af-quiet {
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--border);
+}
+.af-home {
+  margin-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--hair);
+}
+.af-home .af-name {
+  font-weight: 600;
+}
+.af-brief-card {
+  max-width: 56rem;
+  padding: var(--sp-3);
+  background: var(--bg);
+}
+.af-phone .af-log > li {
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  padding: var(--sp-1) 0;
+}
+.af-phone .af-log > li > span {
+  grid-column: 2;
+}
+.af-phone .af-log > li > .af-where {
+  grid-column: 2;
+  grid-row: 2;
+}
+.af-phone .af-brief-head {
+  flex-direction: column;
+}
+.af-phone .af-brief-head > button {
+  margin-left: 0;
+}
+.af-home-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-3) var(--sp-4);
+}
+.af-changed > li > button {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr) auto auto;
+  gap: var(--sp-3);
+}
+.af-changed-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+.af-changed-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.af-phone .af-changed > li > button {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  row-gap: 0;
+}
+.af-phone .af-changed-line {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.af-caught {
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+}
+.af-brief .af-link {
+  text-decoration: none;
+}
+.af-brief .af-link:hover {
+  color: var(--accent);
+}
+.af-topbar ~ .af-screen .af-brief-head h3 {
+  display: none;
+}
+.af-phone .af-convhead > .af-muted {
+  padding: var(--sp-2) var(--sp-3) 0;
+}

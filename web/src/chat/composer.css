@@ -1,0 +1,69 @@
+/* The message box under the chat (Composer.tsx). Only tokens. */
+/* What's over the message box (the queue) gives way in a short window, so the box itself always shows. */
+.ms-composer {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 0 var(--sp-4) var(--sp-4);
+  /* Clear of a phone's home indicator. */
+  padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));
+}
+/* On a phone the buttons sit closer, leaving the text the room. */
+@media (max-width: 700px) {
+  .ms-composer .ms-message-box-row {
+    gap: var(--sp-1);
+  }
+}
+.ms-composer-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* An attached file: its icon and name, and a button that removes it. */
+.ms-attached {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  max-width: 100%;
+  height: var(--row-h);
+  padding-left: var(--sp-4);
+  color: var(--muted);
+  background: var(--panel);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-attached-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+/* Still uploading. */
+.ms-attached[data-saving] .ms-attached-name {
+  color: var(--muted);
+}
+/* The briefing that goes with the message (BriefingChip.tsx): like an attached file, with what it covers. */
+.ms-briefing-chip {
+  align-self: flex-start;
+}
+.ms-briefing-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+}
+/* Skipped for this message: it stays, all muted, so it can be put back. */
+.ms-briefing-chip[data-skipped],
+.ms-briefing-chip[data-skipped] .ms-attached-name {
+  color: var(--muted);
+}

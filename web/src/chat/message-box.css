@@ -1,0 +1,73 @@
+/* A framed message box (MessageBox.tsx): what's attached, then one row of the text, which grows to about 8 lines, between its buttons. Only tokens. */
+/* Over the Debug tab's old form rule (wrapped, end-aligned, with a margin). */
+.ms-message-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin: 0;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  background: var(--sunk);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-message-box:focus-within {
+  border-color: var(--fg);
+}
+/* The buttons stay on the text's last line as it grows. */
+.ms-message-box-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+/* Only its height follows the text (field-sizing), its width the room the buttons leave, even for a long
+   placeholder. One line is as tall as the buttons, its text centered on them. */
+.ms .ms-message-box-row > textarea {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  field-sizing: content;
+  min-height: var(--control-h);
+  padding-block: var(--row-wrap-pad);
+  max-height: var(--composer-max-h);
+  resize: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+/* The buttons after the text stay together, on the text's last line. */
+.ms-message-box-end {
+  display: flex;
+  align-items: flex-end;
+  gap: inherit;
+  min-width: 0;
+}
+/* Wrapped or several lines: the text has the full width, the buttons a row under it (attach at the start,
+   the rest, send last, at the end). */
+.ms-message-box-row[data-multi] {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ms .ms-message-box-row[data-multi] > textarea {
+  order: -1;
+  flex: 1 0 100%;
+}
+.ms-message-box-row[data-multi] > .ms-message-box-end {
+  margin-left: auto;
+  align-items: center;
+}
+/* A long placeholder stays on one line rather than growing the empty box. */
+.ms-message-box-row > textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Off: the frame recedes too, not only its contents. */
+.ms-message-box:has(textarea:disabled) {
+  background: var(--panel);
+  border-color: var(--border);
+}

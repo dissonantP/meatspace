@@ -1,0 +1,47 @@
+/* The Site tab (SiteTab.tsx): the bar over the site, which fills the rest. Only tokens. */
+.ms-site {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ms-site[hidden] {
+  display: none;
+}
+.ms-site-none {
+  padding: var(--sp-4);
+}
+.ms-site-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-2) 0 var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+/* Quiet until you point at it: the site is what the tab is for. */
+.ms .ms-site-permalink {
+  min-width: 0;
+  color: var(--muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+}
+.ms .ms-site-permalink:is(:hover, :focus-visible) {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.ms-site-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  /* A page that sets no colors of its own looks as it does in its own tab, not in the App's scheme. */
+  color-scheme: light;
+  background: Canvas;
+}

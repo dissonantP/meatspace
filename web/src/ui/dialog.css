@@ -1,0 +1,113 @@
+/* The dialog (Dialog.tsx). Only tokens; its percentages are of the viewport, since a modal dialog is fixed to it. */
+.ms-dialog {
+  padding: 0;
+  margin: auto;
+  width: var(--dialog-w, calc(28.75 * var(--u)));
+  max-width: 95%;
+  max-height: 90%;
+  color: var(--fg);
+  background: var(--bg);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 var(--sp-5) calc(5 * var(--sp-5)) var(--shadow);
+}
+.ms-dialog.narrow {
+  --dialog-w: calc(22 * var(--u));
+}
+.ms-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ms-dialog::backdrop {
+  background: var(--overlay);
+}
+.ms-dialog form {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin: 0;
+  gap: var(--sp-5);
+  padding: var(--sp-5);
+  flex: 1;
+  min-height: 0;
+}
+.ms-dialog h2 {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: 600;
+  padding-bottom: var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-dialog:has(.ms-dialog-body:empty) h2 {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.ms-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ms-dialog footer {
+  align-items: center;
+  display: flex;
+  gap: var(--sp-3);
+  padding-top: var(--sp-4);
+  border-top: var(--bw) solid var(--border);
+}
+/* A long text field grows to its text, so the dialog's body is the one scroll area and not a second one inside it. */
+.ms-dialog-body > .ms-field > textarea:not(.ms-lines) {
+  field-sizing: content;
+  flex: none;
+}
+/* A bare question (a short confirm): the title sits right over the buttons. */
+.ms-dialog-body:empty {
+  display: none;
+}
+.ms-dialog-body:empty + footer {
+  padding-top: 0;
+  border-top: 0;
+}
+/* A primary that names something (Move into …) ellipsizes rather than overflowing the dialog. */
+.ms-dialog footer > button {
+  flex: none;
+}
+.ms-dialog footer > button[type="submit"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .ms-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  /* A narrow dialog (a question, a short list) is a sheet at the bottom, as tall as it needs. */
+  .ms-dialog.narrow {
+    top: auto;
+    height: fit-content;
+    margin-bottom: 0;
+    border-top: var(--bw) solid var(--border-strong);
+  }
+  /* A full-screen dialog's long text field fills the room down to its footer; a list of lines doesn't. */
+  .ms-dialog-body > .ms-field:has(> textarea:not(.ms-lines)) {
+    flex: 1 0 auto;
+  }
+  .ms-dialog-body > .ms-field > textarea:not(.ms-lines) {
+    flex: 1 0 auto;
+  }
+  .ms-dialog form {
+    padding: calc(var(--sp-5) + env(safe-area-inset-top)) calc(var(--sp-5) + env(safe-area-inset-right))
+      calc(var(--sp-5) + env(safe-area-inset-bottom)) calc(var(--sp-5) + env(safe-area-inset-left));
+  }
+}

@@ -1,0 +1,162 @@
+import { expect, type Page, test } from "@playwright/test";
+import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
+
+// Reports, scheduled tasks and briefings in a parent's chat, and blocked subspaces answered in place (tasks 110-112).
+test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
+
+const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
+const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
+const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
+const chip = (page: Page) => chat(page).locator(".ms-briefing-chip");
+
+async function newSpace(page: Page, name: string, parentId?: string) {
+  const res = await page.request.post("/api/spaces", {
+    data: {
+      name: `${name} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+      ...(parentId && { parentId }),
+      settings: { host: FAKE_HOST, folder: { kind: "existing", path: FAKE_FOLDER } },
+    },
+  });
+  expect(res.ok()).toBe(true);
+  return (await res.json()) as { id: string; name: string };
+}
+const prompt = async (page: Page, id: string, text: string) =>
+  expect((await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text } })).ok()).toBe(true);
+const stateOf = async (page: Page, id: string) =>
+  ((await (await page.request.get(`/api/spaces/${id}`)).json()) as { state: string }).state;
+/** Waits for the space's agent to be between turns, having started. */
+const settled = (page: Page, id: string) => expect.poll(() => stateOf(page, id)).toBe("idle");
+
+/** A parent and a child, both with agents; the parent's first turn, after the child's, starts its bookmark. */
+async function family(page: Page) {
+  const parent = await newSpace(page, "Parent");
+  const child = await newSpace(page, "Child", parent.id);
+  await prompt(page, child.id, "hi");
+  await settled(page, child.id);
+  await prompt(page, parent.id, "hi");
+  await settled(page, parent.id);
+  return { parent, child };
+}
+
+test("a child's report and a scheduled task's turn are compact rows in the parent's chat", async ({ page }, info) => {
+  const { parent, child } = await family(page);
+  await prompt(page, child.id, 'mcp report {"text":"Dock bar renders.\\n\\nTests pass (42)."}');
+  const task = await page.request.post("/api/tasks", {
+    data: {
+      name: "Nightly check",
+      spaceId: parent.id,
+      schedule: "0 3 * * *",
+      action: { kind: "prompt", text: "check the build" },
+    },
+  });
+  expect(task.ok()).toBe(true);
+  await page.goto(`/s/${parent.id}`);
+
+  const report = chat(page).locator(".ms-inbox-row", { hasText: child.name });
+  await expect(report).toContainText(`${child.name} Dock bar renders.`);
+  await expect(report).not.toContainText("Tests pass");
+  await expect(chat(page).locator(".ms-chat-user", { hasText: "[Meatspace inbox" })).toHaveCount(0);
+  await report.getByRole("button").click();
+  await expect(report).toContainText("Tests pass (42).");
+
+  expect((await page.request.post(`/api/tasks/${((await task.json()) as { id: string }).id}/run`)).ok()).toBe(true);
+  const run = chat(page).locator(".ms-inbox-row", { hasText: "Nightly check" });
+  await expect(run).toContainText("Nightly check check the build");
+  await page.screenshot({ path: info.outputPath("rows.png") });
+
+  // A reload shows them the same, from the agent's history.
+  await page.reload();
+  await expect(chat(page).locator(".ms-inbox-row")).toHaveText([
+    `${child.name} Dock bar renders.`,
+    "Nightly check check the build",
+  ]);
+});
+
+test("the briefing chip shows what goes with your next message; skipped, it's back for the one after", async ({
+  page,
+}, info) => {
+  const { parent, child } = await family(page);
+  await page.goto(`/s/${parent.id}`);
+  await expect(box(page)).toBeVisible();
+  await expect(chip(page)).toHaveCount(0);
+
+  await prompt(page, child.id, "work");
+  await expect(chip(page)).toContainText("Briefing1 subspace · 1 change");
+  await page.screenshot({ path: info.outputPath("chip.png") });
+
+  // Sent with it: the chip goes, and the briefing is a row over your message.
+  await box(page).fill("first");
+  await box(page).press("Control+Enter");
+  await expect(chip(page)).toHaveCount(0);
+  const briefing = chat(page).locator(".ms-inbox-row", { hasText: "Briefing" });
+  await expect(briefing).toHaveCount(1);
+  await expect(chat(page).locator(".ms-chat-user").last()).toHaveText("first");
+  await briefing.getByRole("button").click();
+  await expect(briefing).toContainText("Facts:");
+  await settled(page, parent.id);
+
+  // Skipped: the message goes alone, and the chip stays for the next with the same content.
+  await prompt(page, child.id, "more work");
+  await expect(chip(page)).toContainText("1 subspace · 1 change");
+  await chip(page).getByRole("button", { name: "Skip the briefing" }).click();
+  await expect(chip(page)).toContainText("No briefing");
+  await box(page).fill("second");
+  await box(page).press("Control+Enter");
+  await expect(chat(page).locator(".ms-chat-agent").last()).toHaveText("echo: second");
+  await expect(chip(page)).toContainText("Briefing1 subspace · 1 change");
+  await expect(chip(page).getByRole("button", { name: "Skip the briefing" })).toBeVisible();
+});
+
+test("a blocked subspace is answered in place: its question from What's new, its permission from the parent's chat", async ({
+  page,
+}, info) => {
+  const { parent, child } = await family(page);
+  // Its own first turn, from you, is reviewed, so only being blocked lists it.
+  expect((await page.request.post(`/api/spaces/${child.id}/seen`)).ok()).toBe(true);
+  const question = {
+    question: "Which database?",
+    header: "Database",
+    multiSelect: false,
+    options: [
+      { label: "Postgres", description: "A server" },
+      { label: "SQLite", description: "A file" },
+    ],
+  };
+  // From the parent's agent, as a worker's turns are, so its end gives the child no new updates.
+  const fromParent = (text: string) =>
+    prompt(page, parent.id, `mcp message_agent ${JSON.stringify({ spaceId: child.id, text })}`);
+  await fromParent(`ask user ${JSON.stringify({ questions: [question] })}`);
+  await expect.poll(() => stateOf(page, child.id)).toBe("blocked");
+
+  await page.goto("/?mode=whats-new");
+  const listed = navigator(page).locator(".ms-wn-entry", { hasText: child.name });
+  await listed.getByRole("button", { name: `Answer ${child.name}` }).click();
+  await expect(listed.getByText("Which database?")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("whats-new.png") });
+  await listed.getByRole("radio", { name: /Postgres/ }).check();
+  await listed.getByRole("button", { name: "Send" }).click();
+  await expect(listed).toHaveCount(0);
+  await expect.poll(() => stateOf(page, child.id)).not.toBe("blocked");
+
+  await page.goto(`/s/${child.id}`);
+  await expect(chat(page).locator(".ms-chat-agent").last()).toHaveText(
+    `answers: ${JSON.stringify({ "Which database?": "Postgres" })}`,
+  );
+
+  await settled(page, parent.id);
+  await fromParent("tool");
+  await page.goto(`/s/${parent.id}`);
+  const blocked = chat(page).locator(".ms-blocked-row", { hasText: child.name });
+  // Over the composer, on screen however long the chat.
+  await expect(blocked).toBeInViewport();
+  await blocked.getByRole("button", { name: new RegExp(child.name) }).click();
+  await expect(blocked.getByRole("button", { name: "Allow", exact: true })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("parent-chat.png") });
+  await blocked.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(blocked).toHaveCount(0);
+  // Meatspace's report that the child's turn (on the question) ended unreported names it, not its agent's id.
+  const auto = chat(page).locator(".ms-inbox-row", { hasText: "Ended its turn without reporting" }).first();
+  await expect(auto).toContainText(child.name);
+  await expect(auto).not.toContainText("(agent ");
+  await expect.poll(() => stateOf(page, child.id)).not.toBe("blocked");
+});

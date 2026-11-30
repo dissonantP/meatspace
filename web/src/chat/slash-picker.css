@@ -1,0 +1,15 @@
+/* The slash-command picker over the composer (SlashPicker.tsx). Only tokens. */
+.ms-slash {
+  position: absolute;
+  inset: auto var(--sp-4) 100%;
+}
+.ms-slash-name {
+  flex: none;
+  font-weight: var(--fw);
+}
+.ms-slash-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}

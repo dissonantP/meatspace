@@ -1,0 +1,124 @@
+/* An agent's question in the chat (QuestionCard.tsx). Only tokens. */
+/* A "needs you" card: a hairline box under a marked mono label, no thick bar. */
+.ms-perm::before,
+.ms-ask::before {
+  content: "Needs you";
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--st-blocked);
+}
+/* Stretch and margin override the old App's `main form`. */
+.ms-ask {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin: 0;
+  gap: var(--sp-5);
+  max-width: 80%;
+  padding: var(--sp-4);
+  background: var(--accent-wash);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-ask-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ms-ask-message {
+  margin: 0;
+  font-weight: var(--fw);
+  overflow-wrap: anywhere;
+}
+.ms-ask-message.muted {
+  font-weight: var(--fw);
+  color: var(--muted);
+}
+.ms-ask-q {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* Overrides the old App's muted, small legend: the question is what you answer. */
+.ms .ms-ask-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: 0 0 var(--sp-2);
+  font-size: var(--fs);
+  color: var(--fg);
+}
+.ms-ask-title {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-ask-prompt {
+  font-weight: var(--fw-bold);
+  overflow-wrap: anywhere;
+}
+/* Each option a bordered box like the dialogs' radio options, its description under its label. */
+.ms .ms-ask-opt {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs);
+  color: var(--fg);
+  background: var(--bg);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ms-ask-opt:has(> input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset var(--bw-mark) 0 var(--accent);
+}
+.ms .ms-ask-opt:has(> input:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 var(--bw) var(--accent);
+}
+/* The box centres on its label's first line. */
+.ms-ask-opt > input {
+  flex: none;
+  margin: 0;
+  height: calc(var(--lh) * var(--fs));
+}
+.ms-ask-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ms-ask-opt-desc {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+/* Other: its text field takes the rest of the box. */
+.ms .ms-ask-other {
+  align-items: center;
+  padding-block: var(--sp-2);
+}
+/* Borderless: the option's box frames it, and its focus ring is the box's. */
+.ms .ms-ask-other-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+.ms-ask-actions {
+  display: flex;
+}
+@media (max-width: 700px) {
+  .ms-ask {
+    max-width: none;
+  }
+}

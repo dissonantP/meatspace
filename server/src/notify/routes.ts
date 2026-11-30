@@ -1,0 +1,62 @@
+import { NotificationSettingsChange, PushEndpoint, PushSubscription } from "@meatspace/shared";
+import { type Context, type ErrorHandler, Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { ZodError } from "zod";
+import { withBody } from "../http";
+import type { Notifications } from ".";
+import { deviceName } from "./device-name";
+import { PushError } from "./push";
+import { PushoverError } from "./pushover";
+
+/**
+ * Admin › Notifications, under /api/notifications: the settings (GET, PATCH), the push key a device
+ * subscribes with (GET /push/key), the devices with push on (GET /push/devices), turning
+ * push on for a device (PUT /push/devices) and off for any (DELETE /push/devices/:id), the tests (POST /pushover/test, /push/test), and watching a space (GET
+ * /watching/:spaceId, an event stream held open while the App shows it, so it doesn't alert).
+ */
+export const notificationRoutes = ({ store, push, notifier, watching }: Notifications) =>
+  new Hono()
+    .onError(errorResponses)
+    .get("/", (c) => c.json(store.settings()))
+    .patch("/", withBody(NotificationSettingsChange), async (c) => c.json(store.change(c.var.body, origin(c))))
+    .get("/push/key", (c) => c.json({ publicKey: push.publicKey }))
+    .put("/push/devices", withBody(PushSubscription), async (c) => {
+      store.addDevice(c.var.body, deviceName(c.req.header("user-agent")), origin(c));
+      return c.body(null, 204);
+    })
+    .get("/push/devices", async (c) => c.json(await push.list()))
+    .delete("/push/devices/:id", async (c) => {
+      await push.remove(c.req.param("id"));
+      return c.body(null, 204);
+    })
+    .post("/push/test", withBody(PushEndpoint), async (c) => {
+      await push.test(c.var.body.endpoint);
+      return c.body(null, 204);
+    })
+    .post("/pushover/test", async (c) => {
+      await notifier.testPushover();
+      return c.body(null, 204);
+    })
+    .get("/watching/:spaceId", (c) => {
+      // Only the App itself: a page on a sibling site could otherwise mute a space's alerts with the cookie.
+      const site = c.req.header("sec-fetch-site");
+      if (site && site !== "same-origin") return c.json({ error: "only the App can watch a space" }, 403);
+      return streamSSE(c, async (stream) => {
+        // A comment now and then, so a connection that died without closing fails a write and ends the watch.
+        const keepalive = setInterval(() => void stream.write(": keepalive\n\n"), KEEPALIVE_MS);
+        await watching.watch(c.req.param("spaceId"), new Promise((resolve) => stream.onAbort(resolve)));
+        clearInterval(keepalive);
+      });
+    });
+
+const KEEPALIVE_MS = 30_000;
+
+/** The App's address as the browser sees it (behind a proxy, the one the user typed). */
+const origin = (c: Context) => c.req.header("origin");
+
+const errorResponses: ErrorHandler = (e, c) => {
+  if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
+  if (e instanceof PushoverError) return c.json({ error: e.message }, 502);
+  if (e instanceof PushError) return c.json({ error: e.message }, e.status);
+  throw e;
+};

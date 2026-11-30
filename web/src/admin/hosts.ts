@@ -1,0 +1,67 @@
+import { HostCheck, HostInfo, HostSettings } from "@meatspace/shared";
+import { api, postJson, putJson } from "../api";
+import { useList } from "../useList";
+import { joinWords, splitWords } from "./shellWords";
+
+const hostUrl = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
+
+const parseHosts = (body: unknown) => HostInfo.array().parse(body);
+export const useHosts = () => useList("/api/hosts", parseHosts);
+
+export const getHost = async (name: string) => {
+  const host = parseHosts(await (await api("/api/hosts")).json()).find((h) => h.name === name);
+  if (!host) throw new Error(`no host ${name}`);
+  return host;
+};
+
+/** Changes the host, or with `add` adds it, refused if the name is taken; returns it as it is now. */
+export const saveHost = async (name: string, settings: HostSettings, add = false) =>
+  HostInfo.parse(await (await putJson(hostUrl(name), settings, add ? { "if-none-match": "*" } : undefined)).json());
+
+export const deleteHost = (name: string) => api(hostUrl(name), { method: "DELETE" });
+
+export const checkHost = async (name: string) =>
+  HostCheck.parse(await (await postJson(`${hostUrl(name)}/check`, {})).json());
+
+/**
+ * A host's settings as its dialog edits them: the command and prefix each as a command line (see
+ * splitWords), the roots one folder per line.
+ */
+export type HostDraft = { command: string; prefix: string; roots: string };
+
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+export const toHostDraft = (h: HostInfo): HostDraft => ({
+  command: joinWords(h.command ?? []),
+  prefix: joinWords(h.prefix ?? []),
+  roots: h.roots.join("\n"),
+});
+
+/** The agent command a host with `prefix` gets unless it's set: the claude-agent-acp adapter run through the prefix. */
+const defaultCommand = (prefix: string) => `${prefix.trim()} claude-agent-acp`.trimStart();
+
+/** A new host's draft: no prefix yet, so the bare adapter. */
+export const newHostDraft: HostDraft = { command: defaultCommand(""), prefix: "", roots: "" };
+
+/** The draft with its prefix changed: a command that was the old prefix's default follows it, an edited one stays. */
+export const withPrefix = (d: HostDraft, prefix: string): HostDraft => ({
+  ...d,
+  prefix,
+  command: d.command === defaultCommand(d.prefix) ? defaultCommand(prefix) : d.command,
+});
+
+/** The settings the draft says, if they're valid. */
+export function fromHostDraft(d: HostDraft): HostSettings | undefined {
+  const prefix = splitWords(d.prefix);
+  const parsed = HostSettings.safeParse({
+    command: splitWords(d.command),
+    // An unclosed quote fails the check.
+    prefix: prefix?.length === 0 ? undefined : (prefix ?? [""]),
+    roots: lines(d.roots),
+  });
+  return parsed.success ? parsed.data : undefined;
+}

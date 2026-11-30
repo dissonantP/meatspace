@@ -1,0 +1,41 @@
+/* The Terminals tab (Terminals.tsx): the strip of terminals over the open one, which fills the rest. Only tokens. */
+.ms-terminals {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ms-terminals > .ms-state {
+  padding: var(--sp-4);
+}
+
+/* New terminal sits right after the last tab. */
+.ms-terminals-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-terminals-strip > .ms-tabs {
+  flex: 0 1 auto;
+}
+
+/* The terminal in the App's own colors. */
+.ms-terminals-view {
+  --term-bg: var(--bg);
+  --term-fg: var(--fg);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--term-bg);
+  color: var(--term-fg);
+}
+
+/* The keys bar is for touch screens; a keyboard has them all. */
+@media (hover: hover) and (pointer: fine) {
+  .ms-terminals-view .keys-bar {
+    display: none;
+  }
+}

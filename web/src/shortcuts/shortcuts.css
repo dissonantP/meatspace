@@ -1,0 +1,26 @@
+/* The keyboard shortcuts list (ShortcutsOverlay.tsx): what each does, then its keys. Only tokens. */
+.ms-shortcuts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-3) var(--sp-5);
+  align-items: center;
+  margin: 0;
+}
+.ms-shortcuts dd {
+  display: flex;
+  gap: var(--sp-4);
+  justify-content: flex-end;
+  margin: 0;
+}
+/* Each key combination is one keycap. */
+.ms-shortcuts kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  line-height: 1;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--bw) solid var(--border-strong);
+  border-bottom-width: var(--bw-mark);
+  border-radius: var(--radius);
+  background: var(--raised);
+  white-space: nowrap;
+}

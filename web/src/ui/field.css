@@ -1,0 +1,218 @@
+/* Form fields (Field.tsx). Only tokens; the select list's percentage is of the viewport, since a popover is fixed to it. */
+.ms-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ms-field > :is(label, legend),
+.ms-field-label > label {
+  padding: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+/* A label with something beside it (an info card), on one line as tall as the label alone. */
+.ms-field-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* Why a field is invalid, under it. */
+.ms-field-error {
+  min-height: calc(var(--fs-s) * var(--lh));
+  font-size: var(--fs-s);
+  color: var(--danger);
+}
+
+/* Two fields side by side, stacked on a phone. */
+.ms-field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-5);
+}
+@media (max-width: 700px) {
+  .ms-field-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Select: a button that looks like an input, and its list. */
+.ms .ms-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 0 var(--sp-3);
+  background: var(--sunk);
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+}
+.ms-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-select > svg {
+  color: var(--muted);
+}
+.ms-select[aria-expanded="true"],
+.ms .ms-select:focus-visible {
+  outline: none;
+  border-color: var(--fg);
+}
+.ms-select-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+  min-width: anchor-size(width);
+  max-width: anchor-size(width);
+  /* All the room under the field (the containing block is that area), flipping up when it's not enough. */
+  max-height: 100%;
+  overflow: auto;
+  padding: var(--sp-1) 0;
+  color: var(--fg);
+  background: var(--panel);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+  font: inherit;
+}
+.ms-select-list > div {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-3) 0 calc(var(--sp-3) + var(--depth, 0) * var(--tree-step));
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ms-select-list > div > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-select-list > div.active {
+  background: var(--panel);
+}
+.ms-select-list > div[aria-selected="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-weight: var(--fw-bold);
+}
+.ms-select-list > div[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Radio options: bordered boxes, two across, one across on a phone. Two across, a column is never
+   narrower than its longest option, so an option's text stays on one line; options too long for two
+   columns would overflow rather than wrap. The dialog is a fixed width in --u above the phone
+   breakpoint, so whether they fit doesn't change with the text size. */
+.ms-radios {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-radio-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
+  gap: var(--sp-2);
+}
+/* Rows set their own direction, size and color, which the old App's `main form label` overrides otherwise. */
+.ms .ms-radio-opt {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--fs);
+  color: var(--fg);
+  padding: 0 var(--sp-4);
+  min-height: var(--control-h);
+  background: var(--bg);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.ms-radio-opt:has(:checked) {
+  border-color: var(--hl);
+  background: var(--accent-wash);
+}
+.ms-radio-opt input {
+  flex-shrink: 0;
+}
+.ms .ms-radio-opt:has(:focus-visible) {
+  border-color: var(--fg);
+}
+@media (max-width: 700px) {
+  .ms-radio-opts {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Switch: a track with a knob, then its label. */
+.ms .ms-switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: var(--switch-w);
+  height: var(--switch-h);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ms-switch::before {
+  content: "";
+  position: absolute;
+  top: var(--sp-1);
+  left: var(--sp-1);
+  width: calc(var(--switch-h) - 2 * var(--sp-1));
+  height: calc(var(--switch-h) - 2 * var(--sp-1));
+  background: var(--muted);
+  transition: left var(--switch-slide);
+}
+.ms .ms-switch:checked {
+  border-color: var(--hl);
+}
+.ms .ms-switch:focus-visible {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw-mark);
+}
+.ms-switch:checked::before {
+  left: calc(var(--switch-w) - var(--switch-h) + var(--sp-1) - 2 * var(--bw));
+  background: var(--hl);
+}
+.ms .ms-switch-row {
+  align-self: flex-start;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--fs);
+  color: var(--fg);
+}
+
+/* The invalid mark keeps its red when focused, with a red ring for the focus. */
+.ms :is(input, textarea)[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+}
+
+/* Text kept exactly as typed (instructions, commands): monospace; a text area resizes only up and down. */
+.ms :is(input, textarea).ms-mono {
+  font-family: var(--mono);
+}
+.ms textarea.ms-mono {
+  resize: vertical;
+}
+
+/* A short list, one entry per line (a host's command words, its folders): as tall as its lines. */
+.ms textarea.ms-lines {
+  field-sizing: content;
+}
+
+/* Its slot is taller than the label's line, so it sits beside the text rather than over it. */
+.ms-field-label > .ms-info {
+  margin-block: calc(-1 * var(--row-wrap-pad));
+  margin-inline-start: 0;
+}

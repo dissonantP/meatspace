@@ -1,0 +1,136 @@
+/* The shared row (Row.tsx). Only tokens. */
+.ms-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--row-h);
+  min-width: 0;
+  /* A row down a tree is indented --tree-step per level: Row's depth, or the --depth of the tree item it's in. */
+  padding-left: calc(var(--depth, 0) * var(--tree-step));
+  border-bottom: var(--bw) solid var(--hair);
+  color: var(--fg);
+}
+.ms-row > .ms-icon {
+  color: var(--muted);
+}
+
+.ms-row-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 var(--chip-pad);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--row-h);
+}
+.ms-row-text:first-child {
+  padding-left: var(--sp-4);
+}
+.ms-row .ms-row-open {
+  height: var(--row-h);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+}
+/* The open button covers the whole row; the row's other controls, and marks with a tooltip, sit above it. */
+.ms-row-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ms-row :is(button, a, input, select, [title]):not(.ms-row-open) {
+  position: relative;
+  z-index: 1;
+}
+.ms-row .ms-row-open:focus-visible {
+  outline: none;
+}
+.ms-row-open:focus-visible::after {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+
+@media (hover: hover) {
+  /* :where keeps this below the selected and raised rules, so hover doesn't override them. */
+  .ms-row:where(:has(.ms-row-open):not(.disabled)):hover {
+    background: var(--panel);
+  }
+  /* ⋯ shows on hover on desktop, and always on touch. */
+  .ms-row .ms-row-more {
+    opacity: 0;
+  }
+  .ms-row:is(:hover, :focus-within) .ms-row-more,
+  .ms-row .ms-row-more[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+
+.ms-row.raised,
+.ms-row.raised:hover {
+  background: var(--raised);
+  font-weight: var(--fw-bold);
+}
+/* The open row: the inverted selection fill and bold text, nothing beside it. */
+.ms-row.selected,
+.ms-row.selected:hover {
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-weight: var(--fw-bold);
+}
+.ms-row.selected > .ms-icon,
+.ms-row.selected > .ms-row-mark {
+  color: inherit;
+}
+.ms-row.selected .ms-row-open:focus-visible::after {
+  outline-color: var(--hl-fg);
+}
+/* Every glyph on the selection fill is the selection's own text color, so it reads: the chevron, icons, the ⋯ and an idle or
+   new state dot (also on hover); a working or blocked mark keeps its color, which is its meaning. While a row's menu is
+   open, its ⋯ sits on the raised background the pressed state gives it. */
+.ms-row.selected > :is(.ms-icon, button.icon),
+.ms-row.selected > :is(button.icon):hover:not(:disabled),
+.ms-row.selected .ms-row-more,
+.ms-row.selected .ms-row-more:hover:not(:disabled),
+.ms-row.selected .ms-st:is([data-state="idle"], [data-state="new"]) {
+  color: var(--hl-fg);
+}
+.ms-row.selected .ms-row-more:has(+ .ms-popover:popover-open) {
+  color: var(--fg);
+}
+.ms-row.muted {
+  color: var(--muted);
+}
+.ms-row.disabled {
+  opacity: var(--disabled-opacity);
+}
+.ms-row.disabled .ms-row-open {
+  cursor: not-allowed;
+}
+/* The row is dimmed once; its text isn't dimmed again. */
+.ms-row.disabled .ms-row-open:disabled {
+  opacity: 1;
+}
+
+/* A mark in the leading slot (RowMark.tsx): the accent, a star filled. */
+.ms-row > .ms-row-mark {
+  color: var(--accent);
+}
+.ms-row-mark.star svg {
+  fill: currentColor;
+}
+
+/* A status in the leading slot (StatusMark.tsx). */
+.ms-status-mark.ok {
+  color: var(--ok);
+}
+.ms-status-mark.bad {
+  color: var(--danger);
+}
+.ms-status-mark:is(.off, .unknown) {
+  color: var(--muted);
+}

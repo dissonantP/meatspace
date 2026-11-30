@@ -1,0 +1,31 @@
+/* A panel's resizable edge (useDragWidth.ts): a grab zone straddling its border, above what's in it.
+   Each panel puts it on its own side. Only tokens. */
+.ms-grab {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--grab);
+  height: auto;
+  margin: 0;
+  border: 0;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+/* A line down the middle of the zone: on hover, and in the accent while dragging. */
+.ms-grab::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: var(--bw-mark);
+  translate: -50% 0;
+}
+@media (hover: hover) {
+  .ms-grab:hover::after {
+    background: var(--border-strong);
+  }
+}
+.ms-grab[data-dragging]::after,
+.ms-grab[data-dragging]:hover::after {
+  background: var(--accent);
+}

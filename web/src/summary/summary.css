@@ -1,0 +1,32 @@
+/* A space's Summary tab (Summary.tsx). Only tokens. */
+.ms-summary,
+.ms-summary-description {
+  max-width: var(--content-w);
+}
+/* Under the nothing-new row, the summary you saw last. */
+.ms-state + .ms-summary {
+  margin-top: var(--sp-4);
+}
+.ms-summary-head,
+.ms-summary-description header {
+  margin-bottom: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ms-summary-head time {
+  font-variant-numeric: tabular-nums;
+}
+/* What the space is for, over its summary and set apart from it by a rule. */
+.ms-summary-description {
+  margin-bottom: var(--sp-4);
+  padding-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--hair);
+}
+.ms-summary-description p {
+  margin: 0;
+}
+/* A new summary on its way, after when the shown one was written. */
+.ms-summary-head .ms-st {
+  vertical-align: top;
+  margin-left: var(--sp-3);
+}

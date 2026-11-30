@@ -1,0 +1,70 @@
+/* Image thumbnails in chat and the pop-up that shows one full size (ImageViewer.tsx). Only tokens. */
+.ms-thumb {
+  display: inline-flex;
+  padding: 0;
+  background: none;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.ms-thumb img {
+  display: block;
+  max-width: min(100%, calc(14 * var(--u)));
+  max-height: calc(10 * var(--u));
+  object-fit: cover;
+}
+.ms-chat-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.ms-imagelink {
+  padding: 0;
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  cursor: zoom-in;
+  text-decoration: underline;
+}
+.ms-imagelink code {
+  color: inherit;
+}
+.ms-lightbox {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: var(--sp-4);
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+.ms-lightbox[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ms-lightbox::backdrop {
+  background: var(--overlay);
+}
+.ms-lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.ms-lightbox-failed {
+  color: var(--fg);
+  background: var(--panel);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--radius);
+}
+.ms-lightbox-close {
+  position: absolute;
+  top: var(--sp-4);
+  right: var(--sp-4);
+  min-width: var(--row-h);
+  min-height: var(--row-h);
+}

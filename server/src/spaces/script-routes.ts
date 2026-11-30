@@ -1,0 +1,43 @@
+import { SpaceId } from "@meatspace/shared";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
+import { ZodError, z } from "zod";
+import type { ScriptToken } from "../auth/script-token";
+import { withBody } from "../http";
+import type { SpaceAgents } from "./agent";
+import { SpaceAgentError } from "./agent";
+import { SpaceNotFoundError } from "./store";
+
+/** A script's message: the space, the name the message is labeled with (one short line), and the text. */
+export const ScriptMessage = z.object({
+  spaceId: SpaceId,
+  sender: z.string().regex(/^[\w .-]{1,40}$/, "sender is a short name: letters, digits, spaces, _ . -"),
+  text: z.string().min(1),
+});
+
+/**
+ * What a script on the host can do, with the token in `<config>/script-token` as `Authorization: Bearer` and nothing
+ * else: POST /api/script/inbox posts a message to a space's agent, labeled as from the script `sender`, starting its
+ * agent in the space's own settings if it has none. Goes before the session check, as it takes no session.
+ */
+export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents) =>
+  new Hono()
+    .onError((e, c) => {
+      if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
+      if (e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
+      if (e instanceof SpaceAgentError) return c.json({ error: e.message }, 400);
+      throw e;
+    })
+    .use(
+      "/script/*",
+      createMiddleware(async (c, next) => {
+        const bearer = c.req.header("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+        if (!bearer || !token.matches(bearer)) return c.json({ error: "not allowed" }, 401);
+        await next();
+      }),
+    )
+    .post("/script/inbox", bodyLimit({ maxSize: 1024 * 1024 }), withBody(ScriptMessage), async (c) => {
+      const { spaceId, sender, text } = c.var.body;
+      return c.json({ entryId: (await spaceAgents.messageFromScript(spaceId, sender, text)).id }, 202);
+    });

@@ -1,0 +1,333 @@
+/* The navigator beside the space view (NavigatorLayout.tsx) and its list (Navigator.tsx). Only tokens. */
+.ms-nav-layout {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ms-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: clamp(var(--nav-min-w), var(--nav-w), calc(100% - var(--space-min-w)));
+  min-height: 0;
+  border-right: var(--bw) solid var(--border);
+  background: var(--bg);
+  /* For the narrow navigator below. */
+  container: nav / inline-size;
+}
+
+.ms-nav-space {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The edge's grab zone (ui/grab.css) straddles the border, above the list. */
+.ms-nav-grab {
+  right: calc(-1 * var(--grab) / 2);
+}
+
+.ms-navigator {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+/* Loading or failing, inset like the space's own state pattern beside it. */
+.ms-nav > .ms-state {
+  padding: var(--sp-4);
+}
+/* An empty list (nothing new, no match), inset the same. */
+.ms-nav-list > .ms-state {
+  padding: 0 var(--sp-4);
+}
+/* The navigator's two bands, the mode toggle and then Up with the search: each is --band-h tall with its bottom line
+   inside, so they line up with the space header's title row and tab strip across the divider. Nothing in them is
+   boxed or inset: the controls fill the band. */
+.ms-nav-bar {
+  display: flex;
+  align-items: stretch;
+  height: var(--band-h);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-nav-bar > .icon {
+  height: 100%;
+}
+/* The mode toggle spans its band, its segments sharing the width on one line; a narrow navigator cuts their labels short. */
+.ms-nav-modes > .ms-seg {
+  flex: 1;
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+}
+.ms-nav-modes > .ms-seg > label {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--sp-3);
+  white-space: nowrap;
+}
+.ms-nav-modes > .ms-seg > label + label {
+  border-left: var(--bw) solid var(--border);
+}
+.ms-nav-modes .ms-seg-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-nav-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* Columns mode's line of the root's ancestors (ui/crumbs.css), inset like a row's text; RootCrumbs drops far ones
+   that don't fit, which it sees as overflow. */
+.ms-nav-crumbs {
+  padding: 0 var(--sp-4);
+  overflow: hidden;
+}
+/* On a touch screen each crumb is as tall as the line, and wider than its text, so it's easy to tap. */
+@media (pointer: coarse) {
+  .ms-nav-crumbs button {
+    align-self: stretch;
+    height: 100%;
+    padding-inline: var(--sp-2);
+  }
+}
+
+/* On a phone the navigator and the space take turns at the whole screen. */
+@media (max-width: 700px) {
+  .ms-nav {
+    width: 100%;
+    border-right: 0;
+  }
+  .ms-nav-grab,
+  .ms-search kbd {
+    display: none;
+  }
+  .ms-nav-layout[data-nav="open"] > .ms-nav-space {
+    display: none;
+  }
+}
+
+/* The search field, its glyph and Ctrl-K hint inside it (SpaceSearch.tsx), and its matches' paths. */
+/* The field's frame is on the wrapper, so the hint takes its own room and the placeholder ellipsizes before it. */
+.ms-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 100%;
+  padding: 0 var(--sp-4);
+  background: var(--sunk);
+}
+.ms-search:focus-within {
+  box-shadow: inset 0 calc(-1 * var(--bw)) var(--fg);
+}
+.ms-search > .i {
+  color: var(--muted);
+}
+.ms-search input,
+.ms-search input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  text-overflow: ellipsis;
+}
+.ms-search kbd {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-search:has(input:not(:placeholder-shown)) kbd {
+  display: none;
+}
+/* A match is two lines or more: its name, then its path; its dot stays beside the name. */
+.ms-search-results .ms-row,
+.ms-search-results .ms-row-open {
+  height: auto;
+  min-height: var(--row-h);
+}
+.ms-search-results .ms-row {
+  align-items: flex-start;
+}
+/* The picked match is the selection fill. */
+.ms-search-results [aria-selected="true"] > .ms-row {
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+.ms-search-results .ms-row-text {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--sp-2);
+  line-height: var(--lh);
+}
+.ms-search-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Wraps, so the nearest parent, which tells similar spaces apart, always shows. */
+.ms-search-path {
+  white-space: normal;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ms-search-results [aria-selected="true"] .ms-search-path {
+  color: inherit;
+}
+.ms-search-name b {
+  font-weight: var(--fw-bold);
+}
+
+/* What's new (WhatsNew.tsx): after the name, why the space is listed, which always shows, then where it is. */
+/* Its own width is the reason word's; it grows into the room the name leaves, where the path ellipsizes. */
+.ms-wn-why {
+  display: flex;
+  gap: var(--sp-2);
+  flex: 1 0 auto;
+  min-width: 0;
+  padding-right: var(--sp-4);
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+/* No width of its own, so it never squeezes the name. */
+.ms-wn-where {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A blocked space's card to answer it on, under its row, past its chevron slot, as wide as the list. */
+.ms-wn-answer {
+  padding: 0 var(--sp-4) var(--sp-4) var(--row-h);
+}
+.ms-wn-answer > * {
+  max-width: none;
+}
+
+/* The compact folder tree, at every width: each slot keeps only what its glyph needs (a chevron's width, a dot's), and a level down
+   indents by half a chevron, so Folders still shows the tree without the empty space. */
+.ms-nav-list {
+  --tree-step: calc(var(--icon) / 2);
+}
+/* A tree row is [indent][chevron slot][state slot][name]: each slot its own fixed width, a chevron's, so a state mark
+   (and its ring) never shares room with the chevron, on a parent or a leaf. A leaf's chevron slot stays empty so names
+   line up by level; an idle state is hidden, its slot kept. */
+.ms-nav-list .ms-row > .ms-icon,
+.ms-nav-list .ms-row > button.icon {
+  width: var(--icon);
+}
+.ms-nav-list .ms-row > .ms-icon > .ms-st[data-state="idle"] {
+  visibility: hidden;
+}
+.ms-nav-list .ms-row-text {
+  padding: 0 var(--chip-pad);
+}
+/* The folder tree's indent guides: one thin line per level, through the middle of each ancestor's chevron, inside the
+   indent the row already has (no width of its own), over the row's tint and under its text. */
+.ms-nav-guides .ms-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--depth, 0) * var(--tree-step));
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(var(--tree-step) - var(--bw)),
+    var(--border-strong) 0 var(--tree-step)
+  );
+  pointer-events: none;
+}
+/* On touch a chevron's target reaches into the indent left of it, so a thumb hits it, not the row. */
+@media (pointer: coarse) {
+  .ms-nav-list .ms-row > button.icon:not(.ms-row-more)::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 calc(-1 * var(--tree-step));
+  }
+}
+
+/* ⋯ sits at the sidebar's right edge on every row, in one column, whatever the name's length; the name ellipsizes before it. On touch
+   (no hover) it shows on every row, at every width. */
+.ms-nav-list .ms-row .ms-row-more {
+  margin-left: auto;
+  /* The resize grab straddles the sidebar's edge; the ⋯ stops short of it. */
+  margin-right: calc(var(--grab) / 2);
+  flex: none;
+}
+@media (max-width: 700px) {
+  .ms-nav-list .ms-row .ms-row-more {
+    margin-right: 0;
+  }
+}
+
+/* Dragged narrow, the room goes to the names (last in the file, so it wins ties with the rules it narrows): ⋯ shows only
+   on the row you're on (hovered or focused; on touch, on every row) and is no wider than its glyph, and the bars and the search tighten. */
+@container nav (max-width: 16rem) {
+  .ms-nav-list .ms-row .ms-row-more {
+    display: none;
+  }
+  .ms-nav-list .ms-row:is(:hover, :focus-within) .ms-row-more,
+  .ms-nav-list .ms-row .ms-row-more[aria-expanded="true"] {
+    display: inline-flex;
+  }
+
+  .ms-nav-modes > .ms-seg > label {
+    padding: 0 var(--sp-1);
+    gap: var(--sp-1);
+  }
+  .ms-search {
+    gap: var(--sp-2);
+    padding: 0 var(--sp-3);
+  }
+  .ms-search kbd {
+    display: none;
+  }
+  .ms-nav-crumbs {
+    padding: 0 var(--sp-2);
+  }
+  /* What's new: why a space is listed goes on a line of its own under the name, which keeps the
+     row's width; where it is goes. */
+  .ms-wn-entry > .ms-row {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .ms-wn-entry > .ms-row > .ms-row-text {
+    flex: 1 1 0;
+  }
+  .ms-wn-why {
+    flex: 0 0 100%;
+    padding: 0 var(--sp-1) var(--sp-1) calc(var(--icon) + var(--sp-1));
+    line-height: var(--lh);
+  }
+  .ms-wn-where {
+    display: none;
+  }
+  /* A touch screen can't hover, so every row keeps its ⋯. */
+  @media (hover: none) {
+    .ms-nav-list .ms-row .ms-row-more {
+      display: inline-flex;
+    }
+  }
+}
+/* Narrower still, the search's glyph goes too. */
+@container nav (max-width: 9rem) {
+  .ms-search > .i {
+    display: none;
+  }
+}

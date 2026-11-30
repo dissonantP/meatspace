@@ -1,0 +1,37 @@
+# Architecture
+
+How the pieces fit together. Agents, roles and hosts are in [[docs/AGENTS|AGENTS]], who manages whom in [[docs/CHAIN_OF_COMMAND|CHAIN_OF_COMMAND]], shells in [[docs/TERMINALS|TERMINALS]].
+
+## Layout
+
+An npm workspace in strict TypeScript:
+
+- `shared/`: the API contract as zod schemas, used directly as TypeScript source by the server and the UI.
+- `server/`: the Hono server on Node. `src/app.ts` builds the app, `src/main.ts` listens, and each feature gets its own folder (such as `src/health/`) that owns its domain, storage and routes. In production it also serves the built UI.
+- `web/`: the React UI (Vite). Styling is a placeholder. `src/app/` is the App tab and `src/debug/` holds the debug views; behaviour belongs in the server and its API, not in the UI.
+
+The web UI has two tabs: App, the real UI (being rebuilt on spaces), and Debug, with plain views of each feature.
+
+Tests use Vitest; lint and formatting use Biome. Both are configured once at the root.
+
+## Instructions
+
+`/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.
+
+## Activity log
+
+Everything agents do is recorded as it happens in `<config>/data/log/<session id>.jsonl`, one JSON event per line: sessions created (with their role), loaded, put to sleep, woken and crashed, prompts, whole agent messages and thoughts (streamed chunks merged), turn ends, tool calls (status changes, with input and output cut short), permission requests and questions with their answers, permission mode changes (by us or by the agent), and errors. The event types are our own (`ActivityEvent` in `shared/src/activity.ts`), versioned, rather than raw ACP updates. History replayed on `session/load` isn't logged again. `server/src/activity/` is the only writer; the agent manager records through one function, and a failed write is reported on stderr rather than stopping the agent. Each event has a per-session `seq` and a log-wide `pos`, both in write order. Nothing is pruned yet.
+
+- `GET /api/activity/sessions/:id?after=<seq>&limit=<n>`: one session's events after a sequence number.
+- `GET /api/activity?after=<pos>&limit=<n>`: every session's events in the order they were written.
+- Either with `latest=true` gives the last `limit` events after the cursor rather than the first, so a view can open on the newest.
+
+Each page's `next` is the `after` for the events after it, including ones written later.
+
+## Notifications
+
+Alerts go out when a space becomes blocked, crashes or gets new updates (`server/src/notify/`), each with its own switch in Admin › Notifications, through the default notifier: Pushover, or Web Push to every device that turned push on there. Push needs HTTPS (or localhost); the service worker is `web/public/sw.js`, and a tapped alert opens its space. The settings, the Pushover keys, the push signing key and the devices are in `<config>/notifications.json` (owner-only); the API never returns the keys.
+
+## Usage and the task manager
+
+The bar along the bottom shows the plan's 5-hour and weekly limits, read at most once a minute from the Claude CLI's own usage request (`server/src/usage/`, no tokens spent; the command is `usage.command` in `settings.json`). Its CPU and RAM readouts are this machine's (Linux `/proc`, `server/src/system/`) and open the task manager, which lists each space's agent and terminals, the server, and other programs by name.

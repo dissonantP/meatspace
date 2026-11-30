@@ -1,0 +1,20 @@
+/* The login terminal in its dialog (CliLoginDialog.tsx): wide, and tall enough for a login's prompts. Only tokens. */
+.ms-dialog:has(.ms-cli-login) {
+  --dialog-w: calc(45 * var(--u));
+}
+.ms-cli-login {
+  display: flex;
+  flex-direction: column;
+  height: calc(22 * var(--u));
+  max-height: 60dvh;
+  background: var(--term-bg);
+  border-radius: var(--radius);
+}
+/* The phone's dialog is the whole screen: the terminal takes what the footer leaves. */
+@media (max-width: 700px) {
+  .ms-cli-login {
+    flex: 1;
+    height: auto;
+    max-height: none;
+  }
+}

@@ -1,0 +1,36 @@
+/* The agent's plan (Plan.tsx). Only tokens. */
+.ms-plan {
+  display: flex;
+  flex-direction: column;
+  max-width: 80%;
+  margin: 0;
+  /* Its marks line up with the tool icons, past the chevron slot. */
+  padding: 0 0 0 var(--row-h);
+  list-style: none;
+}
+/* An entry wraps, so it can always be read whole; its mark stays on the first line. */
+.ms-plan .ms-row {
+  height: auto;
+  align-items: flex-start;
+}
+.ms-plan .ms-row-text {
+  padding: var(--row-wrap-pad) 0;
+  line-height: var(--lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ms-plan [data-status="in_progress"] .ms-icon {
+  color: var(--st-working);
+}
+.ms-plan [data-status="completed"] .ms-row {
+  color: var(--muted);
+}
+.ms-plan [data-status="completed"] .ms-row-text {
+  text-decoration: line-through;
+}
+@media (max-width: 700px) {
+  .ms-plan {
+    max-width: none;
+    padding-left: 0;
+  }
+}

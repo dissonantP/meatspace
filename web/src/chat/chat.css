@@ -1,0 +1,134 @@
+/* A space's Chat tab (Chat.tsx). Only tokens. */
+.ms-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+/* The log scrolls above the composer, which stays put. */
+.ms-chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Chat.tsx keeps what you were looking at in place as earlier runs are drawn above it. */
+  overflow-anchor: none;
+  padding: var(--sp-5) var(--sp-4);
+}
+/* One turn: your message and what the agent did after it, in a box of its own. */
+.ms-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-bottom: var(--bw) solid var(--border);
+}
+/* Agent and user text alike, in one column from the left, under the space's tabs. It takes the width it's given: with room the pane beside it leaves it `--chat-col-w`, without, it's the whole narrower screen. */
+.ms-chat-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-gap);
+}
+.ms-chat-user {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--user);
+  border-bottom: var(--bw) solid var(--user-line);
+}
+/* A file attached to your message, on a line of its own. */
+.ms-chat-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-chat-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  color: var(--muted);
+}
+.ms-chat-file-name {
+  min-width: 0;
+  color: var(--fg);
+}
+.ms-chat-offline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  margin: 0;
+  color: var(--muted);
+}
+.ms-chat-offline-host {
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.ms-chat-offline > .i {
+  flex: none;
+  color: var(--st-blocked);
+}
+/* A run of tool calls and thinking stacks like a list. */
+.ms-chat-rows {
+  display: flex;
+  flex-direction: column;
+}
+/* A system note in the chat, e.g. a turn that was stopped. */
+.ms-chat-notice {
+  margin: 0;
+  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+/* The agent is taking a turn: the log's last line, until it ends. */
+.ms-chat-working {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+}
+
+/* A message you sent that the stream hasn't shown yet, dimmed; failed, with what went wrong and Retry. */
+.ms-chat-pending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ms-chat-pending[aria-busy="true"] .ms-chat-user {
+  opacity: 0.6;
+}
+.ms-chat-pending.failed .ms-chat-user {
+  border-color: var(--danger);
+}
+.ms-chat-pending-failed {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--danger);
+}
+.ms-chat-pending-failed span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* An item's time (timestamps.tsx), under a message and after a row's label. */
+.ms-time {
+  display: block;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-xrow .ms-time {
+  margin-left: var(--sp-3);
+}
+/* A turn an inbox entry started: its header, the entry, is set apart from your messages by the accent. */
+.ms-chat-turn-inbox > .ms-chat-rows:first-child {
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--accent-wash);
+  border-left: var(--bw-mark) solid var(--accent-line);
+}
+.ms-chat-turn-inbox .ms-xrow {
+  max-width: none;
+}

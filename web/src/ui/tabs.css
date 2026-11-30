@@ -1,0 +1,78 @@
+/* A strip of tabs (Tabs.tsx). Only tokens. */
+/* A strip of tabs is a band: one row tall with its bottom line inside that height. */
+.ms-tabs {
+  display: flex;
+  min-width: 0;
+  height: var(--band-h);
+  border-bottom: var(--bw) solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ms-tabs::-webkit-scrollbar {
+  display: none;
+}
+/* The side with tabs out of view fades out. */
+.ms-tabs[data-hidden="end"] {
+  mask-image: linear-gradient(to right, var(--fg) calc(100% - var(--tabs-fade)), transparent);
+}
+.ms-tabs[data-hidden="start"] {
+  mask-image: linear-gradient(to left, var(--fg) calc(100% - var(--tabs-fade)), transparent);
+}
+.ms-tabs[data-hidden="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--fg) var(--tabs-fade),
+    var(--fg) calc(100% - var(--tabs-fade)),
+    transparent
+  );
+}
+
+.ms-tabs [role="tab"] {
+  flex: none;
+  height: 100%;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw);
+  white-space: nowrap;
+}
+.ms-tabs [role="tab"] + [role="tab"] {
+  border-left: var(--bw) solid var(--border);
+}
+.ms-tabs [aria-selected="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-weight: var(--fw-bold);
+}
+@media (hover: hover) {
+  .ms-tabs [role="tab"]:hover {
+    color: var(--fg);
+  }
+}
+/* The strip clips its overflow, so focus rings sit inside its tabs. */
+.ms-tabs [role="tab"]:focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+
+/* The current tab with its own controls after it, all underlined as one. */
+.ms-tab-with-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+.ms-tab-with-actions > [role="tab"] {
+  padding-right: var(--sp-2);
+}
+.ms-tab-with-actions > button.icon {
+  color: inherit;
+}
+.ms-tab-with-actions > button.icon:focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}

@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../node_modules/.tsbuild/shared",
+    "tsBuildInfoFile": "../node_modules/.tsbuild/shared.tsbuildinfo",
+    "rootDir": "src",
+    // Web APIs both the browser and Node have, e.g. crypto.subtle for pushDeviceId.
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["src"]
+}

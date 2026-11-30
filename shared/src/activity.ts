@@ -1,0 +1,137 @@
+import { z } from "zod";
+import { InboxKind } from "./inbox";
+
+/**
+ * The activity log: everything agents do, as our own small event set rather than raw ACP
+ * updates, so the log outlives ACP version bumps. Bump ACTIVITY_VERSION when an event's meaning
+ * changes; adding a type or an optional field doesn't need it.
+ */
+export const ACTIVITY_VERSION = 1;
+
+/** What a tool call was given or produced, cut short when long (Claude's transcript has it all). */
+const Summary = z.string();
+
+/** The event-specific part of an activity event. */
+export const ActivityPayload = z.discriminatedUnion("type", [
+  /** `role`: the role it was started as, and that role's version. */
+  z.object({
+    type: z.literal("session_created"),
+    cwd: z.string(),
+    role: z.object({ id: z.string(), version: z.string() }).optional(),
+  }),
+  /** Opened from its transcript (after a restart or a crash). */
+  z.object({ type: z.literal("session_loaded") }),
+  /** Put to sleep after no input for a while: its Claude process was stopped. */
+  z.object({ type: z.literal("session_slept") }),
+  /** Loaded again from its transcript after sleeping (by a wake or a prompt). */
+  z.object({ type: z.literal("session_woken") }),
+  /** Ended by the user: its process was stopped and it was forgotten. */
+  z.object({ type: z.literal("session_ended") }),
+  /** Its agent process died. */
+  z.object({ type: z.literal("session_crashed"), reason: z.string() }),
+  z.object({ type: z.literal("prompt"), text: z.string() }),
+  /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
+  z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),
+  /** A turn ended, with ACP's stop reason. */
+  z.object({ type: z.literal("turn_end"), stopReason: z.string() }),
+  /**
+   * Background work (a command run in the background, a Monitor, a wakeup): started (`running`, with
+   * what it is) or ended. `lost`: a restart killed it, and the resumed agent was told.
+   */
+  z.object({
+    type: z.literal("background_task"),
+    taskId: z.string(),
+    state: z.enum(["running", "completed", "failed", "stopped", "lost"]),
+    taskType: z.string().optional(),
+    description: z.string().optional(),
+  }),
+  /** A tool call started, or its status changed; `output` once it has some. */
+  z.object({
+    type: z.literal("tool_call"),
+    toolCallId: z.string(),
+    name: z.string().optional(),
+    title: z.string().optional(),
+    kind: z.string().optional(),
+    status: z.string().optional(),
+    input: Summary.optional(),
+    output: Summary.optional(),
+  }),
+  z.object({
+    type: z.literal("permission_request"),
+    requestId: z.string(),
+    toolCallId: z.string(),
+    title: z.string().optional(),
+    options: z.array(z.object({ optionId: z.string(), name: z.string() })),
+  }),
+  /** `optionId` is the chosen option; absent if it was cancelled. */
+  z.object({ type: z.literal("permission_answer"), requestId: z.string(), optionId: z.string().optional() }),
+  /**
+   * `toolCallId`: the tool call that asked it, if the agent said (not logged before 053).
+   * `requestedSchema`: the form's ACP schema, so an answered question shows asleep (not logged before 105).
+   */
+  z.object({
+    type: z.literal("question_request"),
+    requestId: z.string(),
+    message: z.string(),
+    toolCallId: z.string().optional(),
+    requestedSchema: z.record(z.string(), z.unknown()).optional(),
+  }),
+  /** `content` (on accept) is the answer as JSON, cut short when long. */
+  z.object({
+    type: z.literal("question_answer"),
+    requestId: z.string(),
+    action: z.enum(["accept", "decline", "cancel"]),
+    content: Summary.optional(),
+  }),
+  /** `by`: `client` when we set it (through the API, or at start), `agent` when the agent changed it. */
+  z.object({ type: z.literal("mode_change"), modeId: z.string(), by: z.enum(["client", "agent"]) }),
+  /** An inbox entry was delivered to the session as a prompt; `from` is the sending session, null for Meatspace itself. */
+  z.object({
+    type: z.literal("inbox_delivered"),
+    entryId: z.string(),
+    kind: InboxKind,
+    from: z.string().nullable(),
+  }),
+  z.object({ type: z.literal("error"), message: z.string() }),
+  /** An inbox entry waits because the agent's host couldn't be reached; it's delivered when the host is back. */
+  z.object({ type: z.literal("inbox_waiting"), host: z.string(), reason: z.string() }),
+  /** A scheduled task's run started (in the task's own log, `task-<id>`): on its schedule or run now. */
+  z.object({ type: z.literal("task_run_started"), trigger: z.enum(["schedule", "now"]) }),
+  /**
+   * A task's run ended: `ok`, `failed`, or `skipped` (it was due while a run was still going; no
+   * start goes with it). `prompted` is the session a prompt went to; `output` is its reply or the
+   * process's output, cut short when long.
+   */
+  z.object({
+    type: z.literal("task_run_ended"),
+    outcome: z.enum(["ok", "failed", "skipped"]),
+    prompted: z.string().optional(),
+    exitCode: z.number().int().nullable().optional(),
+    output: Summary.optional(),
+    error: z.string().optional(),
+  }),
+]);
+export type ActivityPayload = z.infer<typeof ActivityPayload>;
+
+/**
+ * One line of a session's log. `seq` counts from 1 per session and `pos` from 1 across the whole
+ * log, both in the order events were written; `ts` is when (by the server's clock).
+ */
+export const ActivityEvent = z.intersection(
+  z.object({
+    v: z.number().int(),
+    sessionId: z.string(),
+    seq: z.number().int().min(1),
+    pos: z.number().int().min(1),
+    ts: z.iso.datetime(),
+  }),
+  ActivityPayload,
+);
+export type ActivityEvent = z.infer<typeof ActivityEvent>;
+
+/**
+ * A page of events; pass `next` back as `after` for the ones after it. It's the last `seq` for one
+ * session's events, the last `pos` for the merged feed.
+ */
+export const ActivityPage = z.object({ events: z.array(ActivityEvent), next: z.number().int().min(0) });
+export type ActivityPage = z.infer<typeof ActivityPage>;

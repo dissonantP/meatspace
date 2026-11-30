@@ -1,0 +1,75 @@
+/* Pop-ups for news in spaces you aren't looking at (ActivityToasts.tsx). Only tokens. */
+.ms-toasts {
+  position: fixed;
+  z-index: 3;
+  right: var(--sp-3);
+  /* Under the top bar (its padding, control and border), clear of the composer at the bottom. */
+  top: calc(var(--control-h) + 2 * var(--sp-2) + var(--bw) + var(--sp-3));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  width: var(--toast-w);
+  max-width: calc(100% - 2 * var(--sp-3));
+  pointer-events: none;
+}
+.ms-toast {
+  display: flex;
+  align-items: flex-start;
+  pointer-events: auto;
+  background: var(--raised);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-toast[data-reason="blocked"],
+.ms-toast[data-reason="crashed"] {
+  border-color: var(--st-blocked);
+}
+.ms-toast-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  min-height: var(--row-h);
+  background: none;
+  border: 0;
+  color: var(--fg);
+}
+.ms-toast-open .ms-st {
+  margin-top: var(--sp-2);
+  flex-shrink: 0;
+}
+.ms-toast-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ms-toast-detail {
+  color: var(--muted);
+}
+/* While a touch screen's keyboard is up (keyboard.ts) the window is too short to spare room: no pop-ups. */
+:root[data-keyboard] .ms-toasts {
+  display: none;
+}
+
+/* The server can't be reached (ConnectionLost.tsx): centred under the top bar, above the pop-ups. */
+.ms-lost {
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--control-h) + 2 * var(--sp-2) + var(--bw) + var(--sp-3));
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: calc(100% - 2 * var(--sp-3));
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--raised);
+  border: var(--bw) solid var(--border-strong);
+  border-color: var(--st-blocked);
+  border-radius: var(--radius);
+  color: var(--st-blocked);
+}

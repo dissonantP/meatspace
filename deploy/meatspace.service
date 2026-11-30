@@ -1,0 +1,30 @@
+# Meatspace as a systemd user service (an example deployment: the author's Pi, behind a private proxy). install.sh fills in the repo folder (@ROOT@), the config
+# folder (@CONFIG@), the listen address (@ADDR@) and the allowed source (@ALLOWED@), and installs it as
+# ~/.config/systemd/user/meatspace.service.
+#
+# It listens only on meatstick-net's gateway, a Docker bridge (br-meatstick) that only private
+# Traefik joins; the host firewall accepts the port there only from Traefik, and the server
+# itself drops any other source. net.ipv4.ip_nonlocal_bind=1 (set by the Pi installer's
+# 'traefik' module) lets it bind before Docker has created the bridge at boot.
+#
+# ACP agents run as children of this service, so there is no tight MemoryMax and no
+# NoNewPrivileges: agents behave as they would in the user's own shell (sudo prompts included). A
+# restart kills them; a session reopened afterwards resumes from its transcript.
+[Unit]
+Description=meatspace agent harness
+Documentation=file://@ROOT@/README.md
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/deploy/run.sh
+Environment=MEATSPACE_ADDR=@ADDR@
+Environment=MEATSPACE_ALLOWED_SOURCE=@ALLOWED@
+Environment=MEATSPACE_CONFIG=@CONFIG@
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target

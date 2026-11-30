@@ -1,0 +1,99 @@
+/* A permission request in the chat (PermissionCard.tsx). Only tokens. */
+/* A "needs you" card: a hairline box under a marked mono label, no thick bar. */
+.ms-perm::before,
+.ms-ask::before {
+  content: "Needs you";
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--st-blocked);
+}
+.ms-perm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-width: 80%;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4) 0;
+  background: var(--accent-wash);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+/* The label sits at the card's left edge, before the chevron slot. */
+.ms-perm::before {
+  padding-left: var(--sp-4);
+}
+/* Like a tool row, past the chevron slot, but the whole argument shows: it's what you're approving. */
+.ms-perm-head {
+  display: flex;
+  align-items: flex-start;
+  padding-left: var(--row-h);
+}
+.ms-perm-head > .ms-icon {
+  flex: none;
+  color: var(--muted);
+}
+/* Its first line centred in a row's height, beside the icon; the rest wrap under it. */
+.ms-perm-what {
+  min-width: 0;
+  padding-block: calc((var(--row-h) - var(--lh) * var(--fs)) / 2);
+  line-height: var(--lh);
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+/* Where a tool row's output would open. All of what's being approved shows, without scrolling. */
+.ms-perm-out {
+  margin-left: calc(2 * var(--row-h));
+  font-size: var(--fs-s);
+}
+.ms-perm-out pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ms-perm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding-left: calc(2 * var(--row-h));
+}
+.ms-perm .ms-state {
+  padding-left: calc(2 * var(--row-h));
+}
+/* What it's for, in the agent's words, then who asked and why it was flagged; the raw call folds under it. */
+.ms-perm-asked,
+.ms-perm-why,
+.ms-perm-reason {
+  margin: 0;
+  padding-left: calc(2 * var(--row-h));
+  overflow-wrap: anywhere;
+}
+.ms-perm-asked,
+.ms-perm-reason {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-perm-why {
+  font-weight: var(--fw);
+}
+.ms-perm-raw > summary {
+  padding-left: calc(2 * var(--row-h));
+  font-size: var(--fs-s);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ms-perm-raw > summary ~ * {
+  margin-top: var(--sp-2);
+}
+/* On a phone the card takes the full width and drops the empty chevron slot. */
+@media (max-width: 700px) {
+  .ms-perm {
+    max-width: none;
+  }
+  .ms-perm-head {
+    padding-left: 0;
+  }
+  .ms-perm :is(.ms-perm-actions, .ms-state, .ms-perm-asked, .ms-perm-why, .ms-perm-reason, .ms-perm-raw > summary) {
+    padding-left: var(--row-h);
+  }
+  .ms-perm-out {
+    margin-left: var(--row-h);
+  }
+}

@@ -1,0 +1,42 @@
+/* The chat's Options button and popover (ChatOptions.tsx), an .ms-popover. Only tokens. */
+.ms-chat-options {
+  --sheet: 0;
+  min-width: calc(14 * var(--u));
+  padding: var(--sp-1);
+}
+.ms-chat-options:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.ms-options-title {
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+/* A switch row: the label at the start, its switch at the end, the whole row the tap target. */
+.ms-chat-options .ms-switch-row {
+  align-self: stretch;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  height: var(--row-h);
+  padding: 0 var(--sp-4);
+  cursor: pointer;
+}
+.ms-chat-options .ms-switch-row:hover {
+  background: var(--panel);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .ms-chat-options {
+    --sheet: 1;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    padding: var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-right)) calc(var(--sp-3) + env(safe-area-inset-bottom))
+      calc(var(--sp-3) + env(safe-area-inset-left));
+    border-width: var(--bw) 0 0;
+    border-radius: 0;
+  }
+  .ms-chat-options::backdrop {
+    background: var(--overlay);
+  }
+}

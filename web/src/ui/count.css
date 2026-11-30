@@ -1,0 +1,13 @@
+.ms-count {
+  display: inline-block;
+  min-width: var(--icon);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius);
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-bold);
+  line-height: calc(var(--icon) + var(--sp-1));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

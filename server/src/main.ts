@@ -1,0 +1,253 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import { ActivityLog } from "./activity/log";
+import { AgentTokens } from "./agent-api/tokens";
+import { HostAdmin } from "./agents/host-admin";
+import { remoteHost } from "./agents/hosts";
+import { AgentLogins } from "./agents/logins";
+import { Registry } from "./agents/registry";
+import { lostTasks, lostTurns, RESUME_GAP_MS, resumePrompt, resumeTurns } from "./agents/resume";
+import { claudeAdapterCommand } from "./agents/runtime";
+import { createApp } from "./app";
+import { ScriptToken } from "./auth/script-token";
+import { hasSessionCookie } from "./auth/session";
+import { Auth } from "./auth/store";
+import { agentsWithChain } from "./chain";
+import { InboxStore } from "./chain/inbox";
+import { ReportingPrompts } from "./chain/prompts";
+import { SummaryRewrite } from "./chain/rewrite";
+import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
+import { loadConfig } from "./config";
+import { SkillOverridesSetting } from "./instructions/overrides";
+import { InstructionsStore } from "./instructions/store";
+import { listenScriptSocket } from "./net/script-socket";
+import { guardSource } from "./net/source-guard";
+import { notificationsFor } from "./notify";
+import { sendAlerts } from "./notify/alerts";
+import { migrateRoles } from "./roles/migrate";
+import { RoleStore } from "./roles/store";
+import { Scheduler } from "./schedule/scheduler";
+import { loadSettings } from "./settings";
+import { AllowedFolders } from "./spaces/allowed-folders";
+import { newSpaceSettings, SpaceDefaultsSetting } from "./spaces/defaults";
+import { SpaceFolders } from "./spaces/folders";
+import { SpacesRoot } from "./spaces/root";
+import { SpaceStore } from "./spaces/store";
+import { LoadMonitor } from "./system/load";
+import { meatspaceOwners } from "./system/owners";
+import { Tasks } from "./tasks/tasks";
+import { HerdrCoreBackend } from "./terminals/herdr-core/backend";
+import { attachTerminalSockets } from "./terminals/socket";
+import { readClaudeUsage } from "./usage/claude-usage";
+import { cachedUsage } from "./usage/routes";
+import { SpaceUsage } from "./usage/space-usage";
+
+const config = loadConfig();
+const auth = new Auth(config.configDir);
+// Until first run sets the password, only someone with this link (printed in the server's log) can.
+const setupToken = auth.hasPassword() ? undefined : randomBytes(24).toString("base64url");
+const settings = loadSettings(config.configDir);
+const roles = new RoleStore(join(config.claudeDir, "agents"), config.configDir);
+// Roles used to live in Meatspace's config folder; they move to the Claude agents folder once.
+const oldRolesDir = join(config.configDir, "agents");
+const migrated = migrateRoles(oldRolesDir, roles.dir);
+if (migrated.moved.length) console.log(`roles moved to ${roles.dir}: ${migrated.moved.join(", ")}`);
+for (const name of migrated.clashes)
+  console.error(`role ${name} not moved: ${roles.dir} already has an agent with that name; it stays in ${oldRolesDir}`);
+const spaceDefaults = new SpaceDefaultsSetting(config.configDir);
+const { dataDir } = config;
+mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+const spaces = new SpaceStore(dataDir, () => newSpaceSettings(spaceDefaults, roles));
+// Agents on this machine work in the projects folder and the spaces roots (see SpacesRoot.all).
+// and the allowed folders the user lists in Admin.
+const localRoots = () => [config.projectsDir, ...spacesRoot.all(), ...allowedFolders.get()];
+const spacesRoot = new SpacesRoot(config.configDir, spaces, {
+  resolveFolder: (path) => agents.resolveFolder(path),
+  onChange: () => agents.setLocalRoots(localRoots()),
+});
+const allowedFolders = new AllowedFolders(
+  config.configDir,
+  () => agents.setLocalRoots(localRoots()),
+  (roots, path) => agents.listLocalFoldersUnder(roots, path),
+);
+const activity = new ActivityLog(dataDir);
+const instructions = new InstructionsStore(config.claudeDir);
+const skillOverrides = new SkillOverridesSetting(config.configDir);
+const inbox = new InboxStore(dataDir);
+// The summarizer's own empty folder, owner-only, so nothing in it can be planted.
+const summarizerDir = join(config.configDir, "summarizer");
+mkdirSync(summarizerDir, { recursive: true, mode: 0o700 });
+// Runs whatever is set to run every so often (subscriptions' scheduled briefings, scheduled tasks).
+const scheduler = new Scheduler(join(dataDir, "schedule.json"));
+const spaceFolders = new SpaceFolders(spaces, {
+  root: () => spacesRoot.get(),
+  resolveFolder: (path, host) => agents.resolveFolder(path, host),
+  checkHost: (host) => agents.checkHost(host),
+  remote: (host) => agents.remoteFolders(host),
+});
+const summarizer = new SummarizerSetting(config.configDir);
+const prompts = new ReportingPrompts(config.configDir);
+// Agents use the app's API as themselves, each session with its own token.
+// Host scripts post messages with the token in the config folder.
+const scriptToken = new ScriptToken(config.configDir);
+const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
+const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates } = agentsWithChain(
+  {
+    registry: new Registry(dataDir),
+    roles,
+    inbox,
+    skillOverrides: () => skillOverrides.get(),
+    roots: localRoots(),
+    command: claudeAdapterCommand(),
+    hosts: Object.fromEntries(Object.entries(settings.hosts).map(([name, host]) => [name, remoteHost(host)])),
+    activity,
+    summarize: commandSummarizer(() => summarizer.all(), summarizerDir),
+    prompts,
+    inputChars: settings.summaries.contextTokens,
+    scheduler,
+    dataDir,
+    supportSpaceId: settings.supportSpaceId,
+    spaces: { store: spaces, folders: spaceFolders },
+    api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
+  },
+);
+const notifications = notificationsFor(config.configDir);
+sendAlerts({ agents, spaces, updates, ...notifications });
+// Delivers what was waiting in inboxes before a restart, and everything from now on.
+// Every turn the restart cut off is resumed, one at a time (each wakes an agent process).
+const lost = lostTurns(
+  agents.list().map((s) => s.id),
+  (id) => activity.events(id),
+);
+chain.start(new Set(lost));
+// Each is told what it lost: its cut-off turn, and the background work a restart killed (the log gets a mark, so it's said once).
+const resumes = new Map<string, string>();
+for (const { id } of agents.list()) {
+  const tasks = lostTasks(activity.events(id));
+  if (!lost.includes(id) && !tasks.length) continue;
+  resumes.set(id, resumePrompt(lost.includes(id), tasks));
+  for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
+}
+void resumeTurns(
+  resumes,
+  (id, text) => agents.prompt(id, text),
+  RESUME_GAP_MS,
+  undefined,
+  (id, e) => console.error(`resume ${id}:`, e),
+);
+subscriptions.start();
+descriptions.start();
+const tasks = new Tasks({
+  agents,
+  chain,
+  inbox,
+  spaces,
+  folders: spaceFolders,
+  spaceAgents,
+  scheduler,
+  activity,
+  dataDir,
+});
+tasks.start();
+scheduler.start();
+// The hosts spaces are on are tried now and on every check, so one that's down shows as offline.
+const checkHosts = () => void agents.checkHosts(spaces.hosts());
+checkHosts();
+// Shells live in herdr-core, so they outlive this server.
+const terminals = new HerdrCoreBackend(config.hcSocket);
+const logins = new AgentLogins({ terminals, agents });
+// Sessions that were waiting for a login before a restart go on now if it's back meanwhile.
+void logins.checkWaiting();
+// The periodic check: idle agents are put to sleep to free memory, inbox deliveries that failed
+// because their host was unreachable are tried again, and so are logins agents wait for.
+setInterval(() => {
+  void logins.checkWaiting();
+  void agents.sleepIdle(settings.sleepAfterMinutes * 60_000).catch((e) => console.error("sleep check:", e));
+  void chain.retry();
+  checkHosts();
+}, settings.checkEveryMinutes * 60_000).unref();
+// Agent processes don't outlive the server, however it exits; messages they were streaming are kept.
+process.on("exit", () => {
+  tasks.stopAll();
+  activity.flushAll();
+  void agents.close();
+});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.once(signal, () => void agents.close().finally(() => process.exit(0)));
+// Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
+// a password set from the shell, once the server sees the file's new secret.
+const endSockets = () => {
+  terminalSockets.closeAll();
+  notifications.watching.endAll();
+};
+auth.watch(endSockets);
+// Run in the summarizer's empty folder, so no project's settings are picked up.
+const readUsage = cachedUsage(() => readClaudeUsage(settings.usage.command, summarizerDir));
+const app = createApp({
+  ...config,
+  auth,
+  agentTokens,
+  scriptToken,
+  agents,
+  inbox,
+  chain,
+  roles,
+  spaces: { store: spaces, folders: spaceFolders },
+  spaceAgents,
+  spaceDefaults,
+  hosts: new HostAdmin(config.configDir, agents, (host) => spaces.hosts().has(host)),
+  spacesRoot,
+  allowedFolders,
+  skillOverrides,
+  activity,
+  instructions,
+  terminals,
+  subscriptions,
+  spaceSummaries,
+  descriptions,
+  reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
+  tasks,
+  notifications,
+  usage: readUsage,
+  spaceUsage: new SpaceUsage(join(config.claudeDir, "projects"), readUsage, (id) => {
+    const ids = spaces.subtree(id);
+    return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) ? [s.id] : []));
+  }),
+  system: {
+    monitor: new LoadMonitor(),
+    owners: async () =>
+      meatspaceOwners({
+        serverPid: process.pid,
+        // Without herdr-core its terminals just aren't told apart.
+        terminals: await terminals.list().catch(() => []),
+        sessions: agents.list(),
+        spaceName: (id) => (spaces.has(id) ? spaces.get(id).name : undefined),
+      }),
+  },
+  onLogout: endSockets,
+  setupToken,
+  cliReady: () => logins.ready(),
+  logins,
+});
+const server = serve(
+  {
+    fetch: app.fetch,
+    hostname: config.host,
+    port: config.port,
+    // An idle connection stays open longer than the clients that reuse one keep it: a proxy in front
+    // (tailscale serve, like any Go client, keeps them 90 seconds) or a test's API client. Closed
+    // sooner, one sent on just as it closes is reset.
+    serverOptions: { keepAliveTimeout: 95_000 },
+  },
+  () => {
+    console.log(`meatspace on http://${config.host}:${config.port} (config: ${config.configDir})`);
+    if (setupToken) console.log(`first run: open http://${config.host}:${config.port}/?setup=${setupToken}`);
+  },
+);
+const terminalSockets = attachTerminalSockets(server, terminals, {
+  loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret),
+});
+if (config.allowedSource) guardSource(server, config.allowedSource);
+listenScriptSocket(config.configDir, scriptToken, spaceAgents);

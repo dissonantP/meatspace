@@ -1,0 +1,136 @@
+/* Base styles for plain elements inside the App. Only tokens; :where keeps them easy to override. */
+:where(.ms) *,
+:where(.ms) *::before,
+:where(.ms) *::after {
+  box-sizing: border-box;
+}
+
+:where(.ms) a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: var(--bw-mark);
+}
+
+:where(.ms) :focus-visible {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: var(--bw-mark);
+}
+
+:where(.ms) ::selection {
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+
+/* Buttons: outlined with mono uppercase labels; .primary is the selection fill, .danger outlined in --danger, .ghost, and .icon (a --row-h square, like every icon slot). */
+:where(.ms) button {
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw);
+  color: var(--fg);
+  background: transparent;
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+  height: var(--control-h);
+  min-height: 0;
+  padding: 0 var(--sp-3);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* Touch screens keep a hover after a tap, so only a real pointer gets one. */
+@media (hover: hover) {
+  :where(.ms) button:hover:not(:disabled) {
+    border-color: var(--fg);
+  }
+  :where(.ms) button.ghost:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: var(--border);
+  }
+}
+:where(.ms) button:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+:where(.ms) button.primary {
+  background: var(--hl);
+  color: var(--hl-fg);
+  border-color: var(--hl);
+}
+:where(.ms) button.danger {
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+:where(.ms) button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+:where(.ms) :is(button.icon, .ms-icon) {
+  width: var(--row-h);
+  height: var(--row-h);
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:where(.ms) svg.i {
+  width: var(--icon);
+  height: var(--icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  display: block;
+}
+
+/* Inputs */
+:where(.ms) :is(input, select, textarea) {
+  font: inherit;
+  color: var(--fg);
+  background: var(--sunk);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+  height: var(--control-h);
+  min-height: 0;
+  padding: 0 var(--sp-4);
+  width: 100%;
+}
+@media (pointer: coarse) {
+  :where(.ms) :is(input, select, textarea) {
+    font-size: var(--fs-input);
+  }
+}
+:where(.ms) textarea {
+  height: auto;
+  padding: var(--sp-2) var(--sp-3);
+}
+:where(.ms) :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+:where(.ms) :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--fg);
+}
+:where(.ms) :is(input, select, textarea):disabled {
+  opacity: var(--disabled-opacity);
+}
+:where(.ms) :is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+:where(.ms) input:is([type="radio"], [type="checkbox"]) {
+  accent-color: var(--accent);
+  width: var(--icon);
+  height: var(--icon);
+  margin: 0;
+}
+/* A label around a checkbox or radio is a row: tall enough to tap. */
+:where(.ms) label:has(> input:is([type="radio"], [type="checkbox"])) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  cursor: pointer;
+}

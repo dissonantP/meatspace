@@ -1,0 +1,17 @@
+/* The autosave mark (SaveStatus.tsx). Only tokens. */
+.ms-save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-save-status.error {
+  max-width: 100%;
+  color: var(--danger);
+}
+/* Why it wasn't saved wraps rather than pushing Reload out of reach. */
+.ms-save-status > span {
+  min-width: 0;
+}

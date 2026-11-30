@@ -1,0 +1,15 @@
+/* The context window meter by the composer chips (ContextMeter.tsx). Only tokens. */
+.ms-context {
+  display: flex;
+  align-items: center;
+  flex: none;
+  /* Same height and side padding as the chips beside it, so the text shares their centre line. */
+  height: var(--row-h);
+  padding-inline: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+.ms-context[data-high] .ms-context-percent {
+  color: var(--st-blocked);
+}

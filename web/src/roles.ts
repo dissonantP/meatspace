@@ -1,0 +1,119 @@
+import { Role, RoleList, type UpdateRoleRequest } from "@meatspace/shared";
+import { api, postJson, putJson } from "./api";
+import { type Option, withValue } from "./ui/Field";
+import { useList } from "./useList";
+
+/** A role as its edit form holds it: strings for the fields, tools as a list (null: every tool). */
+export type RoleDraft = {
+  id: string;
+  name: string;
+  description: string;
+  model: string;
+  permissionMode: string;
+  tools: string[] | null;
+  prompt: string;
+};
+export const emptyRole: RoleDraft = {
+  id: "",
+  name: "",
+  description: "",
+  model: "",
+  permissionMode: "",
+  tools: null,
+  prompt: "",
+};
+
+export const toDraft = (r: Role): RoleDraft => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  model: r.model ?? "",
+  permissionMode: r.permissionMode ?? "",
+  tools: r.tools ?? null,
+  prompt: r.prompt,
+});
+export const fromDraft = (d: RoleDraft): UpdateRoleRequest => ({
+  name: d.name.trim(),
+  description: d.description.trim(),
+  prompt: d.prompt,
+  ...(d.model.trim() ? { model: d.model.trim() } : {}),
+  ...(d.permissionMode ? { permissionMode: d.permissionMode } : {}),
+  // A limited role always keeps the tools it can't do without.
+  ...(d.tools ? { tools: [...new Set([...d.tools.filter(Boolean), ...ALWAYS_TOOLS])] } : {}),
+});
+
+/** The models a role usually picks, by alias; "" keeps the agent's default. A role can name any other. */
+export const MODELS: Record<string, string> = { "": "Default", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
+/** Claude Code's permission modes, as the composer names them; "" leaves it to the server (Auto). */
+export const MODES: Record<string, string> = {
+  "": "Auto",
+  default: "Ask",
+  acceptEdits: "Accept edits",
+  plan: "Plan",
+};
+
+/** The permission modes a space's agent can start in; the server's own default is `auto`. */
+export const START_MODES = Object.fromEntries(Object.entries(MODES).map(([v, label]) => [v || "auto", label]));
+
+/** A select's options, with `value` added when it isn't one of them (a model id, say). */
+export const optionsWith = (choices: Record<string, string>, value: string): Option[] =>
+  withValue(
+    Object.entries(choices).map(([v, label]) => ({ value: v, label })),
+    value,
+  );
+
+/** Claude Code's tools in groups a person can pick from. */
+export const TOOL_GROUPS: { label: string; tools: string[] }[] = [
+  { label: "Read and search", tools: ["Read", "Grep", "Glob"] },
+  { label: "Edit files", tools: ["Edit", "Write", "NotebookEdit"] },
+  { label: "Run commands", tools: ["Bash", "BashOutput", "KillShell"] },
+  { label: "Web fetch", tools: ["WebFetch", "WebSearch"] },
+  { label: "Start sub-agents", tools: ["Task", "Agent"] },
+  {
+    label: "Message other agents",
+    tools: ["whoami", "list_roles", "start_worker", "message_agent", "report", "inspect_space", "branch_summary"].map(
+      (t) => `mcp__meatspace__${t}`,
+    ),
+  },
+];
+/**
+ * Tools a limited role keeps whatever groups are picked: without them an agent can't leave plan
+ * mode, keep its to-do list or use skills.
+ */
+export const ALWAYS_TOOLS = ["ExitPlanMode", "TodoWrite", "Skill"];
+
+/** A role's model and mode in words, for its row: "Opus · Plan". */
+export const roleLine = (r: Role) =>
+  [
+    MODELS[r.model ?? ""] ?? r.model,
+    MODES[r.permissionMode === "auto" ? "" : (r.permissionMode ?? "")] ?? r.permissionMode,
+  ].join(" · ");
+
+/** A new role's id from its name: lowercase words joined by dashes. */
+export const idFrom = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const roleUrl = (id: string) => `/api/roles/${encodeURIComponent(id)}`;
+
+const parseRoles = (body: unknown) => RoleList.parse(body);
+/** Every role in the Claude agents folder (files that don't parse with their error), with `refresh`. */
+export const useRoles = () => useList("/api/roles", parseRoles);
+
+export const getRole = async (id: string) => Role.parse(await (await api(roleUrl(id))).json());
+
+export const createRole = async (draft: RoleDraft) =>
+  Role.parse(await (await postJson("/api/roles", { id: draft.id, ...fromDraft(draft) })).json());
+
+/** Saves the role over the version it was loaded at; a change on disk since is a 412. */
+export const updateRole = async (draft: RoleDraft, version: string) =>
+  Role.parse(await (await putJson(roleUrl(draft.id), fromDraft(draft), { "if-match": version })).json());
+
+export const deleteRole = (id: string, version: string) =>
+  api(roleUrl(id), { method: "DELETE", headers: { "if-match": version } });
+
+/** Makes the role the default for new spaces, or with `on` false stops it being the default. */
+export const setDefaultRole = (id: string, on: boolean) =>
+  api(`${roleUrl(id)}/default`, { method: on ? "PUT" : "DELETE" });

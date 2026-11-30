@@ -1,0 +1,31 @@
+/* A boxed, scrolling tree of rows for a picker. Only tokens. */
+.ms-tree {
+  flex: 1 1 auto;
+  min-height: calc(8 * var(--row-h));
+  overflow: auto;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  /* A picker has room to indent by a whole icon slot, so a child's first icon sits under its parent's name. */
+  --tree-step: var(--row-h);
+}
+/* Its rows take the indent from the item's --depth (row.css). */
+.ms-tree-item > .ms-row {
+  padding-right: var(--sp-3);
+}
+/* A state (loading, empty, error) lines up with the names at its depth: past the indent and the first icon's slot. */
+.ms-tree-item > .ms-state {
+  padding-left: calc(var(--depth) * var(--tree-step) + var(--row-h) + var(--sp-2));
+}
+/* A phone indents by the usual half slot, so deep names keep room. */
+@media (max-width: 700px) {
+  .ms-tree {
+    --tree-step: calc(var(--row-h) / 2);
+  }
+}
+/* A picker's note on the row that's where the thing is now ("current"); not muted, since its row is dimmed already. */
+.ms-tree-current {
+  flex: none;
+  padding-left: var(--sp-2);
+  font-size: var(--fs-s);
+}
