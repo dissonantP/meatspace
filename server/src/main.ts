@@ -187,6 +187,7 @@ auth.watch(endSockets);
 const readUsage = cachedUsage(() => readClaudeUsage(settings.usage.command, summarizerDir));
 const app = createApp({
   ...config,
+  prewarmDocs: true,
   auth,
   agentTokens,
   scriptToken,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepWikiLinks, splitFrontmatter } from "./docText";
+import { keepCheckboxes, keepWikiLinks, splitFrontmatter } from "./docText";
 
 describe("doc text", () => {
   it("splits off frontmatter, keeping it exactly", () => {
@@ -11,5 +11,8 @@ describe("doc text", () => {
       "See [[SPEC]] and [[my_page|a *b*]].",
     );
     expect(keepWikiLinks("a \\[b] and \\[\\[\n]]")).toBe("a \\[b] and \\[\\[\n]]");
+  });
+  it("puts back the checkboxes in table cells the editor escaped", () => {
+    expect(keepCheckboxes("| \\[ ] | \\[x] | \\[b] |")).toBe("| [ ] | [x] | \\[b] |");
   });
 });

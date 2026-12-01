@@ -12,3 +12,6 @@ export function splitFrontmatter(text: string): { front: string; body: string } 
  */
 export const keepWikiLinks = (markdown: string) =>
   markdown.replace(/\\\[\\\[((?:[^\]\n\\]|\\.)+?)\]\]/g, (_, inner: string) => `[[${inner.replace(/\\(.)/g, "$1")}]]`);
+
+/** The editor writes a `[ ]` or `[x]` in a table cell as `\[ ]`; this puts it back as it was typed. */
+export const keepCheckboxes = (markdown: string) => markdown.replace(/\\\[([ xX])\]/g, "[$1]");

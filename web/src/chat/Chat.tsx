@@ -156,7 +156,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
           {url && !session && <LoadingState />}
           {working && (
             <div className="ms-chat-working" role="status">
-              <StateIndicator state="working" label={state === "asleep" ? "Waking…" : "Working…"} />
+              <StateIndicator state="working" label={workingLabel(state, sending)} />
             </div>
           )}
           {down && (
@@ -195,6 +195,12 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       </Composer>
     </div>
   );
+}
+
+/** What the wait says: the agent waking, your message still on its way to it (before any turn started), or the agent working. */
+export function workingLabel(state: string | undefined, sending: boolean) {
+  if (state === "asleep") return "Waking…";
+  return sending && state !== "running" ? "Sending your message…" : "Working…";
 }
 
 /** How many runs of the chat are drawn at first, and how many more each time you scroll up to the top. */
@@ -380,7 +386,9 @@ function RunView({ run, spaceId, spaceOf }: { run: Run; spaceId: string } & Pick
   if (run.plan) return <Plan plan={run.plan} />;
   if (run.permission) return <PermissionCard spaceId={spaceId} permission={run.permission} tool={run.tool} />;
   if (run.question) return <QuestionCard spaceId={spaceId} question={run.question} />;
-  return <Message by={run.message.role} text={textOf(run.message.content)} at={run.at} />;
+  return (
+    <Message by={run.message.role} text={textOf(run.message.content)} at={run.at} steering={run.message.steering} />
+  );
 }
 
 function runsOf(shown: { at: string; item: Shown }[]): Run[] {
@@ -450,7 +458,18 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 
 /** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. */
-const Message = memo(function Message({ by, text, at }: { by: Message["role"]; text: string; at?: string }) {
+const Message = memo(function Message({
+  by,
+  text,
+  at,
+  steering,
+}: {
+  by: Message["role"];
+  text: string;
+  at?: string;
+  /** Sent into the turn that was running. */
+  steering?: boolean;
+}) {
   const links = useImageLinks();
   if (by === "agent")
     return (
@@ -467,6 +486,7 @@ const Message = memo(function Message({ by, text, at }: { by: Message["role"]; t
   });
   return (
     <div className="ms-chat-user">
+      {steering && <div className="ms-chat-steering">Steering</div>}
       {said && <div className="ms-chat-said">{said}</div>}
       {at && <Time at={at} />}
       {thumbs.length > 0 && (

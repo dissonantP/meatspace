@@ -1,4 +1,11 @@
 import type { HealthResponse } from "@meatspace/shared";
 import { Hono } from "hono";
+import { lifecycle } from "./lifecycle";
 
-export const healthRoutes = new Hono().get("/", (c) => c.json({ status: "ok" } satisfies HealthResponse));
+export const healthRoutes = new Hono().get("/", (c) =>
+  c.json({
+    status: "ok",
+    bootId: lifecycle.bootId,
+    ...(lifecycle.restarting && { restarting: true }),
+  } satisfies HealthResponse),
+);

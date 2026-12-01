@@ -1,20 +1,11 @@
-import { HOME_SPACE_ID } from "@meatspace/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
-  isShellRoute,
-  type NavMode,
-  type NavPlace,
-  navAt,
-  navigate,
-  type Route,
-  type ShellRoute,
-  withNav,
-} from "../route";
+import { isShellRoute, type NavMode, navigate, type Route, type ShellRoute, withNav } from "../route";
 import { jumpsToSearch } from "../shortcuts/shortcuts";
 import type { Space, Spaces } from "../spaces/spaces";
 import { isPhone } from "../ui/phone";
 import { useExpanded } from "./expansion";
+import { useNavFilter } from "./filter";
 
 const WIDTH_KEY = "meatspace.navigatorWidth";
 const OPEN_KEY = "meatspace.navigatorOpen";
@@ -62,47 +53,31 @@ function useJumpToSearch(setOpen: (open: boolean) => void) {
   return { input, jump };
 }
 
-/** The root that shows a space once it's opened: the space itself when it has subspaces, else its parent. */
-const rootFor = (s: Space) => (s.children.length ? s.id : s.parent);
-
 /**
- * Where the navigator goes to show `s`: where it is if it shows it already (and `raise` isn't asked for), else to `s`.
- * No root is Home.
- */
-function placeFor({ mode, root }: NavPlace, s?: Space, raise = false) {
-  const at = root ?? HOME_SPACE_ID;
-  return s && (raise || (s.id !== at && s.parent !== at)) ? navAt(mode, rootFor(s)) : navAt(mode, root);
-}
-
-/**
- * Whether the navigator is open (remembered except on a phone) and its width (remembered). Its mode and root space
- * (undefined for Home) are in the URL, so reload and Back keep them; browsing the navigator
- * replaces the history entry rather than adding one. Opening a space where the navigator isn't
- * showing it (from the dock or a link) moves the navigator to it, and an address with no place
- * for the navigator shows the open space. On a phone the
+ * Whether the navigator is open (remembered except on a phone) and its width (remembered). Its mode is in the URL, so reload
+ * and Back keep it; changing it replaces the history entry rather than adding one. An address
+ * with no place for the navigator opens Folders. On a phone the
  * navigator and the open space take turns: opening a space shows it, and with none open the
- * navigator shows. Ctrl-K shows the navigator and focuses its search. Folders mode's expanded spaces are remembered.
+ * navigator shows. Ctrl-K shows the navigator and focuses its search. Folders mode's expanded spaces and its filter are remembered.
  */
 export function useNavigator(spaces: Spaces, route: Route) {
   const opened = route.view === "space" ? route.space : undefined;
-  const given = isShellRoute(route) && route.nav;
-  const { mode, root } = given || placeFor(navAt("columns"), spaces.space(opened));
+  const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
   const [width, setWidthState] = useState(savedWidth);
 
-  /** The route to a space (or with none, to no space), with the navigator moved to show it if it doesn't already. */
+  /** The route to a space, or with none, to no space. */
   const routeTo = useCallback(
-    (id?: string, raise = false): ShellRoute => {
-      const nav = placeFor(navAt(mode, root), spaces.space(id), raise);
+    (id?: string): ShellRoute => {
+      const nav = { mode };
       // The open space keeps its tab.
       const tab = id === opened && route.view === "space" ? route.tab : undefined;
       return id ? { view: "space", space: id, ...(tab && { tab }), nav } : { view: "home", nav };
     },
-    [spaces, mode, root, opened, route],
+    [mode, opened, route],
   );
 
-  const setRoot = (to?: string) => navigate(withNav(route, navAt(mode, to)), { replace: true });
-  const setMode = (to: NavMode) => navigate(withNav(route, navAt(to, root)), { replace: true });
+  const setMode = (to: NavMode) => navigate(withNav(route, { mode: to }), { replace: true });
 
   // Opening another space (not the one the App opened on) takes the phone's screen.
   const shown = useRef(opened);
@@ -120,6 +95,7 @@ export function useNavigator(spaces: Spaces, route: Route) {
 
   const { input: searchInput, jump: jumpToSearch } = useJumpToSearch(setOpen);
   const expansion = useExpanded(spaces, opened);
+  const { filter, setFilter } = useNavFilter();
 
   const toggle = useCallback(() => setOpen((o) => !o), []);
   const setWidth = useCallback((w: number) => {
@@ -128,12 +104,9 @@ export function useNavigator(spaces: Spaces, route: Route) {
       localStorage.setItem(WIDTH_KEY, String(w));
     } catch {}
   }, []);
-  /**
-   * Opens a space from the navigator, on `tab` if given. One with subspaces becomes the root; one without leaves
-   * the navigator where it is, unless it isn't showing it (e.g. a search match).
-   */
+  /** Opens a space from the navigator, on `tab` if given. */
   const openSpace = (s: Space, tab?: string) => {
-    navigate({ ...routeTo(s.id, s.children.length > 0), ...(tab && { tab }) });
+    navigate({ ...routeTo(s.id), ...(tab && { tab }) });
     if (isPhone()) setOpen(false);
   };
 
@@ -144,9 +117,7 @@ export function useNavigator(spaces: Spaces, route: Route) {
     open,
     coversSpace,
     toggle,
-    root,
     mode,
-    setRoot,
     setMode,
     openSpace,
     routeTo,
@@ -155,6 +126,8 @@ export function useNavigator(spaces: Spaces, route: Route) {
     searchInput,
     jumpToSearch,
     expansion,
+    filter,
+    setFilter,
   };
 }
 

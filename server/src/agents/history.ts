@@ -64,7 +64,12 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
     ts = e.ts;
     switch (e.type) {
       case "prompt":
-        put(undefined, { kind: "message", role: "user", content: [text(e.text)] });
+        put(undefined, {
+          kind: "message",
+          role: "user",
+          content: [text(e.text)],
+          ...(e.steering && { steering: true }),
+        });
         break;
       case "message":
         put(undefined, { kind: "message", role: e.role, content: [text(e.text)] });
@@ -143,7 +148,7 @@ export function interruptsFromLog(events: readonly ActivityEvent[]): string[] {
   const out: string[] = [];
   let open = false;
   for (const e of events) {
-    if (e.type === "prompt") {
+    if (e.type === "prompt" && !e.steering) {
       if (open) out.push(CUT_OFF_BY_RESTART);
       open = true;
     } else if (e.type === "turn_end") {
@@ -159,7 +164,7 @@ export function interruptsFromLog(events: readonly ActivityEvent[]): string[] {
 export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
   let open = false;
   for (const e of events) {
-    if (e.type === "prompt") open = true;
+    if (e.type === "prompt" && !e.steering) open = true;
     else if (e.type === "turn_end" || e.type === "session_crashed" || e.type === "session_ended") open = false;
   }
   return open;

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // The QA flow of task 084: the App reads its tree from /api/spaces (never the old items), with
-// Home as the navigator's root; a new space shows under Home and is still there after a reload.
+// Home as the tree's top; a new space shows under Home and is still there after a reload.
 test("the App's tree is the spaces under Home, from /api/spaces only", async ({ page, viewport }) => {
   const read: string[] = [];
   page.on("request", (r) => {

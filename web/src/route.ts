@@ -1,4 +1,3 @@
-import { HOME_SPACE_ID } from "@meatspace/shared";
 import { useEffect, useMemo, useState } from "react";
 
 /**
@@ -28,19 +27,14 @@ const filesPath = (f: FilesPlace) => {
 };
 
 /** The navigator's modes. */
-export const NAV_MODES = ["columns", "folders", "whats-new", "pinned"] as const;
+export const NAV_MODES = ["folders", "pinned"] as const;
 export type NavMode = (typeof NAV_MODES)[number];
-/** Where the navigator is: its mode and its root space (none at the top). In the query, beside the App's own place. */
-export type NavPlace = { mode: NavMode; root?: string };
-
-/** The navigator in `mode` at `root`, or at the top with none; Home as the root is no root, so each place has one address. */
-export const navAt = (mode: NavMode, root?: string | null): NavPlace =>
-  root && root !== HOME_SPACE_ID ? { mode, root } : { mode };
+/** Where the navigator is: its mode. In the query, beside the App's own place. */
+export type NavPlace = { mode: NavMode };
 
 const navOf = (search: string): NavPlace | undefined => {
-  const q = new URLSearchParams(search);
-  const mode = NAV_MODES.find((m) => m === q.get("mode"));
-  return mode && navAt(mode, q.get("root"));
+  const mode = NAV_MODES.find((m) => m === new URLSearchParams(search).get("mode"));
+  return mode && { mode };
 };
 const navQuery = (nav?: NavPlace) => (nav ? `?${new URLSearchParams({ ...nav })}` : "");
 

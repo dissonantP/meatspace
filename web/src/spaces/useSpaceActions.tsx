@@ -2,7 +2,7 @@ import { useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { useAgentClis } from "../agentClis";
 import type { NavigatorState } from "../navigator/useNavigator";
-import { navAt, navigate } from "../route";
+import { navigate } from "../route";
 import type { MenuItem } from "../ui/Menu";
 import { RenameDialog } from "../ui/RenameDialog";
 import { AgentActionDialog } from "./AgentActionDialog";
@@ -13,12 +13,13 @@ import { SpaceColorPopover } from "./SpaceColorPopover";
 import { SpaceSettingsDialog } from "./SpaceSettingsDialog";
 import { updateSpace } from "./spaceSettings";
 import type { Space, Spaces } from "./spaces";
+import { TagsDialog } from "./TagsDialog";
 
 /**
  * What can be done to a space, wherever it shows: the ⋯ menu that navigator rows and the space
  * title share, and the dialogs those actions open (render `dialogs` once).
  */
-export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode" | "routeTo" | "setRoot">) {
+export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode" | "routeTo" | "expansion">) {
   // Finding the agent CLIs takes a moment: found now, the Agent field of settings and the new-space form has them at once.
   useAgentClis();
   /** The parent the new-space form is open with. */
@@ -33,6 +34,8 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
   const [deleting, setDeleting] = useState<Space>();
   /** The space the rename dialog is open for. */
   const [renaming, setRenaming] = useState<Space>();
+  /** The space whose tags are being edited. */
+  const [tagging, setTagging] = useState<Space>();
   /** The space whose settings are open. */
   const [settingsOf, setSettingsOf] = useState<string>();
   /** The space whose color popover is open, and the button it opens beside. */
@@ -50,6 +53,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
           void spaces.refresh();
         },
       },
+      { label: "Tags…", icon: "tag", onSelect: () => setTagging(s) },
       { label: "Color…", icon: "palette", onSelect: (anchor) => setColoring({ space: s, anchor }) },
       { label: "Settings", icon: "sliders", onSelect: () => setSettingsOf(s.id) },
     ];
@@ -75,11 +79,11 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
       spaces={spaces}
       parent={newSpaceIn}
       onClose={() => setNewSpaceIn(undefined)}
-      onCreated={async ({ id, parentId }) => {
+      onCreated={async ({ id }) => {
         // The navigator shows the new space under its parent.
         await spaces.refresh();
         setNewSpaceIn(undefined);
-        navigate({ view: "space", space: id, nav: navAt(nav.mode, parentId) });
+        navigate({ view: "space", space: id, nav: { mode: nav.mode } });
       }}
     />
   );
@@ -94,7 +98,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
         // The navigator shows the space under its new parent.
         await spaces.refresh();
         setMoving(undefined);
-        nav.setRoot(parent);
+        nav.expansion.setOpen(parent, true);
       }}
     />
   );
@@ -181,8 +185,19 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
     />
   );
 
+  const tagsDialog = tagging && (
+    <TagsDialog
+      key={tagging.id}
+      space={tagging}
+      known={spaces.tags}
+      onSaved={() => void spaces.refresh()}
+      onClose={() => setTagging(undefined)}
+    />
+  );
+
   const dialogs = (
     <>
+      {tagsDialog}
       {colorDialog}
       {settingsDialog}
       {renameDialog}

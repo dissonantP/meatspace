@@ -28,9 +28,9 @@ export function commandSummarizer(settings: () => Settings["summaries"], cwd: st
     new Promise<string>((resolve, reject) => {
       const [bin, ...args] = command as [string, ...string[]];
       const child = spawn(bin, [...args, "--model", model], { cwd, stdio: ["pipe", "pipe", "pipe"] });
-      // Lowest CPU priority: a summary can wait, the server and the agents mustn't.
+      // Lower CPU priority than the server and agents, but not the lowest: at 19 a busy Pi starved it past the timeout.
       try {
-        if (child.pid) setPriority(child.pid, 19);
+        if (child.pid) setPriority(child.pid, 10);
       } catch {}
       let out = "";
       let err = "";

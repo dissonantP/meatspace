@@ -114,3 +114,20 @@ test("turns that didn't end normally are told apart: a stop, or no end logged (a
     ),
   ).toEqual(["Stopped", "Cut off by a Meatspace restart", "Cut off by a Meatspace restart"]);
 });
+
+test("a steering prompt reads back marked, and isn't a turn of its own", () => {
+  const events = log(
+    { type: "prompt", text: "start" },
+    { type: "prompt", text: "change course", steering: true },
+    { type: "message", role: "agent", text: "ok" },
+    { type: "turn_end", stopReason: "end_turn" },
+  );
+  expect(chatFromLog(events)).toContainEqual({
+    kind: "message",
+    role: "user",
+    content: [{ type: "text", text: "change course" }],
+    steering: true,
+  });
+  // No "cut off by a restart" for the first prompt, which a plain second one would have meant.
+  expect(interruptsFromLog(events)).toEqual([]);
+});

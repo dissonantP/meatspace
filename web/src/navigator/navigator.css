@@ -86,21 +86,6 @@
   min-height: 0;
   overflow-y: auto;
 }
-/* Columns mode's line of the root's ancestors (ui/crumbs.css), inset like a row's text; RootCrumbs drops far ones
-   that don't fit, which it sees as overflow. */
-.ms-nav-crumbs {
-  padding: 0 var(--sp-4);
-  overflow: hidden;
-}
-/* On a touch screen each crumb is as tall as the line, and wider than its text, so it's easy to tap. */
-@media (pointer: coarse) {
-  .ms-nav-crumbs button {
-    align-self: stretch;
-    height: 100%;
-    padding-inline: var(--sp-2);
-  }
-}
-
 /* On a phone the navigator and the space take turns at the whole screen. */
 @media (max-width: 700px) {
   .ms-nav {
@@ -191,42 +176,30 @@
   font-weight: var(--fw-bold);
 }
 
-/* What's new (WhatsNew.tsx): after the name, why the space is listed, which always shows, then where it is. */
-/* Its own width is the reason word's; it grows into the room the name leaves, where the path ellipsizes. */
-.ms-wn-why {
+/* The Folders filter (FilterBar.tsx): What's new and the tags as toggles that wrap, a pressed one filled. */
+.ms-nav-filter {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
-  flex: 1 0 auto;
-  min-width: 0;
-  padding-right: var(--sp-4);
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--fs-s);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-bottom: var(--bw) solid var(--border);
 }
-/* No width of its own, so it never squeezes the name. */
-.ms-wn-where {
-  flex: 1 1 auto;
-  width: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* A blocked space's card to answer it on, under its row, past its chevron slot, as wide as the list. */
-.ms-wn-answer {
-  padding: 0 var(--sp-4) var(--sp-4) var(--row-h);
-}
-.ms-wn-answer > * {
-  max-width: none;
+.ms-nav-filter > button[aria-pressed="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
 }
 
-/* The compact folder tree, at every width: each slot keeps only what its glyph needs (a chevron's width, a dot's), and a level down
-   indents by half a chevron, so Folders still shows the tree without the empty space. */
+/* The folder tree is an outline: a row is [indent with connectors][state slot][name][caret], each slot its own fixed width
+   (a dot's), so a state mark (and its ring) never shares room with the caret. A level down steps one --icon; dragged narrow
+   (below) it halves. An idle state is hidden, its slot kept. */
 .ms-nav-list {
   --tree-step: calc(var(--icon) / 2);
 }
-/* A tree row is [indent][chevron slot][state slot][name]: each slot its own fixed width, a chevron's, so a state mark
-   (and its ring) never shares room with the chevron, on a parent or a leaf. A leaf's chevron slot stays empty so names
-   line up by level; an idle state is hidden, its slot kept. */
+.ms-nav-tree {
+  --tree-step: var(--icon);
+}
 .ms-nav-list .ms-row > .ms-icon,
 .ms-nav-list .ms-row > button.icon {
   width: var(--icon);
@@ -237,28 +210,62 @@
 .ms-nav-list .ms-row-text {
   padding: 0 var(--chip-pad);
 }
-/* The folder tree's indent guides: one thin line per level, through the middle of each ancestor's chevron, inside the
-   indent the row already has (no width of its own), over the row's tint and under its text. */
-.ms-nav-guides .ms-row::before {
-  content: "";
+/* The indent is a margin, not padding, so the row's own fill (selection, hover) starts at the state slot and the connectors
+   stay on the page background. The tree has no hairlines between rows. */
+.ms-nav-tree .ms-row {
+  margin-left: calc(var(--depth, 0) * var(--tree-step));
+  padding-left: 0;
+  border-bottom: 0;
+}
+/* The connectors, in the margin left of the row: a column per level, each with a 1px --tree vertical through the middle of
+   the parent's state slot, and (tee, elbow) a stub into the row at its middle, ending at the state slot. */
+.ms-lines {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: calc(-1 * var(--depth, 0) * var(--tree-step));
   width: calc(var(--depth, 0) * var(--tree-step));
-  background: repeating-linear-gradient(
-    to right,
-    transparent 0 calc(var(--tree-step) - var(--bw)),
-    var(--border-strong) 0 var(--tree-step)
-  );
   pointer-events: none;
 }
-/* On touch a chevron's target reaches into the indent left of it, so a thumb hits it, not the row. */
+.ms-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--k) * var(--tree-step));
+  width: var(--tree-step);
+}
+.ms-line::before,
+.ms-line::after {
+  content: "";
+  position: absolute;
+  background: var(--tree);
+}
+.ms-line::before {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--icon) / 2);
+  width: var(--bw);
+}
+.ms-line.ell::before {
+  bottom: 50%;
+}
+.ms-line:is(.tee, .ell)::after {
+  top: 50%;
+  left: calc(var(--icon) / 2);
+  right: 0;
+  height: var(--bw);
+}
+/* With no state mark showing, the stub runs on through the empty slot to the name (not over the selection fill). */
+.ms-row:not(.selected):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
+  right: calc(-1 * var(--icon));
+}
+/* The caret sits right after the name: small and muted. On touch its hit area is a --row-h square, the glyph staying small. */
+.ms-nav-list .ms-row > .ms-nav-caret {
+  color: var(--muted);
+}
 @media (pointer: coarse) {
-  .ms-nav-list .ms-row > button.icon:not(.ms-row-more)::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 0 calc(-1 * var(--tree-step));
+  .ms-nav-list .ms-row > .ms-nav-caret {
+    width: var(--row-h);
   }
 }
 
@@ -279,6 +286,9 @@
 /* Dragged narrow, the room goes to the names (last in the file, so it wins ties with the rules it narrows): ⋯ shows only
    on the row you're on (hovered or focused; on touch, on every row) and is no wider than its glyph, and the bars and the search tighten. */
 @container nav (max-width: 16rem) {
+  .ms-nav-tree {
+    --tree-step: calc(var(--icon) / 2);
+  }
   .ms-nav-list .ms-row .ms-row-more {
     display: none;
   }
@@ -296,26 +306,6 @@
     padding: 0 var(--sp-3);
   }
   .ms-search kbd {
-    display: none;
-  }
-  .ms-nav-crumbs {
-    padding: 0 var(--sp-2);
-  }
-  /* What's new: why a space is listed goes on a line of its own under the name, which keeps the
-     row's width; where it is goes. */
-  .ms-wn-entry > .ms-row {
-    flex-wrap: wrap;
-    height: auto;
-  }
-  .ms-wn-entry > .ms-row > .ms-row-text {
-    flex: 1 1 0;
-  }
-  .ms-wn-why {
-    flex: 0 0 100%;
-    padding: 0 var(--sp-1) var(--sp-1) calc(var(--icon) + var(--sp-1));
-    line-height: var(--lh);
-  }
-  .ms-wn-where {
     display: none;
   }
   /* A touch screen can't hover, so every row keeps its ⋯. */

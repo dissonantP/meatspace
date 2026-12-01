@@ -5,7 +5,7 @@ import {
   checkVersionOf,
   DocNotFoundError,
   docFolderContents,
-  docTree,
+  docTreeAsync,
   type FileKind,
   makeDocFolder,
   moveDoc,
@@ -60,7 +60,7 @@ export interface SpaceFiles {
 
 /** The space's folder `root` on this machine. */
 export const localFiles = (root: string): SpaceFiles => ({
-  docTree: async () => docTree(root),
+  docTree: () => docTreeAsync(root),
   readDoc: async (name) => readDoc(root, name),
   writeDoc: async (name, text, version) => writeDoc(root, name, text, version),
   makeDocFolder: async (name) => makeDocFolder(root, name),

@@ -32,6 +32,12 @@ function focusFirst(menu: HTMLElement | null) {
   (first("[aria-checked=true]") ?? first("[role^=menuitem]"))?.focus();
 }
 
+/** Opens the menu of `button` at the pointer of the right click or long press `e`, rather than at the button. */
+export function openMenuAt(button: HTMLButtonElement, e: { clientX: number; clientY: number }) {
+  button.dataset.at = `${e.clientX},${e.clientY}`;
+  button.click();
+}
+
 /**
  * An icon button that opens a menu of actions: anchored to the button and kept inside the viewport, or a
  * bottom sheet on a phone. It sits in the top layer, so no scrolling parent or sidebar clips it. Opening
@@ -117,6 +123,7 @@ export function Menu({
         onToggle={(e: ToggleEvent<HTMLDivElement>) => {
           // A close and reopen before the close's toggle event fires come as one open-to-open toggle, which doesn't change `open`.
           if (e.oldState === "open" && e.newState === "open") focusFirst(e.currentTarget);
+          if (e.newState === "closed") delete button.current?.dataset.at;
           setOpen(e.newState === "open");
         }}
         onKeyDown={(e) => (e.key === "Tab" ? e.currentTarget.hidePopover() : moveFocus(e))}

@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useRef } from "react";
 import { OfflineMark } from "../spaces/HostOffline";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
-import { Menu } from "../ui/Menu";
+import { Menu, openMenuAt } from "../ui/Menu";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { StateIndicator } from "../ui/State";
 import { wheelSideways } from "../ui/sideways";
@@ -12,7 +12,8 @@ import { DOCK_DRAG } from "./dockDrag";
 /** A right click, or a long press on touch, opens the tab's menu through its hidden button. */
 function openMenu(e: MouseEvent<HTMLDivElement>) {
   e.preventDefault();
-  e.currentTarget.querySelector<HTMLButtonElement>(".ms-dock-more")?.click();
+  const more = e.currentTarget.querySelector<HTMLButtonElement>(".ms-dock-more");
+  if (more) openMenuAt(more, e);
 }
 
 /** The bar of open spaces: each with its state and name; a click switches to it, x closes it; a right click or long press offers closing the others. */

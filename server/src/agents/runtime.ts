@@ -86,6 +86,19 @@ const gaveUp = (signal: AbortSignal) =>
     ),
   );
 
+/** Idle compaction (the adapter's) only runs above this share of a session's context window. */
+export const IDLE_COMPACT_SHARE = 0.4;
+/** The window assumed for a session whose size isn't known yet (a new one): the 1M window. */
+export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
+
+/**
+ * `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` for a session with this window: the adapter reads it once, when the
+ * session starts, so a later model or window change takes effect at the next load. The adapter floors it at
+ * 100k, so a 200k window compacts from 100k (50%), not 80k.
+ */
+export const idleCompactMinTokens = (windowSize = DEFAULT_CONTEXT_WINDOW) =>
+  String(Math.round(windowSize * IDLE_COMPACT_SHARE));
+
 /** A role a session runs as: its prompt, model and tools, as they were when the session started. */
 export type SessionRole = RoleFields & { id: string };
 
@@ -97,6 +110,7 @@ export type SessionRole = RoleFields & { id: string };
  *   existing instructions still test for.
  * - its role, if any, as Claude Code's main-thread agent (the SDK's `agent` and `agents` options,
  *   like `claude --agent`), which uses the role's prompt and tools.
+ * - `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`: 40% of the session's context window (`windowSize`, if known).
  * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
  *   and project's settings), so Meatspace's own config decides which skills a session sees.
  * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over, and
@@ -104,8 +118,13 @@ export type SessionRole = RoleFields & { id: string };
  *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
  *   with no prompt of ours to carry the briefing, and adds what the tool answers as context.
  */
-export function sessionMeta(role: SessionRole | undefined, skillOverrides: SkillOverrides = {}, tools?: ServedTools) {
-  const env = { MEATSPACE: "1", MEATSTICK: "1" };
+export function sessionMeta(
+  role: SessionRole | undefined,
+  skillOverrides: SkillOverrides = {},
+  tools?: ServedTools,
+  windowSize?: number,
+) {
+  const env = { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize) };
   const hooks = tools
     ? {
         UserPromptSubmit: [
@@ -264,12 +283,13 @@ export class Runtime {
     role?: SessionRole,
     tools?: ServedTools,
     skillOverrides?: SkillOverrides,
+    windowSize?: number,
   ): Promise<{ sessionId: string; modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
     const { sessionId, modes, configOptions } = await this.agent
       .request(acp.methods.agent.session.new, {
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools),
+        ...sessionMeta(role, skillOverrides, tools, windowSize),
       })
       .catch(explainRequestError);
     try {
@@ -293,13 +313,14 @@ export class Runtime {
     role?: SessionRole,
     tools?: ServedTools,
     skillOverrides?: SkillOverrides,
+    windowSize?: number,
   ): Promise<{ modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
     const res = await this.agent
       .request(acp.methods.agent.session.load, {
         sessionId,
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools),
+        ...sessionMeta(role, skillOverrides, tools, windowSize),
       })
       .catch(explainRequestError);
     const set = await this.applyModel(sessionId, role);
@@ -358,6 +379,19 @@ export class Runtime {
   async prompt(sessionId: string, prompt: acp.ContentBlock[]): Promise<acp.StopReason> {
     const res = await this.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt });
     return res.stopReason;
+  }
+
+  /**
+   * Sends `prompt` into the turn that's running, through the adapter's `_session/steering` request. Resolves
+   * whether it went in: false when no turn is running there (it's a prompt's to send, not a steer's).
+   */
+  async steer(sessionId: string, prompt: acp.ContentBlock[]): Promise<boolean> {
+    const res = await this.agent.request<{ outcome: string }>("_session/steering", {
+      sessionId,
+      prompt,
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    return res.outcome === "injected";
   }
 
   async cancel(sessionId: string): Promise<void> {

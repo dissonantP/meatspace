@@ -160,7 +160,7 @@ for (const project of Object.keys(SIZES))
           .toBe(true);
         await showNavigator(page);
         const nav = page.getByRole("complementary", { name: "Navigator" });
-        for (const mode of ["Columns", "Folders", "What's new"]) {
+        for (const mode of ["Folders", "Pinned"]) {
           const radio = nav.locator(".ms-seg").getByTitle(mode, { exact: true });
           await expect(radio).toBeVisible();
           const fits = await radio.evaluate((label) => {

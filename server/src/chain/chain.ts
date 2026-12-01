@@ -74,15 +74,17 @@ export class Chain {
   }
 
   /**
-   * Prompts `to` with the user's `text`. If its host can't be reached, or (with `queue`) a turn is
+   * Prompts `to` with the user's `text`; with `steer`, into the turn that's running now. If its host can't be reached, or (with `queue`) a turn is
    * running, the message waits in its inbox instead, and that entry is returned.
    */
   async fromUser(
     to: string,
     text: string,
-    { queue = false, skipBriefing = false } = {},
+    { queue = false, skipBriefing = false, steer = false } = {},
   ): Promise<InboxEntry | undefined> {
     try {
+      // Into the running turn; if none is (it ended meanwhile), it goes as a prompt.
+      if (steer && this.opts.agents.get(to)?.state === "running" && (await this.opts.agents.steer(to, text))) return;
       await this.opts.agents.prompt(to, text, { fromUser: true, skipBriefing });
     } catch (e) {
       if (!(e instanceof HostError || (queue && e instanceof ConflictError))) throw e;
@@ -106,7 +108,11 @@ export class Chain {
     sender?: string;
     showInWhatsNew?: boolean;
     skipBriefing?: boolean;
+    /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
+    steer?: boolean;
   }): InboxEntry {
+    const { steer, ...rest } = entry;
+    entry = rest;
     if (!this.opts.agents.get(entry.to)) throw new ChainError(`no agent session ${entry.to}`);
     const { from } = entry;
     if (from && (entry.kind === "report" || (entry.kind === "message" && entry.to === this.managerOf(from)))) {
@@ -114,8 +120,20 @@ export class Chain {
       this.opts.inbox.settle(from);
     }
     const added = this.opts.inbox.add(entry);
-    void this.deliver(entry.to);
+    void this.deliver(entry.to, steer ? added : undefined);
     return added;
+  }
+
+  /**
+   * Delivers an entry still waiting for `to` into the turn that's running now (steering) instead of after
+   * it; as a prompt if `to` is between turns. ConflictError if it couldn't go (a turn Claude Code started
+   * itself, or `to` is busy delivering): it stays queued.
+   */
+  async sendNow(to: string, id: string) {
+    const entry = this.waitingEntry(to, id);
+    await this.deliver(to, entry);
+    if (this.opts.inbox.waiting(to).some((e) => e.id === id))
+      throw new ConflictError("it couldn't be sent now: it's still queued");
   }
 
   /** What waits for `to` and can still be changed, oldest first: not the entry being delivered now. */
@@ -260,24 +278,31 @@ export class Chain {
     return this.delivering.has(to);
   }
 
-  /** Delivers `to`'s next entry if it's between turns; any later one waits for this turn's end. */
-  private async deliver(to: string) {
-    const entry = this.opts.inbox.next(to);
+  /**
+   * Delivers `to`'s next entry if it's between turns; any later one waits for this turn's end. `steering`: that
+   * entry instead, now, into the turn that's running (as a prompt if there's none).
+   */
+  private async deliver(to: string, steering?: InboxEntry) {
+    const entry = steering ?? this.opts.inbox.next(to);
     const session = this.opts.agents.get(to);
     if (!entry || !session) this.unreachable.delete(to);
-    if (!entry || !session || session.state === "running" || this.delivering.has(to)) return;
+    if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);
     try {
       const fromUser = entry.kind === "user" || entry.showInWhatsNew === true;
       // Other agents' work is news too, but not a briefing alone, nor Meatspace's note that a child
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
-      await this.opts.agents.prompt(to, this.promptFor(entry, to), {
-        fromUser,
-        update,
-        // Any turn that starts carries the pending briefing (a briefing never starts one itself).
-        skipBriefing: entry.skipBriefing,
-      });
+      const text = this.promptFor(entry, to);
+      // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
+      const steered = steering && session.state === "running" && (await this.opts.agents.steer(to, text));
+      if (!steered)
+        await this.opts.agents.prompt(to, text, {
+          fromUser,
+          update,
+          // Any turn that starts carries the pending briefing (a briefing never starts one itself).
+          skipBriefing: entry.skipBriefing,
+        });
       this.unreachable.delete(to);
       this.opts.inbox.delivered(entry.id);
       this.opts.record(to, { type: "inbox_delivered", entryId: entry.id, kind: entry.kind, from: entry.from });

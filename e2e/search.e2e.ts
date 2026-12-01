@@ -73,7 +73,7 @@ test("Ctrl-K opens the closed navigator with search focused; a deep space is lis
   await page.keyboard.press("Escape");
   await expect(field(page)).toHaveValue("");
   await expect(field(page)).not.toBeFocused();
-  await expect(navigator(page).getByRole("button", { name: "New space" })).toBeVisible();
+  await expect(navigator(page).getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
 test("the top bar's search icon shows while the navigator is closed and opens it with search focused; it's gone once open", async ({

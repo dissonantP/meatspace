@@ -374,3 +374,72 @@ test("an entry arriving while Claude Code is in a turn of its own waits for that
   s.agents.autonomousTurnStopped(manager);
   await until(async () => (await s.inboxOf(manager)).some((e) => e.deliveredAt), "the report is delivered");
 });
+
+// Steering (task 314): a message goes into the turn that's running, instead of waiting for its end.
+
+test("message_agent with steer goes into the running turn; without it, it waits for the turn's end", async () => {
+  const s = makeServer();
+  const { top, lead: manager, worker } = await s.spaceTeam();
+  expect((await s.prompt(manager, "wait")).status).toBe(202);
+  await until(() => s.state(manager) === "running");
+
+  await s.result(worker, "message_agent", { spaceId: top.id, text: "plain" });
+  expect((await s.inboxOf(manager)).map((e) => [e.text, e.deliveredAt])).toEqual([["plain", undefined]]);
+
+  const { entryId } = await s.result(worker, "message_agent", { spaceId: top.id, text: "change course", steer: true });
+  await until(async () => (await s.inboxOf(manager)).find((e) => e.id === entryId)?.deliveredAt, "the steer");
+  const steered = (await s.activityOf(manager)).find((e) => e.type === "prompt" && e.steering);
+  expect(steered).toMatchObject({ steering: true, text: expect.stringContaining("change course") });
+  // The steer ended the wait; the queued one still goes after the turn, as a turn of its own.
+  await until(async () => (await s.inboxOf(manager)).find((e) => e.text === "plain")?.deliveredAt, "the queued one");
+  await s.idle(manager);
+  const prompts = (await s.activityOf(manager)).flatMap((e) => (e.type === "prompt" ? [e] : []));
+  expect(prompts.filter((e) => !e.steering && e.text.includes("plain"))).toHaveLength(1);
+  expect(prompts.filter((e) => !e.steering && e.text.includes("change course"))).toHaveLength(0);
+}, 30_000);
+
+test("message_agent with steer to an idle agent is a normal prompt", async () => {
+  const s = makeServer();
+  const { top, lead: manager, worker } = await s.spaceTeam();
+  await s.result(worker, "message_agent", { spaceId: top.id, text: "hello there", steer: true });
+  await until(async () => (await s.inboxOf(manager)).every((e) => e.deliveredAt), "delivery");
+  await s.idle(manager);
+  expect(s.agents.lastMessage(manager)).toContain("hello there");
+  expect((await s.activityOf(manager)).some((e) => e.type === "prompt" && e.steering)).toBe(false);
+}, 30_000);
+
+test("Send now on a queued message steers it into the running turn", async () => {
+  const s = makeServer();
+  const { top, lead: manager } = await s.spaceTeam();
+  expect((await s.prompt(manager, "wait")).status).toBe(202);
+  await until(() => s.state(manager) === "running");
+  const queued = await s.call(`/spaces/${top.id}/agent/prompt`, { method: "POST", body: { text: "actually, stop" } });
+  const { id } = (await queued.json()) as { id: string };
+  expect(await s.inboxOf(manager)).toHaveLength(1);
+
+  const res = await s.call(`/spaces/${top.id}/agent/queue/${id}/send-now`, { method: "POST" });
+  expect(res.status).toBe(204);
+  await s.idle(manager);
+  expect(s.agents.lastMessage(manager)).toContain("steered: actually, stop");
+  expect((await s.inboxOf(manager)).find((e) => e.id === id)?.deliveredAt).toBeTruthy();
+  expect((await s.activityOf(manager)).some((e) => e.type === "prompt" && e.steering)).toBe(true);
+}, 30_000);
+
+test("the app API's prompt with steer goes into the running turn without queuing", async () => {
+  const s = makeServer();
+  const { top, lead: manager } = await s.spaceTeam();
+  expect((await s.prompt(manager, "wait")).status).toBe(202);
+  await until(() => s.state(manager) === "running");
+  const res = await s.call(`/spaces/${top.id}/agent/prompt`, { method: "POST", body: { text: "now", steer: true } });
+  expect(res.status).toBe(202);
+  await s.idle(manager);
+  expect(s.agents.lastMessage(manager)).toContain("steered: now");
+  expect(await s.inboxOf(manager)).toEqual([]);
+}, 30_000);
+
+test("Send now on a message that's no longer waiting is refused", async () => {
+  const s = makeServer();
+  const { top } = await s.spaceTeam();
+  const res = await s.call(`/spaces/${top.id}/agent/queue/nope/send-now`, { method: "POST" });
+  expect(res.status).toBe(404);
+});

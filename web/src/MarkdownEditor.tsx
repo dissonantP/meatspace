@@ -13,6 +13,7 @@ import { gfm } from "@milkdown/kit/preset/gfm";
 import { Plugin } from "@milkdown/kit/prose/state";
 import { $prose } from "@milkdown/kit/utils";
 import { useEffect, useRef } from "react";
+import { checkboxPlugin } from "./checkboxPlugin";
 import { redrawWikiLinks, type WikiLinks, wikiLinkPlugin } from "./wikiLinkPlugin";
 import "@milkdown/kit/prose/view/style/prosemirror.css";
 
@@ -70,6 +71,7 @@ export function MarkdownEditor({
       .use(commonmark)
       .use(gfm)
       .use(history)
+      .use($prose(() => checkboxPlugin()))
       .use(
         $prose(
           (ctx) =>

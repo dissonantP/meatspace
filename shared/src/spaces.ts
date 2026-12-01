@@ -102,6 +102,8 @@ export const SpaceSettings = z.object({
   color: SpaceColor.optional(),
   /** Whether the space needs something from the user (input or work): a yellow mark by its name. */
   needsYou: z.boolean().optional(),
+  /** Freeform labels the sidebar can filter by. */
+  tags: z.array(z.string().trim().min(1)).optional(),
 });
 export type SpaceSettings = z.infer<typeof SpaceSettings>;
 
@@ -184,6 +186,8 @@ export const UpdateSpaceRequest = z.strictObject({
       color: SpaceColor.nullable(),
       /** The "needs you" mark: true sets it, false clears it. */
       needsYou: z.boolean(),
+      /** All of the space's tags, replacing the old ones. */
+      tags: z.array(z.string().trim().min(1)),
       /** Points the space's site at another folder in its folder; only a space that has a site. */
       siteFolder: InnerFolder,
     })

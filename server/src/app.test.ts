@@ -17,7 +17,9 @@ const headers = { cookie: await sessionCookie(auth.secret, Date.now() + 60_000) 
 test("GET /api/health matches the shared schema", async () => {
   const res = await app.request("/api/health", { headers });
   expect(res.status).toBe(200);
-  expect(HealthResponse.parse(await res.json())).toEqual({ status: "ok" });
+  const health = HealthResponse.parse(await res.json());
+  expect(health.status).toBe("ok");
+  expect(health.bootId).toBeTruthy();
 });
 
 test("unknown /api paths are 404", async () => {

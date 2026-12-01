@@ -177,22 +177,21 @@ input.ms-name-input[aria-invalid="true"] {
 }
 
 /* The code and the image start where the title's text does. The page scrolls a long file; the box is a
-   column wide, or as wide as its longest line up to the page, past which a line scrolls in it. */
+   column wide, or as wide as its longest line up to the page, past which a line wraps. */
 .ms-code .ProseMirror {
   width: fit-content;
   min-width: min(100%, var(--content-w));
   max-width: 100%;
   margin: 0 0 0 var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
-  overflow-x: auto;
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
   min-height: var(--doc-min-h);
   font: var(--fs-s) / var(--lh) var(--mono);
   font-variant-ligatures: none;
-  white-space: pre;
-  word-wrap: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 4;
 }
 /* The editor is one big field: its border marks focus, as a field's does. */
@@ -200,12 +199,10 @@ input.ms-name-input[aria-invalid="true"] {
   outline: none;
   border-color: var(--accent);
 }
-/* On a touch screen lines wrap, so the page only scrolls one way. */
+/* On a touch screen the text is input-sized. */
 @media (pointer: coarse) {
   .ms-code .ProseMirror {
     font-size: var(--fs-input);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 }
 /* Syntax colors are the scheme's own, so every scheme highlights code. */
@@ -373,4 +370,14 @@ input.ms-name-input[aria-invalid="true"] {
 /* Files › Site for a space with no site: No site, under the view picker on a phone, inset like the tree. */
 .ms-files-none {
   padding: var(--sp-3) var(--sp-3) var(--sp-4);
+}
+
+/* Checkboxes in a doc (checkboxPlugin.ts): the `[ ]` / `[x]` text in a table cell gives way to one. */
+.ms-doc .ms-md-check-text {
+  display: none;
+}
+.ms-doc .ms-md-check {
+  margin: 0 var(--sp-1) 0 0;
+  vertical-align: middle;
+  cursor: pointer;
 }

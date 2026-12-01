@@ -12,6 +12,7 @@ import {
 } from "@meatspace/shared";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, errorText, isUnreachable, postJson } from "../api";
+import { useRestarts } from "../serverRestart";
 import type { Option } from "../ui/Field";
 import type { SpaceState } from "../ui/State";
 
@@ -28,6 +29,8 @@ export type Space = {
   reason?: WhatsNewReason;
   /** See SpaceStatus. */
   offlineHost?: string;
+  /** Its tags, if it has any. */
+  tags?: string[];
   /** Its own color, if it has one. */
   color?: SpaceColor;
   /** Whether it's marked as needing you. */
@@ -71,6 +74,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       ...(n.offlineHost && { offlineHost: n.offlineHost }),
       ...(n.settings.color && { color: n.settings.color }),
       ...(n.settings.needsYou && { needsYou: true as const }),
+      ...(n.settings.tags?.length && { tags: n.settings.tags }),
       ...(parent && { parent }),
       children: n.children.map((c) => c.id),
       ...(n.settings.host && { host: n.settings.host }),
@@ -162,6 +166,8 @@ function viewOf(
     lost,
     space,
     /** Every blocked or crashed space and every one with new updates, in tree order. */
+    /** Every tag in use, sorted. */
+    tags: [...new Set((spaces ?? []).flatMap((s) => s.tags ?? []))].sort(),
     whatsNew: spaces?.filter((s): s is Space & { reason: WhatsNewReason } => !!s.reason) ?? [],
     childrenOf: (id: string) => (space(id)?.children ?? []).flatMap((c) => byId.get(c) ?? []),
     /** A space's ancestors, from the top down to its parent. */
@@ -237,9 +243,11 @@ export function useReview(looking: Space | undefined, refresh: () => Promise<voi
 
 /** Tells the server you're looking at `spaceId`, so it sends no alerts about it, for as long as you are. */
 export function useWatching(spaceId: string | undefined) {
+  const restarts = useRestarts();
   useEffect(() => {
+    void restarts;
     if (!spaceId) return;
     const stream = new EventSource(`/api/notifications/watching/${encodeURIComponent(spaceId)}`);
     return () => stream.close();
-  }, [spaceId]);
+  }, [spaceId, restarts]);
 }

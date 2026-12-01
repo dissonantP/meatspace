@@ -213,9 +213,8 @@ test.describe("194 the navigator dragged narrow, on a touch screen", () => {
     await expect(row(other).getByRole("button", { name: "More" })).toBeHidden();
     await expect(navigator(page).locator(".ms-search kbd")).toBeHidden();
     const modes = navigator(page).getByRole("radiogroup", { name: "Navigator mode" });
-    for (const mode of ["Columns", "Folders", "What's new"])
-      await expect(modes.getByTitle(mode, { exact: true })).toHaveCount(1);
-    for (const mode of ["Columns", "Folders", "What's new"]) await expect(modes).not.toContainText(mode);
+    for (const mode of ["Folders", "Pinned"]) await expect(modes.getByTitle(mode, { exact: true })).toHaveCount(1);
+    for (const mode of ["Folders", "Pinned"]) await expect(modes).not.toContainText(mode);
   });
 });
 

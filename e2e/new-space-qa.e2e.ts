@@ -12,6 +12,14 @@ type Tree = { id: string; name: string; settings: Record<string, unknown>; child
 const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const form = (page: Page) => page.getByRole("dialog", { name: "New space" });
 const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
+
+/** Opens the New space dialog from `name`'s row menu (New subspace), which presets it as the parent. */
+async function newSubspaceFromRow(page: Page, name: string) {
+  const row = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
+  await row.hover();
+  await row.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "New subspace" }).click();
+}
 const nameBox = (page: Page) => form(page).getByRole("textbox", { name: "Name" });
 
 async function showNavigator(page: Page) {
@@ -101,16 +109,14 @@ test("no name, or only spaces: the name is marked and nothing is made", async ({
   expect(await nameless()).toEqual([]);
 });
 
-test("navigator row while drilled into a space: Parent is preset and the child lands there", async ({ page }, info) => {
+test("navigator row's New subspace: Parent is preset and the child lands there", async ({ page }, info) => {
   const parentName = unique("QA parent");
   const { id } = await (await page.request.post("/api/spaces", { data: { name: parentName } })).json();
   await page.request.post("/api/spaces", { data: { name: unique("QA kid"), parentId: id } });
 
   await page.goto("/");
   await showNavigator(page);
-  await navigator(page).getByRole("button", { name: parentName, exact: true }).click();
-  await showNavigator(page);
-  await navigator(page).getByRole("button", { name: "New space", exact: true }).click();
+  await newSubspaceFromRow(page, parentName);
   await expect(form(page).getByRole("combobox", { name: "Parent" })).toHaveText(parentName);
   await page.screenshot({ path: info.outputPath("form.png") });
 
@@ -121,7 +127,7 @@ test("navigator row while drilled into a space: Parent is preset and the child l
   await expect(page.getByRole("region", { name, exact: true }).getByRole("heading", { name })).toBeVisible();
   expect((await findWithParent(page, name)).parent?.id).toBe(id);
 
-  // The navigator shows the parent, with the new child in it.
+  // The navigator shows the new child under its parent.
   await showNavigator(page);
   await expect(navigator(page).getByRole("button", { name, exact: true })).toBeVisible();
   await expect(navigator(page).getByRole("button", { name: parentName, exact: true })).toBeVisible();
@@ -156,12 +162,10 @@ test("Parent on another host: Host follows it, and back", async ({ page }, info)
   expect(parent?.name).toBe(parentName);
   expect(space?.settings.host).toBe(far);
 
-  // A grandchild from the navigator row starts on that host too.
+  // A grandchild from the navigator row's menu starts on that host too.
   await page.goto("/");
   await showNavigator(page);
-  await navigator(page).getByRole("button", { name: parentName, exact: true }).click();
-  await showNavigator(page);
-  await navigator(page).getByRole("button", { name: "New space", exact: true }).click();
+  await newSubspaceFromRow(page, parentName);
   await expect(form(page).getByRole("combobox", { name: "Host" })).toHaveText(far as string);
 });
 

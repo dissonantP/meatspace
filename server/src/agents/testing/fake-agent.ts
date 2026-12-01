@@ -10,7 +10,8 @@
  * - `edit <path>`: an Edit call with its diff that asks Allow, Always allow or Deny, like Claude in its
  *   default mode; once always allowed, later edits in the session don't ask. In plan mode it only
  *   says what it would edit.
- * - `wait`: streams nothing until cancelled.
+ * - `wait`: streams nothing until cancelled, or until a `_session/steering` request steers it: the turn then
+ *   says `steered: <text>` and ends. Steering a session with no running turn answers `promptRequired`, like the adapter.
  * - `ask`: asks a form question (only if the client advertised form elicitations), then reports
  *   the answer as JSON.
  * - `ask user <json>`: asks AskUserQuestion's questions (the tool's input, `{ questions }`) as the
@@ -77,6 +78,8 @@ const modes: acp.SessionModeState = {
 
 /** Sessions with a turn running, and how to end it as cancelled. */
 const cancels = new Map<string, () => void>();
+/** A running `wait` turn's way to be steered, by session. */
+const steers = new Map<string, (text: string) => void>();
 let canAsk = false;
 /** What each session was set up with in this process. */
 const setups = new Map<string, { meta: unknown; model: string; mode?: string }>();
@@ -215,6 +218,16 @@ acp
     setups.delete(params.sessionId);
     return {};
   })
+  .onRequest(
+    "_session/steering",
+    { parse: (params: unknown) => params as { sessionId: string; prompt: acp.ContentBlock[] } },
+    ({ params }) => {
+      const steer = steers.get(params.sessionId);
+      if (!steer) return { outcome: "promptRequired", reason: "noRunningTurn" };
+      steer(params.prompt.map((b) => (b.type === "text" ? b.text : "")).join(""));
+      return { outcome: "injected" };
+    },
+  )
   .onNotification(acp.methods.agent.session.cancel, ({ params }) => cancels.get(params.sessionId)?.())
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
     const { sessionId } = params;
@@ -240,9 +253,15 @@ acp
 
     if (text === "crash") process.exit(1);
     if (text === "wait") {
-      await new Promise<void>((resolve) => cancels.set(sessionId, resolve));
+      const steered = await new Promise<string | undefined>((resolve) => {
+        cancels.set(sessionId, () => resolve(undefined));
+        steers.set(sessionId, resolve);
+      });
       cancels.delete(sessionId);
-      return { stopReason: "cancelled" };
+      steers.delete(sessionId);
+      if (steered === undefined) return { stopReason: "cancelled" };
+      await say(`steered: ${steered}`);
+      return { stopReason: "end_turn" };
     }
     if (text === "ask" && canAsk) {
       const answer = await client.request(acp.methods.client.elicitation.create, {

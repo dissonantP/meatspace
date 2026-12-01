@@ -134,3 +134,23 @@
 .ms-status-mark:is(.off, .unknown) {
   color: var(--muted);
 }
+
+/* A collapsed parent with a working descendant: its chevron takes the working color and breathes, so it reads as
+   "something inside is working", apart from the row's own state mark. Reduced motion keeps the color only. */
+.ms-row button.icon.ms-inside-working {
+  color: var(--st-working);
+}
+.ms-row.selected > button.icon.ms-inside-working,
+.ms-row.selected > button.icon.ms-inside-working:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--st-working) 10%, var(--hl-fg));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ms-row button.icon.ms-inside-working {
+    animation: ms-breathe 1.6s ease-in-out infinite;
+  }
+}
+@keyframes ms-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}

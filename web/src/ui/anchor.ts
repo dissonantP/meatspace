@@ -28,7 +28,11 @@ const isSheet = (card: HTMLElement) => getComputedStyle(card).getPropertyValue("
  * scrolls, the window resizes and fonts load. Give it the `.ms-popover` class, which hides it until it's placed.
  */
 export function useAnchored(open: boolean, card: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>) {
-  const at = useCallback(() => anchor.current?.getBoundingClientRect(), [anchor]);
+  const at = useCallback(() => {
+    // A right click sets `data-at` (see openMenuAt): the menu opens at the cursor instead of at the button.
+    const [x, y] = anchor.current?.dataset.at?.split(",").map(Number) ?? [];
+    return x === undefined || y === undefined ? anchor.current?.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
+  }, [anchor]);
   useAnchoredAt(open, card, at);
 }
 

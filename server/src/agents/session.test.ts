@@ -220,3 +220,15 @@ test("Claude Code's interrupt marker is a note, not a user message; a replay lab
     .map((i) => (i.kind === "notice" ? i.notice.title : i.kind));
   expect(titles).toEqual(["Cut off by a Meatspace restart", "Stopped", "Stopped"]);
 });
+
+test("a steering message is a user message marked as steering, and the reply after it is a message of its own", () => {
+  const live = make();
+  live.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("working") });
+  live.addUserMessage([text("change course")], true);
+  live.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("ok") });
+  expect(items(collect(live)).map((e) => e.item)).toEqual([
+    { kind: "message", role: "agent", content: [text("working")] },
+    { kind: "message", role: "user", content: [text("change course")], steering: true },
+    { kind: "message", role: "agent", content: [text("ok")] },
+  ]);
+});

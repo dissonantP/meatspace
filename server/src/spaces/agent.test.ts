@@ -266,6 +266,22 @@ test("a message wakes a sleeping agent, and restart brings a crashed one back", 
   expect(AgentSession.parse(await restarted.json())).toMatchObject({ id, state: "idle" });
 });
 
+test("restarting an agent that has no transcript to load starts a new conversation that takes over its inbox", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "first" });
+  const { id } = await s.until(space, (a) => a.state === "idle");
+  await s.agents.sleepNow(id);
+  rmSync(join(s.dir, `${id}.json`));
+  const res = await s.post(`/${space.id}/agent/restart`);
+  expect(res.status).toBe(200);
+  const fresh = AgentSession.parse(await res.json());
+  expect(fresh.id).not.toBe(id);
+  expect(s.agents.get(id)).toBeUndefined();
+  await s.post(`/${space.id}/agent/prompt`, { text: "after" });
+  expect(await s.reply(space, "after")).toContain("after");
+});
+
 test("a new conversation: a fresh agent takes over the queue, with nothing of the old conversation and no report to the parent", async () => {
   const s = makeServer();
   const parent = await s.create();

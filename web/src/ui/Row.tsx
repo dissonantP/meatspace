@@ -1,6 +1,6 @@
 import type { SpaceColor } from "@meatspace/shared";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { Menu, type MenuItem } from "./Menu";
+import { Menu, type MenuItem, openMenuAt } from "./Menu";
 import { spaceColorStyle } from "./SpaceColorField";
 import "./row.css";
 
@@ -33,12 +33,12 @@ export type RowProps = {
   disabled?: boolean;
 };
 
-/** A long press on touch, or a right click, opens the row's ⋯ menu. */
+/** A long press on touch, or a right click, opens the row's ⋯ menu at the pointer. */
 function openMenu(e: MouseEvent<HTMLDivElement>) {
   const more = e.currentTarget.querySelector<HTMLButtonElement>(".ms-row-more");
   if (!more || more.disabled) return;
   e.preventDefault();
-  more.click();
+  openMenuAt(more, e);
 }
 
 /** The row every list in the App is made of: icon slots, then the text, then its actions. */

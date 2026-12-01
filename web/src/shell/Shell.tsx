@@ -17,12 +17,14 @@ import { ConnectionLost } from "./ConnectionLost";
 import { useDock } from "./dock";
 import { lastPlace, useLastPlace } from "./lastPlace";
 import { StatusBar } from "./StatusBar";
+import { useServerNotice } from "./serverNotice";
 import { useSpaceTabs } from "./spaceTabs";
 import { TopBar } from "./TopBar";
 
 /** The App: the top bar over the navigator and the open space, or over Admin, over the status bar. */
 export function Shell({ route, onError }: { route: Route; onError: (e: unknown) => void }) {
   const polled = useSpaces(onError);
+  const notice = useServerNotice(polled.lost);
   useLastPlace(route, polled);
   useSpaceTabs(route);
   const nav = useNavigator(polled, route);
@@ -75,7 +77,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
         )}
       </main>
       <ActivityToasts shown={activity.shown} onOpen={(id) => navigate(nav.routeTo(id))} onDismiss={activity.dismiss} />
-      <ConnectionLost lost={polled.lost} />
+      <ConnectionLost notice={notice} />
       <StatusBar />
       {actions.dialogs}
       <ShortcutsOverlay />

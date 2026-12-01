@@ -27,6 +27,11 @@ const navigator = (page: Page) => page.getByRole("complementary", { name: "Navig
 const toggle = (page: Page) => page.getByRole("button", { name: "Toggle spaces sidebar" });
 const row = (page: Page, name: string) => navigator(page).locator(".ms-row", { hasText: name });
 
+const expand = (page: Page, name: string) =>
+  row(page, name)
+    .getByRole("button", { name: `Expand ${name}` })
+    .click();
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
@@ -38,80 +43,59 @@ test.beforeEach(async ({ page }) => {
 test.describe("on a wider screen", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) <= 700, "on a phone the navigator takes the whole screen");
 
-  test("a chevron drills in, a name opens the space, Up goes back", async ({ page }) => {
+  test("a chevron expands a space in place, a name opens the space", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
     await expect(navigator(page)).toBeVisible();
 
-    // The top level: the parent, with a chevron since it has subspaces.
-    await row(page, n.parent).getByRole("button", { name: "Show subspaces" }).click();
-    await expect(row(page, n.parent)).toHaveClass(/raised/);
+    // The top level: the parent, with a chevron since it has subspaces; its children are hidden until it expands.
+    await expect(row(page, n.design)).toHaveCount(0);
+    await expand(page, n.parent);
     await expect(row(page, n.design)).toBeVisible();
     await expect(row(page, n.server)).toBeVisible();
-    await expect(row(page, n.server).getByRole("button", { name: "Show subspaces" })).toHaveCount(0);
+    await expect(row(page, n.server).getByRole("button", { name: /^(Expand|Collapse) / })).toHaveCount(0);
     await expect(row(page, n.server).getByRole("img", { name: "Needs you" })).toHaveCount(0);
 
     // A space without subspaces opens and the list stays.
     await row(page, n.server).getByRole("button", { name: n.server }).click();
     await expect(page.getByRole("heading", { name: n.server })).toBeVisible();
     await expect(row(page, n.server)).toHaveClass(/selected/);
-    await expect(row(page, n.parent)).toHaveClass(/raised/);
+    await expect(row(page, n.design)).toBeVisible();
 
-    // One with subspaces opens and becomes the root.
-    await row(page, n.design).getByRole("button", { name: n.design }).click();
+    // One with subspaces opens, and the list stays as it is: Mocks shows only once Design is expanded.
+    await row(page, n.design).getByRole("button", { name: n.design, exact: true }).click();
     await expect(page.getByRole("heading", { name: n.design })).toBeVisible();
-    await expect(row(page, n.design)).toHaveClass(/raised/);
+    await expect(row(page, n.design)).toHaveClass(/selected/);
+    await expand(page, n.design);
     await expect(row(page, n.mocks)).toBeVisible();
-    await expect(row(page, n.server)).toHaveCount(0);
+    await expect(row(page, n.server)).toBeVisible();
 
-    await navigator(page).getByRole("button", { name: "Up", exact: true }).click();
-    await expect(row(page, n.parent)).toHaveClass(/raised/);
-    await navigator(page).getByRole("button", { name: "Up", exact: true }).click();
-    await expect(navigator(page).getByRole("button", { name: "Up", exact: true })).toHaveCount(0);
-    await expect(row(page, n.parent)).not.toHaveClass(/raised/);
+    // Collapsing hides the subspaces again.
+    await row(page, n.parent)
+      .getByRole("button", { name: `Collapse ${n.parent}` })
+      .click();
+    await expect(row(page, n.design)).toHaveCount(0);
   });
 
-  test("the root's ancestors show as a breadcrumb above it, each drilling there", async ({ page }) => {
+  test("the navigator expands to a space opened elsewhere: on reload, and from the dock", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
-    const crumbs = navigator(page).getByRole("navigation", { name: "Root's parent spaces" });
-    await expect(crumbs).toHaveCount(0);
-
-    await row(page, n.parent).getByRole("button", { name: "Show subspaces" }).click();
-    await row(page, n.design).getByRole("button", { name: "Show subspaces" }).click();
-    await expect(row(page, n.design)).toHaveClass(/raised/);
-    await expect(crumbs.getByRole("button")).toHaveText(["Home", n.parent]);
-
-    await crumbs.getByRole("button", { name: n.parent }).click();
-    await expect(row(page, n.parent)).toHaveClass(/raised/);
-    await expect(crumbs.getByRole("button")).toHaveText(["Home"]);
-    await crumbs.getByRole("button", { name: "Home" }).click();
-    await expect(crumbs).toHaveCount(0);
-    await expect(row(page, n.parent)).not.toHaveClass(/raised/);
-  });
-
-  test("the navigator moves to a space opened elsewhere: on reload, and from the dock", async ({ page }) => {
-    const n = await tree(page);
-    await page.reload();
-    await row(page, n.parent).getByRole("button", { name: "Show subspaces" }).click();
-    await row(page, n.design).getByRole("button", { name: n.design }).click();
+    await expand(page, n.parent);
+    await expand(page, n.design);
     await row(page, n.mocks).getByRole("button", { name: n.mocks }).click();
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
     await page.reload();
-    await expect(row(page, n.design)).toHaveClass(/raised/);
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
-    // Browse to the top, then open Design and Mocks from the dock.
-    await navigator(page).getByRole("button", { name: "Up", exact: true }).click();
-    await navigator(page).getByRole("button", { name: "Up", exact: true }).click();
-    await expect(navigator(page).getByRole("button", { name: "Up", exact: true })).toHaveCount(0);
+    // Collapse the top, then open Mocks from the dock: its ancestors expand again.
+    await row(page, n.parent)
+      .getByRole("button", { name: `Collapse ${n.parent}` })
+      .click();
+    await expect(row(page, n.mocks)).toHaveCount(0);
     await page.locator(".ms-dock-open", { hasText: n.design }).click();
-    await expect(row(page, n.design)).toHaveClass(/raised/);
     await expect(row(page, n.design)).toHaveClass(/selected/);
-    await navigator(page).getByRole("button", { name: "Up", exact: true }).click();
     await page.locator(".ms-dock-open", { hasText: n.mocks }).click();
-    await expect(row(page, n.design)).toHaveClass(/raised/);
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
   });
 
@@ -166,17 +150,6 @@ test.describe("on a wider screen", () => {
     await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(300);
   });
 
-  test("drilling in from a scrolled list shows the raised root row", async ({ page }) => {
-    const n = await tree(page);
-    // Enough subspaces that the parent's list scrolls.
-    for (let i = 0; i < 30; i++) await newSpace(page, `Filler ${i} ${n.parent}`, n.parentId);
-    await page.reload();
-    const list = navigator(page).locator(".ms-nav-list");
-    await list.evaluate((e) => e.scrollTo(0, e.scrollHeight));
-    await row(page, n.parent).first().getByRole("button", { name: "Show subspaces" }).click();
-    await expect(navigator(page).locator(".ms-row.raised")).toBeInViewport();
-  });
-
   test("the toggle closes and opens the navigator beside the space", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
@@ -205,7 +178,7 @@ test.describe("on a phone", () => {
     const width = page.viewportSize()?.width;
     await expect.poll(async () => (await navigator(page).boundingBox())?.width).toBe(width);
 
-    await row(page, n.parent).getByRole("button", { name: "Show subspaces" }).click();
+    await expand(page, n.parent);
     await row(page, n.server).getByRole("button", { name: n.server }).click();
     await expect(navigator(page)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: n.server })).toBeVisible();
@@ -214,7 +187,7 @@ test.describe("on a phone", () => {
     await expect(navigator(page)).toBeVisible();
     await expect(page.getByRole("heading", { name: n.server })).toBeHidden();
     // It's where it was left.
-    await expect(row(page, n.parent)).toHaveClass(/raised/);
+    await expect(row(page, n.server)).toHaveClass(/selected/);
 
     await toggle(page).click();
     await expect(page.getByRole("heading", { name: n.server })).toBeVisible();

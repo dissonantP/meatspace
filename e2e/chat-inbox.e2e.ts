@@ -6,7 +6,6 @@ test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server pl
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
-const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
 const chip = (page: Page) => chat(page).locator(".ms-briefing-chip");
 
 async function newSpace(page: Page, name: string, parentId?: string) {
@@ -107,42 +106,11 @@ test("the briefing chip shows what goes with your next message; skipped, it's ba
   await expect(chip(page).getByRole("button", { name: "Skip the briefing" })).toBeVisible();
 });
 
-test("a blocked subspace is answered in place: its question from What's new, its permission from the parent's chat", async ({
-  page,
-}, info) => {
+test("a blocked subspace's permission is answered from the parent's chat", async ({ page }, info) => {
   const { parent, child } = await family(page);
-  // Its own first turn, from you, is reviewed, so only being blocked lists it.
-  expect((await page.request.post(`/api/spaces/${child.id}/seen`)).ok()).toBe(true);
-  const question = {
-    question: "Which database?",
-    header: "Database",
-    multiSelect: false,
-    options: [
-      { label: "Postgres", description: "A server" },
-      { label: "SQLite", description: "A file" },
-    ],
-  };
   // From the parent's agent, as a worker's turns are, so its end gives the child no new updates.
   const fromParent = (text: string) =>
     prompt(page, parent.id, `mcp message_agent ${JSON.stringify({ spaceId: child.id, text })}`);
-  await fromParent(`ask user ${JSON.stringify({ questions: [question] })}`);
-  await expect.poll(() => stateOf(page, child.id)).toBe("blocked");
-
-  await page.goto("/?mode=whats-new");
-  const listed = navigator(page).locator(".ms-wn-entry", { hasText: child.name });
-  await listed.getByRole("button", { name: `Answer ${child.name}` }).click();
-  await expect(listed.getByText("Which database?")).toBeVisible();
-  await page.screenshot({ path: info.outputPath("whats-new.png") });
-  await listed.getByRole("radio", { name: /Postgres/ }).check();
-  await listed.getByRole("button", { name: "Send" }).click();
-  await expect(listed).toHaveCount(0);
-  await expect.poll(() => stateOf(page, child.id)).not.toBe("blocked");
-
-  await page.goto(`/s/${child.id}`);
-  await expect(chat(page).locator(".ms-chat-agent").last()).toHaveText(
-    `answers: ${JSON.stringify({ "Which database?": "Postgres" })}`,
-  );
-
   await settled(page, parent.id);
   await fromParent("tool");
   await page.goto(`/s/${parent.id}`);

@@ -46,6 +46,11 @@ export { HostError };
 export class LoginRequiredError extends HostError {}
 /** Whether the agent refused because its CLI isn't logged in (ACP's auth_required). */
 const isAuthRequired = (e: unknown) => e instanceof acp.RequestError && e.code === acp.RequestError.authRequired().code;
+/** Whether the agent has no such session: it never wrote a transcript to load (see explainRequestError). */
+export const isSessionGone = (e: unknown) =>
+  e instanceof Error &&
+  e.cause instanceof acp.RequestError &&
+  e.cause.code === acp.RequestError.resourceNotFound().code;
 /** A permission mode the session doesn't offer, or that the agent refused. */
 /** A permission mode or model the agent doesn't offer, or refused. */
 export class SessionOptionError extends Error {}
@@ -745,6 +750,23 @@ export class AgentManager {
     this.runTurn(id, loaded, prompt, fromUser, update);
   }
 
+  /**
+   * Sends `text` into the turn that's running (steering), shown in the chat as a steering message. Resolves
+   * whether it went in: false when no turn of ours is running, in which case it's a prompt's to send.
+   * Claude Code can take it mid-turn, but a prompt sent then is folded into the turn without a turn of
+   * its own; this is the adapter's steering request, which is how it's meant to be sent.
+   */
+  async steer(id: string, text: string): Promise<boolean> {
+    const loaded = this.loaded(id);
+    if (loaded.live.session.state !== "running") return false;
+    const prompt: acp.ContentBlock[] = [{ type: "text", text }];
+    if (!(await loaded.runtime.steer(id, prompt))) return false;
+    this.touch(id);
+    loaded.live.addUserMessage(prompt, true);
+    this.opts.record(id, { type: "prompt", text, steering: true });
+    return true;
+  }
+
   /** Runs a turn with `prompt`, already shown and recorded as the user's message. */
   private runTurn(
     id: string,
@@ -1091,6 +1113,7 @@ export class AgentManager {
             record.role && sessionRole(record.role),
             tools,
             this.opts.skillOverrides?.(),
+            record.context?.size,
           );
           live.setSession({
             ...live.session,
@@ -1140,6 +1163,14 @@ export class AgentManager {
       live.release();
       // Recorded after the chat is rebuilt: the session shows this error itself, not in its chat.
       this.opts.record(id, { type: "error", message: `${waking ? "wake" : "load"} failed: ${message}` });
+      // Not loadable (e.g. a restart came before the agent wrote its transcript): crashed, not idle, so it shows as
+      // broken, takes no more messages silently and can be restarted. A login or an offline host is waited out instead.
+      if (!waking && !isAuthRequired(e) && !(e instanceof HostError)) {
+        const crash = { at: new Date(this.now()).toISOString() };
+        this.dead.set(id, { error: message, crash });
+        this.opts.record(id, { type: "session_crashed", reason: message });
+        this.emit({ type: "crashed", id, reason: message, running: false });
+      }
       throw e;
     }
     this.dead.delete(id);

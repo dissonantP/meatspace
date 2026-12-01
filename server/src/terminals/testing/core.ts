@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultHcSocket } from "../herdr-core/client";
+import { stopCoreUnits } from "./stop-core";
 
 /** Whether `hc` (herdr-core) is installed here. */
 export function hasHc(): boolean {
@@ -38,7 +39,7 @@ export class IsolatedCore {
   }
 
   stop() {
-    this.hc("server", "stop");
+    stopCoreUnits(this.env.HC_SESSION ?? "", this.env);
     rmSync(this.dir, { recursive: true, force: true });
   }
 }

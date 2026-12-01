@@ -45,6 +45,14 @@ async function cousins(page: Page) {
   return { n, ids: { top, aunt, cousin, mom, moved } };
 }
 
+/** Expands `name`'s navigator row unless it already is. */
+async function expandRow(page: Page, name: string) {
+  const row = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
+  await expect(row).toBeVisible();
+  const chevron = row.getByRole("button", { name: `Expand ${name}` });
+  if (await chevron.count()) await chevron.click();
+}
+
 test("Move puts a space under a cousin: the navigator and breadcrumb show it there, its folder is unchanged", async ({
   page,
 }, info) => {
@@ -79,7 +87,7 @@ test("Move puts a space under a cousin: the navigator and breadcrumb show it the
       new RegExp(`${n.top}.*${n.aunt}.*${n.cousin}`),
     );
   await showNavigator(page);
-  await expect(navigator(page).getByRole("button", { name: n.cousin, exact: true })).toBeVisible();
+  await expandRow(page, n.cousin);
   await expect(navigator(page).getByRole("button", { name: n.moved, exact: true })).toBeVisible();
 });
 
@@ -87,6 +95,7 @@ test("from a navigator row, with the keyboard; Cancel moves nothing", async ({ p
   const { n, ids } = await cousins(page);
   await page.goto(`/s/${ids.mom}`);
   await showNavigator(page);
+  await expandRow(page, n.mom);
   const row = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name: n.moved, exact: true }) });
   await row.hover();
   await row.getByRole("button", { name: "More" }).click();

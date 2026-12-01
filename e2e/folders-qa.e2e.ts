@@ -36,11 +36,11 @@ test.beforeEach(async ({ page }) => {
 test("QA: the mode is remembered when the App is opened again at its plain address", async ({ page }) => {
   await page.goto("/");
   await showNavigator(page);
-  await modeToggle(page).getByTitle("Folders", { exact: true }).click();
-  await expect(page).toHaveURL(/mode=folders/);
+  await modeToggle(page).getByTitle("Pinned", { exact: true }).click();
+  await expect(page).toHaveURL(/mode=pinned/);
   await page.goto("/");
   await showNavigator(page);
-  await expect(modeToggle(page).getByRole("radio", { name: "Folders" })).toBeChecked();
+  await expect(modeToggle(page).getByRole("radio", { name: "Pinned" })).toBeChecked();
 });
 
 test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the row style, reload", async ({
@@ -114,14 +114,14 @@ test("QA: deep tree with long names, tree reacts to a new child and a delete", a
   await newSpace(page, extra, ids[2]);
   await expect(row(page, extra)).toBeVisible();
   // Switching modes and back keeps expansion.
-  await modeToggle(page).getByTitle("Columns", { exact: true }).click();
+  await modeToggle(page).getByTitle("Pinned", { exact: true }).click();
   await modeToggle(page).getByTitle("Folders", { exact: true }).click();
   for (const n of names) await expect(row(page, n)).toBeVisible();
-  await modeToggle(page).getByTitle("What's new", { exact: true }).click();
-  await expect(page).toHaveURL(/mode=whats-new/);
+  await modeToggle(page).getByTitle("Pinned", { exact: true }).click();
+  await expect(page).toHaveURL(/mode=pinned/);
   await page.reload();
   await showNavigator(page);
-  await expect(modeToggle(page).getByRole("radio", { name: "What's new" })).toBeChecked();
+  await expect(modeToggle(page).getByRole("radio", { name: "Pinned" })).toBeChecked();
 });
 
 test("QA: corrupt saved expansion doesn't break the tree", async ({ page }) => {

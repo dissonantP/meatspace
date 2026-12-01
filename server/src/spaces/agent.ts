@@ -10,7 +10,7 @@ import {
   type SpaceInboxEntry,
   type SpaceStatus,
 } from "@meatspace/shared";
-import { type AgentManager, ConflictError, NotFoundError } from "../agents/manager";
+import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import type { Chain } from "../chain/chain";
 import type { SpaceStore } from "./store";
 import type { SpaceUpdates } from "./updates";
@@ -102,7 +102,11 @@ export class SpaceAgents {
    * Sends the user's message to the space's agent, starting it first if there's none; the inbox
    * entry if it waits. A crashed agent is refused here rather than queued: it takes nothing until it's restarted.
    */
-  async prompt(spaceId: string, text: string, { skipBriefing = false } = {}): Promise<InboxEntry | undefined> {
+  async prompt(
+    spaceId: string,
+    text: string,
+    { skipBriefing = false, steer = false } = {},
+  ): Promise<InboxEntry | undefined> {
     if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
     this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
     const preamble = this.takePreamble(spaceId);
@@ -111,6 +115,7 @@ export class SpaceAgents {
       return await this.opts.chain.fromUser(session.id, preamble ? `${preamble}\n\n${text}` : text, {
         queue: true,
         skipBriefing,
+        steer,
       });
     } catch (e) {
       if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
@@ -230,6 +235,11 @@ export class SpaceAgents {
     this.opts.chain.editWaiting(this.mustOf(spaceId).id, entryId, text);
   }
 
+  /** Delivers a message still waiting for the space's agent into the turn that's running now (steering). */
+  sendNow(spaceId: string, entryId: string) {
+    return this.opts.chain.sendNow(this.mustOf(spaceId).id, entryId);
+  }
+
   /** Takes a message still waiting for the space's agent back out. */
   cancelQueued(spaceId: string, entryId: string) {
     this.opts.chain.cancelWaiting(this.mustOf(spaceId).id, entryId);
@@ -320,7 +330,11 @@ export class SpaceAgents {
     if (state !== "dead" && state !== "asleep") await this.opts.agents.sleepNow(id);
     // With the space's role as it is now: edited, or another one picked, since the agent started.
     this.opts.agents.setRole(id, this.opts.spaces.get(spaceId).settings.role);
-    return this.opts.agents.wake(id);
+    // One that never got a transcript (a restart came before its first turn) can't be loaded: a new conversation
+    // takes over its inbox instead.
+    return this.opts.agents
+      .wake(id)
+      .catch((e) => (isSessionGone(e) ? this.newConversation(spaceId) : Promise.reject(e)));
   }
 
   /**

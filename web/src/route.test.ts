@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FilesPlace, href, navAt, parse, type Route } from "./route";
+import { type FilesPlace, href, parse, type Route } from "./route";
 
 describe("routes", () => {
   const routes: Route[] = [
@@ -9,12 +9,12 @@ describe("routes", () => {
     { view: "admin", section: "roles" },
     { view: "debug" },
     { view: "space", space: "web-ui", tab: "settings" },
-    { view: "home", nav: { mode: "columns" } },
-    { view: "home", nav: { mode: "columns", root: "r1" } },
+    { view: "home", nav: { mode: "folders" } },
+    { view: "home", nav: { mode: "pinned" } },
     { view: "space", space: "web-ui", tab: "subspaces" },
-    { view: "space", space: "web-ui", tab: "subspaces", nav: { mode: "columns", root: "a b" } },
+    { view: "space", space: "web-ui", tab: "subspaces", nav: { mode: "pinned" } },
     { view: "space", space: "web-ui", tab: "terminals" },
-    { view: "space", space: "web-ui", tab: "terminals", terminal: "remote/t3", nav: { mode: "columns" } },
+    { view: "space", space: "web-ui", tab: "terminals", terminal: "remote/t3", nav: { mode: "folders" } },
   ];
   it("read back what they write", () => {
     for (const r of routes) expect(parse(href(r))).toEqual(r);
@@ -37,15 +37,14 @@ describe("routes", () => {
       expect(parse(href(files(f)))).toEqual(files(f));
     expect(parse("/s/s/files")).toEqual({ view: "space", space: "s", tab: "files" });
   });
-  it("put the navigator's place in the query", () => {
-    expect(href({ view: "space", space: "s", tab: "subspaces", nav: { mode: "columns", root: "r" } })).toBe(
-      "/s/s/subspaces?mode=columns&root=r",
+  it("put the navigator's mode in the query", () => {
+    expect(href({ view: "space", space: "s", tab: "subspaces", nav: { mode: "pinned" } })).toBe(
+      "/s/s/subspaces?mode=pinned",
     );
-    expect(parse("/s/s?mode=nope&root=r")).toEqual({ view: "space", space: "s" });
+    expect(parse("/s/s?mode=nope")).toEqual({ view: "space", space: "s" });
   });
-  it("write Home as the navigator's root as no root", () => {
-    expect(navAt("columns", "home")).toEqual({ mode: "columns" });
-    expect(parse("/s/s?mode=columns&root=home")).toEqual({ view: "space", space: "s", nav: { mode: "columns" } });
+  it("ignore the removed Columns mode and root", () => {
+    expect(parse("/s/s?mode=columns&root=r")).toEqual({ view: "space", space: "s" });
   });
   it("send anything unknown home", () => {
     expect(parse("/nope")).toEqual({ view: "home" });

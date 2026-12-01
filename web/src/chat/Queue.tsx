@@ -23,7 +23,7 @@ export type QueueProps = {
   sending?: { key: number; text: string; entryId?: string }[];
 };
 
-/** What waits for the space's agent: one "Queued" row with the count, which opens to the entries, each of which you can edit or cancel. */
+/** What waits for the space's agent: one "Queued" row with the count, which opens to the entries, each of which you can edit, send into the running turn now (steering), or cancel. */
 export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: QueueProps) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string>();
@@ -83,6 +83,7 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
                 entry={entry}
                 sender={sender(entry)}
                 onEdit={() => setEditing(entry.id)}
+                onSendNow={() => act(agent.sendNow(entry.id))}
                 onCancel={() => act(agent.cancelQueued(entry.id))}
               />
             ),
@@ -108,6 +109,12 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
                   id && (
                     <>
                       <IconButton name="edit" label="Edit" className="ghost" onClick={() => setEditing(id)} />
+                      <IconButton
+                        name="send"
+                        label="Send now"
+                        className="ghost"
+                        onClick={() => act(agent.sendNow(id).then(() => setCancelled([...cancelled, id])))}
+                      />
                       <IconButton
                         name="x"
                         label="Cancel"
@@ -138,11 +145,13 @@ function Entry({
   entry,
   sender,
   onEdit,
+  onSendNow,
   onCancel,
 }: {
   entry: SpaceInboxEntry;
   sender: ReactNode;
   onEdit: () => void;
+  onSendNow: () => void;
   onCancel: () => void;
 }) {
   return (
@@ -151,6 +160,7 @@ function Entry({
       icons={
         <>
           <IconButton name="edit" label="Edit" className="ghost" onClick={onEdit} />
+          <IconButton name="send" label="Send now" className="ghost" onClick={onSendNow} />
           <IconButton name="x" label="Cancel" className="ghost" onClick={onCancel} />
         </>
       }

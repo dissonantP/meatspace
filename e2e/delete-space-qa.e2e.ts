@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 
 // QA for task 093's UI (and 091's Delete entry): deleting from navigator rows, deleting a space
-// other than the open one, and the navigator moving to show the parent.
+// other than the open one, and the tree after it.
 
 const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -42,10 +42,10 @@ async function openRowMenu(page: Page, name: string) {
 
 const landedOn = (page: Page, name: string) => expect(view(page, name).getByRole("heading", { name })).toBeVisible();
 
-/** The navigator is on `root` (its raised row), showing `shown` and not `gone`. */
+/** The navigator shows `root`, with `shown` under it and not `gone`. */
 async function expectNavigatorOn(page: Page, root: string, shown: string[], gone: string[] = []) {
   await showNavigator(page);
-  await expect(row(page, root)).toHaveClass(/raised/);
+  await expect(row(page, root)).toBeVisible();
   for (const name of shown) await expect(row(page, name)).toBeVisible();
   for (const name of gone) await expect(row(page, name)).toHaveCount(0);
 }
@@ -83,7 +83,9 @@ test("deleting a sibling of the open space from its row: you land on the parent,
   await expectNavigatorOn(page, parent, [open], [other]);
 });
 
-test("deleting the navigator's root from its row moves the navigator up to the parent", async ({ page }, info) => {
+test("deleting an ancestor of the open space with subspaces from its row lands on its parent", async ({
+  page,
+}, info) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const mid = unique("Mid");
@@ -93,7 +95,7 @@ test("deleting the navigator's root from its row moves the navigator up to the p
   const kid = unique("Kid");
   const kidId = await makeSpace(page, kid, midId);
 
-  // Open the child, so the navigator is on Mid; then delete Mid from its raised row.
+  // Open the child, so Mid is expanded; then delete Mid from its row.
   await page.goto(`/s/${kidId}`);
   await landedOn(page, kid);
   await expectNavigatorOn(page, mid, [kid]);
@@ -116,9 +118,7 @@ test("deleting the navigator's root from its row moves the navigator up to the p
   await expectNavigatorOn(page, top, [sib], [mid, kid]);
 });
 
-test("deleting the open space from the title, with the navigator elsewhere, moves it to show the parent", async ({
-  page,
-}, info) => {
+test("deleting the open space from the title lands on its parent, whose tree no longer lists it", async ({ page }) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const mid = unique("Mid");
@@ -126,15 +126,8 @@ test("deleting the open space from the title, with the navigator elsewhere, move
   const leaf = unique("Leaf");
   const leafId = await makeSpace(page, leaf, midId);
 
-  // The navigator sits on Home while Leaf (two levels down) is open.
-  await page.goto(`/s/${leafId}?root=home`);
+  await page.goto(`/s/${leafId}`);
   await landedOn(page, leaf);
-  await showNavigator(page);
-  const up = navigator(page).getByRole("button", { name: "Up", exact: true });
-  while (await up.count()) await up.click();
-  await expect(row(page, "Home")).toHaveClass(/raised/);
-  // On a phone the navigator and the open space take turns; go back to the space.
-  if (info.project.name === "phone") await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
 
   await view(page, leaf).getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -143,9 +136,7 @@ test("deleting the open space from the title, with the navigator elsewhere, move
 
   await landedOn(page, mid);
   expect(await exists(page, leafId)).toBe(false);
-  // The navigator moved off Home to show Mid.
   await showNavigator(page);
-  await expect(row(page, "Home")).toHaveCount(0);
   await expect(row(page, mid)).toBeVisible();
   await expect(row(page, leaf)).toHaveCount(0);
 });
@@ -181,7 +172,7 @@ test("the files switch shows only when there are files, on a row too", async ({ 
   const filedId = await makeSpace(page, filed, parentId);
   const folder = await withFiles(page, filedId);
 
-  // Opening a leaf puts the navigator on its parent.
+  // Opening a leaf shows its ancestors expanded.
   await page.goto(`/s/${bareId}`);
   await openRowMenu(page, bare);
   await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -239,9 +230,6 @@ test("a row's and the title's menus offer New subspace, Settings, Move to… and
   await page.keyboard.press("Escape");
 
   await page.goto("/s/home");
-  await showNavigator(page);
-  const up = navigator(page).getByRole("button", { name: "Up", exact: true });
-  while (await up.count()) await up.click();
   await openRowMenu(page, "Home");
   await expect(menu(page).getByRole("menuitem", { name: "New subspace" })).toBeVisible();
   await expect(menu(page).getByRole("menuitem", { name: /^(Move to…|Delete)$/ })).toHaveCount(0);

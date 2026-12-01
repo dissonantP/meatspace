@@ -107,7 +107,7 @@ export default defineConfig({
   webServer: external
     ? undefined
     : {
-        command: `${withHc ? `env HC_SOCKET= HC_SESSION=${hcEnv.HC_SESSION} XDG_STATE_HOME=${hcEnv.XDG_STATE_HOME} hc server start >/dev/null && ` : ""}rm -rf ${config} && mkdir -p ${config} && printenv MEATSPACE_E2E_SETTINGS > ${config}/settings.json && printenv MEATSPACE_E2E_PASSWORD | npm run set-password && npm start`,
+        command: `${withHc ? `env XDG_STATE_HOME=${hcEnv.XDG_STATE_HOME} node_modules/.bin/tsx e2e/hc-stop.ts ${hcEnv.HC_SESSION} && env HC_SOCKET= HC_SESSION=${hcEnv.HC_SESSION} XDG_STATE_HOME=${hcEnv.XDG_STATE_HOME} hc server start >/dev/null && ` : ""}rm -rf ${config} && mkdir -p ${config} && printenv MEATSPACE_E2E_SETTINGS > ${config}/settings.json && printenv MEATSPACE_E2E_PASSWORD | npm run set-password && npm start`,
         // A Claude folder of its own, so roles and instructions made in tests never touch the real ~/.claude.
         env: {
           MEATSPACE_CONFIG: config,

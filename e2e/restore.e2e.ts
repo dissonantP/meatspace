@@ -38,12 +38,15 @@ test("reload, the bare address and Back keep the open space, its tab, the naviga
   await page.getByRole("tablist", { name: "Space", exact: true }).getByRole("tab", { name: "Subspaces" }).click();
   await expect(page).toHaveURL(/\/subspaces$/);
 
-  // Drill the navigator below the open space.
+  // Expand the navigator's tree below the open space.
   if (phone) await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
-  await navRow(page, n.one).getByRole("button", { name: "Show subspaces" }).click();
-  await navRow(page, n.kid).getByRole("button", { name: "Show subspaces" }).click();
-  await expect(navRow(page, n.kid)).toHaveClass(/raised/);
-  await expect(page).toHaveURL(new RegExp(`root=${ids.kid}`));
+  await navRow(page, n.one)
+    .getByRole("button", { name: `Expand ${n.one}` })
+    .click();
+  await navRow(page, n.kid)
+    .getByRole("button", { name: `Expand ${n.kid}` })
+    .click();
+  await expect(navRow(page, n.grandkid)).toBeVisible();
   const place = page.url();
 
   const same = async (page: Page) => {
@@ -52,7 +55,7 @@ test("reload, the bare address and Back keep the open space, its tab, the naviga
     await expect(dock(page).getByRole("button", { name: `Close ${n.two}` })).toBeVisible();
     if (!phone) {
       await expect(heading(page, n.one)).toBeVisible();
-      await expect(navRow(page, n.kid)).toHaveClass(/raised/);
+      await expect(navRow(page, n.kid)).toBeVisible();
       await expect(navRow(page, n.grandkid)).toBeVisible();
     }
   };
@@ -99,23 +102,25 @@ test("the navigator stays shown or hidden over a reload", async ({ page, viewpor
 });
 
 test("with no space open, reload and the bare address bring back the navigator where it was", async ({ page }) => {
-  const { n, ids } = await tree(page);
+  const { n } = await tree(page);
   // Nothing open: the navigator shows, on a phone too.
-  await page.goto("/?mode=columns");
+  await page.goto("/?mode=folders");
   await expect(page.getByRole("button", { name: "Toggle spaces sidebar" })).toBeVisible();
-  await navRow(page, n.one).getByRole("button", { name: "Show subspaces" }).click();
-  await expect(page).toHaveURL(new RegExp(`/\\?mode=columns&root=${ids.one}$`));
+  await navRow(page, n.one)
+    .getByRole("button", { name: `Expand ${n.one}` })
+    .click();
+  await expect(navRow(page, n.kid)).toBeVisible();
   const place = page.url();
+  expect(place).toMatch(/\/\?mode=folders$/);
 
   await page.reload();
   await expect(page).toHaveURL(place);
-  await expect(navRow(page, n.one)).toHaveClass(/raised/);
   await expect(navRow(page, n.kid)).toBeVisible();
 
   const fresh = await page.context().newPage();
   await fresh.goto("/");
   await expect(fresh).toHaveURL(place);
-  await expect(navRow(fresh, n.one)).toHaveClass(/raised/);
+  await expect(navRow(fresh, n.kid)).toBeVisible();
   await fresh.close();
 });
 
@@ -140,13 +145,13 @@ test("Back after switching spaces in the dock returns the space before, and Forw
 
   // On a phone, the navigator kept in the URL is where the toggle opens it after a reload.
   if (phone) {
-    await page.goto(`/s/${ids.one}?mode=columns&root=${ids.kid}`);
+    await page.goto(`/s/${ids.one}?mode=pinned`);
     await expect(heading(page, n.one)).toBeVisible();
     await page.reload();
     await expect(navigator(page)).toBeHidden();
     await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
-    await expect(navRow(page, n.kid)).toHaveClass(/raised/);
-    await expect(navRow(page, n.grandkid)).toBeVisible();
+    await expect(page).toHaveURL(/mode=pinned$/);
+    await expect(navigator(page).getByRole("radio", { name: "Pinned" })).toBeChecked();
   }
 });
 

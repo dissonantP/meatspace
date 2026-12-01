@@ -23,11 +23,10 @@ test.beforeEach(async ({ page }) => {
 test("the modes are icons, named for their tooltip and a screen reader", async ({ page }) => {
   await page.reload();
   const modes = navigator(page).getByRole("radiogroup", { name: "Navigator mode" });
-  for (const name of ["Columns", "Folders", "What's new"])
-    await expect(modes.getByRole("radio", { name })).toHaveCount(1);
-  await expect(modes).not.toContainText("Columns");
-  await modes.getByTitle("Folders", { exact: true }).click();
-  await expect(modes.getByRole("radio", { name: "Folders" })).toBeChecked();
+  for (const name of ["Folders", "Pinned"]) await expect(modes.getByRole("radio", { name })).toHaveCount(1);
+  await expect(modes).not.toContainText("Pinned");
+  await modes.getByTitle("Pinned", { exact: true }).click();
+  await expect(modes.getByRole("radio", { name: "Pinned" })).toBeChecked();
 });
 
 test("dragged narrow, a space's name fits; its ⋯ shows on the row you're on; the search drops its hint", async ({

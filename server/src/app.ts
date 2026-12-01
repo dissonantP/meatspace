@@ -95,6 +95,7 @@ export function createApp({
   spaceUsage,
   system,
   webDist,
+  prewarmDocs,
 }: {
   auth: Auth;
   /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
@@ -144,6 +145,8 @@ export function createApp({
   /** The task manager's readings; left out by tests that don't use them. */
   system?: System;
   webDist?: string;
+  /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
+  prewarmDocs?: boolean;
 }) {
   const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
@@ -183,6 +186,7 @@ export function createApp({
               await Promise.all([spaceAgents.end(ids), endTerminals(terminals, ids)]);
             },
             descriptions,
+            prewarmDocs,
           )
         : new Hono(),
     )

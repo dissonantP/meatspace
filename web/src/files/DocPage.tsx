@@ -5,7 +5,7 @@ import { useVersionedFile } from "../ui/autosave";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { getDoc, leaf, saveDoc } from "./docs";
-import { keepWikiLinks, splitFrontmatter } from "./docText";
+import { keepCheckboxes, keepWikiLinks, splitFrontmatter } from "./docText";
 import { LinkedFrom } from "./LinkedFrom";
 import { NameInput } from "./NameInput";
 import { useWikiLinks } from "./useWikiLinks";
@@ -103,7 +103,7 @@ export function DocPage({
           label={leaf(name)}
           className="ms-md"
           autoFocus={bodyNext}
-          onChange={(markdown) => setDraft(front + keepWikiLinks(markdown))}
+          onChange={(markdown) => setDraft(front + keepCheckboxes(keepWikiLinks(markdown)))}
           wikiLinks={wiki.wikiLinks}
         />
       )}

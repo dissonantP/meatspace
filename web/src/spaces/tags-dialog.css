@@ -1,0 +1,6 @@
+/* A space's tags in the tags dialog (TagsDialog.tsx): each a button that removes it. */
+.ms-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}

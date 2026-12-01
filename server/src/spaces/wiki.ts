@@ -24,8 +24,19 @@ type Link = { start: number; end: number; target: string };
 /** A space with a folder, wherever its host is, and its docs; `root` is its folder if it's on this machine. */
 type SpaceDocs = { id: string; name: string; path: string; files: SpaceFiles; root?: string; docs: string[] };
 type IndexedDoc = { space: string; doc: string; files: SpaceFiles; links: Link[] };
-/** A watched folder: `seen` is what was last read from it, good until `dirty`; `walks` counts the walks started. */
-type Watched = { watcher: FSWatcher; dirty: boolean; walks: number; seen?: { docs: string[]; links?: Link[][] } };
+/**
+ * A watched folder: `seen` is what was last read from it, good until `dirty`; `walks` counts the walks started.
+ * A folder that can't be watched (a part of it is unreadable, or the system is out of watches) has no `watcher`
+ * and goes `dirty` again at `recheckAt`, so a big one isn't walked on every call.
+ */
+type Watched = {
+  watcher?: FSWatcher;
+  recheckAt?: number;
+  refreshing?: boolean;
+  dirty: boolean;
+  walks: number;
+  seen?: { docs: string[]; links?: Link[][] };
+};
 type Snapshot = { index: DocIndex; docs: IndexedDoc[] };
 
 /**
@@ -46,6 +57,11 @@ export class Wiki {
     private readonly folders: SpaceFolders,
   ) {}
 
+  /** Reads every space's docs and their links, so the first call for them needn't. */
+  async warm(): Promise<void> {
+    await this.snapshot();
+  }
+
   async index(): Promise<DocIndex> {
     return indexOf(await this.spacesWithDocs());
   }
@@ -54,10 +70,13 @@ export class Wiki {
   async linkedFrom(space: string, doc: string): Promise<DocRef[]> {
     const { index, docs } = await this.snapshot();
     const pathOf = new Map(index.map((s) => [s.id, s.path]));
+    // A link leads to `doc` only if it ends with its last part, which spares resolving the rest against every doc.
+    const leaf = doc.slice(doc.lastIndexOf("/") + 1);
     return docs
       .filter((d) => !(d.space === space && d.doc === doc))
       .filter((d) =>
         d.links.some((l) => {
+          if (!l.target.endsWith(leaf)) return false;
           const to = resolveLink(l.target, d.space, index);
           return to?.exists && to.space === space && to.doc === doc;
         }),
@@ -160,7 +179,12 @@ export class Wiki {
   /** The docs of a space's folder here: as last read if nothing in it changed since, else walked again. */
   private async docsOf(s: Omit<SpaceDocs, "docs">): Promise<DocTree> {
     const w = s.root ? this.watch(s.root) : undefined;
-    if (w?.seen && !w.dirty) return { docs: w.seen.docs, folders: [] };
+    if (w?.seen && !w.dirty) {
+      // Out of date by now, but a caller never waits on a walk of a folder that can't be watched: it gets what was
+      // last read while the folder is read again.
+      if (!w.watcher && !w.refreshing && Date.now() >= (w.recheckAt ?? 0) && s.root) void this.refresh(s, w, s.root);
+      return { docs: w.seen.docs, folders: [] };
+    }
     const walk = w && ++w.walks;
     // Before the walk, so a change during it counts.
     if (w) w.dirty = false;
@@ -168,11 +192,33 @@ export class Wiki {
       const tree = await s.files.docTree();
       // Only the latest walk is kept; an older one that finished later is out of date.
       if (w && w.walks === walk) w.seen = { docs: tree.docs };
+      if (w && !w.watcher) w.recheckAt = Date.now() + UNWATCHED_MS;
       return tree;
     } catch (e) {
       // The folder may be gone, and a watch on it with it: the next call watches it afresh.
       if (w && s.root) this.unwatch(s.root);
       throw e;
+    }
+  }
+
+  /** Reads an unwatched folder's docs and their links again, a bit at a time so the server stays responsive. */
+  private async refresh(s: Omit<SpaceDocs, "docs">, w: Watched, root: string) {
+    w.refreshing = true;
+    const walk = ++w.walks;
+    try {
+      const { docs } = await s.files.docTree();
+      const links: Link[][] = [];
+      for (const [i, doc] of docs.entries()) {
+        links.push(this.linksOf(join(root, `${doc}.md`)));
+        if (i % 200 === 199) await new Promise((r) => setImmediate(r));
+      }
+      // Not if a move marked it dirty meanwhile, or a newer walk was started.
+      if (w.walks === walk && !w.dirty) w.seen = { docs, links };
+    } catch (e) {
+      console.error(`reading the docs of ${root} again:`, e);
+    } finally {
+      w.recheckAt = Date.now() + UNWATCHED_MS;
+      w.refreshing = false;
     }
   }
 
@@ -193,23 +239,25 @@ export class Wiki {
     try {
       const w: Watched = {
         watcher: watch(root, { recursive: true }, (_, file) => {
-          if (!file || !IGNORED.test(file)) w.dirty = true;
+          if (!file || !(IGNORED.test(file) || NOT_A_DOC.test(file))) w.dirty = true;
         }),
         dirty: true,
         walks: 0,
       };
-      w.watcher.unref();
-      w.watcher.on("error", () => this.unwatch(root));
+      w.watcher?.unref();
+      w.watcher?.on("error", () => this.unwatch(root));
       this.watched.set(root, w);
       return w;
     } catch (e) {
-      console.error(`watching ${root} for doc changes, so its docs are read every time:`, e);
-      return undefined;
+      console.error(`watching ${root} for doc changes, so its docs are read again every ${UNWATCHED_MS / 1000} s:`, e);
+      const w: Watched = { dirty: true, walks: 0 };
+      this.watched.set(root, w);
+      return w;
     }
   }
 
   private unwatch(root: string) {
-    this.watched.get(root)?.watcher.close();
+    this.watched.get(root)?.watcher?.close();
     this.watched.delete(root);
   }
 
@@ -268,8 +316,12 @@ export function wikiLinksInMarkdown(text: string): Link[] {
   });
 }
 
+/** How long a folder that can't be watched is taken as unchanged. */
+const UNWATCHED_MS = 30_000;
 /** Paths the docs walk skips, so a change in them leaves the docs as they were. */
 const IGNORED = /(^|[\\/])(\.[^\\/]*|node_modules)([\\/]|$)/;
+/** A file with an extension other than `.md` (a log, say) is no doc, so a change to it leaves the docs and links as they were. */
+const NOT_A_DOC = /[^\\/.]\.(?!md$)[^\\/.]+$/;
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 /** Fenced code blocks, to their closing fence or the end, and inline code. */
 const CODE = /^(```|~~~)[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))|`[^`\n]*`/gm;

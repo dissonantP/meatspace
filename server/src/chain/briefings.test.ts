@@ -288,6 +288,14 @@ test("the command summarizer writes the prompt to the command and reads its repl
   ).rejects.toThrow(/can't run/);
 }, 30_000);
 
+test("the command summarizer runs at a lower CPU priority than the server, but not the lowest", async () => {
+  const summarize = commandSummarizer(
+    () => ({ ...settings, command: ["sh", "-c", "sleep 0.5; ps -o ni= -p $$"] }),
+    tmpdir(),
+  );
+  expect(Number(await summarize("hi"))).toBe(10);
+}, 30_000);
+
 test("the command summarizer stops a run that takes too long, and runs at most `concurrency` at once", async () => {
   const slow = commandSummarizer(
     () => ({ ...settings, timeoutSeconds: 0.2, command: ["sh", "-c", "sleep 5"] }),

@@ -192,9 +192,9 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
     );
     tool(
       "message_agent",
-      "Send a message to a space's agent's inbox. It's delivered between its turns, waking it if it's asleep. A space with no agent yet gets one started, if its permission mode is the same as yours; otherwise only the user can start it.",
-      { spaceId: SpaceId, text: z.string().min(1) },
-      async ({ spaceId, text }) => {
+      "Send a message to a space's agent's inbox. By default it's delivered between its turns, waking it if it's asleep. With `steer`, it's delivered into the turn the agent is running now, which takes it mid-turn and may change course (use it for a correction or something urgent; the normal queue is the default), or as a normal prompt if the agent is idle. A space with no agent yet gets one started, if its permission mode is the same as yours; otherwise only the user can start it.",
+      { spaceId: SpaceId, text: z.string().min(1), steer: z.boolean().optional() },
+      async ({ spaceId, text, steer }) => {
         const { settings } = space(spaceId);
         if (spaceId === mine().spaceId) throw new ChainError("that's your own space");
         let to = spaceAgents.of(spaceId);
@@ -213,7 +213,7 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
           });
           if (preamble) text = `${preamble}\n\n${text}`;
         }
-        return { entryId: chain.send({ to: to.id, from: self(), kind: "message", text }).id };
+        return { entryId: chain.send({ to: to.id, from: self(), kind: "message", text, steer }).id };
       },
     );
     tool(

@@ -2,6 +2,7 @@ import { SPACE_COLORS, type SpaceColor } from "@meatspace/shared";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatOptions } from "../../chat/ChatOptions";
 import { HostFolderBrowser } from "../../folders/FolderBrowser";
+import { Lines } from "../../navigator/SpaceRow";
 import { Count } from "../../ui/Count";
 import { Dialog } from "../../ui/Dialog";
 import { RadioOptions, Select, Switch, TextArea, TextField } from "../../ui/Field";
@@ -334,6 +335,48 @@ function Menus() {
   );
 }
 
+type OutlineItem = {
+  name: string;
+  depth: number;
+  state: SpaceState;
+  lines: ("pass" | "tee" | "ell" | undefined)[];
+  caret?: "down" | "right";
+};
+const OUTLINE: OutlineItem[] = [
+  { name: "Home", depth: 0, state: "idle", lines: [], caret: "down" },
+  { name: "Projects", depth: 1, state: "idle", lines: ["tee"], caret: "down" },
+  { name: "Meatspace", depth: 2, state: "working", lines: ["pass", "tee"] },
+  { name: "Server", depth: 2, state: "idle", lines: ["pass", "ell"], caret: "right" },
+  { name: "Notes", depth: 1, state: "new", lines: ["ell"] },
+];
+
+/** The sidebar's outline: connector lines, the state slot, the name, then the caret. */
+function Outline() {
+  return (
+    <div className="ms-nav-list ms-nav-tree cp-rows">
+      {OUTLINE.map((o) => (
+        <Row
+          key={o.name}
+          depth={o.depth}
+          selected={o.name === "Meatspace"}
+          onOpen={() => {}}
+          actions={o.caret && <IconButton name={o.caret} label={o.name} className="ghost ms-nav-caret" />}
+          icons={
+            <>
+              <Lines lines={o.lines} />
+              <span className="ms-icon">
+                <StateIndicator state={o.state} dot />
+              </span>
+            </>
+          }
+        >
+          {o.name}
+        </Row>
+      ))}
+    </div>
+  );
+}
+
 const LONG = "Meatspace server rewrite: spaces store, migrations and the reporting summarizer";
 
 function Rows() {
@@ -343,6 +386,14 @@ function Rows() {
   const menu = (name: string) => spaceMenu((item) => setMore(`${item} on ${name}`));
   const chevron = (name: string) => (
     <IconButton name="right" label="Show subspaces" className="ghost" onClick={() => setMore(`chevron on ${name}`)} />
+  );
+  const insideWorking = (name: string) => (
+    <IconButton
+      name="right"
+      label="Show subspaces. Something inside is working"
+      className="ghost ms-inside-working"
+      onClick={() => setMore(`chevron on ${name}`)}
+    />
   );
   const blank = <span className="ms-icon" />;
   const dot = (state: SpaceState) => (
@@ -393,6 +444,18 @@ function Rows() {
           menu={menu("Server")}
         >
           Server
+        </Row>
+        <Row
+          icons={
+            <>
+              {insideWorking("Projects")}
+              {dot("idle")}
+            </>
+          }
+          onOpen={open("Projects")}
+          menu={menu("Projects")}
+        >
+          Projects (collapsed, something inside is working)
         </Row>
         <Row
           icons={
@@ -659,6 +722,9 @@ export function Components() {
       </Section>
       <Section title="Rows">
         <Rows />
+      </Section>
+      <Section title="Outline">
+        <Outline />
       </Section>
       <Section title="Fields">
         <Inputs />

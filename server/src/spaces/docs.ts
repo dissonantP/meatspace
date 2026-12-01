@@ -12,6 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ABSENT_VERSION,
@@ -55,6 +56,43 @@ export const localLister =
       throw e;
     }
   };
+
+/** Like `docTree`, but without blocking the server while it reads a big folder. */
+export async function docTreeAsync(root: string): Promise<DocTree> {
+  const tree: DocTree = { docs: [], folders: [] };
+  const list = async (folder: string) => {
+    try {
+      return (await readdir(join(root, folder), { withFileTypes: true })).map((e) => ({
+        name: e.name,
+        kind: (e.isDirectory() ? "folder" : e.isFile() ? "file" : "other") as FileKind,
+      }));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EACCES") return [];
+      throw e;
+    }
+  };
+  const collectAsync = async (folder: string): Promise<boolean> => {
+    let found = false;
+    for (const e of await list(folder)) {
+      if (e.name.startsWith(".")) continue;
+      const name = folder ? `${folder}/${e.name}` : e.name;
+      if (e.kind === "folder") {
+        if (e.name === "node_modules" || !isDocName(name)) continue;
+        if ((await collectAsync(name)) || (await list(name)).length === 0) {
+          tree.folders.push(name);
+          found = true;
+        }
+      } else if (e.kind === "file" && e.name.endsWith(".md") && isDocName(name.slice(0, -3))) {
+        tree.docs.push(name.slice(0, -3));
+        found = true;
+      }
+    }
+    return found;
+  };
+  await collectAsync("");
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  return { docs: tree.docs.sort(byName), folders: tree.folders.sort(byName) };
+}
 
 /** The docs and the folders the docs tree shows (see DocTree), each in name order. */
 export function docTree(root: string): DocTree {

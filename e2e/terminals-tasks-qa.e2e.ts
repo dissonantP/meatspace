@@ -368,12 +368,16 @@ test("a prompt task with Show in What's new gives its space new updates; with it
   }
   expect((await spaceInfo(page, loud.id)).newUpdates).toBe(true);
   expect((await spaceInfo(page, quiet.id)).newUpdates).toBe(false);
-  await page.goto("/?mode=whats-new");
+  await page.goto("/?mode=folders");
   // Opened by its toggle once the shell is there (a phone may start on the space), never toggled shut.
   const toggle = page.getByRole("button", { name: /^Toggle spaces sidebar/ });
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   const nav = page.getByRole("complementary", { name: "Navigator" });
+  await nav
+    .getByRole("group", { name: "Filter spaces" })
+    .getByRole("button", { name: /^What's new/ })
+    .click();
   await expect(nav.getByRole("button", { name: loud.name, exact: true })).toBeVisible();
   await expect(nav.getByRole("button", { name: quiet.name, exact: true })).toHaveCount(0);
   await shot(page, "dialog-1-whats-new");

@@ -257,6 +257,8 @@ export const PromptRequest = z.object({
   text: z.string().regex(/\S/, "the message is empty"),
   queue: z.boolean().optional(),
   skipBriefing: z.boolean().optional(),
+  /** Sends it into the turn that's running now, as steering, instead of queuing it; a normal prompt if the agent is idle. */
+  steer: z.boolean().optional(),
 });
 export type PromptRequest = z.infer<typeof PromptRequest>;
 
@@ -285,6 +287,8 @@ export const ChatItem = z.discriminatedUnion("kind", [
     kind: z.literal("message"),
     role: z.enum(["user", "agent", "thought"]),
     content: z.array(acpValue<acp.ContentBlock>()),
+    /** A user message sent into the turn that was running (steering), not as a prompt of its own. */
+    steering: z.boolean().optional(),
   }),
   /** A tool call with all its updates applied; `name` is the agent's name for the tool (e.g. `Read`), when it gives one. */
   z.object({ kind: z.literal("tool_call"), toolCall: acpValue<acp.ToolCall>(), name: z.string().optional() }),

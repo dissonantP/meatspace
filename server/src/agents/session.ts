@@ -273,8 +273,8 @@ export class LiveSession {
   }
 
   /** The user's prompt, shown at once (the agent doesn't echo it live). */
-  addUserMessage(content: acp.ContentBlock[]) {
-    this.startMessage("user", content);
+  addUserMessage(content: acp.ContentBlock[], steering = false) {
+    this.startMessage("user", content, undefined, steering);
   }
 
   addError(message: string) {
@@ -490,8 +490,12 @@ export class LiveSession {
   }
 
   /** A new message, open for chunks of its role. A user message also starts a new turn's plan. */
-  private startMessage(role: MessageRole, content: acp.ContentBlock[], messageId?: string | null) {
-    this.openMessage = { role, index: this.put({ kind: "message", role, content }), messageId };
+  private startMessage(role: MessageRole, content: acp.ContentBlock[], messageId?: string | null, steering = false) {
+    this.openMessage = {
+      role,
+      index: this.put({ kind: "message", role, content, ...(steering && { steering }) }),
+      messageId,
+    };
     if (role === "user") this.planIndex = undefined;
   }
 

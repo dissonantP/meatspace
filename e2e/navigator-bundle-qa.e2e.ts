@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_HOST } from "../playwright.config";
 
-// QA's flows for the Navigator leftovers bundle: Columns mode (088), the host dialog's Command following
+// QA's flows for the Navigator leftovers bundle: the navigator's rows (088), the host dialog's Command following
 // the prefix (164) and New git repo / New worktree on another host (158). Task 148 is covered by
 // `npm run check` and the e2e files it touched.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the hosts of the server playwright.config.ts starts");
@@ -21,15 +21,17 @@ async function newSpace(page: Page, name: string, parentId?: string, settings?: 
   return (await res.json()) as { id: string; settings: { folder?: Record<string, string> } };
 }
 
-// ---------------------------------------------------------------- 088 Columns mode
+// ---------------------------------------------------------------- 088 navigator rows
 
 const nav = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
 const row = (page: Page, name: string) => nav(page).locator(".ms-row", { hasText: name });
-const crumbs = (page: Page) => nav(page).getByRole("navigation", { name: "Root's parent spaces" });
-const up = (page: Page) => nav(page).getByRole("button", { name: "Up", exact: true });
 const toggle = (page: Page) => page.getByRole("button", { name: "Toggle spaces sidebar" });
+const expand = (page: Page, name: string) =>
+  row(page, name)
+    .getByRole("button", { name: `Expand ${name}` })
+    .click();
 
-/** A > B > C > D, each level with a leaf sibling too: three levels to drill with chevrons. */
+/** A > B > C > D, each level with a leaf sibling too: three levels to expand with chevrons. */
 async function deepTree(page: Page) {
   const s = unique("t");
   const n = {
@@ -60,7 +62,7 @@ async function expectNoClipping(page: Page) {
   const box = await nav(page).boundingBox();
   expect(box && box.x + box.width).toBeLessThanOrEqual(vw + 0.5);
   const overflow = await nav(page).evaluate((el) =>
-    [...el.querySelectorAll<HTMLElement>(".ms-nav-list, .ms-nav-crumbs, .ms-nav-bar")]
+    [...el.querySelectorAll<HTMLElement>(".ms-nav-list, .ms-nav-bar")]
       .filter((e) => e.scrollWidth > e.clientWidth + 1)
       .map((e) => `${e.className}: ${e.scrollWidth} > ${e.clientWidth}`),
   );
@@ -68,7 +70,7 @@ async function expectNoClipping(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
 }
 
-test.describe("088 Columns mode", () => {
+test.describe("088 navigator rows (Folders)", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
     await page.evaluate(() => {
@@ -77,89 +79,51 @@ test.describe("088 Columns mode", () => {
     });
   });
 
-  test("drill three levels with chevrons, back with the breadcrumb and Up; rows, root and crumbs as decided", async ({
-    page,
-  }, info) => {
+  test("expand three levels with chevrons; rows line up, each has ⋯, nothing clips", async ({ page }, info) => {
     const n = await deepTree(page);
     await page.reload();
     await showNavigator(page);
-    const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) });
 
-    // Up shares the search bar's row (only once there's a parent to go up to).
-    await expect(up(page)).toHaveCount(0);
-    await expect(crumbs(page)).toHaveCount(0);
-
-    await row(page, n.a).getByRole("button", { name: "Show subspaces" }).click();
-    await row(page, n.b).getByRole("button", { name: "Show subspaces" }).click();
-    await row(page, n.c).getByRole("button", { name: "Show subspaces" }).click();
-    await expect(row(page, n.c)).toHaveClass(/raised/);
-    await expect(row(page, n.d)).toBeVisible();
     await expect(row(page, n.b)).toHaveCount(0);
-    await shot("088-drilled");
+    await expand(page, n.a);
+    await expand(page, n.b);
+    await expand(page, n.c);
+    await expect(row(page, n.d)).toBeVisible();
+    await expect(row(page, n.leafA)).toBeVisible();
+    await expect(row(page, n.leafB)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("088-expanded.png") });
 
-    // The root: first row, raised, no chevron; its dot and name line up with its child's.
-    const list = nav(page).locator(".ms-nav-list");
-    await expect(list.locator(".ms-row").first()).toHaveText(new RegExp(n.c));
-    await expect(row(page, n.c).getByRole("button", { name: "Show subspaces" })).toHaveCount(0);
-    const dotX = async (name: string) =>
-      (await row(page, name).locator(".ms-state, [role=img]").first().boundingBox())?.x;
-    const nameX = async (name: string) => (await row(page, name).getByRole("button", { name }).boundingBox())?.x;
-    expect(await dotX(n.c)).toBe(await dotX(n.d));
-    expect(await nameX(n.c)).toBe(await nameX(n.d));
-    // Each row has the ⋯ menu.
+    // A leaf has no chevron; each row has the ⋯ menu.
+    await expect(row(page, n.d).getByRole("button", { name: /^(Expand|Collapse) / })).toHaveCount(0);
     await expect(row(page, n.c).getByRole("button", { name: "More" })).toHaveCount(1);
     await expect(row(page, n.d).getByRole("button", { name: "More" })).toHaveCount(1);
-    // The last row is New space.
-    await expect(list.locator(".ms-row").last()).toHaveText(/New space/);
-
-    // Ancestors as a muted, one-row breadcrumb above the root.
-    await expect(crumbs(page).getByRole("button")).toHaveText(["Home", n.a, n.b]);
-    const crumbBox = await crumbs(page).boundingBox();
-    const rootBox = await row(page, n.c).boundingBox();
-    expect(crumbBox && rootBox && crumbBox.y + crumbBox.height).toBeLessThanOrEqual((rootBox?.y ?? 0) + 0.5);
-    expect(Math.round(crumbBox?.height ?? 0)).toBe(Math.round(rootBox?.height ?? -1));
-
-    // Up shares the search bar's row.
-    const upBox = await up(page).boundingBox();
-    const searchBox = await nav(page).getByRole("searchbox").or(nav(page).getByRole("combobox")).first().boundingBox();
-    expect(
-      upBox && searchBox && Math.abs(upBox.y + upBox.height / 2 - (searchBox.y + searchBox.height / 2)),
-    ).toBeLessThan(4);
-
+    // The tree indents per level, and the dots line up within a level.
+    const x = async (name: string) =>
+      (await row(page, name).getByRole("button", { name, exact: true }).boundingBox())?.x ?? 0;
+    expect(await x(n.b)).toBeGreaterThan(await x(n.a));
+    expect(await x(n.c)).toBeGreaterThan(await x(n.b));
+    expect(await x(n.d)).toBeGreaterThan(await x(n.c));
+    expect(await x(n.leafB)).toBe(await x(n.c));
     // Rows fill the navigator's width and nothing clips.
     const navBox = await nav(page).boundingBox();
     const dBox = await row(page, n.d).boundingBox();
     expect(Math.abs((dBox?.width ?? 0) - (navBox?.width ?? 0))).toBeLessThanOrEqual(2);
     await expectNoClipping(page);
-
-    // The breadcrumb drills to an ancestor; Up goes to the root's parent, then to the top.
-    await crumbs(page).getByRole("button", { name: n.b }).click();
-    await expect(row(page, n.b)).toHaveClass(/raised/);
-    await expect(crumbs(page).getByRole("button")).toHaveText(["Home", n.a]);
-    await up(page).click();
-    await expect(row(page, n.a)).toHaveClass(/raised/);
-    await expect(crumbs(page).getByRole("button")).toHaveText(["Home"]);
-    await up(page).click();
-    await expect(up(page)).toHaveCount(0);
-    await expect(crumbs(page)).toHaveCount(0);
-    await expect(row(page, n.a)).not.toHaveClass(/raised/);
   });
 
-  test("a leaf opens and the navigator stays; a space with children opens and becomes the root; the open one is marked", async ({
+  test("a space opens and the tree stays; the open one is marked with the accent wash and left bar", async ({
     page,
   }, info) => {
     const n = await deepTree(page);
     await page.reload();
     await showNavigator(page);
-    await row(page, n.a).getByRole("button", { name: "Show subspaces" }).click();
+    await expand(page, n.a);
 
-    // A leaf: opens, the root stays Alpha.
     await row(page, n.leafA).getByRole("button", { name: n.leafA }).click();
     await expect(page.getByRole("heading", { name: n.leafA })).toBeVisible();
     await showNavigator(page);
-    await expect(row(page, n.a)).toHaveClass(/raised/);
+    await expect(row(page, n.b)).toBeVisible();
     await expect(row(page, n.leafA)).toHaveClass(/selected/);
-    // The accent wash and the left bar.
     const look = (name: string) =>
       row(page, name).evaluate((e) => {
         const s = getComputedStyle(e);
@@ -181,24 +145,19 @@ test.describe("088 Columns mode", () => {
     // Survives a reload.
     await page.reload();
     await showNavigator(page);
-    await expect(row(page, n.a)).toHaveClass(/raised/);
     await expect(row(page, n.leafA)).toHaveClass(/selected/);
 
-    // A space with children: opens and becomes the root, and is the one marked open.
+    // One with children opens too, and is the one marked.
     await row(page, n.b).getByRole("button", { name: n.b }).click();
     await expect(page.getByRole("heading", { name: n.b })).toBeVisible();
     await showNavigator(page);
-    await expect(row(page, n.b)).toHaveClass(/raised/);
     await expect(row(page, n.b)).toHaveClass(/selected/);
-    await expect(row(page, n.leafB)).toBeVisible();
-    await expect(row(page, n.leafA)).toHaveCount(0);
-    await page.screenshot({ path: info.outputPath("088-parent-open.png") });
-    // The open space has the accent wash and left bar, also when it's the root (06).
+    await expect(row(page, n.leafA)).not.toHaveClass(/selected/);
     expect((await look(n.b)).bar).toMatch(/inset/);
     expect((await look(n.b)).bg).toBe(wash);
   });
 
-  test("long names and a deep path: the crumbs stay one row and nothing clips", async ({ page }, info) => {
+  test("long names and a deep path: the tree indents and nothing clips", async ({ page }, info) => {
     const s = unique("deep");
     let parent: string | undefined;
     const names: string[] = [];
@@ -210,72 +169,9 @@ test.describe("088 Columns mode", () => {
     await newSpace(page, `Leaf ${s}`, parent);
     await page.reload();
     await showNavigator(page);
-    for (const name of names) await row(page, name).getByRole("button", { name: "Show subspaces" }).click();
-    const last = names.at(-1) as string;
-    await expect(row(page, last)).toHaveClass(/raised/);
-    // Far ancestors that don't fit give way to a leading "…"; the root's parent is the last crumb.
-    await expect(crumbs(page).getByRole("button").first()).toHaveText("…");
-    await expect(crumbs(page).getByRole("button").last()).toHaveText(names.at(-2) as string);
-    const crumbBox = await crumbs(page).boundingBox();
-    const rootBox = await row(page, last).boundingBox();
-    expect(Math.round(crumbBox?.height ?? 0)).toBe(Math.round(rootBox?.height ?? -1));
-    // The last crumb (the root's parent) stays readable.
-    const parentCrumb = crumbs(page).getByRole("button", { name: names.at(-2) as string });
-    expect(await parentCrumb.evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(40);
-    // No crumb is cut in two by the line's edge: each is wholly shown or wholly hidden.
-    const cut = await crumbs(page).evaluate((line) => {
-      const box = line.getBoundingClientRect();
-      return [...line.querySelectorAll("button")]
-        .filter((b) => {
-          const r = b.getBoundingClientRect();
-          return r.left < box.left - 0.5 && r.right > box.left + 0.5;
-        })
-        .map((b) => b.textContent);
-    });
-    expect(cut).toEqual([]);
+    for (const name of names) await expand(page, name);
+    await expect(row(page, `Leaf ${s}`)).toBeVisible();
     await page.screenshot({ path: info.outputPath("088-deep.png") });
-    await expectNoClipping(page);
-
-    // "…" drills to the nearest ancestor it stands for.
-    const hidden = (await crumbs(page).getByRole("button").first().getAttribute("title")) as string;
-    await crumbs(page).getByRole("button").first().click();
-    await expect(row(page, hidden)).toHaveClass(/raised/);
-  });
-
-  test("a deep path's crumbs refit when the navigator is dragged wider or narrower", async ({ page }) => {
-    test.skip(isPhone(page), "the navigator takes the whole phone screen");
-    const s = unique("refit");
-    let parent: string | undefined;
-    const names: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      const name = `Middling name ${i} ${s}`;
-      names.push(name);
-      parent = (await newSpace(page, name, parent)).id;
-    }
-    await page.reload();
-    for (const name of names.slice(0, -1))
-      await row(page, name).getByRole("button", { name: "Show subspaces" }).click();
-    const buttons = crumbs(page).getByRole("button");
-    const dragTo = async (x: number) => {
-      const box = await nav(page).locator(".ms-nav-grab").boundingBox();
-      if (!box) throw new Error("no edge");
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(x, box.y + box.height / 2, { steps: 5 });
-      await page.mouse.up();
-    };
-    // Narrow (the default fits more on a wide screen, since 180), the path is too long for its line.
-    await dragTo(280);
-    await expect(buttons.first()).toHaveText("…");
-    const narrowCount = await buttons.count();
-
-    const vw = page.viewportSize()?.width ?? 0;
-    await dragTo(Math.min(vw - 300, 1100));
-    // Wider: the whole path (Home plus the root's 3 other ancestors) shows, without "…".
-    await expect(buttons).toHaveText(["Home", ...names.slice(0, -2)]);
-    await dragTo(280);
-    await expect(buttons.first()).toHaveText("…");
-    expect(await buttons.count()).toBe(narrowCount);
     await expectNoClipping(page);
   });
 });

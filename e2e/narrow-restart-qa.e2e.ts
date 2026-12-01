@@ -107,7 +107,7 @@ for (const touch of [false, true])
       await expect(row(page, C)).toBeVisible();
     });
 
-    test("⋯ shows on the row you're on and opens its menu; What's new puts the reason under the name", async ({
+    test("⋯ shows on the row you're on and opens its menu; a blocked parent's state shows on its row", async ({
       page,
     }) => {
       const s = stamp();
@@ -127,14 +127,6 @@ for (const touch of [false, true])
         await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
         await page.keyboard.press("Escape");
       }
-      await page.goto(`/s/${child}?mode=whats-new`);
-      const entry = row(page, P);
-      await expect(entry.locator(".ms-wn-why")).toContainText("blocked");
-      const [n, why] = [
-        await entry.getByRole("button", { name: P, exact: true }).boundingBox(),
-        await entry.locator(".ms-wn-why").boundingBox(),
-      ];
-      expect((why?.y ?? 0) >= (n?.y ?? 0) + (n?.height ?? 0) - 1).toBe(true);
       await page.request.post(`/api/spaces/${parent}/agent/cancel`);
     });
   });

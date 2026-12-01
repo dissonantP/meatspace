@@ -20,7 +20,7 @@ import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { AgentManager } from "./manager";
 import { Registry } from "./registry";
-import { sessionMeta } from "./runtime";
+import { idleCompactMinTokens, sessionMeta } from "./runtime";
 import { fakeAgentCommand } from "./testing/fake";
 
 // End to end through the HTTP API, against the fake ACP agent (one small process at a time).
@@ -718,7 +718,7 @@ test("sessions start from a role, each its own instance, and keep its settings a
     meta: {
       claudeCode: {
         options: {
-          env: { MEATSPACE: "1", MEATSTICK: "1" },
+          env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" },
           agent: "reviewer",
           agents: {
             reviewer: {
@@ -754,7 +754,11 @@ test("sessions start from a role, each its own instance, and keep its settings a
   const plain = await createSession(restarted);
   expect(plain.role).toBeUndefined();
   expect(await setup(restarted, plain.id)).toEqual({
-    meta: { claudeCode: { options: { env: { MEATSPACE: "1", MEATSTICK: "1" } } } },
+    meta: {
+      claudeCode: {
+        options: { env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" } },
+      },
+    },
     mode: "auto",
     model: "default",
   });
@@ -788,8 +792,18 @@ test("skill overrides go to every session as flag settings, again when it is loa
   // No overrides, no settings at all.
   overrides = {};
   const plain = await createSession(makeServer(server.dirs, undefined, () => overrides));
-  expect(sessionMeta(undefined, {})._meta.claudeCode.options).toEqual({ env: { MEATSPACE: "1", MEATSTICK: "1" } });
+  expect(sessionMeta(undefined, {})._meta.claudeCode.options).toEqual({
+    env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" },
+  });
   expect(plain.id).toBeDefined();
+});
+
+test("idle compaction starts at 40% of the session's context window", () => {
+  expect(idleCompactMinTokens(1_000_000)).toBe("400000");
+  expect(idleCompactMinTokens(200_000)).toBe("80000"); // the adapter floors it at 100k
+  expect(idleCompactMinTokens()).toBe("400000"); // size not known yet: assumes 1M
+  const env = sessionMeta(undefined, {}, undefined, 500_000)._meta.claudeCode.options.env;
+  expect(env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS).toBe("200000");
 });
 
 test("a session with tools gets turn hooks that call its pending_briefing and turn_stopped tools", () => {
@@ -1034,6 +1048,19 @@ test("a wake that fails leaves the session asleep, with the error and its chat f
   expect(texts(chat.view)).toEqual(["user: hello", "agent: echo: hello"]);
   expect((await listed(server))[session.id]).toBe("asleep");
   await chat.close();
+});
+
+test("a session whose transcript was never written (a restart came first) shows as crashed, not idle", async () => {
+  const first = makeServer();
+  const session = await createSession(first);
+  await first.agents.close();
+  // The agent never wrote anything for it: nothing to load.
+  rmSync(join(first.dirs.transcripts, `${session.id}.json`));
+
+  const second = makeServer(first.dirs);
+  expect((await second.post(`/sessions/${session.id}/prompt`, { text: "hello" })).status).toBe(500);
+  expect((await listed(second))[session.id]).toBe("dead");
+  expect(second.activity.events(session.id).map((e) => e.type)).toContain("session_crashed");
 });
 
 test("after a restart, opening an agent shows its chat from the log at once, then the loaded one", async () => {

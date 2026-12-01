@@ -735,7 +735,7 @@ function changeOf(
   // Split at prompts: each part is one turn (the first, what came before any).
   const turns: ActivityEvent[][] = [[]];
   for (const e of events) {
-    if (e.type === "prompt") turns.push([]);
+    if (e.type === "prompt" && !e.steering) turns.push([]);
     (turns.at(-1) as ActivityEvent[]).push(e);
   }
   const change: Change = {

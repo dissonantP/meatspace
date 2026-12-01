@@ -7,6 +7,7 @@ import {
   type SpaceInboxEntry,
 } from "@meatspace/shared";
 import { useEffect, useState } from "react";
+import { useRestarts } from "./serverRestart";
 
 export type SessionView = {
   session?: AgentSession;
@@ -62,11 +63,14 @@ const kept = new Map<string, { view: SessionView; lastEventId?: string; generati
  * resumes from where it was; events arriving together are applied together.
  */
 export function useSessionStream(url: string | undefined, generation: unknown): SessionView {
+  // A restart can leave a stream closed (a failed reconnect isn't retried): it opens again, from where it was.
+  const restarts = useRestarts();
   const [shown, setShown] = useState<{ url?: string; view: SessionView }>({ url, view: EMPTY });
   // Right after a switch, before the effect has run: what was kept (or nothing), never the other chat.
   const view = shown.url === url ? shown.view : (kept.get(url ?? "")?.view ?? EMPTY);
 
   useEffect(() => {
+    void restarts;
     // No session any more (a new conversation): nothing of the old one stays.
     if (!url) return setShown({ url, view: EMPTY });
     const was = kept.get(url);
@@ -97,7 +101,7 @@ export function useSessionStream(url: string | undefined, generation: unknown): 
       // What arrived but wasn't shown yet is kept too, so what's kept matches its id.
       if (pending.length) flush();
     };
-  }, [url, generation]);
+  }, [url, generation, restarts]);
 
   return view;
 }

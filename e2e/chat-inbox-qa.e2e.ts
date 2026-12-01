@@ -113,7 +113,7 @@ test("a skipped briefing on a queued message keeps the bookmark; slash commands 
   expect(bad.status()).toBe(400);
 });
 
-test("blocked spaces: a permission denied from What's new, two children in the parent's chat, a grandchild only in its own parent's", async ({
+test("blocked spaces: a permission denied in the space's own chat, two children in the parent's chat, a grandchild only in its own parent's", async ({
   page,
 }) => {
   const { parent, child } = await family(page);
@@ -131,13 +131,9 @@ test("blocked spaces: a permission denied from What's new, two children in the p
 
   await fromParent(child.id, "tool");
   await expect.poll(() => stateOf(page, child.id)).toBe("blocked");
-  await page.goto("/?mode=whats-new");
-  const listed = page.locator(".ms-wn-entry", { hasText: child.name });
-  await listed.getByRole("button", { name: `Answer ${child.name}` }).click();
-  await listed.getByRole("button", { name: "Deny", exact: true }).click();
-  await expect(listed).toHaveCount(0);
-  await settled(page, child.id);
   await page.goto(`/s/${child.id}`);
+  await chat(page).getByRole("button", { name: "Deny", exact: true }).click();
+  await settled(page, child.id);
   await expect(chat(page).locator(".ms-chat-agent").last()).toHaveText("permission: reject");
 
   await fromParent(child.id, "tool");
@@ -158,18 +154,22 @@ test("blocked spaces: a permission denied from What's new, two children in the p
   await expect(chat(page).locator(".ms-blocked-row", { hasText: grand.name })).toHaveCount(1);
 });
 
-test("a space blocked on your own prompt, answered from What's new, stops being blocked there and shows new updates", async ({
+test("a space blocked on your own prompt shows under the What's new filter, and stops being blocked once answered in its chat", async ({
   page,
 }) => {
   const { child } = await family(page);
   expect((await page.request.post(`/api/spaces/${child.id}/seen`)).ok()).toBe(true);
   await prompt(page, child.id, "tool");
   await expect.poll(() => stateOf(page, child.id)).toBe("blocked");
-  await page.goto("/?mode=whats-new");
-  const listed = page.locator(".ms-wn-entry", { hasText: child.name });
-  await expect(listed).toContainText("blocked");
-  await listed.getByRole("button", { name: `Answer ${child.name}` }).click();
-  await listed.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(listed).toContainText("new updates");
-  await expect(listed.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
+  await page.goto("/?mode=folders");
+  const navigator = page.getByRole("complementary", { name: "Navigator" });
+  await navigator
+    .getByRole("group", { name: "Filter spaces" })
+    .getByRole("button", { name: /^What's new/ })
+    .click();
+  const listed = navigator.locator(".ms-row", { has: page.getByRole("button", { name: child.name, exact: true }) });
+  await expect(listed).toBeVisible();
+  await listed.getByRole("button", { name: child.name, exact: true }).click();
+  await chat(page).getByRole("button", { name: "Allow", exact: true }).click();
+  await expect.poll(() => stateOf(page, child.id)).not.toBe("blocked");
 });

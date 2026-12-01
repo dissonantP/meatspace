@@ -48,14 +48,21 @@ async function createIn(page: Page, parent: string) {
   return child;
 }
 
-/** The navigator is on `root`: it's the raised row, with exactly these spaces under it. */
+/** The navigator shows `root` expanded, with these spaces under it. */
 async function expectNavigatorOn(page: Page, root: string, children: string[]) {
   await showNavigator(page);
-  await expect(row(page, root)).toHaveClass(/raised/);
+  await expect(row(page, root)).toBeVisible();
+  await expect(row(page, root).getByRole("button", { name: `Collapse ${root}` })).toBeVisible();
   for (const name of children) await expect(row(page, name)).toBeVisible();
 }
 
-test("New subspace from a nested row drills the navigator into that row's space, and it survives a reload", async ({
+/** Expands `name`'s row, so its subspaces show. */
+const expand = (page: Page, name: string) =>
+  row(page, name)
+    .getByRole("button", { name: `Expand ${name}` })
+    .click();
+
+test("New subspace from a nested row shows that row's space expanded in the navigator, and it survives a reload", async ({
   page,
 }) => {
   const top = unique("Top");
@@ -67,7 +74,7 @@ test("New subspace from a nested row drills the navigator into that row's space,
 
   await page.goto("/");
   await showNavigator(page);
-  await row(page, top).getByRole("button", { name: top, exact: true }).click();
+  await expand(page, top);
   await expectNavigatorOn(page, top, [mid]);
   await openRowMenu(page, mid);
   const child = await createIn(page, mid);
@@ -76,14 +83,13 @@ test("New subspace from a nested row drills the navigator into that row's space,
 
   await expectNavigatorOn(page, mid, [leaf, child]);
   await expect(row(page, child)).toHaveClass(/selected/);
-  await expect(row(page, top)).toHaveCount(0);
 
   await page.reload();
   await expect(view(page, child).getByRole("heading", { name: child })).toBeVisible();
   await expectNavigatorOn(page, mid, [leaf, child]);
 });
 
-test("New subspace on a leaf row: the leaf becomes the navigator's root with its first child", async ({ page }) => {
+test("New subspace on a leaf row: the leaf shows expanded in the navigator with its first child", async ({ page }) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const leaf = unique("Leaf");
@@ -91,13 +97,13 @@ test("New subspace on a leaf row: the leaf becomes the navigator's root with its
 
   await page.goto("/");
   await showNavigator(page);
-  await row(page, top).getByRole("button", { name: top, exact: true }).click();
+  await expand(page, top);
   await openRowMenu(page, leaf);
   const child = await createIn(page, leaf);
   await expectNavigatorOn(page, leaf, [child]);
 });
 
-test("the title's ⋯ New subspace presets that space and drills the navigator into it", async ({ page }, info) => {
+test("the title's ⋯ New subspace presets that space and shows it expanded in the navigator", async ({ page }, info) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const mid = unique("Mid");
@@ -130,9 +136,6 @@ test("the title's and a row's ⋯ list the same items, for nested spaces and Hom
   ]) {
     await page.goto(`/s/${id}`);
     await showNavigator(page);
-    const up = navigator(page).getByRole("button", { name: "Up", exact: true });
-    while (id === "home" && (await up.count())) await up.click();
-    await page.goto(`/s/${id}`);
     await view(page, name).getByRole("button", { name: "More" }).click();
     await expect(menu(page)).toBeVisible();
     const fromTitle = await menu(page).getByRole("menuitem").allTextContents();
@@ -147,9 +150,6 @@ test("the title's and a row's ⋯ list the same items, for nested spaces and Hom
 
 test("Home's row ⋯ New subspace presets Home and lists the new space under it", async ({ page }) => {
   await page.goto("/s/home");
-  await showNavigator(page);
-  const up = navigator(page).getByRole("button", { name: "Up", exact: true });
-  while (await up.count()) await up.click();
   await openRowMenu(page, "Home");
   const child = await createIn(page, "Home");
   await expectNavigatorOn(page, "Home", [child]);

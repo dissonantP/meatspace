@@ -34,7 +34,7 @@ const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 700;
 async function showNavigator(page: Page) {
   const toggle = page.getByRole("button", { name: "Toggle spaces sidebar" });
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-  await expect(navigator(page).getByRole("button", { name: "New space" })).toBeVisible();
+  await expect(navigator(page).getByRole("button", { name: "Home", exact: true })).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -102,12 +102,12 @@ test("Esc clears the query and shows the list again; whitespace alone isn't a se
   await page.keyboard.press("Control+k");
   await field(page).fill("   ");
   await expect(page.getByRole("listbox", { name: "Matching spaces" })).toHaveCount(0);
-  await expect(navigator(page).getByRole("button", { name: "New space" })).toBeVisible();
+  await expect(navigator(page).getByRole("button", { name: "Home", exact: true })).toBeVisible();
   await field(page).fill("a");
   await expect(options(page).first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(field(page)).toHaveValue("");
-  await expect(navigator(page).getByRole("button", { name: "New space" })).toBeVisible();
+  await expect(navigator(page).getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
 test("the Ctrl K hint shows only off the phone", async ({ page }) => {

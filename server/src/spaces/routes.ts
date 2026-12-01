@@ -52,8 +52,12 @@ export const spaceRoutes = (
   sessions: Pick<AgentManager, "get">,
   onDeleted: (ids: Set<string>) => Promise<void> = async () => {},
   descriptions?: Pick<SpaceDescriptions, "autoOf">,
+  /** Reads every space's docs and links in the background, so the first doc opened needn't wait on it. */
+  prewarmDocs = false,
 ) => {
   const wiki = new Wiki(spaces, folders);
+  // After startup, not during it.
+  if (prewarmDocs) setTimeout(() => void wiki.warm().catch((e) => console.error("reading the docs at start:", e)), 0);
   const withState = (space: Space): SpaceWithState => {
     const auto = descriptions?.autoOf(space.id);
     return { ...space, ...agents.stateOf(space.id), ...(auto && { autoDescription: auto }) };

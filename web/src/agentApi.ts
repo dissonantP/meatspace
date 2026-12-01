@@ -58,6 +58,8 @@ export function spaceAgentApi(spaceId: string) {
     /** Replaces the text of a message still waiting for the agent. */
     editQueued: (entry: string, text: string) =>
       patchJson(`${base}/queue/${encodeURIComponent(entry)}`, { text } satisfies PromptRequest),
+    /** Delivers a message still waiting for the agent into the turn it's running now (steering). */
+    sendNow: (entry: string) => api(`${base}/queue/${encodeURIComponent(entry)}/send-now`, { method: "POST" }),
     /** Takes a message still waiting for the agent back out. */
     cancelQueued: (entry: string) => api(`${base}/queue/${encodeURIComponent(entry)}`, { method: "DELETE" }),
   };

@@ -38,6 +38,11 @@
   background: var(--user);
   border-bottom: var(--bw) solid var(--user-line);
 }
+/* Marks a message sent into the turn that was running. */
+.ms-chat-steering {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
 /* A file attached to your message, on a line of its own. */
 .ms-chat-files {
   margin: 0;

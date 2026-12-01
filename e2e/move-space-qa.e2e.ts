@@ -32,6 +32,13 @@ async function showNavigator(page: Page) {
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
 }
 
+/** Expands `name`'s navigator row unless it already is. */
+async function expandRow(page: Page, name: string) {
+  const chevron = navRow(page, name).getByRole("button", { name: `Expand ${name}` });
+  await expect(navRow(page, name)).toBeVisible();
+  if (await chevron.count()) await chevron.click();
+}
+
 async function openTitleMove(page: Page, name: string) {
   await view(page, name).getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Move to…" }).click();
@@ -122,9 +129,8 @@ test("moving a space under a cousin from its title: every space listed, its subt
   };
   await check();
   await showNavigator(page);
-  await expect(navRow(page, n.cousin)).toHaveClass(/raised/);
-  await expect(navRow(page, n.moved)).toBeVisible();
-  await expect(navRow(page, n.mom)).toHaveCount(0);
+  await expandRow(page, n.cousin);
+  await expect(navRow(page, n.moved)).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`after-${info.project.name}.png`) });
 
   await page.reload();
@@ -157,6 +163,7 @@ test("moving a space that isn't the open one, from its row: the open space stays
   const { n, ids } = await family(page);
   await page.goto(`/s/${ids.mom}`);
   await showNavigator(page);
+  await expandRow(page, n.mom);
   const row = navRow(page, n.moved);
   await row.hover();
   await row.getByRole("button", { name: "More" }).click();
@@ -172,7 +179,7 @@ test("moving a space that isn't the open one, from its row: the open space stays
   // The open space is still Mom (on a phone the navigator is showing instead of it).
   await expect(page).toHaveURL(new RegExp(`/s/${ids.mom}(\\?|$)`));
   await showNavigator(page);
-  await expect(navRow(page, n.cousin)).toHaveClass(/raised/);
+  await expandRow(page, n.cousin);
   await expect(navRow(page, n.moved)).toBeVisible();
 });
 
