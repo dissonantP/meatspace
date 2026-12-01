@@ -4,6 +4,9 @@ import { z } from "zod";
 import { idParam, ifMatch, withBody, withEtag, withQuery } from "../http";
 import { DocNotFoundError } from "./docs";
 import { contentType } from "./files";
+
+const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 import type { SpaceFolders } from "./folders";
 import { readVersioned, writeVersioned } from "./space-files";
 import type { Wiki } from "./wiki";
@@ -11,7 +14,7 @@ import type { Wiki } from "./wiki";
 /**
  * A space's docs under /api/spaces/:id: the docs tree, each doc (with its version as ETag; a save
  * with If-Match is refused if the doc changed since), docs folders, moving and deleting either, and
- * the entries of any folder in the space's folder for Files › All, any file's bytes for its viewer,
+ * the entries of any folder in the space's folder for Files › All, any file's bytes for its viewer (or as a download, with ?download),
  * and any file as text with its version, saved like a doc but only with If-Match.
  * The folder can be on any host (see SpaceFolders.files). Reading an Auto space with no
  * folder yet finds nothing; writing makes its folder first. Moving docs keeps links to them working,
@@ -28,6 +31,22 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
     const files = found(c);
     if (!files) throw new DocNotFoundError("the space has no folder yet");
     return files;
+  };
+  /** What `fileResponse` takes to serve the request's file. */
+  const served = (c: Context) => {
+    const path = c.req.param("path") as string;
+    // `?download` serves it as a download of its raw bytes, whatever it is.
+    const download = c.req.query("download") !== undefined;
+    return [
+      path,
+      c.req.method,
+      {
+        ...(download && { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(leaf(path))}` }),
+        "content-type": download ? "application/octet-stream" : contentType(path),
+        "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+        "cache-control": "no-store",
+      },
+    ] as const;
   };
   const done = (c: Context) => c.body(null, 204);
   return (
@@ -82,13 +101,10 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
       )
       // A file's bytes, for the plain viewer: an image as itself, anything else as plain text. The
       // sandbox keeps a file opened on its own (an SVG, say) from running anything as the app.
-      .get("/:id/file/:path{.+}", (c) => {
-        const path = c.req.param("path");
-        return readIn(c).fileResponse(path, c.req.method, {
-          "content-type": contentType(path),
-          "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
-          "cache-control": "no-store",
-        });
-      })
+      .get("/:id/file/:path{.+}", (c) => readIn(c).fileResponse(...served(c)))
+      // The same for a file attached to a message, which is kept outside the space's folder.
+      .get("/:id/attachment/:path{.+}", async (c) =>
+        (await folders.attachmentFiles(space(c))).fileResponse(...served(c)),
+      )
   );
 };

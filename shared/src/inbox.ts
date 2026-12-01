@@ -66,6 +66,8 @@ export const SpaceInboxEntry = InboxEntry.pick({
   sender: true,
 }).extend({
   fromSpace: SpaceId.optional(),
+  /** Why delivery failed, on the entry next in line, while it keeps failing. */
+  error: z.string().optional(),
 });
 export type SpaceInboxEntry = z.infer<typeof SpaceInboxEntry>;
 

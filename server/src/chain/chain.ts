@@ -39,6 +39,9 @@ export class Chain {
   private readonly delivering = new Map<string, string>();
   /** Sessions whose delivery failed because their host couldn't be reached. */
   private readonly unreachable = new Set<string>();
+  /** Why the last delivery to each session failed, until one succeeds: shown on its queue. */
+  private readonly failures = new Map<string, string>();
+  private readonly failureListeners = new Set<() => void>();
 
   constructor(private readonly opts: ChainOptions) {}
 
@@ -148,7 +151,24 @@ export class Chain {
 
   /** Calls `listener` after every change to any inbox; returns the function that stops it. */
   onInboxChange(listener: () => void): () => void {
-    return this.opts.inbox.onChange(listener);
+    this.failureListeners.add(listener);
+    const off = this.opts.inbox.onChange(listener);
+    return () => {
+      this.failureListeners.delete(listener);
+      off();
+    };
+  }
+
+  /** Why the last delivery to `to` failed, if it did and none has worked since. */
+  failureOf(to: string): string | undefined {
+    return this.failures.get(to);
+  }
+
+  private setFailure(to: string, message?: string) {
+    if (this.failures.get(to) === message) return;
+    if (message === undefined) this.failures.delete(to);
+    else this.failures.set(to, message);
+    for (const listener of this.failureListeners) listener();
   }
 
   /** The briefings waiting for `to`'s next prompt, which they go on top of (see Subscriptions.prepare). */
@@ -304,6 +324,7 @@ export class Chain {
           skipBriefing: entry.skipBriefing,
         });
       this.unreachable.delete(to);
+      this.setFailure(to);
       this.opts.inbox.delivered(entry.id);
       this.opts.record(to, { type: "inbox_delivered", entryId: entry.id, kind: entry.kind, from: entry.from });
       if ((entry.kind === "brief" || entry.kind === "message") && entry.from && entry.from === this.managerOf(to))
@@ -315,8 +336,11 @@ export class Chain {
       const offline = e instanceof HostError;
       if (offline && !this.unreachable.has(to))
         this.opts.record(to, { type: "inbox_waiting", host: this.hostOf(to), reason: (e as Error).message });
-      else if (!offline)
+      else if (!offline) {
+        console.error(`inbox delivery to ${to} failed:`, e);
         this.opts.record(to, { type: "error", message: `inbox delivery failed: ${(e as Error).message}` });
+      }
+      this.setFailure(to, (e as Error).message);
       if (offline) this.unreachable.add(to);
       else this.unreachable.delete(to);
     } finally {

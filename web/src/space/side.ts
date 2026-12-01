@@ -19,7 +19,7 @@ function store(key: string, value: string) {
   }
 }
 
-/** Which tab the pane beside the chat shows, the width it was dragged to and the space its Space tab shows, kept per browser. */
+/** Which tab the pane beside the chat shows, the width it was dragged to and the space it is on, kept per browser. */
 export function useSide<T extends string>(tabs: readonly T[], fallback: T) {
   const [tab, setTabState] = useState<T>(() => tabs.find((t) => t === load(TAB_KEY)) ?? fallback);
   const [width, setWidthState] = useState(() => Number(load(WIDTH_KEY)) || undefined);

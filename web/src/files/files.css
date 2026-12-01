@@ -30,14 +30,29 @@
   flex: 1;
   min-height: 0;
 }
-.ms-docs-tree {
+/* The tree's column (TreeSide.tsx): resizable by its edge, which the grab zone straddles, or collapsed to a rail. */
+.ms-docs-side {
+  position: relative;
+  display: flex;
   flex: none;
   width: var(--docs-tree-w);
   min-width: var(--docs-tree-min-w);
   max-width: var(--docs-tree-max-w);
+  border-right: var(--bw) solid var(--border);
+}
+.ms-docs-grab {
+  right: calc(-1 * var(--grab) / 2);
+}
+.ms-docs-rail {
+  flex: none;
+  padding: var(--sp-3) var(--sp-1);
+  border-right: var(--bw) solid var(--border);
+}
+.ms-docs-tree {
+  flex: 1;
+  min-width: 0;
   padding: var(--sp-3) var(--sp-3) var(--sp-4);
   overflow: auto;
-  border-right: var(--bw) solid var(--border);
 }
 .ms-docs-page {
   flex: 1;
@@ -47,21 +62,30 @@
 }
 /* Where the page beside the tree would be narrower than a short line (the tree's widest plus about
    26 characters' worth), the tree and the page take turns, each the whole width. */
+@container docs (width > 44rem) {
+  .ms-docs-side[data-collapsed] {
+    display: none;
+  }
+}
 @container docs (max-width: 44rem) {
   .ms-docs {
     --docs-narrow: 1;
   }
-  .ms-docs-tree {
+  .ms-docs-side {
     flex: 1;
     width: auto;
     min-width: 0;
     max-width: none;
     border-right: 0;
   }
+  .ms-docs-grab,
+  .ms-docs-rail {
+    display: none;
+  }
   .ms-docs-page {
     padding: var(--sp-3) var(--sp-4) var(--sp-5);
   }
-  .ms-docs[data-show="page"] > .ms-docs-tree,
+  .ms-docs[data-show="page"] > .ms-docs-side,
   .ms-docs[data-show="tree"] > .ms-docs-page {
     display: none;
   }
@@ -70,6 +94,7 @@
 /* The tree's head: the Docs/All picker on a phone, and New doc and New folder at the end. */
 .ms-docs-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   min-height: var(--row-h);
@@ -79,13 +104,35 @@
   display: flex;
   margin-left: auto;
 }
+/* A button with `data-tip` shows its label under it at once, right-aligned so the tree doesn't clip it. */
+button[data-tip] {
+  position: relative;
+}
+button[data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: var(--bw) solid var(--border-strong);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 /* An open doc or folder: the way up, the title with its marks and ⋯, then the doc or the folder's list. */
 .ms-doc {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  max-width: var(--content-w);
+  min-width: 0;
+}
+.ms-doc > * {
+  min-width: 0;
 }
 .ms-doc-head {
   display: flex;
@@ -239,6 +286,15 @@ input.ms-name-input[aria-invalid="true"] {
   background: transparent;
   line-height: var(--lh);
 }
+/* A wide table is as wide as it needs, and the page scrolls sideways to it. Scrolling the table itself
+   (as chat's Markdown does, ui/markdown.css) put its scrollbar under the whole table, out of sight on a
+   tall one. Milkdown's table (prosemirror-tables) is a div.tableWrapper without the overflow its own CSS
+   would give it, around a table whose inline min-width is 100px a column. */
+.ms-doc .ms-md table {
+  display: table;
+  max-width: none;
+  overflow: visible;
+}
 /* With docs linking here, they follow the doc's text straight after it. */
 .ms-doc:has(.ms-linked-from) .markdown-editor .ProseMirror {
   min-height: 0;
@@ -283,8 +339,9 @@ input.ms-name-input[aria-invalid="true"] {
 }
 
 /* Files › All: the tree alone down the tab until a file is open beside it. */
-.ms-files-tree:only-child {
+.ms-files-side:only-child {
   flex: 1;
+  width: auto;
   max-width: var(--content-w);
   border-right: 0;
 }

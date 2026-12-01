@@ -1,7 +1,8 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { fileUrl } from "../files/docs";
+import { OpenFileContext } from "../space/openFile";
 import { ImageLinksContext } from "../ui/imageLinks";
-import { imagePathIn } from "./imagePaths";
+import { filePathIn, imagePathIn } from "./imagePaths";
 import "./image-viewer.css";
 
 /** A thumbnail of an image in the space's folder that opens it full size. */
@@ -25,15 +26,43 @@ export function Thumb({
   );
 }
 
+/** Whether the space's folder has a file at `path`: a HEAD of it, which reads none of it. */
+const hasFile = (space: string, path: string) =>
+  fetch(fileUrl(space, path), { method: "HEAD" }).then(
+    (r) => r.ok,
+    () => false,
+  );
+
 /**
- * Lets the chat's images open in a pop-up: gives what's below it `useImageLinks`, and shows the image
- * opened over it. `folder` is the space's folder, to read an absolute path against.
+ * Lets the chat's images open in a pop-up and its other file paths in the Files tab: gives what's below it
+ * `useImageLinks`, and shows the image opened over it. `folder` is the space's folder, to read an absolute
+ * path against. A path is only a link to a file once the space's folder is known to have it.
  */
 export function ImageViewer({ space, folder, children }: { space: string; folder?: string; children: ReactNode }) {
   const [shown, setShown] = useState<string>();
+  const [existing, setExisting] = useState<ReadonlySet<string>>(new Set());
+  const asked = useRef(new Set<string>());
+  const openInFiles = useContext(OpenFileContext);
   const links = useMemo(
-    () => ({ space, pathOf: (raw: string) => imagePathIn(folder, raw), open: setShown }),
-    [space, folder],
+    () => ({
+      space,
+      pathOf: (raw: string) => imagePathIn(folder, raw, space),
+      open: setShown,
+      fileOf: (raw: string) => {
+        const path = filePathIn(folder, raw);
+        return path && existing.has(path) ? path : undefined;
+      },
+      openFile: (path: string) => openInFiles(space, path),
+      check: (raws: string[]) => {
+        for (const raw of raws) {
+          const path = filePathIn(folder, raw);
+          if (!path || asked.current.has(path)) continue;
+          asked.current.add(path);
+          void hasFile(space, path).then((ok) => ok && setExisting((prev) => new Set(prev).add(path)));
+        }
+      },
+    }),
+    [space, folder, existing, openInFiles],
   );
   return (
     <ImageLinksContext.Provider value={links}>

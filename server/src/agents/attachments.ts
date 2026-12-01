@@ -1,23 +1,18 @@
 import { type CommandPrefix, HostError, quote, runOnHost } from "./host-exec";
 import { FolderError } from "./registry";
 
-/** The hidden folder in a space's folder that holds files attached to messages. */
-export const ATTACHMENTS = ".attachments";
-
-/** The script's exit code for a folder that isn't there, or an attachments folder that isn't a real folder. */
+/** The script's exit code for an attachments folder that can't be made, or isn't a real folder. */
 const REFUSED = 3;
 
 /**
- * Saves the base64 on its stdin, after the script, as a new file in `$1/.attachments` named `$2$3`, or
- * `$2-2$3` and so on if that's taken, and prints the file's full path. The folder isn't followed
- * through a symlink, and noclobber makes each name only once, so nothing is overwritten.
+ * Saves the base64 on its stdin, after the script, as a new file in the folder `$1` (made if needed; one that isn't
+ * absolute is under the home folder) named `$2$3`, or `$2-2$3` and so on if that's taken, and prints the file's full
+ * path. The folder isn't followed through a symlink, and noclobber makes each name only once, so nothing is overwritten.
  */
 const SCRIPT = `
-cd -P -- "$1" 2>/dev/null || exit ${REFUSED}
-[ -L ${ATTACHMENTS} ] && exit ${REFUSED}
-mkdir -p -m 700 ${ATTACHMENTS} && cd ${ATTACHMENTS} || exit ${REFUSED}
-# Kept out of git, where the space's folder is a repo.
-[ -e .gitignore ] || echo '*' > .gitignore
+case "$1" in /*) ;; *) cd -P -- "$HOME" || exit ${REFUSED};; esac
+[ -L "$1" ] && exit ${REFUSED}
+mkdir -p -m 700 -- "$1" && cd -P -- "$1" || exit ${REFUSED}
 set -C
 f="$2$3"; i=2
 # In a subshell: a failed redirection on a special builtin would end the script.
@@ -43,14 +38,14 @@ export function safeName(name: string): [stem: string, ext: string] {
 }
 
 /**
- * Saves a file attached to a message in `folder`'s hidden attachments folder, on the host `prefix`
- * runs commands on, and returns its full path there.
+ * Saves a file attached to a message in `dir` (a space's attachments folder, central rather than in the space's
+ * folder), on the host `prefix` runs commands on, and returns its full path there.
  */
-export async function saveAttachment(prefix: CommandPrefix, folder: string, name: string, base64: string) {
+export async function saveAttachment(prefix: CommandPrefix, dir: string, name: string, base64: string) {
   const [stem, ext] = safeName(name);
-  const script = `set -- ${[folder, stem, ext].map(quote).join(" ")}\n${SCRIPT}${base64}\nMEATSPACE_ATTACHMENT\nprintf '%s/%s' "$PWD" "$f"\n`;
+  const script = `set -- ${[dir, stem, ext].map(quote).join(" ")}\n${SCRIPT}${base64}\nMEATSPACE_ATTACHMENT\nprintf '%s/%s' "$PWD" "$f"\n`;
   const { code, stdout, stderr } = await runOnHost(prefix, script);
-  if (code === REFUSED) throw new FolderError(`the space's folder ${folder} isn't there`);
+  if (code === REFUSED) throw new FolderError(`the attachments folder ${dir} can't be used`);
   if (code !== 0) throw new HostError(stderr.trim() || `saving the attachment exited with ${code}`);
   return stdout;
 }

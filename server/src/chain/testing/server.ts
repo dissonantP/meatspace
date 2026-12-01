@@ -100,6 +100,7 @@ export function makeServer(
   const spaces = new SpaceStore(dirs.config, () => newSpaceSettings(spaceDefaults, roles));
   // Spaces' made folders go in the projects folder, where agents may work.
   const folders = new SpaceFolders(spaces, {
+    attachments: "/tmp/meatspace-test-attachments",
     root: () => join(dirs.projects, "spaces"),
     resolveFolder: (path, host) => agents.resolveFolder(path, host),
     checkHost: (host) => agents.checkHost(host),

@@ -28,6 +28,8 @@ export type SpaceAgentsOptions = {
   updates: SpaceUpdates;
   /** The space's working folder on its host, made first if it needs one. */
   folderOf: (spaceId: string) => string;
+  /** Where the files attached to the space's messages are saved on its host (see SpaceFolders.attachmentsDir). */
+  attachmentsDir: (spaceId: string) => Promise<string>;
   /** What the briefing on top of the agent's next prompt would cover (see Subscriptions); none if left out. */
   pendingBriefing?: (sessionId: string) => PendingBriefing | undefined;
 };
@@ -171,12 +173,12 @@ export class SpaceAgents {
    */
   queueOf(spaceId: string): SpaceInboxEntry[] {
     const agent = this.of(spaceId);
-    return agent
-      ? this.opts.chain
-          .waiting(agent.id)
-          .filter((e) => e.kind !== "briefing")
-          .map((e) => this.chatEntry(e))
-      : [];
+    if (!agent) return [];
+    const error = this.opts.chain.failureOf(agent.id);
+    return this.opts.chain
+      .waiting(agent.id)
+      .filter((e) => e.kind !== "briefing")
+      .map((e, i) => ({ ...this.chatEntry(e), ...(error && !i && { error }) }));
   }
 
   /** What was delivered to the space's agent from others, oldest first; nothing while it has none. */
@@ -274,12 +276,12 @@ export class SpaceAgents {
   }
 
   /**
-   * Saves a file attached to a message in the space's folder, on its host, where the agent can read
-   * it (making an Auto folder first if it has none yet).
+   * Saves a file attached to a message in the space's attachments folder on its host, where the agent
+   * can read it.
    */
   async attach(spaceId: string, { name, data }: AttachRequest): Promise<Attachment> {
     const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
-    return { path: await this.opts.agents.saveAttachment(host, this.opts.folderOf(spaceId), name, data) };
+    return { path: await this.opts.agents.saveAttachment(host, await this.opts.attachmentsDir(spaceId), name, data) };
   }
 
   /**

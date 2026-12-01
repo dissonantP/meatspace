@@ -28,6 +28,9 @@
   cursor: zoom-in;
   text-decoration: underline;
 }
+.ms-imagelink.file {
+  cursor: pointer;
+}
 .ms-imagelink code {
   color: inherit;
 }

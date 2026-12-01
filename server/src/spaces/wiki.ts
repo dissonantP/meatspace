@@ -1,4 +1,4 @@
-import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type DocIndex,
@@ -12,6 +12,7 @@ import {
 } from "@meatspace/shared";
 import { type CommandPrefix, HostError } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
+import { type DocWatch, watchDocs } from "./doc-watch";
 import { DocNotFoundError } from "./docs";
 import type { SpaceFolders } from "./folders";
 import { docTreesOn, readDocsOn } from "./remote-files";
@@ -30,7 +31,7 @@ type IndexedDoc = { space: string; doc: string; files: SpaceFiles; links: Link[]
  * and goes `dirty` again at `recheckAt`, so a big one isn't walked on every call.
  */
 type Watched = {
-  watcher?: FSWatcher;
+  watcher?: DocWatch;
   recheckAt?: number;
   refreshing?: boolean;
   dirty: boolean;
@@ -236,24 +237,28 @@ export class Wiki {
   private watch(root: string): Watched | undefined {
     const had = this.watched.get(root);
     if (had) return had;
+    const w: Watched = { dirty: true, walks: 0 };
+    this.watched.set(root, w);
     try {
-      const w: Watched = {
-        watcher: watch(root, { recursive: true }, (_, file) => {
-          if (!file || !(IGNORED.test(file) || NOT_A_DOC.test(file))) w.dirty = true;
-        }),
-        dirty: true,
-        walks: 0,
-      };
-      w.watcher?.unref();
-      w.watcher?.on("error", () => this.unwatch(root));
-      this.watched.set(root, w);
-      return w;
+      w.watcher = watchDocs(
+        root,
+        (file) => {
+          if (!file || !NOT_A_DOC.test(file)) w.dirty = true;
+        },
+        (e) => {
+          // Out of watches or the like: from now on its docs are read again every UNWATCHED_MS.
+          console.error(
+            `watching ${root} for doc changes, so its docs are read again every ${UNWATCHED_MS / 1000} s:`,
+            e,
+          );
+          w.watcher = undefined;
+          w.dirty = true;
+        },
+      );
     } catch (e) {
       console.error(`watching ${root} for doc changes, so its docs are read again every ${UNWATCHED_MS / 1000} s:`, e);
-      const w: Watched = { dirty: true, walks: 0 };
-      this.watched.set(root, w);
-      return w;
     }
+    return w;
   }
 
   private unwatch(root: string) {
@@ -318,8 +323,6 @@ export function wikiLinksInMarkdown(text: string): Link[] {
 
 /** How long a folder that can't be watched is taken as unchanged. */
 const UNWATCHED_MS = 30_000;
-/** Paths the docs walk skips, so a change in them leaves the docs as they were. */
-const IGNORED = /(^|[\\/])(\.[^\\/]*|node_modules)([\\/]|$)/;
 /** A file with an extension other than `.md` (a log, say) is no doc, so a change to it leaves the docs and links as they were. */
 const NOT_A_DOC = /[^\\/.]\.(?!md$)[^\\/.]+$/;
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;

@@ -10,6 +10,7 @@ import { childrenOf, DocTreeRows, docsIn, type Entry, same } from "./DocTreeRows
 import { leaf, useDocIndex, useDocTree } from "./docs";
 import { FolderPage } from "./FolderPage";
 import { MoveDocDialog } from "./MoveDocDialog";
+import { TreeSide } from "./TreeSide";
 import { type DocsPlace, useDocEdits } from "./useDocEdits";
 import { useNarrow } from "./useNarrow";
 
@@ -105,8 +106,9 @@ export function Docs({ space, rootName, picker, place, onPlace, openElsewhere }:
   const into = edits.target ? ` in ${leaf(edits.target)}` : "";
   const newButtons = (
     <>
-      <IconButton name="pageplus" label={`New doc${into}`} className="ghost" onClick={newDoc} />
+      <IconButton tip name="pageplus" label={`New doc${into}`} className="ghost" onClick={newDoc} />
       <IconButton
+        tip
         name="dirplus"
         label={`New folder${into}`}
         className="ghost"
@@ -146,14 +148,21 @@ export function Docs({ space, rootName, picker, place, onPlace, openElsewhere }:
         </div>
       )}
       <div ref={ref} className="ms-docs" data-show={open ? "page" : "tree"}>
-        <nav className="ms-docs-tree" aria-label="Docs">
-          <div className="ms-docs-head">
-            {picker}
-            {/* One set of New buttons on screen: an open folder's page has its own. */}
-            {open?.kind !== "folder" && <span className="ms-docs-new">{newButtons}</span>}
-          </div>
-          <DocTreeRows {...rows("tree")} byFolder={byFolder} expanded={edits.expanded} onToggle={edits.toggle} />
-        </nav>
+        <TreeSide>
+          {(collapse) => (
+            <nav className="ms-docs-tree" aria-label="Docs">
+              <div className="ms-docs-head">
+                {picker}
+                {/* One set of New buttons on screen: an open folder's page has its own. */}
+                <span className="ms-docs-new">
+                  {open?.kind !== "folder" && newButtons}
+                  {collapse}
+                </span>
+              </div>
+              <DocTreeRows {...rows("tree")} byFolder={byFolder} expanded={edits.expanded} onToggle={edits.toggle} />
+            </nav>
+          )}
+        </TreeSide>
         <section className="ms-docs-page">
           {open?.kind === "doc" && title ? (
             <DocPage

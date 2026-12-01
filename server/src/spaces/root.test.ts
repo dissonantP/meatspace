@@ -21,6 +21,7 @@ function makeRoot() {
   const root = new SpacesRoot(config, spaces, { resolveFolder, onChange: (r) => (roots = r) });
   roots = root.all();
   const folders = new SpaceFolders(spaces, {
+    attachments: "/tmp/meatspace-test-attachments",
     root: () => root.get(),
     resolveFolder,
     checkHost: () => {},

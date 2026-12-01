@@ -20,7 +20,12 @@ import { BadSpaceChangeError, type SpaceChange, type SpaceStore } from "./store"
 /** A folder Meatspace made for a space (Auto, New git repo, New worktree) on `host`, now that it has been made. */
 type MadeFolder = Exclude<SpaceFolder, { kind: "existing" }> & { path: string; host: string };
 
+/** Where files attached to messages are kept on this machine, in Meatspace's data folder. */
+export const attachmentsRoot = (dataDir: string) => join(dataDir, "attachments");
+
 export type SpaceFoldersOptions = {
+  /** Where files attached to messages are kept on this machine, one folder per space (not in the spaces' own folders, which are often repos). */
+  attachments: string;
   /** Where Auto folders are made now, flat: one folder per space. */
   root: () => string;
   /** `path` as a working folder on `host`, if it's allowed there (else FolderError); see agents/hosts.ts. */
@@ -140,6 +145,24 @@ export class SpaceFolders {
     const path = this.existing(space);
     if (path === undefined) return undefined;
     return host === LOCAL_HOST ? localFiles(path) : remoteFiles(this.opts.remote(host).prefix, path);
+  }
+
+  /**
+   * Where the files attached to the space's messages are kept on its host: under Meatspace's own folder here, in
+   * `~/.meatspace/attachments` on another host. Never in the space's folder, which is often a git repo.
+   */
+  async attachmentsDir(id: string): Promise<string> {
+    const { host = LOCAL_HOST } = this.spaces.get(id).settings;
+    if (host === LOCAL_HOST) return join(this.opts.attachments, id);
+    const home = await sh(this.opts.remote(host).prefix, 'printf %s "$HOME"');
+    return `${home}/.meatspace/attachments/${id}`;
+  }
+
+  /** The files attached to the space's messages (see `attachmentsDir`), by name. */
+  async attachmentFiles(id: string): Promise<SpaceFiles> {
+    const { host = LOCAL_HOST } = this.spaces.get(id).settings;
+    const dir = await this.attachmentsDir(id);
+    return host === LOCAL_HOST ? localFiles(dir) : remoteFiles(this.opts.remote(host).prefix, dir);
   }
 
   /** The files in the space's folder, made first if it's Auto and doesn't have one yet (see `ensure`). */

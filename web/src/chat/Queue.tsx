@@ -36,6 +36,7 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
     setError(undefined);
   }, [entries]);
   const waiting = sending.filter((m) => !m.entryId || !cancelled.includes(m.entryId));
+  const failure = entries.find((e) => e.error)?.error;
   const count = entries.length + waiting.length;
   if (!count) return null;
   const agent = spaceAgentApi(spaceId);
@@ -67,6 +68,7 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
         Queued
       </Row>
       {error && <ErrorState message={error} />}
+      {failure && <ErrorState message={`Not delivered: ${failure}`} />}
       {open && (
         <div className="ms-queue-entries">
           {entries.map((entry) =>

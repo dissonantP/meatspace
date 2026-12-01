@@ -4,9 +4,10 @@ import { ApiError, api } from "../api";
 import { CodeEditor } from "../CodeEditor";
 import { languageOf } from "../codeHighlight";
 import { useVersionedFile } from "../ui/autosave";
+import { IconButton } from "../ui/Icon";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
-import { fileUrl, getTextFile, leaf, saveTextFile } from "./docs";
+import { downloadFile, fileUrl, getTextFile, leaf, saveTextFile } from "./docs";
 
 type Props = { space: string; path: string; crumbs: ReactNode };
 
@@ -17,7 +18,7 @@ type Props = { space: string; path: string; crumbs: ReactNode };
  */
 export function FileView({ space, path, crumbs }: Props) {
   return imageType(path) ? (
-    <FilePage path={path} crumbs={crumbs}>
+    <FilePage space={space} path={path} crumbs={crumbs}>
       <ImageFile key={path} space={space} path={path} />
     </FilePage>
   ) : (
@@ -26,12 +27,7 @@ export function FileView({ space, path, crumbs }: Props) {
   );
 }
 
-function FilePage({
-  path,
-  crumbs,
-  status,
-  children,
-}: Omit<Props, "space"> & { status?: ReactNode; children: ReactNode }) {
+function FilePage({ space, path, crumbs, status, children }: Props & { status?: ReactNode; children: ReactNode }) {
   return (
     <article className="ms-doc ms-file">
       <header className="ms-doc-head">
@@ -39,6 +35,7 @@ function FilePage({
         <div className="ms-doc-titlebar">
           <h2 className="ms-doc-title">{leaf(path)}</h2>
           {status}
+          <IconButton name="download" label="Download" className="ghost" onClick={() => downloadFile(space, path)} />
         </div>
       </header>
       {children}
@@ -60,6 +57,7 @@ function TextFile({ space, path, crumbs }: Props) {
   });
   return (
     <FilePage
+      space={space}
       path={path}
       crumbs={crumbs}
       status={draft !== undefined && <SaveStatus state={state} action={<ReloadButton onClick={reload} />} />}

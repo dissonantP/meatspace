@@ -4,8 +4,9 @@ import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Crumbs } from "./Crumbs";
-import { ancestors, join, useFolderEntries } from "./docs";
+import { ancestors, downloadFile, join, useFolderEntries } from "./docs";
 import { FileView } from "./FileView";
+import { TreeSide } from "./TreeSide";
 import { useNarrow } from "./useNarrow";
 import "../ui/tree.css";
 
@@ -38,6 +39,8 @@ export function AllFiles({ space, base = "", rootName, topLabel, picker, file, o
   useEffect(() => {
     if (file) setExpanded((e) => new Set([...e, ...ancestors(file)]));
   }, [file]);
+  // Bumped to load every shown folder's entries again.
+  const [loaded, setLoaded] = useState(0);
   const toggle = (dir: string) =>
     setExpanded((e) => new Set(e.has(dir) ? [...e].filter((d) => d !== dir) : [...e, dir]));
   const openFolder = (dir: string) => {
@@ -50,10 +53,25 @@ export function AllFiles({ space, base = "", rootName, topLabel, picker, file, o
   return (
     <div className="ms-docs-view">
       <div ref={ref} className="ms-docs" data-show={file ? "page" : "tree"}>
-        <nav className="ms-docs-tree ms-files-tree" aria-label="Files">
-          <div className="ms-docs-head">{picker}</div>
-          <FolderEntries {...tree} dir={base} depth={0} />
-        </nav>
+        <TreeSide alone={!file} className="ms-files-side">
+          {(collapse) => (
+            <nav className="ms-docs-tree" aria-label="Files">
+              <div className="ms-docs-head">
+                {picker}
+                <span className="ms-docs-new">
+                  <IconButton
+                    name="reset"
+                    label="Refresh files"
+                    className="ghost"
+                    onClick={() => setLoaded((n) => n + 1)}
+                  />
+                  {collapse}
+                </span>
+              </div>
+              <FolderEntries key={loaded} {...tree} dir={base} depth={0} />
+            </nav>
+          )}
+        </TreeSide>
         {file && (
           <section className="ms-docs-page">
             <FileView
@@ -126,6 +144,11 @@ function FolderEntries({ dir, depth, ...tree }: TreeProps & { dir: string; depth
               </>
             }
             selected={path === open}
+            menu={
+              e.folder
+                ? undefined
+                : [{ label: "Download", icon: "download", onSelect: () => downloadFile(space, path) }]
+            }
             {...(e.folder
               ? { onOpen: () => onToggle(path), expanded: isOpen }
               : { onOpen: () => (doc ? onOpenDoc(path.slice(0, -3)) : onOpenFile(path)) })}

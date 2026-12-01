@@ -13,4 +13,5 @@ export const makeTestSpaceAgents = (kit: ReturnType<typeof makeTestAgents>, stor
     chain: new Chain({ ...kit, spaces: store, record: kit.activity.record }),
     updates: new SpaceUpdates(kit.dir, store, kit.agents),
     folderOf: (id) => folders.agentFolder(id),
+    attachmentsDir: (id) => folders.attachmentsDir(id),
   });

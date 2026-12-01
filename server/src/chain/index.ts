@@ -3,7 +3,7 @@ import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import type { Scheduler } from "../schedule/scheduler";
 import { SpaceAgents } from "../spaces/agent";
-import type { SpaceFolders } from "../spaces/folders";
+import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
 import type { SpaceStore } from "../spaces/store";
 import { SpaceUpdates } from "../spaces/updates";
 import { SpaceWorkers } from "../spaces/workers";
@@ -56,6 +56,8 @@ export function agentsWithChain(
   const record = activity.record;
   const agents: AgentManager = new AgentManager({
     ...rest,
+    readableDirs: [attachmentsRoot(dataDir)],
+    spaceFolder: (id) => spaces.folders.folder(id),
     record,
     history: (id) => activity.events(id),
     tools: (id) =>
@@ -126,6 +128,7 @@ export function agentsWithChain(
     chain,
     updates,
     folderOf: (id) => spaces.folders.agentFolder(id),
+    attachmentsDir: (id) => spaces.folders.attachmentsDir(id),
     pendingBriefing: (id) => subscriptions.pendingBriefing(id),
   });
   const workers = new SpaceWorkers({

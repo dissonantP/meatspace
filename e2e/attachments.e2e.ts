@@ -76,7 +76,7 @@ test("files from the paperclip, a paste and a drop are chips; one removed, the m
 
   // The agent got each file's path, and can read it.
   const paths = await sent.getByRole("listitem").evaluateAll((lis) => lis.map((li) => li.getAttribute("title")));
-  expect(paths[0]).toMatch(/\/\.attachments\/notes\.txt$/);
+  expect(paths[0]).toMatch(/\/data\/attachments\/[^/]+\/notes\.txt$/);
   for (const [path, text] of [
     [paths[0], "the notes"],
     [paths[1], "%PDF-1.4 the report"],

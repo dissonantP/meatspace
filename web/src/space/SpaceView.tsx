@@ -3,7 +3,7 @@ import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
 import { Files } from "../files/Files";
 import { Link } from "../Link";
-import { SearchField, SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
+import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
 import { DOCK_DRAG } from "../shell/dockDrag";
 import { SiteTab } from "../site/SiteTab";
@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type Tab, Tabs, tabId } from "../ui/Tabs";
 import { useAtLeast } from "../ui/useAtLeast";
 import { useDragWidth } from "../ui/useDragWidth";
+import { OpenFileContext } from "./openFile";
 import { Subspaces } from "./Subspaces";
 import { useSide } from "./side";
 import { Terminals } from "./Terminals";
@@ -37,13 +38,9 @@ const TABS = [
 ] as const satisfies Tab<string>[];
 type TabName = (typeof TABS)[number]["value"];
 
-/** What the pane beside the chat can show: any tab but the chat. */
-const SIDE_TABS = [
-  ...TABS.filter((t) => t.value !== "chat"),
-  { value: "space", label: "Space" },
-] as const satisfies Tab<string>[];
-type SideTab = (typeof SIDE_TABS)[number]["value"];
-const SIDE_VALUES = SIDE_TABS.map((t) => t.value);
+/** What the pane beside the chat shows for the open space itself: any tab but the chat. */
+const OWN_SIDE_TABS = TABS.filter((t) => t.value !== "chat");
+const SIDE_VALUES = TABS.map((t) => t.value);
 
 /** On a phone, Summary comes right after Chat. */
 const PHONE_TABS = [
@@ -107,88 +104,128 @@ function SpaceView(props: Props & { space: Space }) {
   const probe = useRef<HTMLDivElement>(null);
   const roomy = useAtLeast(section, probe);
   const beside = roomy && !phone && tab === "chat";
-  const side = useSide<SideTab>(SIDE_VALUES, "summary");
+  const side = useSide<TabName>(SIDE_VALUES, "summary");
   const { panel: pane, width, grab } = useDragWidth<HTMLElement>(side.width, side.setWidth, "left");
   const sidePanel = useId();
+  // The pane's own space, when it isn't this one (nor gone).
+  const other = side.space && side.space !== space.id ? spaces.space(side.space) : undefined;
+  const paneSpace = other ?? space;
+  const paneTabs = other ? TABS : OWN_SIDE_TABS;
+  const paneTab = paneTabs.find((t) => t.value === side.tab)?.value ?? (other ? "chat" : "summary");
+  const pickPaneSpace = (id: string) => {
+    side.setSpace(id === space.id ? undefined : id);
+    if (id !== space.id) side.setTab("chat");
+  };
+  // Where the pane's Files tab is, for the space it was last pointed at (any other space's starts anew).
+  const [sideFiles, setSideFiles] = useState<{ space: string; place: FilesPlace }>();
+  const paneFiles = sideFiles?.space === paneSpace.id ? sideFiles.place : FILES_START;
+  /** A path in a chat opens in the pane's Files tab, pointed at the chat's space (opened if closed); with no pane, in the Files tab. */
+  const openFile = (target: string, path: string) => {
+    const place: FilesPlace = { view: "all", file: path };
+    if (!beside) return props.onFiles(place);
+    side.setSpace(target === space.id ? undefined : target);
+    side.setTab("files");
+    setSideFiles({ space: target, place });
+  };
   const [dropping, setDropping] = useState(false);
   const [siteOf, setSiteOf] = useState<string>();
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
   const siteSeen = tab === "site" || siteOf === space.id;
   return (
-    <section
-      ref={section}
-      className="ms-space"
-      aria-label={space.name}
-      style={width ? ({ "--side-w": `${width}px` } as CSSProperties) : undefined}
-    >
-      <div ref={probe} className="ms-space-probe" aria-hidden />
-      <header className={space.color ? "ms-space-head colored" : "ms-space-head"} style={spaceColorStyle(space.color)}>
-        <div className="ms-space-titlebar">
-          <span className="ms-icon">
-            <StateIndicator state={space.state} dot />
-          </span>
-          <Breadcrumb ancestors={spaces.ancestorsOf(space)} routeTo={routeTo} />
-          <h1 className="ms-space-title">
-            <span className="ms-space-name">{space.name}</span>
-          </h1>
-          <OfflineChip host={space.offlineHost} />
-          <Menu label="More" items={menuFor(space)} />
-        </div>
-        <div className="ms-space-tabrow">
-          <Tabs label="Space" tabs={phone ? PHONE_TABS : TABS} value={tab} onChange={onTab} panel={panel} />
-          {tab === "chat" && <ChatOptions />}
-          {beside && (
-            <div className="ms-space-side-tabs">
-              <Tabs
-                label="Beside the chat"
-                tabs={SIDE_TABS}
-                value={side.tab}
-                onChange={side.setTab}
-                panel={sidePanel}
-              />
-            </div>
-          )}
-        </div>
-      </header>
-      <div className="ms-space-split">
-        <div className="ms-space-body" data-tab={tab} role="tabpanel" id={panel} aria-labelledby={tabId(panel, tab)}>
-          {tab !== "site" && <TabBody {...props} tab={tab} files={files} />}
-          {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
-          {siteSeen && (
-            <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} hidden={tab !== "site"} />
-          )}
-        </div>
-        {beside && (
-          <section
-            ref={pane}
-            className="ms-space-side"
-            aria-label="Beside the chat"
-            data-dropping={dropping || undefined}
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(DOCK_DRAG)) return;
-              e.preventDefault();
-              setDropping(true);
-            }}
-            onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setDropping(false)}
-            onDrop={(e) => {
-              setDropping(false);
-              const id = e.dataTransfer.getData(DOCK_DRAG);
-              if (!id) return;
-              e.preventDefault();
-              side.setSpace(id);
-              side.setTab("space");
-            }}
-          >
-            <hr className="ms-grab ms-side-grab" aria-label="Resize the pane beside the chat" {...grab} />
-            {side.tab === "space" ? (
-              <OtherSpace {...props} id={side.space} onPick={side.setSpace} panel={sidePanel} />
-            ) : (
-              <Side key={space.id} {...props} sideTab={side.tab} panel={sidePanel} />
+    <OpenFileContext.Provider value={openFile}>
+      <section
+        ref={section}
+        className="ms-space"
+        aria-label={space.name}
+        style={width ? ({ "--side-w": `${width}px` } as CSSProperties) : undefined}
+      >
+        <div ref={probe} className="ms-space-probe" aria-hidden />
+        <header
+          className={space.color ? "ms-space-head colored" : "ms-space-head"}
+          style={spaceColorStyle(space.color)}
+        >
+          <div className="ms-space-titlebar">
+            <span className="ms-icon">
+              <StateIndicator state={space.state} dot />
+            </span>
+            <Breadcrumb ancestors={spaces.ancestorsOf(space)} routeTo={routeTo} />
+            <h1 className="ms-space-title">
+              <span className="ms-space-name">{space.name}</span>
+            </h1>
+            <OfflineChip host={space.offlineHost} />
+            <Menu label="More" items={menuFor(space)} />
+          </div>
+          <div className="ms-space-tabrow">
+            <Tabs label="Space" tabs={phone ? PHONE_TABS : TABS} value={tab} onChange={onTab} panel={panel} />
+            {tab === "chat" && <ChatOptions />}
+            <PanePicker
+              spaces={spaces}
+              current={space}
+              onPick={(id) => navigate(routeTo(id))}
+              label="Space in the main pane"
+            />
+            {beside && (
+              <div className="ms-space-side-tabs">
+                <Tabs
+                  label="Beside the chat"
+                  tabs={paneTabs}
+                  value={paneTab}
+                  onChange={side.setTab}
+                  panel={sidePanel}
+                />
+                <PanePicker spaces={spaces} current={paneSpace} onPick={pickPaneSpace} />
+                {other && (
+                  <button type="button" className="ms-pane-follow" onClick={() => side.setSpace(undefined)}>
+                    Follow {space.name}
+                  </button>
+                )}
+              </div>
             )}
-          </section>
-        )}
-      </div>
-    </section>
+          </div>
+        </header>
+        <div className="ms-space-split">
+          <div className="ms-space-body" data-tab={tab} role="tabpanel" id={panel} aria-labelledby={tabId(panel, tab)}>
+            {tab !== "site" && <TabBody {...props} tab={tab} files={files} />}
+            {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
+            {siteSeen && (
+              <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} hidden={tab !== "site"} />
+            )}
+          </div>
+          {beside && (
+            <section
+              ref={pane}
+              className="ms-space-side"
+              aria-label="Beside the chat"
+              data-dropping={dropping || undefined}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes(DOCK_DRAG)) return;
+                e.preventDefault();
+                setDropping(true);
+              }}
+              onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setDropping(false)}
+              onDrop={(e) => {
+                setDropping(false);
+                const id = e.dataTransfer.getData(DOCK_DRAG);
+                if (!id) return;
+                e.preventDefault();
+                pickPaneSpace(id);
+              }}
+            >
+              <hr className="ms-grab ms-side-grab" aria-label="Resize the pane beside the chat" {...grab} />
+              <Side
+                key={paneSpace.id}
+                {...props}
+                space={paneSpace}
+                sideTab={paneTab}
+                panel={sidePanel}
+                files={paneFiles}
+                onFiles={(place) => setSideFiles({ space: paneSpace.id, place })}
+              />
+            </section>
+          )}
+        </div>
+      </section>
+    </OpenFileContext.Provider>
   );
 }
 
@@ -232,8 +269,13 @@ function TabBody({ space, spaces, routeTo, tab, files, onFiles, terminal, onTerm
  * What the pane beside the chat shows: the tab picked in its strip, which sits in the header beside the
  * space's. Where it is in Files or Terminals is its own, not the URL's, which is the chat's.
  */
-function Side({ sideTab, panel, ...props }: Props & { space: Space; sideTab: TabName; panel: string }) {
-  const [files, setFiles] = useState<FilesPlace>(FILES_START);
+function Side({
+  sideTab,
+  panel,
+  files,
+  onFiles,
+  ...props
+}: Props & { space: Space; sideTab: TabName; panel: string; files: FilesPlace; onFiles: (place: FilesPlace) => void }) {
   const [terminal, setTerminal] = useState<string>();
   return (
     <div
@@ -243,51 +285,67 @@ function Side({ sideTab, panel, ...props }: Props & { space: Space; sideTab: Tab
       id={panel}
       aria-labelledby={tabId(panel, sideTab)}
     >
-      <TabBody {...props} tab={sideTab} files={files} onFiles={setFiles} terminal={terminal} onTerminal={setTerminal} />
+      <TabBody {...props} tab={sideTab} files={files} onFiles={onFiles} terminal={terminal} onTerminal={setTerminal} />
     </div>
   );
 }
 
 /**
- * The pane's Space tab: another space beside this one, with its own tabs (starting on its chat). With none
- * picked it's just the search field (no body); a space can also be dropped on the pane from the dock.
+ * The text box ending a pane's tab row (the main pane's too): it shows the space the pane is on, and typing searches the spaces;
+ * picking one (this one included) puts the whole pane on it.
  */
-function OtherSpace({
-  id,
+function PanePicker({
+  spaces,
+  current,
   onPick,
-  panel,
-  ...props
-}: Props & { space: Space; id?: string; onPick: (id?: string) => void; panel: string }) {
-  const other = props.spaces.space(id);
-  const [tab, setTab] = useState<TabName>("chat");
-  const search = useSpaceSearch(props.spaces.spaces ?? [], (s) => {
-    setTab("chat");
+  label = "Space in the pane",
+}: {
+  spaces: Spaces;
+  current: Space;
+  onPick: (id: string) => void;
+  label?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const search = useSpaceSearch(spaces.spaces ?? [], (s) => {
     onPick(s.id);
+    setFocused(false);
+    input.current?.blur();
   });
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const listId = useId();
-  if (!other)
-    return (
-      <div className="ms-other-pick">
-        <SearchField search={search} inputRef={input} listId={listId} />
-        {search.searching && <SearchResults search={search} listId={listId} />}
-      </div>
-    );
+  const { query, setQuery, matches, active, onKeyDown, searching } = search;
   return (
-    <>
-      <div className="ms-other-head">
-        <h2 className="ms-other-title" title={other.name}>
-          <StateIndicator state={other.state} dot />
-          <span>{other.name}</span>
-        </h2>
-        <Link to={props.routeTo(other.id)}>Open</Link>
-        <button type="button" onClick={() => onPick(undefined)}>
-          Change
-        </button>
-      </div>
-      <Tabs label={`${other.name} tabs`} tabs={TABS} value={tab} onChange={setTab} panel={panel} />
-      <Side key={other.id} {...props} space={other} sideTab={tab} panel={panel} />
-    </>
+    <div ref={box} className="ms-pane-pick">
+      <input
+        ref={input}
+        type="text"
+        role="combobox"
+        aria-label={label}
+        aria-expanded={searching}
+        aria-controls={listId}
+        aria-activedescendant={searching && matches.length ? `${listId}-${active}` : undefined}
+        title={current.name}
+        autoComplete="off"
+        spellCheck={false}
+        value={focused ? query : current.name}
+        placeholder={current.name}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          // Clicking a match moves focus into the list; that isn't leaving.
+          if (box.current?.contains(e.relatedTarget as Node | null)) return;
+          setFocused(false);
+          setQuery("");
+        }}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {searching && (
+        <div className="ms-pane-pick-results">
+          <SearchResults search={search} listId={listId} />
+        </div>
+      )}
+    </div>
   );
 }
 

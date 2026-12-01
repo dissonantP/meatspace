@@ -56,7 +56,13 @@ function makeServer() {
     if (host !== "box") throw new FolderError(`${host} has no command prefix`);
     return { prefix: [wrapper], root: boxRoot };
   };
-  const folders = new SpaceFolders(store, { root: () => root, resolveFolder, checkHost, remote });
+  const folders = new SpaceFolders(store, {
+    attachments: "/tmp/meatspace-test-attachments",
+    root: () => root,
+    resolveFolder,
+    checkHost,
+    remote,
+  });
   const app = createApp({
     auth,
     ...testAgents,

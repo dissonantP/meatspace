@@ -66,7 +66,13 @@ function makeServer(dir = tmp("spaces"), projects = tmp("projects"), spacesRoot 
     if (host !== "near") throw new FolderError(`${host} has no command prefix`);
     return { prefix: ["sh", "-c"], root: nearRoot };
   };
-  const folders = new SpaceFolders(store, { root: () => root, resolveFolder, checkHost, remote });
+  const folders = new SpaceFolders(store, {
+    attachments: "/tmp/meatspace-test-attachments",
+    root: () => root,
+    resolveFolder,
+    checkHost,
+    remote,
+  });
   const spaceAgents = makeTestSpaceAgents(testAgents, store, folders);
   const spaces = { store, folders };
   const app = createApp({
@@ -885,6 +891,19 @@ test("a file in the space's folder is served for the viewer: images as themselve
   expect((await call(`/${a.id}/file/.github`)).status).toBe(400);
   const auto = await create({ name: "Auto" });
   expect((await call(`/${auto.id}/file/x.ts`)).status).toBe(404);
+});
+
+test("a file is downloaded as an attachment with ?download, by the same path checks", async () => {
+  const { create, call, projects } = makeServer();
+  const repo = join(projects, "dl");
+  mkdirSync(repo, { recursive: true });
+  writeFileSync(join(repo, "my file.svg"), "<svg/>");
+  const a = await create({ name: "Dl", settings: { folder: { kind: "existing", path: repo } } });
+  const dl = await call(`/${a.id}/file/my%20file.svg?download`);
+  expect(dl.headers.get("content-type")).toBe("application/octet-stream");
+  expect(dl.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''my%20file.svg");
+  expect(await dl.text()).toBe("<svg/>");
+  expect((await call(`/${a.id}/file/%2E%2E%2Fx?download`)).status).toBe(400);
 });
 
 test("any text file is loaded with its version and saved only with If-Match at that version", async () => {

@@ -1,7 +1,7 @@
 import { type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { IMAGE_PATH } from "../chat/imagePaths";
+import { FILE_PATH } from "../chat/imagePaths";
 import { Link } from "../Link";
 import { parse } from "../route";
 import { IconButton } from "./Icon";
@@ -77,8 +77,16 @@ const MARK = "#ms-image=";
 
 type Node = { type: string; value?: string; url?: string; children?: Node[] };
 
-/** Links the image paths in plain text (not in code, links or already-linked text) that `links` accepts. */
-const linkImagePaths = (links: ImageLinks) => () => (tree: Node) => {
+/** What clicking the path `raw` does, if `links` knows it as an image or an existing file. */
+const targetOf = (links: ImageLinks, raw: string) => {
+  const image = links.pathOf(raw);
+  if (image) return { path: image, file: false, open: links.open };
+  const file = links.fileOf(raw);
+  return file ? { path: file, file: true, open: links.openFile } : undefined;
+};
+
+/** Links the image and file paths in plain text (not in code, links or already-linked text) that `links` accepts. */
+const linkPaths = (links: ImageLinks) => () => (tree: Node) => {
   const walk = (node: Node) => {
     if (!node.children || node.type === "link" || node.type === "linkReference") return;
     node.children = node.children.flatMap((child): Node[] => {
@@ -88,8 +96,8 @@ const linkImagePaths = (links: ImageLinks) => () => (tree: Node) => {
       }
       const out: Node[] = [];
       let at = 0;
-      for (const m of child.value.matchAll(IMAGE_PATH)) {
-        if (!links.pathOf(m[0])) continue;
+      for (const m of child.value.matchAll(FILE_PATH)) {
+        if (!targetOf(links, m[0])) continue;
         if (m.index > at) out.push({ type: "text", value: child.value.slice(at, m.index) });
         out.push({ type: "link", url: MARK + encodeURIComponent(m[0]), children: [{ type: "text", value: m[0] }] });
         at = m.index + m[0].length;
@@ -102,10 +110,15 @@ const linkImagePaths = (links: ImageLinks) => () => (tree: Node) => {
   walk(tree);
 };
 
-/** The button that opens an image in the pop-up. */
-function ImageButton({ links, path, children }: { links: ImageLinks; path: string; children: ReactNode }) {
+/** The button that opens an image in the pop-up, or a file in the Files tab. */
+function PathButton({ target, children }: { target: NonNullable<ReturnType<typeof targetOf>>; children: ReactNode }) {
   return (
-    <button type="button" className="ms-imagelink" title={path} onClick={() => links.open(path)}>
+    <button
+      type="button"
+      className={target.file ? "ms-imagelink file" : "ms-imagelink"}
+      title={target.path}
+      onClick={() => target.open(target.path)}
+    >
       {children}
     </button>
   );
@@ -113,50 +126,32 @@ function ImageButton({ links, path, children }: { links: ImageLinks; path: strin
 
 /**
  * An agent's text (a message, a summary) as markdown (GitHub flavour). Raw HTML in it isn't rendered.
- * Inside an `ImageViewer`, a path to an image in the space's folder (in backticks, a link or plain) opens it.
+ * Inside an `ImageViewer`, a path to an image in the space's folder (in backticks, a link or plain) opens it,
+ * and one to another file that exists there opens it in the Files tab.
  */
 export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
   const links = useImageLinks();
+  useEffect(() => links?.check(text.match(FILE_PATH) ?? []), [links, text]);
   const [plugins, parts] = useMemo(() => {
     if (!links) return [[remarkGfm], components] as const;
     const withImages: Components = {
       ...components,
       a: ({ node: _, ...props }) => {
         const href = props.href ?? "";
-        const path = href.startsWith(MARK)
-          ? links.pathOf(decodeURIComponent(href.slice(MARK.length)))
-          : links.pathOf(href);
-        if (path)
-          return (
-            <ImageButton links={links} path={path}>
-              {props.children}
-            </ImageButton>
-          );
-        return <Anchor {...props} />;
+        const target = targetOf(links, href.startsWith(MARK) ? decodeURIComponent(href.slice(MARK.length)) : href);
+        return target ? <PathButton target={target}>{props.children}</PathButton> : <Anchor {...props} />;
       },
       code: ({ node: _, ...props }) => {
-        const path = !props.className ? links.pathOf(textOf(props.children)) : undefined;
+        const target = !props.className ? targetOf(links, textOf(props.children)) : undefined;
         const code = <code {...props} />;
-        return path ? (
-          <ImageButton links={links} path={path}>
-            {code}
-          </ImageButton>
-        ) : (
-          code
-        );
+        return target ? <PathButton target={target}>{code}</PathButton> : code;
       },
       img: ({ src, alt }) => {
-        const path = typeof src === "string" ? links.pathOf(src) : undefined;
-        if (path)
-          return (
-            <ImageButton links={links} path={path}>
-              {alt || src}
-            </ImageButton>
-          );
-        return <ImageAsLink src={src} alt={alt} />;
+        const target = typeof src === "string" ? targetOf(links, src) : undefined;
+        return target ? <PathButton target={target}>{alt || src}</PathButton> : <ImageAsLink src={src} alt={alt} />;
       },
     };
-    return [[remarkGfm, linkImagePaths(links)], withImages] as const;
+    return [[remarkGfm, linkPaths(links)], withImages] as const;
   }, [links]);
   return (
     <div className={className ? `ms-md ${className}` : "ms-md"}>

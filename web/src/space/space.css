@@ -127,6 +127,7 @@
 }
 .ms-space-side-tabs > .ms-tabs {
   flex: 1;
+  min-width: 0;
 }
 
 .ms-space-body {
@@ -215,36 +216,38 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The pane's Space tab (OtherSpace in SpaceView.tsx): the picker, or the other space's title row over its tabs. */
-.ms-other-pick {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
-  overflow: auto;
-}
-.ms-other-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--band-h);
-  padding: 0 var(--sp-3);
-  background: var(--panel);
-  border-bottom: var(--bw) solid var(--border);
-}
-.ms-other-title {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-l);
-}
-.ms-other-title > span:last-child {
+/* Puts the right pane back on the main pane's space. */
+.ms-pane-follow {
+  flex: none;
+  max-width: calc(16 * var(--u));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  border-radius: 0;
+}
+/* The text box ending a pane's tab row (PanePicker in SpaceView.tsx), its matches dropping below it. */
+.ms-pane-pick {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: var(--pane-pick-w);
+  padding: 0 var(--sp-2);
+}
+.ms-pane-pick > input {
+  width: 100%;
+  min-width: 0;
+}
+.ms-pane-pick-results {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: var(--pane-pick-results-w);
+  max-height: var(--pane-pick-results-max-h);
+  overflow: auto;
+  background: var(--panel);
+  border: var(--bw) solid var(--border);
 }
 /* A space dragged from the dock over the pane. */
 .ms-space-side[data-dropping] {

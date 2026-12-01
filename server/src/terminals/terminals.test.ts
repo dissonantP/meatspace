@@ -28,6 +28,7 @@ const terminals = new FakeTerminalBackend();
 const kit = makeTestAgents();
 const store = new SpaceStore(kit.dir, () => ({}));
 const folders = new SpaceFolders(store, {
+  attachments: "/tmp/meatspace-test-attachments",
   root: () => join(kit.dir, "spaces"),
   resolveFolder: (path, host) => kit.agents.resolveFolder(path, host),
   checkHost: (host) => kit.agents.checkHost(host),

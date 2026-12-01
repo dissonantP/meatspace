@@ -34,6 +34,7 @@ import {
   type ToolsHandler,
 } from "./runtime";
 import { LiveSession } from "./session";
+import { copyTranscript } from "./transcripts";
 
 /** A request the session can't take in its current state, e.g. a prompt while a turn is running. */
 export class ConflictError extends Error {}
@@ -82,6 +83,15 @@ export type AgentManagerOptions = {
   briefAhead?: boolean;
   /** The skill visibility every session starts or loads with, read at each start (see sessionMeta). None if left out. */
   skillOverrides?: () => SkillOverrides;
+  /** Folders on this machine the agents may read without asking, beyond their working folder (the attachments). */
+  readableDirs?: readonly string[];
+  /**
+   * The working folder on this machine of the space a session belongs to, so a session follows its space when the folder
+   * is changed (its transcript goes with it). None if left out.
+   */
+  spaceFolder?: (spaceId: string) => string | undefined;
+  /** Claude Code's `projects` folder, where transcripts are: needed to follow a space's folder. */
+  projectsDir?: string;
 };
 
 /**
@@ -361,9 +371,14 @@ export class AgentManager {
     return listFolders(this.commandPrefix(LOCAL_HOST, "its folders can't be listed"), roots, path);
   }
 
-  /** Saves a file attached to a message in `folder` on `host`, and returns its full path there; see ./attachments.ts. */
-  saveAttachment(host: string, folder: string, name: string, base64: string): Promise<string> {
-    return saveAttachment(this.commandPrefix(host, "files can't be saved there"), folder, name, base64);
+  /** Saves a file attached to a message in `dir` on `host`, and returns its full path there; see ./attachments.ts. */
+  saveAttachment(host: string, dir: string, name: string, base64: string): Promise<string> {
+    return saveAttachment(this.commandPrefix(host, "files can't be saved there"), dir, name, base64);
+  }
+
+  /** The folders a session on `host` may read without asking: the attachments, on this machine. */
+  private readableOn(host: string) {
+    return host === LOCAL_HOST ? this.opts.readableDirs : undefined;
   }
 
   /** What runs commands on `host` (nothing for this machine); FolderError, saying `unless` can't happen, if it has none. */
@@ -430,7 +445,14 @@ export class AgentManager {
       model,
       effort,
     } = await runtime
-      .newSession(folder, recordRole && sessionRole(recordRole), tools, this.opts.skillOverrides?.())
+      .newSession(
+        folder,
+        recordRole && sessionRole(recordRole),
+        tools,
+        this.opts.skillOverrides?.(),
+        undefined,
+        this.readableOn(host),
+      )
       .catch((e) => {
         void tools?.dispose();
         throw e;
@@ -1076,8 +1098,29 @@ export class AgentManager {
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
   }
 
+  /**
+   * The folder to load `record` in. A session on this machine follows its space's folder: after the space's folder was
+   * changed (the old one may be gone), its transcript is copied to the new one's and that is kept as its own.
+   */
+  private folderOf(record: SessionRecord, host: string): string {
+    const { spaceId } = record;
+    let wanted: string | undefined;
+    try {
+      wanted = host === LOCAL_HOST && spaceId ? this.opts.spaceFolder?.(spaceId) : undefined;
+    } catch {
+      // The space is gone or its folder isn't allowed: the session keeps the folder it has.
+    }
+    if (!wanted) return this.resolveFolder(record.cwd, host);
+    const cwd = this.resolveFolder(wanted, host);
+    if (cwd !== record.cwd) {
+      if (this.opts.projectsDir) copyTranscript(this.opts.projectsDir, record.id, record.cwd, cwd);
+      this.opts.registry.update(record.id, { cwd });
+    }
+    return cwd;
+  }
+
   private async load(id: string): Promise<LiveSession> {
-    const record = this.opts.registry.get(id);
+    let record = this.opts.registry.get(id);
     if (!record) throw new NotFoundError(`no session ${id}`);
     const asleep = this.sleeping.get(id);
     const waking = !!asleep || !!record.asleep;
@@ -1085,7 +1128,8 @@ export class AgentManager {
     await asleep?.closed;
     // Resumed on the host it started on, from that host's transcript.
     const host = record.host ?? LOCAL_HOST;
-    const cwd = this.resolveFolder(record.cwd, host);
+    const cwd = this.folderOf(record, host);
+    record = this.opts.registry.get(id) ?? record;
     const runtime = await this.ensureRuntime(host);
     // Watchers of a sleeping session (or of its chat shown while loading) stay on it: it starts a
     // new epoch, still asleep until loaded.
@@ -1114,6 +1158,7 @@ export class AgentManager {
             tools,
             this.opts.skillOverrides?.(),
             record.context?.size,
+            this.readableOn(host),
           );
           live.setSession({
             ...live.session,

@@ -21,6 +21,9 @@ test("inside an image viewer, image paths in code, links and plain text open the
     space: "s",
     pathOf: (raw: string) => (/\.png$/.test(raw) && !raw.startsWith("http") ? raw.replace(/^\.\//, "") : undefined),
     open: () => undefined,
+    fileOf: () => undefined,
+    openFile: () => undefined,
+    check: () => undefined,
   };
   const html = renderToStaticMarkup(
     <ImageLinksContext.Provider value={links}>
@@ -33,4 +36,24 @@ test("inside an image viewer, image paths in code, links and plain text open the
   expect(html).toContain('title="c.png"');
   expect(html).toContain('href="https://x.com/d.png"');
   expect(html).toContain("<code>x.ts</code>");
+});
+
+test("a path to an existing file opens it in the Files tab, line number dropped; one that doesn't exist stays text", () => {
+  const opened: string[] = [];
+  const links = {
+    space: "s",
+    pathOf: () => undefined,
+    open: () => undefined,
+    fileOf: (raw: string) => (raw.startsWith("server/x.ts") ? "server/x.ts" : undefined),
+    openFile: (p: string) => opened.push(p),
+    check: () => undefined,
+  };
+  const html = renderToStaticMarkup(
+    <ImageLinksContext.Provider value={links}>
+      <Markdown text={"See server/x.ts:42 and `server/x.ts` and [y](server/x.ts) and no/such.ts"} />
+    </ImageLinksContext.Provider>,
+  );
+  expect(html.match(/class="ms-imagelink file"/g)).toHaveLength(3);
+  expect(html).toContain("no/such.ts");
+  expect(html).not.toContain('title="no/such.ts"');
 });

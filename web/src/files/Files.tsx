@@ -1,9 +1,11 @@
+import { useEffect } from "react";
 import type { FilesPlace } from "../route";
 import { NoSite } from "../site/CreateSite";
 import type { Space } from "../spaces/spaces";
 import { Segmented } from "../ui/Segmented";
 import { AllFiles } from "./AllFiles";
 import { Docs } from "./Docs";
+import { isFilesStart, loadFilesPlace, saveFilesPlace } from "./filesState";
 import "./files.css";
 
 type View = FilesPlace["view"];
@@ -25,7 +27,7 @@ function FilesViewPicker({ place, onPlace }: { place: FilesPlace; onPlace: (p: F
 export function Files({
   space,
   place,
-  onPlace,
+  onPlace: setPlace,
   openElsewhere,
   onChange,
 }: {
@@ -37,6 +39,20 @@ export function Files({
   /** After Create site. */
   onChange: () => void;
 }) {
+  const onPlace = (p: FilesPlace, replace?: boolean) => {
+    saveFilesPlace(space.id, p);
+    setPlace(p, replace);
+  };
+  // Coming back to a space, the tab opens where it was left, unless the URL names a place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on opening the space
+  useEffect(() => {
+    const saved = loadFilesPlace(space.id);
+    if (saved && isFilesStart(place)) setPlace(saved, true);
+  }, [space.id]);
+  // A place that came from the URL (links, back and forward) is remembered too.
+  useEffect(() => {
+    if (!isFilesStart(place)) saveFilesPlace(space.id, place);
+  }, [space.id, place]);
   const picker = <FilesViewPicker place={place} onPlace={onPlace} />;
   const rootName = space.folder?.split("/").pop() || space.name;
   if (place.view === "site" && !space.siteFolder)

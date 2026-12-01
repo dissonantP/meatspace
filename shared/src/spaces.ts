@@ -208,7 +208,8 @@ export type WriteSpaceDocRequest = z.infer<typeof WriteSpaceDocRequest>;
 
 /**
  * A file attached to a message (POST /api/spaces/:id/attachments), its bytes as base64. It's saved
- * in the hidden `.attachments` folder in the space's folder, on its host, under a name not taken yet.
+ * on the space's host under a name not taken yet, in Meatspace's own `data/attachments/<space id>` folder here or
+ * `~/.meatspace/attachments/<space id>` on another host, never in the space's folder (often a git repo).
  */
 export const AttachRequest = z.object({ name: z.string().trim().min(1).max(200), data: z.base64() });
 export type AttachRequest = z.infer<typeof AttachRequest>;

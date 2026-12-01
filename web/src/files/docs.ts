@@ -1,5 +1,6 @@
 import { ABSENT_VERSION, DocFile, DocFolderContents, DocIndex, DocRef, DocTree, FileEntry } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
+import { ATTACHED } from "../chat/imagePaths";
 import { useList } from "../useList";
 
 /** A space's docs API: the docs tree, each doc, docs folders, and any folder's entries for Files › All. */
@@ -8,8 +9,20 @@ const base = (space: string) => `/api/spaces/${encodeURIComponent(space)}`;
 /** A doc's or folder's name in a URL, each part encoded on its own. */
 const named = (name: string) => name.split("/").map(encodeURIComponent).join("/");
 const docUrl = (space: string, name: string) => `${base(space)}/docs/${named(name)}`;
-/** A file's bytes, for the plain viewer. */
-export const fileUrl = (space: string, path: string) => `${base(space)}/file/${named(path)}`;
+/** A file's bytes, for the plain viewer; one attached to a message (see `ATTACHED`) comes from its own folder. */
+export const fileUrl = (space: string, path: string) =>
+  path.startsWith(ATTACHED)
+    ? `${base(space)}/attachment/${named(path.slice(ATTACHED.length))}`
+    : `${base(space)}/file/${named(path)}`;
+/** The same file as a download (the browser saves it, whatever it is). */
+export const downloadUrl = (space: string, path: string) => `${fileUrl(space, path)}?download`;
+/** Has the browser save the file at `path`. */
+export function downloadFile(space: string, path: string) {
+  const a = document.createElement("a");
+  a.href = downloadUrl(space, path);
+  a.download = leaf(path);
+  a.click();
+}
 /** Any file as text with its version, for the code editor. */
 const textUrl = (space: string, path: string) => `${base(space)}/text/${named(path)}`;
 const folderUrl = (space: string, name: string) => `${base(space)}/doc-folders/${named(name)}`;

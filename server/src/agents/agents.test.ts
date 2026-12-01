@@ -806,6 +806,12 @@ test("idle compaction starts at 40% of the session's context window", () => {
   expect(env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS).toBe("200000");
 });
 
+test("folders the session may read without asking go in as additional directories", () => {
+  expect(sessionMeta(undefined, {}, undefined, undefined, ["/a"])._meta.claudeCode.options).toMatchObject({
+    additionalDirectories: ["/a"],
+  });
+});
+
 test("a session with tools gets turn hooks that call its pending_briefing and turn_stopped tools", () => {
   const tools = { declaration: {}, dispose: async () => undefined } as unknown as Parameters<typeof sessionMeta>[2];
   expect(sessionMeta(undefined, {}, tools)._meta.claudeCode.options).toMatchObject({

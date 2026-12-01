@@ -82,6 +82,7 @@ function makeServer() {
   const inbox = new InboxStore(dir);
   const store = new SpaceStore(dir, () => ({}));
   const folders = new SpaceFolders(store, {
+    attachments: join(dir, "attachments"),
     root: () => join(dir, "spaces"),
     resolveFolder: (path, host) => agents.resolveFolder(path, host),
     checkHost: (host) => agents.checkHost(host),
@@ -95,6 +96,7 @@ function makeServer() {
     chain,
     updates: new SpaceUpdates(dir, store, agents),
     folderOf: (id) => folders.agentFolder(id),
+    attachmentsDir: (id) => folders.attachmentsDir(id),
   });
   const scriptToken = new ScriptToken(dir);
   const app = createApp({

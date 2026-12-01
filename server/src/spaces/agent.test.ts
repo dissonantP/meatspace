@@ -1,6 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   AgentSession,
   Attachment,
@@ -44,6 +44,7 @@ function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
   stops.push(() => agents.close());
   const store = new SpaceStore(dir, () => ({}));
   const folders = new SpaceFolders(store, {
+    attachments: join(dir, "attachments"),
     root: () => join(dir, "spaces"),
     resolveFolder: (path, host) => agents.resolveFolder(path, host),
     checkHost: (host) => agents.checkHost(host),
@@ -57,6 +58,7 @@ function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
     chain,
     updates: new SpaceUpdates(dir, store, agents),
     folderOf: (id) => folders.agentFolder(id),
+    attachmentsDir: (id) => folders.attachmentsDir(id),
   });
   const app = createApp({
     auth,
@@ -305,7 +307,7 @@ test("a new conversation: a fresh agent takes over the queue, with nothing of th
   expect((await s.post("/nope/agent/new-conversation")).status).toBe(404);
 });
 
-test("attachments are saved in the space's hidden .attachments folder, under a free name, and the agent reads them", async () => {
+test("attachments are saved in Meatspace's own folder, not the space's, under a free name, and the agent reads and the API serves them", async () => {
   const s = makeServer();
   const space = await s.create();
   const attach = async (name: string, text: string) => {
@@ -314,17 +316,22 @@ test("attachments are saved in the space's hidden .attachments folder, under a f
     return Attachment.parse(await res.json()).path;
   };
   const first = await attach("notes.txt", "first notes");
-  const folder = s.store.get(space.id).settings.folder?.path;
-  expect(first).toBe(`${folder}/.attachments/notes.txt`);
-  expect(statSync(dirname(first)).mode & 0o777).toBe(0o700);
+  const dir = join(s.dir, "attachments", space.id);
+  expect(first).toBe(`${dir}/notes.txt`);
+  expect(statSync(dir).mode & 0o777).toBe(0o700);
   // A taken name gets a counter; folders, link syntax and a leading dot go.
-  expect(await attach("notes.txt", "second notes")).toBe(`${folder}/.attachments/notes-2.txt`);
-  expect(await attach("../a/[x]<y>.md", "x")).toBe(`${folder}/.attachments/-x-y-.md`);
-  expect(await attach(".env", "x")).toBe(`${folder}/.attachments/env`);
+  expect(await attach("notes.txt", "second notes")).toBe(`${dir}/notes-2.txt`);
+  expect(await attach("../a/[x]<y>.md", "x")).toBe(`${dir}/-x-y-.md`);
+  expect(await attach(".env", "x")).toBe(`${dir}/env`);
   expect(readFileSync(first, "utf8")).toBe("first notes");
 
   await s.post(`/${space.id}/agent/prompt`, { text: `cat ${first}` });
   expect(await s.reply(space, "first notes")).toBe("first notes");
+
+  const served = await s.call(`/${space.id}/attachment/notes.txt`);
+  expect(served.status).toBe(200);
+  expect(await served.text()).toBe("first notes");
+  expect((await s.call(`/${space.id}/attachment/nope.png`)).status).toBe(404);
 
   expect((await s.post(`/${space.id}/attachments`, { name: "x", data: "not base64!" })).status).toBe(400);
   expect((await s.post("/nope/attachments", { name: "x", data: "" })).status).toBe(404);
@@ -334,10 +341,10 @@ test("an attachments folder that's a symlink is refused, so nothing is written t
   const s = makeServer();
   const space = await s.create();
   await s.post(`/${space.id}/attachments`, { name: "a", data: "" });
-  const folder = s.store.get(space.id).settings.folder?.path as string;
+  const dir = join(s.dir, "attachments", space.id);
   const elsewhere = mkdtempSync(join(tmpdir(), "meatspace-elsewhere-"));
-  rmSync(join(folder, ".attachments"), { recursive: true });
-  symlinkSync(elsewhere, join(folder, ".attachments"));
+  rmSync(dir, { recursive: true });
+  symlinkSync(elsewhere, dir);
   expect((await s.post(`/${space.id}/attachments`, { name: "b", data: "" })).status).toBe(400);
   expect(readdirSync(elsewhere)).toEqual([]);
 }, 30_000);

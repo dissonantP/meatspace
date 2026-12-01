@@ -26,6 +26,7 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
   stops.push(() => kit.agents.close());
   const store = new SpaceStore(kit.dir, () => ({}));
   const folders = new SpaceFolders(store, {
+    attachments: "/tmp/meatspace-test-attachments",
     root: () => join(kit.dir, "spaces"),
     resolveFolder: (path, host) => kit.agents.resolveFolder(path, host),
     checkHost: (host) => kit.agents.checkHost(host),
@@ -39,6 +40,7 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
     chain,
     updates: new SpaceUpdates(kit.dir, store, kit.agents),
     folderOf: (id) => folders.agentFolder(id),
+    attachmentsDir: (id) => folders.attachmentsDir(id),
   });
   const app = createApp({
     auth,

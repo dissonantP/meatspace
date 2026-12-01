@@ -117,7 +117,7 @@ test("a laptop, a tablet and a phone have no pane beside the chat", async ({ pag
   await expect(side(page)).toHaveCount(0);
 });
 
-test("the Space tab beside the chat searches for a space, and a dock tab dragged onto the pane replaces it", async ({
+test("the text box ending the pane's tab row puts the whole pane on another space, and a dock tab dropped on the pane does the same", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "wide", "Only a wide screen has the room.");
@@ -126,30 +126,43 @@ test("the Space tab beside the chat searches for a space, and a dock tab dragged
   await expect(page.locator(".ms-dock-open", { hasText: b.name })).toBeVisible();
   await page.goto(`/s/${a.id}`);
   const strip = page.getByRole("tablist", { name: "Beside the chat" });
-  await strip.getByRole("tab", { name: "Space", exact: true }).click();
-  await page.screenshot({
-    path: process.env.SHOTS ? `${process.env.SHOTS}/picker.png` : info.outputPath("picker.png"),
-  });
-  await side(page).getByRole("combobox", { name: "Jump to space" }).fill(b.name);
-  await side(page)
-    .getByRole("option", { name: new RegExp(b.name) })
-    .click();
-  await expect(side(page).getByRole("heading", { name: b.name })).toBeVisible();
-  await page.screenshot({
-    path: process.env.SHOTS ? `${process.env.SHOTS}/picked.png` : info.outputPath("picked.png"),
-  });
-  // It's kept across a reload.
+  // No "Space" tab; the box shows the space the pane is on.
+  await expect(strip.getByRole("tab", { name: "Space", exact: true })).toHaveCount(0);
+  const box = page.getByRole("combobox", { name: "Space in the pane" });
+  await expect(box).toHaveValue(a.name);
+  await box.fill(b.name);
+  await page.getByRole("option", { name: new RegExp(b.name) }).click();
+  // The whole pane is that space: its tabs include Chat, and Files shows its folder.
+  await expect(box).toHaveValue(b.name);
+  await expect(strip.getByRole("tab", { name: "Chat", selected: true })).toBeVisible();
+  // The main pane has the same box, still on its own space; a button returns the pane to following it.
+  await expect(page.getByRole("combobox", { name: "Space in the main pane" })).toHaveValue(a.name);
+  await expect(page.getByRole("button", { name: `Follow ${a.name}` })).toBeVisible();
+  await strip.getByRole("tab", { name: "Files" }).click();
+  await expect(side(page).getByRole("button", { name: "notes.txt", exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("picked.png") });
+  // Kept across a reload.
   await page.reload();
-  await expect(side(page).getByRole("heading", { name: b.name })).toBeVisible();
-  // Dragging a dock tab onto the pane swaps it.
-  await side(page).getByRole("button", { name: "Change" }).click();
-  await expect(side(page).getByRole("combobox", { name: "Jump to space" })).toBeVisible();
+  await expect(box).toHaveValue(b.name);
+  // The Follow button returns the pane to the main pane's space.
+  await page.getByRole("button", { name: `Follow ${a.name}` }).click();
+  await expect(box).toHaveValue(a.name);
+  await expect(strip.getByRole("tab", { name: "Chat" })).toHaveCount(0);
+  // Picking the current space returns it too.
+  await box.fill(b.name);
+  await page.getByRole("option", { name: new RegExp(b.name) }).click();
+  await box.fill(a.name);
+  await page.getByRole("option", { name: new RegExp(a.name) }).click();
+  await expect(box).toHaveValue(a.name);
+  // Dragging a dock tab onto the pane does the same.
   await page
     .getByRole("navigation", { name: "Open spaces" })
     .locator(".ms-dock-open", { hasText: b.name })
     .dragTo(side(page));
-  await expect(side(page).getByRole("heading", { name: b.name })).toBeVisible();
-  await page.screenshot({
-    path: process.env.SHOTS ? `${process.env.SHOTS}/dragged.png` : info.outputPath("dragged.png"),
-  });
+  await expect(box).toHaveValue(b.name);
+  await expect(strip.getByRole("tab", { name: "Chat" })).toBeVisible();
+  // Picking a space in the main pane's box opens it there.
+  await page.getByRole("combobox", { name: "Space in the main pane" }).fill(b.name);
+  await page.getByRole("option", { name: new RegExp(b.name) }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${b.id}`));
 });

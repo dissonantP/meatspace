@@ -32,7 +32,7 @@ import { Scheduler } from "./schedule/scheduler";
 import { loadSettings } from "./settings";
 import { AllowedFolders } from "./spaces/allowed-folders";
 import { newSpaceSettings, SpaceDefaultsSetting } from "./spaces/defaults";
-import { SpaceFolders } from "./spaces/folders";
+import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
 import { SpacesRoot } from "./spaces/root";
 import { SpaceStore } from "./spaces/store";
 import { LoadMonitor } from "./system/load";
@@ -43,6 +43,16 @@ import { attachTerminalSockets } from "./terminals/socket";
 import { readClaudeUsage } from "./usage/claude-usage";
 import { cachedUsage } from "./usage/routes";
 import { SpaceUsage } from "./usage/space-usage";
+
+// A file watcher out of system watches (ENOSPC) must never take the server down: whatever made it falls back by itself.
+process.on("uncaughtException", (e: NodeJS.ErrnoException, origin) => {
+  if (e.code === "ENOSPC" && /watch/i.test(`${e.syscall ?? ""} ${e.message}`)) {
+    console.error("a file watcher failed, carried on:", e);
+    return;
+  }
+  console.error(origin, e);
+  process.exit(1);
+});
 
 const config = loadConfig();
 const auth = new Auth(config.configDir);
@@ -82,6 +92,7 @@ mkdirSync(summarizerDir, { recursive: true, mode: 0o700 });
 // Runs whatever is set to run every so often (subscriptions' scheduled briefings, scheduled tasks).
 const scheduler = new Scheduler(join(dataDir, "schedule.json"));
 const spaceFolders = new SpaceFolders(spaces, {
+  attachments: attachmentsRoot(dataDir),
   root: () => spacesRoot.get(),
   resolveFolder: (path, host) => agents.resolveFolder(path, host),
   checkHost: (host) => agents.checkHost(host),
@@ -96,6 +107,7 @@ const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
 const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates } = agentsWithChain(
   {
     registry: new Registry(dataDir),
+    projectsDir: join(config.claudeDir, "projects"),
     roles,
     inbox,
     skillOverrides: () => skillOverrides.get(),

@@ -45,6 +45,7 @@ function makeServer() {
   const inbox = new InboxStore(dir);
   const store = new SpaceStore(dir, () => ({}));
   const folders = new SpaceFolders(store, {
+    attachments: "/tmp/meatspace-test-attachments",
     root: () => join(dir, "spaces"),
     resolveFolder: (path, host) => agents.resolveFolder(path, host),
     checkHost: (host) => agents.checkHost(host),
@@ -58,6 +59,7 @@ function makeServer() {
     chain,
     updates: new SpaceUpdates(dir, store, agents),
     folderOf: (id) => folders.agentFolder(id),
+    attachmentsDir: (id) => folders.attachmentsDir(id),
   });
   const terminals = new FakeTerminalBackend();
   const login = { ready: true };

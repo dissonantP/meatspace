@@ -12,6 +12,7 @@ import { Sites } from "./sites";
 type Where = "here" | "on another host";
 
 const options = (dir: string) => ({
+  attachments: join(dir, "attachments"),
   root: () => join(dir, "spaces"),
   resolveFolder: (p: string) => p,
   checkHost: () => {},

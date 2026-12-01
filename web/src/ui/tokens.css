@@ -145,12 +145,16 @@
   --scheme-card-w: calc(8 * var(--u));
   --swatch-h: calc(1.25 * var(--u));
   --hex-w: calc(7.5 * var(--u));
+  /* The pane's space box, and its matches dropping below it. */
+  --pane-pick-w: calc(12 * var(--u));
+  --pane-pick-results-w: calc(24 * var(--u));
+  --pane-pick-results-max-h: 60vh;
   /* An editor that grows with its text stops at most of the screen's height. */
   --editor-max-h: 60vh;
   /* Files › Docs: the docs tree's width, and the least height of a doc's text, so all of it takes a click. */
-  --docs-tree-w: 34%;
-  --docs-tree-min-w: calc(13 * var(--u));
-  --docs-tree-max-w: calc(18 * var(--u));
+  --docs-tree-w: calc(11 * var(--u));
+  --docs-tree-min-w: calc(6 * var(--u));
+  --docs-tree-max-w: 50%;
   --doc-min-h: 40vh;
   /* An image in the file viewer stays within the screen. */
   --file-image-max-h: 70vh;

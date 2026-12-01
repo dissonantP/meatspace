@@ -64,9 +64,11 @@ test("two files of one name, and names with folders, spaces and accents: each sa
   await page.screenshot({ path: info.outputPath("sent.png") });
   const paths = await agentReads(page, ["first", "spaced", "second"]);
   expect(new Set(paths).size).toBe(3);
-  for (const p of paths) expect(p.startsWith(join(folder, ".attachments"))).toBe(true);
-  // Kept out of git.
-  expect(readdirSync(join(folder, ".attachments"))).toContain(".gitignore");
+  // Saved in Meatspace's own folder, not in the space's folder (often a git repo).
+  for (const p of paths) {
+    expect(p).toMatch(/\/data\/attachments\/[^/]+\/[^/]+$/);
+    expect(p.startsWith(`${folder}/`)).toBe(false);
+  }
 
   // After a reload, the sent message still has its file lines.
   await page.reload();
@@ -74,14 +76,14 @@ test("two files of one name, and names with folders, spaces and accents: each sa
 });
 
 test("a name with a path in it stays in the attachments folder", async ({ page }) => {
-  const folder = await openSpace(page);
+  await openSpace(page);
   const id = new URL(page.url()).pathname.split("/").at(-1) as string;
   const res = await page.request.post(`/api/spaces/${id}/attachments`, {
     data: { name: "../../escape.txt", data: Buffer.from("x").toString("base64") },
   });
   expect(res.status()).toBe(201);
   const { path } = (await res.json()) as { path: string };
-  expect(path).toBe(join(folder, ".attachments", "escape.txt"));
+  expect(path).toMatch(/\/data\/attachments\/[^/]+\/escape\.txt$/);
 });
 
 test("a chip removed while it uploads stays gone, and Send waits for uploads", async ({ page }) => {

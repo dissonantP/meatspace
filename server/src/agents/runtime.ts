@@ -113,6 +113,7 @@ export type SessionRole = RoleFields & { id: string };
  * - `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`: 40% of the session's context window (`windowSize`, if known).
  * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
  *   and project's settings), so Meatspace's own config decides which skills a session sees.
+ * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
  * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over, and
  *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
  *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
@@ -123,6 +124,7 @@ export function sessionMeta(
   skillOverrides: SkillOverrides = {},
   tools?: ServedTools,
   windowSize?: number,
+  readable?: readonly string[],
 ) {
   const env = { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize) };
   const hooks = tools
@@ -133,9 +135,10 @@ export function sessionMeta(
         Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
       }
     : undefined;
+  const dirs = readable?.length ? { additionalDirectories: [...readable] } : {};
   const flags = { ...(Object.keys(skillOverrides).length ? { skillOverrides } : {}), ...(hooks ? { hooks } : {}) };
   const settings = Object.keys(flags).length ? { settings: flags } : {};
-  if (!role) return { _meta: { claudeCode: { options: { env, ...settings } } } };
+  if (!role) return { _meta: { claudeCode: { options: { env, ...dirs, ...settings } } } };
   const definition = {
     description: role.description || role.name,
     prompt: role.prompt,
@@ -143,7 +146,9 @@ export function sessionMeta(
     ...(role.model ? { model: role.model } : {}),
   };
   return {
-    _meta: { claudeCode: { options: { env, ...settings, agent: role.id, agents: { [role.id]: definition } } } },
+    _meta: {
+      claudeCode: { options: { env, ...dirs, ...settings, agent: role.id, agents: { [role.id]: definition } } },
+    },
   };
 }
 
@@ -284,12 +289,13 @@ export class Runtime {
     tools?: ServedTools,
     skillOverrides?: SkillOverrides,
     windowSize?: number,
+    readable?: readonly string[],
   ): Promise<{ sessionId: string; modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
     const { sessionId, modes, configOptions } = await this.agent
       .request(acp.methods.agent.session.new, {
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools, windowSize),
+        ...sessionMeta(role, skillOverrides, tools, windowSize, readable),
       })
       .catch(explainRequestError);
     try {
@@ -314,13 +320,14 @@ export class Runtime {
     tools?: ServedTools,
     skillOverrides?: SkillOverrides,
     windowSize?: number,
+    readable?: readonly string[],
   ): Promise<{ modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
     const res = await this.agent
       .request(acp.methods.agent.session.load, {
         sessionId,
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools, windowSize),
+        ...sessionMeta(role, skillOverrides, tools, windowSize, readable),
       })
       .catch(explainRequestError);
     const set = await this.applyModel(sessionId, role);
