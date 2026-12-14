@@ -52,6 +52,13 @@ export const terminalRoutes = (
       if (e instanceof TerminalRequestError || e instanceof FolderError) return c.json({ error: e.message }, 400);
       if (e instanceof HostError) return c.json({ error: e.message }, 503);
       if (e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
+      // herdr-core isn't running (its socket is missing or refuses).
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ECONNREFUSED")
+        return c.json(
+          { error: "Terminals are unavailable: herdr-core isn't running. Start it with `hc server start`." },
+          503,
+        );
       throw e;
     })
     .get("/", withQuery(z.object({ space: z.string().optional() })), async (c) => {

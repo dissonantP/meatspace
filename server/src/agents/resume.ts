@@ -1,5 +1,6 @@
 import type { ActivityEvent } from "@meatspace/shared";
 import { turnCutOffByRestart } from "./history";
+import { type AgentEvent, ConflictError } from "./manager";
 
 export const RESUME_PROMPT =
   "Your turn was cut off by a Meatspace restart. Continue where you left off; if you had already finished, just say so briefly.";
@@ -7,21 +8,46 @@ export const RESUME_PROMPT =
 /** Background work (a command run in the background, a Monitor, a wakeup) that a restart killed. */
 export type LostTask = { taskId: string; taskType?: string; description?: string };
 
-/** The tasks the log shows started and not ended; a sleep, crash or end of the session killed them earlier. */
-export function lostTasks(events: readonly ActivityEvent[]): LostTask[] {
+/**
+ * Whether a restart killed a shell or Monitor the adapter reported `stopped`: it did unless the stop was the user's or
+ * Claude Code wrote a notice for it. The adapter also closes a task it just stops seeing in its task list, and that
+ * `stopped` is wrong (2026-12-13: 14 s before a deploy's restart, with the shell still running).
+ */
+export type StopConfirmed = (taskId: string) => boolean;
+
+/**
+ * The tasks the log shows started and not ended; a sleep or end of the session killed them earlier. A crash doesn't
+ * clear them: systemd's stop kills the agents with the server, so their exit can be logged as a crash before the
+ * server's own `server_stopping` mark, and the agent was never told. One that
+ * "ended" after the server began to stop was killed by that stop (the agent's own kill notice), so it's lost too.
+ */
+export function lostTasks(events: readonly ActivityEvent[], stopConfirmed: StopConfirmed = () => false): LostTask[] {
   const open = new Map<string, LostTask>();
+  let stopping = false;
   for (const e of events) {
-    if (e.type === "background_task") {
+    if (e.type === "server_stopping") stopping = true;
+    else if (e.type === "session_loaded" || e.type === "session_created" || e.type === "session_woken")
+      stopping = false;
+    else if (e.type === "background_task") {
       if (e.state === "running") {
         open.set(e.taskId, { taskId: e.taskId, taskType: e.taskType, description: e.description });
-      } else open.delete(e.taskId);
-    } else if (e.type === "session_slept" || e.type === "session_crashed" || e.type === "session_ended") open.clear();
+      } else if (!stopping || e.state === "lost") {
+        const task = open.get(e.taskId);
+        // An unconfirmed `stopped` of a shell or Monitor may be the adapter losing track: the work may still run.
+        const doubtful =
+          e.state === "stopped" && !e.byUser && task && task.taskType !== "turn" && task.taskType !== "subagent";
+        if (!doubtful || stopConfirmed(e.taskId)) open.delete(e.taskId);
+      }
+    } else if (e.type === "session_slept" || e.type === "session_ended") open.clear();
   }
   return [...open.values()];
 }
 
 /** What the resumed agent is told: its turn was cut off, and/or which background work was lost. */
-export function resumePrompt(cutOff: boolean, tasks: readonly LostTask[]): string {
+export function resumePrompt(cutOffTurn: boolean, allTasks: readonly LostTask[]): string {
+  // A turn Claude Code started by itself (a subagent's report, say) is a cut-off turn too.
+  const cutOff = cutOffTurn || allTasks.some((t) => t.taskType === "turn");
+  const tasks = allTasks.filter((t) => t.taskType !== "turn");
   const lines = tasks.map((t) => `- ${[t.taskType, t.description].filter(Boolean).join(": ") || t.taskId}`);
   const lost = tasks.length
     ? `A Meatspace restart killed your background work (it will not finish or report back):\n${lines.join("\n")}\nStart again whatever of it you still need.`
@@ -52,4 +78,31 @@ export async function resumeTurns(
     if (i > 0) await sleep(gapMs);
     await prompt(id, text).catch((e) => onError(id, e));
   }
+}
+
+/**
+ * A resume prompt that met a turn already running (one Claude Code started on load) isn't dropped: it waits for the
+ * session's next turn end and goes then; if another turn is running again, it waits again. (A turn that is only a
+ * bare notice is ended by the manager, so the wait is short.)
+ * Returns the function that takes the failure: it holds the prompt for a conflict and hands on any other error.
+ */
+export function resumeAfterTurn(
+  agents: { on(listener: (e: AgentEvent) => void): () => void },
+  prompt: (id: string, text: string) => Promise<void>,
+  onError: (id: string, e: unknown) => void,
+): (id: string, text: string, e: unknown) => void {
+  const waiting = new Map<string, string>();
+  const attempt = (id: string, text: string) =>
+    prompt(id, text).catch((e) => {
+      if (e instanceof ConflictError) waiting.set(id, text);
+      else onError(id, e);
+    });
+  agents.on((e) => {
+    if (e.type !== "turn_end" && e.type !== "ready") return;
+    const text = waiting.get(e.id);
+    if (text === undefined) return;
+    waiting.delete(e.id);
+    void attempt(e.id, text);
+  });
+  return (id, text, e) => (e instanceof ConflictError ? void waiting.set(id, text) : onError(id, e));
 }

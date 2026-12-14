@@ -252,6 +252,68 @@ acp
     record({ sessionUpdate: "user_message_chunk", messageId: randomUUID(), content: { type: "text", text: prompt } });
 
     if (text === "crash") process.exit(1);
+    // Like the adapter: a Monitor is an async task that runs on after the turn, then ends.
+    // (Not part of the SDK's schema, so it's sent as the adapter does, unchecked.)
+    if (text === "monitor" || text === "monitor ends") {
+      const update =
+        text === "monitor"
+          ? {
+              sessionUpdate: "async_task_spawned",
+              asyncTaskId: "mon1",
+              taskType: "monitor",
+              description: "wait for a file",
+            }
+          : { sessionUpdate: "async_task_state_update", asyncTaskId: "mon1", state: "completed" };
+      await client.notify(acp.methods.client.session.update, { sessionId, update } as never);
+      await say(text);
+      return { stopReason: "end_turn" };
+    }
+    // Like the adapter with no subagent sessions: the Agent call completes at its launch; the subagent's end is
+    // known only from the turn that takes its report, which starts with no prompt open.
+    // "subagent ends unnamed": the turn that takes the report doesn't name it (the notice came earlier, attached to a turn).
+    if (text === "subagent" || text === "subagent ends" || text === "subagent ends unnamed") {
+      const update =
+        text === "subagent"
+          ? {
+              sessionUpdate: "tool_call" as const,
+              toolCallId: "agent1",
+              title: "Agent",
+              status: "completed" as const,
+              rawInput: { description: "Review it", prompt: "review", run_in_background: true },
+              _meta: { claudeCode: { toolName: "Agent" } },
+            }
+          : {
+              sessionUpdate: "async_task_spawned",
+              asyncTaskId: "turn1",
+              taskType: "turn",
+              description:
+                text === "subagent ends"
+                  ? 'Agent "Review it" finished'
+                  : "Claude Code started a turn without a prompt.",
+            };
+      await client.notify(acp.methods.client.session.update, { sessionId, update } as never);
+      await say(text);
+      return { stopReason: "end_turn" };
+    }
+    // A turn Claude Code starts by itself right after, which never reports an end.
+    // "stuck turn noisy" also sends the housekeeping a load produces (usage, commands, the notice's text), no work.
+    if (text === "stuck turn" || text === "stuck turn noisy") {
+      await say(text);
+      setTimeout(async () => {
+        const send = (update: object) =>
+          client.notify(acp.methods.client.session.update, { sessionId, update } as never);
+        void send({ sessionUpdate: "async_task_spawned", asyncTaskId: "turn9", taskType: "turn" });
+        if (text === "stuck turn noisy") {
+          await send({ sessionUpdate: "usage_update", used: 10, size: 1000 });
+          await send({ sessionUpdate: "available_commands_update", availableCommands: [] });
+          await send({
+            sessionUpdate: "user_message_chunk",
+            content: { type: "text", text: "<task-notification>stopped" },
+          });
+        }
+      }, 50);
+      return { stopReason: "end_turn" };
+    }
     if (text === "wait") {
       const steered = await new Promise<string | undefined>((resolve) => {
         cancels.set(sessionId, () => resolve(undefined));

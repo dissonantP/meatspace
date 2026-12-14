@@ -1,6 +1,6 @@
 import "./state.css";
 
-export type SpaceState = "working" | "idle" | "blocked" | "crashed" | "restarting" | "new";
+export type SpaceState = "working" | "idle" | "blocked" | "crashed" | "restarting" | "new" | "waiting";
 
 export const STATE_WORDS: Record<SpaceState, string> = {
   working: "working",
@@ -9,6 +9,7 @@ export const STATE_WORDS: Record<SpaceState, string> = {
   crashed: "crashed",
   restarting: "restarting",
   new: "new updates",
+  waiting: "waiting on background work",
 };
 
 /**

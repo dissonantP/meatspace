@@ -59,6 +59,8 @@ export class LiveSession {
    */
   /** The task of the turn Claude Code started by itself, while it runs (see ./autonomous.ts). */
   autonomousTask?: string;
+  /** Whether the turn in `autonomousTask` has shown any work (an update that isn't about the task itself). */
+  autonomousWorked = false;
   /** The UserPromptSubmit hook fired for a turn Claude Code started by itself, which hasn't stopped (its Stop hook) yet. */
   hookTurn = false;
   private openMessage?: { role: MessageRole; index: number; messageId?: string | null };

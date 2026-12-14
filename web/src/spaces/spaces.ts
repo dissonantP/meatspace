@@ -3,6 +3,7 @@ import {
   type CreateSpaceRequest,
   type MoveSpaceRequest,
   type SpaceColor,
+  SpaceDeleted,
   SpaceDeletion,
   type SpaceStatus,
   SpaceTree,
@@ -54,6 +55,8 @@ export type Space = {
   waitingSince?: string;
   /** Blocked because its agent CLI's login expired. */
   loginRequired?: true;
+  /** Context waiting for the first message that starts its agent. */
+  preamble?: string;
 };
 
 /** How often spaces are read again, so their states stay current. */
@@ -67,7 +70,8 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       id: n.id,
       name: n.name,
       // An idle space with updates to review shows as that.
-      state: n.state === "idle" && n.newUpdates ? "new" : n.state,
+      // An idle agent that waits on background work (a Monitor, say) is not just idle: if that stalls, nothing else shows it.
+      state: n.state === "idle" && n.backgroundTasks ? "waiting" : n.state === "idle" && n.newUpdates ? "new" : n.state,
       ...(n.agentId && { agentId: n.agentId }),
       newUpdates: n.newUpdates,
       ...(reason && { reason }),
@@ -84,6 +88,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       ...(n.settings.siteFolder && { siteFolder: n.settings.siteFolder }),
       ...(n.waiting && { waiting: n.waiting, ...(n.waitingSince && { waitingSince: n.waitingSince }) }),
       ...(n.loginRequired && { loginRequired: true }),
+      ...(n.settings.preamble && { preamble: n.settings.preamble }),
     };
   };
   const below = (n: SpaceTree): Space[] => n.children.flatMap((c) => [space(c, n.id), ...below(c)]);
@@ -109,9 +114,10 @@ export async function moveSpace(id: string, parentId: string) {
   await postJson(`/api/spaces/${encodeURIComponent(id)}/move`, { parentId } satisfies MoveSpaceRequest);
 }
 
-/** Deletes a space and its subspaces; with `files`, the folders Meatspace made for them too. */
+/** Deletes a space and its subspaces; with `files`, the folders Meatspace made for them too. Answers which folders stayed, if any. */
 export async function deleteSpace(id: string, files: boolean) {
-  await api(`/api/spaces/${encodeURIComponent(id)}${files ? "?files=true" : ""}`, { method: "DELETE" });
+  const res = await api(`/api/spaces/${encodeURIComponent(id)}${files ? "?files=true" : ""}`, { method: "DELETE" });
+  return res.status === 204 ? { kept: [] } : SpaceDeleted.parse(await res.json());
 }
 
 /** Reviews a space's updates: you've seen them. */
@@ -150,6 +156,23 @@ export function useSpaces(onError: (e: unknown) => void) {
   return useMemo(() => viewOf(spaces, error, refresh, lost), [spaces, error, refresh, lost]);
 }
 
+/** What a link's space key names: a space (its full id, or a prefix of only one), several that share the prefix, or none. */
+export type SpaceMatch = { found: "one"; id: string } | { found: "several" } | { found: "none" };
+
+/** Resolves an id or id prefix (an agent's shortened id, in a link) against the known ids. */
+export function matchSpace(ids: Iterable<string>, key: string): SpaceMatch {
+  const all = [...ids];
+  if (all.includes(key)) return { found: "one", id: key };
+  const hits = key ? all.filter((id) => id.startsWith(key)) : [];
+  const [id] = hits;
+  if (hits.length === 1 && id) return { found: "one", id };
+  return { found: hits.length ? "several" : "none" };
+}
+
+/** The message for a key that names no single space. */
+export const noSpaceMessage = (m: SpaceMatch) =>
+  m.found === "several" ? "That id matches more than one space" : "This space doesn’t exist";
+
 /** The spaces and the lookups over them. */
 function viewOf(
   spaces: [Space, ...Space[]] | undefined,
@@ -165,6 +188,8 @@ function viewOf(
     /** The server can't be reached (a deploy restarting it); the poll clears it when it answers again. */
     lost,
     space,
+    /** What a link's id or id prefix names. */
+    match: (key: string) => matchSpace(byId.keys(), key),
     /** Every blocked or crashed space and every one with new updates, in tree order. */
     /** Every tag in use, sorted. */
     tags: [...new Set((spaces ?? []).flatMap((s) => s.tags ?? []))].sort(),
@@ -225,12 +250,18 @@ export function useLookingAt(open: Space | undefined, shown: boolean): Space | u
 }
 
 /**
- * The updates of the space you're looking at are reviewed whenever it has some: when it opens, when a turn
- * ends while it shows, and when you come back to it. Returns the space being reviewed, which `withSeen`
- * shows as reviewed already.
+ * The updates of the space you're looking at are reviewed once you act in it: a space opened with updates
+ * keeps them (and its place in What's new) until its agent starts a turn, which your typing does, or you mark
+ * it viewed. After that, updates that arrive while you look at it are reviewed as they come. Returns the space
+ * being reviewed, which `withSeen` shows as reviewed already.
  */
 export function useReview(looking: Space | undefined, refresh: () => Promise<void>): string | undefined {
-  const unseen = looking?.newUpdates ? looking.id : undefined;
+  // The space opened with updates and not acted in yet.
+  const [held, setHeld] = useState<{ id?: string; held: boolean }>({ held: false });
+  const id = looking?.id;
+  if (held.id !== id) setHeld({ id, held: !!looking?.newUpdates });
+  else if (held.held && looking && (looking.state === "working" || !looking.newUpdates)) setHeld({ id, held: false });
+  const unseen = looking?.newUpdates && !(held.id === id && held.held) ? looking.id : undefined;
   useEffect(() => {
     // A failed call leaves the updates for the next look; the refresh says if the session is gone.
     if (unseen)

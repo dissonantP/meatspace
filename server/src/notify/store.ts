@@ -6,6 +6,7 @@ import {
   type NotificationSettingsChange,
   Notifier,
   PushSubscription,
+  SendMode,
 } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
@@ -15,6 +16,9 @@ const Stored = z.object({
   notifier: Notifier.default("device"),
   events: z.partialRecord(AlertEvent, z.boolean()).default({}),
   pushover: z.object({ userKey: z.string().optional(), appToken: z.string().optional() }).default({}),
+  /** The spaces whose agents may send their own notifications. */
+  senders: z.array(z.string()).default([]),
+  sendMode: SendMode.default("some"),
   /** The App's address as the browser last saving these saw it, so a Pushover alert can link to a space. */
   appUrl: z.string().optional(),
   /** The VAPID key pair push alerts are signed with, made on first use. */
@@ -43,16 +47,21 @@ export class NotificationStore {
 
   /** The settings as the API shows them, keys masked. Every event is on unless switched off. */
   settings(): NotificationSettings {
-    const { notifier, events, pushover, devices } = this.stored;
+    const { notifier, events, pushover, devices, senders, sendMode } = this.stored;
     return {
       notifier,
       events: Object.fromEntries(AlertEvent.options.map((e) => [e, events[e] ?? true])) as Record<AlertEvent, boolean>,
       pushover: { userKey: !!pushover.userKey, appToken: !!pushover.appToken },
       pushDevices: devices.length,
+      senders,
+      sendMode,
     };
   }
 
-  change({ notifier, events, pushover }: NotificationSettingsChange, appUrl?: string): NotificationSettings {
+  change(
+    { notifier, events, pushover, senders, sendMode }: NotificationSettingsChange,
+    appUrl?: string,
+  ): NotificationSettings {
     this.save((s) => {
       if (notifier) s.notifier = notifier;
       s.events = { ...s.events, ...events };
@@ -60,6 +69,8 @@ export class NotificationStore {
         const value = pushover?.[key];
         if (value !== undefined) s.pushover[key] = value || undefined;
       }
+      if (senders) s.senders = [...new Set(senders)];
+      if (sendMode) s.sendMode = sendMode;
       if (appUrl) s.appUrl = appUrl;
     });
     return this.settings();

@@ -1,7 +1,12 @@
 name: check
+# Pull requests and main only: a push to a PR branch used to run it twice (to save Actions minutes).
 on:
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest

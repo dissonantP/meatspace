@@ -137,6 +137,8 @@ export const Space = z.object({
   /** Null only for Home. */
   parentId: SpaceId.nullable(),
   settings: SpaceSettings,
+  /** The space whose agent made it, if an agent did: that agent may change its settings wherever it sits in the tree. */
+  createdBy: SpaceId.optional(),
 });
 export type Space = z.infer<typeof Space>;
 
@@ -224,3 +226,7 @@ export type Attachment = z.infer<typeof Attachment>;
  */
 export const SpaceDeletion = z.object({ subspaces: z.number().int().nonnegative(), files: z.boolean() });
 export type SpaceDeletion = z.infer<typeof SpaceDeletion>;
+
+/** What a delete answers: the folders Meatspace made that stayed (a worktree with unmerged work), each with why. */
+export const SpaceDeleted = z.object({ kept: z.array(z.object({ path: z.string(), reason: z.string() })) });
+export type SpaceDeleted = z.infer<typeof SpaceDeleted>;

@@ -140,6 +140,54 @@ test("Pushover keys are never returned; set as the default notifier, alerts go t
   expect((await settings(s)).pushover).toEqual({ userKey: false, appToken: true });
 });
 
+test("only spaces the user allows can send their own notification, with a link", async () => {
+  const s = makeServer();
+  await pushOn(s, "phone");
+  const hub = await s.createSpace("Hub");
+  const other = await s.createSpace("Other");
+  await s.startSpace(hub);
+  await s.startSpace(other);
+  const send = (space: { id: string }, body: unknown) =>
+    s.call("/notifications/send", {
+      method: "POST",
+      body,
+      headers: { authorization: `Bearer ${s.agentTokens.of(s.spaceAgents.mustOf(space.id).id)}` },
+    });
+  const note = { title: "Hub", body: "Digest ready", url: "/s/x" };
+  expect((await send(hub, note)).status).toBe(403);
+
+  // An agent can't allow itself; the user can.
+  const self = await s.call("/notifications", {
+    method: "PATCH",
+    body: { senders: [hub.id] },
+    headers: { authorization: `Bearer ${s.agentTokens.of(s.spaceAgents.mustOf(hub.id).id)}` },
+  });
+  expect(self.status).toBe(403);
+  expect((await change(s, { senders: [hub.id] })).status).toBe(200);
+  expect((await settings(s)).senders).toEqual([hub.id]);
+
+  s.alerts.length = 0;
+  expect((await send(hub, note)).status).toBe(204);
+  expect(s.alerts).toMatchObject([{ alert: note }]);
+  expect((await send(other, note)).status).toBe(403);
+  expect((await send(hub, { title: "Hub" })).status).toBe(400);
+
+  // Global options override the list; an agent can't set them either.
+  expect(
+    (
+      await s.call("/notifications", {
+        method: "PATCH",
+        body: { sendMode: "all" },
+        headers: { authorization: `Bearer ${s.agentTokens.of(s.spaceAgents.mustOf(hub.id).id)}` },
+      })
+    ).status,
+  ).toBe(403);
+  await change(s, { sendMode: "all" });
+  expect((await send(other, note)).status).toBe(204);
+  await change(s, { sendMode: "none" });
+  expect((await send(hub, note)).status).toBe(403);
+});
+
 test("a test that doesn't go says why; a device the push service dropped is turned off", async () => {
   const s = makeServer();
   const test = (name: string) =>

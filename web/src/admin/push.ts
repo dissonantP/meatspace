@@ -60,12 +60,16 @@ export async function turnPushOff(sub: PushSubscription) {
 
 export const testPush = (sub: PushSubscription) => postJson("/api/notifications/push/test", { endpoint: sub.endpoint });
 
-/** Opens the space of an alert tapped while the App is open (the service worker asks). */
+/** Opens the url of an alert tapped while the App is open (the service worker asks). */
 export function followAlertTaps() {
   if (!("serviceWorker" in navigator)) return;
   navigator.serviceWorker.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "open" || typeof e.data.url !== "string") return;
     const url = new URL(e.data.url);
-    if (url.origin === location.origin) navigate(parse(url.pathname));
+    if (url.origin !== location.origin) return;
+    // Only the App's own views are routes; anything else (e.g. a /site/ page) is a page the server serves.
+    if (/^\/(s|admin|debug)(\/|$)/.test(url.pathname) || url.pathname === "/")
+      navigate(parse(url.pathname + url.search));
+    else location.assign(url.href);
   });
 }

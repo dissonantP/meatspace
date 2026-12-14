@@ -1,11 +1,15 @@
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { errorText } from "../api";
+import { useExpanded } from "../navigator/expansion";
 import { Dialog } from "../ui/Dialog";
+import { IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
 import { ErrorState } from "../ui/StatePatterns";
 import { moveSpace, type Space, type Spaces } from "./spaces";
 import "../ui/tree.css";
+
+const COLLAPSED_KEY = "meatspace.moveDialogCollapsed";
 
 export type MoveSpaceDialogProps = {
   spaces: Spaces;
@@ -23,6 +27,8 @@ export function MoveSpaceDialog({ spaces, space, onMoved, onClose }: MoveSpaceDi
   const [picked, setPicked] = useState<Space>();
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string>();
+  // Everything starts open, so what's remembered (across openings) is what was collapsed.
+  const { expanded: collapsed, setOpen: setCollapsed } = useExpanded(COLLAPSED_KEY, []);
 
   const move = async (to: Space) => {
     setMoving(true);
@@ -40,6 +46,8 @@ export function MoveSpaceDialog({ spaces, space, onMoved, onClose }: MoveSpaceDi
   const rows = (s: Space, depth: number, inMoved = false): ReactNode[] => {
     const within = inMoved || s.id === space.id;
     const isParent = s.id === space.parent;
+    const kids = spaces.childrenOf(s.id);
+    const isOpen = !collapsed.has(s.id);
     return [
       <div key={s.id} className="ms-tree-item" style={{ "--depth": depth } as CSSProperties}>
         <Row
@@ -47,16 +55,29 @@ export function MoveSpaceDialog({ spaces, space, onMoved, onClose }: MoveSpaceDi
           selected={s.id === picked?.id}
           onOpen={() => setPicked(s)}
           icons={
-            <span className="ms-icon">
-              <StateIndicator state={s.state} dot />
-            </span>
+            <>
+              {kids.length ? (
+                <IconButton
+                  name={isOpen ? "down" : "right"}
+                  label={`${isOpen ? "Collapse" : "Expand"} ${s.name}`}
+                  aria-expanded={isOpen}
+                  className="ghost"
+                  onClick={() => setCollapsed(s.id, isOpen)}
+                />
+              ) : (
+                <span className="ms-icon" />
+              )}
+              <span className="ms-icon">
+                <StateIndicator state={s.state} dot />
+              </span>
+            </>
           }
           actions={isParent && <span className="ms-tree-current">current parent</span>}
         >
           {s.name}
         </Row>
       </div>,
-      ...spaces.childrenOf(s.id).flatMap((c) => rows(c, depth + 1, within)),
+      ...(isOpen ? kids : []).flatMap((c) => rows(c, depth + 1, within)),
     ];
   };
 

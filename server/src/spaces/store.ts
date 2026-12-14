@@ -8,6 +8,7 @@ import {
   Space,
   type SpaceColor,
   type SpaceFolder,
+  SpaceId,
   type SpaceNode,
   SpaceSettings,
 } from "@meatspace/shared";
@@ -19,7 +20,7 @@ export class SpaceNotFoundError extends Error {}
 export class BadSpaceChangeError extends Error {}
 
 const StoredSpaces = z.array(Space);
-const NewSpace = CreateSpaceRequest.extend({ settings: SpaceSettings.default({}) });
+const NewSpace = CreateSpaceRequest.extend({ settings: SpaceSettings.default({}), createdBy: SpaceId.optional() });
 type NewSpace = z.input<typeof NewSpace>;
 /** A new name, and settings to set; a null role, model or description is unset. */
 export type SpaceChange = {
@@ -88,7 +89,7 @@ export class SpaceStore {
   }
 
   /** The request with what it leaves unset filled in: the defaults, and the parent's host (if it isn't this machine). */
-  withDefaults(req: CreateSpaceRequest): CreateSpaceRequest {
+  withDefaults<T extends CreateSpaceRequest>(req: T): T {
     const { host } = this.get(req.parentId ?? HOME_SPACE_ID).settings;
     return { ...req, settings: { ...this.defaults(), ...(host && { host }), ...req.settings } };
   }
@@ -98,9 +99,9 @@ export class SpaceStore {
    * stored: a request's folder choice is SpaceFolders' to turn into a folder.
    */
   create(req: NewSpace): Space {
-    const { parentId, index, name, settings } = NewSpace.parse(req);
+    const { parentId, index, name, settings, createdBy } = NewSpace.parse(req);
     this.checkName(parentId, name);
-    const space = { id: randomUUID(), name, parentId, settings };
+    const space = { id: randomUUID(), name, parentId, settings, ...(createdBy && { createdBy }) };
     this.place(space, index);
     return space;
   }

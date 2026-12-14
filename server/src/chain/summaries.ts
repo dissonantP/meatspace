@@ -90,6 +90,29 @@ export class BranchSummaries {
     return this.ofBranch(branch, sessionsBySpace(this.opts.agents.list()));
   }
 
+  /**
+   * The space's branch summary, waiting at most `ms` for it to be brought up to date: after that,
+   * the last one written (empty if none) with `fresh: false`, while the refresh carries on in the
+   * background and is cached for the next read. A deep tree refreshes one summarizer run per level,
+   * in series, which can outlast a tool call's timeout.
+   */
+  async spaceWithin(spaceId: string, ms: number): Promise<{ text: string; fresh: boolean }> {
+    const pending = this.space(spaceId);
+    // A refresh that fails after we stopped waiting has no reader; the next read tries again.
+    pending.catch(() => undefined);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((r) => {
+      timer = setTimeout(r, ms, undefined);
+    });
+    try {
+      const text = await Promise.race([pending, late]);
+      if (text !== undefined) return { text, fresh: true };
+    } finally {
+      clearTimeout(timer);
+    }
+    return { text: this.lastWritten(spaceId) ?? "", fresh: false };
+  }
+
   /** The space's branch summary as last written, without writing a new one (it may be out of date). */
   lastWritten(spaceId: string): string | undefined {
     return this.cache[`space:${spaceId}`]?.text;
@@ -262,7 +285,7 @@ export class BranchSummaries {
         "Reply with the summary only.",
         "",
         `Space: ${branch.path.join(" / ")}`,
-        ...inputs.flatMap((i) => ["", `### ${i.label}`, i.text]),
+        ...inputs.flatMap((i) => ["", `### ${i.label}`, cap(i.text)]),
       ].join("\n"),
     );
   }
@@ -298,6 +321,10 @@ export class BranchSummaries {
     writeJsonFile(this.file, this.cache);
   }
 }
+
+/** The most of one summary a combine takes, so summaries don't grow level by level up a deep tree. */
+const MAX_INPUT = 4000;
+const cap = (t: string) => (t.length > MAX_INPUT ? `${t.slice(0, MAX_INPUT)} […rest left out…]` : t);
 
 /** Bump when the prompts change, so summaries written with the old ones are written again. */
 const PROMPTS = 5;

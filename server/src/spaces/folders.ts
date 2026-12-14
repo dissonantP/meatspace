@@ -12,7 +12,7 @@ import {
 import { type CommandPrefix, quote, sh } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
 import { slug } from "../slug";
-import { addWorktree, branchNameFree, initRepo, mainBranch, removeWorktree } from "./git";
+import { addWorktree, branchNameFree, deleteBranch, initRepo, mainBranch, removeWorktree, unsafeWorktree } from "./git";
 import { remoteFiles } from "./remote-files";
 import { localFiles, type SpaceFiles } from "./space-files";
 import { BadSpaceChangeError, type SpaceChange, type SpaceStore } from "./store";
@@ -61,13 +61,15 @@ export class SpaceFolders {
    * its real path; Auto left unset; a New git repo or New worktree made first, so the space only
    * exists once its folder does.
    */
-  async create(req: CreateSpaceRequest): Promise<Space> {
+  async create(req: CreateSpaceRequest & { createdBy?: string }): Promise<Space> {
     const { folder, ...settings } = req.settings ?? {};
     if (settings.host !== undefined) this.opts.checkHost(settings.host);
     if (folder?.kind === "existing") {
       const path = this.opts.resolveFolder(folder.path, settings.host);
       return this.spaces.create({ ...req, settings: { ...settings, folder: { kind: "existing", path } } });
     }
+    if (folder?.kind === "auto")
+      return this.allocated(this.spaces.create({ ...req, settings: { ...settings, folder } }));
     if (folder?.kind !== "new-repo" && folder?.kind !== "new-worktree") return this.spaces.create({ ...req, settings });
     // Everything that can be refused is checked before anything is made.
     const { prefix, makeFolder } = this.maker(settings.host);
@@ -82,6 +84,17 @@ export class SpaceFolders {
       },
     );
     return this.spaces.create({ ...req, settings: { ...settings, folder: made } });
+  }
+
+  /**
+   * The space, with its folder made now if it's Auto and has none yet, so choosing Auto gives it a folder at once
+   * rather than when its agent first starts. On another host it stays unset: that host's folder is picked in its settings.
+   */
+  allocated(space: Space): Space {
+    const { folder, host = LOCAL_HOST } = space.settings;
+    if (folder?.kind !== "auto" || folder.path || host !== LOCAL_HOST) return space;
+    this.make(space);
+    return this.spaces.get(space.id);
   }
 
   /** How a New git repo or New worktree is made on `host`: in a flat folder here, or in the host's first root there. */
@@ -108,7 +121,9 @@ export class SpaceFolders {
     if (rest.host !== undefined) this.opts.checkHost(rest.host);
     if (rest.siteFolder && !old.siteFolder) throw new BadSpaceChangeError("the space has no site yet: create it first");
     const moved = (host ?? LOCAL_HOST) !== (old.host ?? LOCAL_HOST);
-    const picked = folder ?? (moved ? { kind: "auto" as const } : undefined);
+    // Choosing Auto again keeps the folder it has: it never moves.
+    const keeps = folder?.kind === "auto" && !moved && old.folder?.kind === "auto" && old.folder.path;
+    const picked = keeps ? undefined : (folder ?? (moved ? { kind: "auto" as const } : undefined));
     const resolved =
       picked?.kind === "existing" ? { ...picked, path: this.opts.resolveFolder(picked.path, host) } : picked;
     return { ...(name && { name }), settings: { ...rest, ...(resolved && { folder: resolved }) } };
@@ -206,6 +221,50 @@ export class SpaceFolders {
         console.error("removing a space's folder:", e),
       );
     }
+  }
+
+  /**
+   * What deleting a space does by default to the folders Meatspace made for it (without the explicit delete-files
+   * choice): a worktree with nothing to lose (see `unsafeWorktree`) is removed with its branch, and an empty Auto
+   * folder is removed; everything else stays. Returns the folders kept with why (so the delete can say so), and
+   * `done`, the removal itself, which can be slow (node_modules), so the caller needn't wait for it.
+   */
+  async tidy(folders: MadeFolder[]): Promise<{ kept: { path: string; reason: string }[]; done: Promise<void> }> {
+    const kept: { path: string; reason: string }[] = [];
+    const removals: (() => Promise<void>)[] = [];
+    for (const folder of folders) {
+      try {
+        if (folder.kind === "new-worktree") {
+          const reason = await this.onHost(folder.host, (p) =>
+            unsafeWorktree(p, folder.repo, folder.path, folder.branch),
+          );
+          if (reason) kept.push({ path: folder.path, reason });
+          else
+            removals.push(async () => {
+              await this.remove([folder]);
+              await this.onHost(folder.host, (p) => deleteBranch(p, folder.repo, folder.branch)).catch((e) =>
+                console.error("deleting a worktree's branch:", e),
+              );
+            });
+        } else if (folder.kind === "auto" && !(await this.hasThings(folder)))
+          removals.push(() => this.remove([folder]));
+      } catch (e) {
+        kept.push({ path: folder.path, reason: `couldn't check it: ${e instanceof Error ? e.message : e}` });
+      }
+    }
+    const done = (async () => {
+      for (const remove of removals) await remove().catch((e) => console.error("tidying a space's folder:", e));
+    })();
+    return { kept, done };
+  }
+
+  /** Whether the made folder has anything in it (a missing one counts as having something, so it's left alone). */
+  private async hasThings(folder: MadeFolder): Promise<boolean> {
+    const p = quote(folder.path);
+    const state = await this.onHost(folder.host, (prefix) =>
+      sh(prefix, `if [ -d ${p} ] && [ ! -L ${p} ] && [ -z "$(ls -A ${p})" ]; then echo empty; else echo files; fi`),
+    );
+    return state !== "empty";
   }
 
   /** Runs `run` with what runs commands on `host` (none here); fails with FolderError if nothing can there. */

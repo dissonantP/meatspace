@@ -1,4 +1,4 @@
-import { NotificationSettingsChange, PushEndpoint, PushSubscription } from "@meatspace/shared";
+import { AgentNotification, NotificationSettingsChange, PushEndpoint, PushSubscription } from "@meatspace/shared";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { ZodError } from "zod";
@@ -11,14 +11,23 @@ import { PushoverError } from "./pushover";
 /**
  * Admin › Notifications, under /api/notifications: the settings (GET, PATCH), the push key a device
  * subscribes with (GET /push/key), the devices with push on (GET /push/devices), turning
- * push on for a device (PUT /push/devices) and off for any (DELETE /push/devices/:id), the tests (POST /pushover/test, /push/test), and watching a space (GET
+ * push on for a device (PUT /push/devices) and off for any (DELETE /push/devices/:id), the tests (POST /pushover/test, /push/test), sending a notification (POST /send {title, body, url?}, for the spaces in the settings' `senders`, which only the user sets, or every space when its `sendMode` is all), and watching a space (GET
  * /watching/:spaceId, an event stream held open while the App shows it, so it doesn't alert).
  */
-export const notificationRoutes = ({ store, push, notifier, watching }: Notifications) =>
+export const notificationRoutes = (
+  { store, push, notifier, watching }: Notifications,
+  /** The space an agent session is the agent of. */
+  spaceOf: (agentSession: string) => string | undefined = () => undefined,
+) =>
   new Hono()
     .onError(errorResponses)
     .get("/", (c) => c.json(store.settings()))
-    .patch("/", withBody(NotificationSettingsChange), async (c) => c.json(store.change(c.var.body, origin(c))))
+    .patch("/", withBody(NotificationSettingsChange), async (c) => {
+      // Who may send is the user's call: an agent can't add itself.
+      if (c.get("agentSession") && (c.var.body.senders || c.var.body.sendMode))
+        return c.json({ error: "only the user can change which spaces may send" }, 403);
+      return c.json(store.change(c.var.body, origin(c)));
+    })
     .get("/push/key", (c) => c.json({ publicKey: push.publicKey }))
     .put("/push/devices", withBody(PushSubscription), async (c) => {
       store.addDevice(c.var.body, deviceName(c.req.header("user-agent")), origin(c));
@@ -31,6 +40,15 @@ export const notificationRoutes = ({ store, push, notifier, watching }: Notifica
     })
     .post("/push/test", withBody(PushEndpoint), async (c) => {
       await push.test(c.var.body.endpoint);
+      return c.body(null, 204);
+    })
+    .post("/send", withBody(AgentNotification), async (c) => {
+      const agent = c.get("agentSession");
+      const space = agent && spaceOf(agent);
+      const { sendMode, senders } = store.settings();
+      if (agent && !(sendMode === "all" || (sendMode === "some" && space && senders.includes(space))))
+        return c.json({ error: "this space may not send notifications" }, 403);
+      await notifier.notify(c.var.body);
       return c.body(null, 204);
     })
     .post("/pushover/test", async (c) => {

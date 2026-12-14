@@ -141,6 +141,12 @@ test("QA: opening a space from the dock, after collapsing its branch, expands th
   await page.goto(`/s/${ids[3]}?mode=folders`);
   await showNavigator(page);
   await expect(row(page, four)).toHaveClass(/selected/);
+  // Pin it, so opening Home leaves its tab.
+  await page
+    .getByRole("navigation", { name: "Open spaces" })
+    .locator(".ms-dock-item", { hasText: four })
+    .locator(".ms-dock-open")
+    .dblclick();
   // Open Home, then collapse the branch.
   await opener(page, "Home").click();
   await showNavigator(page);

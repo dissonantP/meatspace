@@ -7,6 +7,7 @@ import { Login } from "./auth/Login";
 import { Debug } from "./debug/Debug";
 import { Link } from "./Link";
 import { useRoute } from "./route";
+import { Embed } from "./shell/Embed";
 import { Shell } from "./shell/Shell";
 import { ErrorState } from "./ui/StatePatterns";
 import { Wordmark } from "./Wordmark";
@@ -78,6 +79,7 @@ export function App() {
   }
   // The App's shell shows at once, with its loading state; its own 401 sends you to the login page
   // (so logged out, it shows briefly first). The session check above gates only Debug.
+  if (route.view === "space" && route.embed) return <Embed space={route.space} onError={onError} />;
   if (route.view !== "debug") return <Shell route={route} onError={onError} />;
   if (!loggedIn) return null;
   return (

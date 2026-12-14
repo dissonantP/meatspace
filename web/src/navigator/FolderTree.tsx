@@ -53,6 +53,7 @@ export function FolderTree({
   expansion: { expanded, setOpen },
   filter,
   openSpace,
+  pin,
   menuFor,
 }: {
   data: Spaces;
@@ -61,11 +62,20 @@ export function FolderTree({
   expansion: Expansion;
   filter: NavFilter;
   openSpace: (s: Space) => void;
+  pin?: (s: Space) => void;
   menuFor: SpaceActions["menuFor"];
 }) {
   const filtering = isFiltering(filter);
   const keep = filtering ? shownBy(data, filter) : undefined;
   const rows = keep?.size === 0 ? [] : visible(data, expanded, home, keep);
+  // An open space inside a collapsed folder isn't revealed; its nearest shown ancestor is selected instead.
+  const shownIds = new Set(rows.map((r) => r.space.id));
+  const openSpace_ = data.space(open);
+  const selected = !openSpace_
+    ? undefined
+    : shownIds.has(openSpace_.id)
+      ? openSpace_.id
+      : data.ancestorsOf(openSpace_).findLast((a) => shownIds.has(a.id))?.id;
   const isOpen = (r: Shown) => r.hasChildren && (filtering || expanded.has(r.space.id));
 
   // A collapsed parent shows that something inside it is working.
@@ -105,9 +115,11 @@ export function FolderTree({
           space={r.space}
           depth={r.depth}
           lines={r.lines}
-          open={open}
+          open={selected}
           openSpace={openSpace}
+          pin={pin}
           menuFor={menuFor}
+          refresh={filter.activity ? data.refresh : undefined}
           caret={
             r.hasChildren &&
             !filtering && (

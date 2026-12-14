@@ -1,5 +1,6 @@
 import {
   AttachRequest,
+  MoveQueuedRequest,
   PermissionAnswer,
   PromptRequest,
   QuestionAnswer,
@@ -80,7 +81,15 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
         await spaceAgents.choose(space(c), { effort: c.var.body.value });
         return c.body(null, 204);
       })
-      .post("/:id/agent/restart", async (c) => c.json(await spaceAgents.restart(space(c))))
+      .post("/:id/agent/restart", async (c) => {
+        // An agent restarting itself can't do it mid-turn: it's applied once the turn ends.
+        const caller = c.get("agentSession");
+        if (caller && caller === spaceAgents.of(space(c))?.id) {
+          spaceAgents.requestRestart(space(c));
+          return c.json({ restart: "after the current turn" }, 202);
+        }
+        return c.json(await spaceAgents.restart(space(c)));
+      })
       .get("/:id/agent/events", (c) =>
         sessionEvents(c, agents, agentId(c), (send) => spaceAgents.watchInbox(space(c), send)),
       )
@@ -93,6 +102,10 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
       // Delivers a waiting message into the running turn now (steering).
       .post("/:id/agent/queue/:entry/send-now", async (c) => {
         await spaceAgents.sendNow(space(c), c.req.param("entry"));
+        return c.body(null, 204);
+      })
+      .post("/:id/agent/queue/:entry/move", withBody(MoveQueuedRequest), (c) => {
+        spaceAgents.moveQueued(space(c), c.req.param("entry"), c.var.body.direction);
         return c.body(null, 204);
       })
       .delete("/:id/agent/queue/:entry", (c) => {

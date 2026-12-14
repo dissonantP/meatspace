@@ -57,6 +57,13 @@ test("what waits for a busy agent is one Queued row with its count; it opens to 
   await expect(rows).toHaveText(["You: “first”", "You: “second”", `${child.name}: “tests pass”`]);
   await expect(rows.nth(2).getByRole("link", { name: child.name })).toBeVisible();
 
+  // Move the second up: it goes first; the first entry can't go up.
+  await expect(rows.nth(0).getByRole("button", { name: "Move up" })).toBeDisabled();
+  await rows.nth(1).getByRole("button", { name: "Move up" }).click();
+  await expect(rows).toHaveText(["You: “second”", "You: “first”", `${child.name}: “tests pass”`]);
+  await rows.nth(0).getByRole("button", { name: "Move down" }).click();
+  await expect(rows).toHaveText(["You: “first”", "You: “second”", `${child.name}: “tests pass”`]);
+
   // Edit the first: Esc leaves it as it was, Ctrl-Enter saves.
   await rows.nth(0).getByRole("button", { name: "Edit" }).click();
   const edit = queued(page).getByRole("textbox", { name: "Edit message" });

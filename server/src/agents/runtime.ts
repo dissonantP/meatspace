@@ -12,7 +12,7 @@ import {
   type McpServerRegistration,
 } from "@agentclientprotocol/sdk/unstable";
 import { effortOf, modelOf, type RoleFields, type SessionModel, type SkillOverrides } from "@meatspace/shared";
-import { ASYNC_TASKS_CAPABILITY_META } from "./async-tasks";
+import { ASYNC_TASK_METHOD, ASYNC_TASKS_CAPABILITY_META, routeAsyncTasks, sessionNotificationOf } from "./async-tasks";
 
 /**
  * The one place that spawns agent processes and speaks ACP. A Runtime is one ACP agent process
@@ -197,6 +197,8 @@ export class Runtime {
     const app = acp
       .client({ name: "meatspace" })
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
+      // The async task updates, which the stream below sends this way (see ./async-tasks.ts).
+      .onNotification(ASYNC_TASK_METHOD, sessionNotificationOf, ({ params }) => handlers.update(params))
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) =>
         handlers.requestPermission(params, signal),
       )
@@ -205,7 +207,13 @@ export class Runtime {
       )
       // The provider checks the envelope itself.
       .onRequest("mcp/message", (params) => params as McpMessageParams, mcp.handleRequest);
-    const connection = app.connect(acp.ndJsonStream(Writable.toWeb(stdin), Readable.toWeb(stdout)));
+    const stream = acp.ndJsonStream(Writable.toWeb(stdin), Readable.toWeb(stdout));
+    const connection = app.connect({
+      writable: stream.writable,
+      readable: stream.readable.pipeThrough(
+        new TransformStream({ transform: (m, out) => out.enqueue(routeAsyncTasks(m)) }),
+      ),
+    });
     const runtime = new Runtime(child, connection.agent, mcp);
 
     // The process is gone when it exits or when its connection closes, whichever comes first.
@@ -239,7 +247,7 @@ export class Runtime {
           protocolVersion: acp.PROTOCOL_VERSION,
           // None of ACP's file-system or terminal capabilities: the agent uses its own tools.
           // Form elicitations, so Claude keeps AskUserQuestion (the adapter drops it without them).
-          // asyncTasks: Claude Code's own turns, started when background work finishes, are reported (see ./async-tasks.ts).
+          // asyncTasks, backgroundSubagents: Claude Code's own turns, started when background work finishes, are reported (see ./async-tasks.ts).
           clientCapabilities: { elicitation: { form: {} }, _meta: ASYNC_TASKS_CAPABILITY_META },
           clientInfo: { name: "meatspace", version: "0" },
         }),

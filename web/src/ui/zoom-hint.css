@@ -1,0 +1,12 @@
+.ms-zoom-hint {
+  position: absolute;
+  right: var(--sp-4);
+  bottom: var(--sp-4);
+  z-index: 5;
+  padding: var(--sp-2) var(--sp-4);
+  border: var(--bw) solid var(--border-strong);
+  background: var(--raised);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  pointer-events: none;
+}

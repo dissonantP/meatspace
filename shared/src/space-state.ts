@@ -31,6 +31,8 @@ export const SpaceStatus = z.object({
   /** Blocked because its agent CLI's login expired; a login lets it go on. */
   loginRequired: z.boolean().optional(),
   offlineHost: HostId.optional(),
+  /** While idle: how many background tasks (a Monitor, a command run in the background) the agent waits on. */
+  backgroundTasks: z.number().int().optional(),
 });
 export type SpaceStatus = z.infer<typeof SpaceStatus>;
 

@@ -39,6 +39,8 @@ function makeServer(
   dirs = { config: tmp(), transcripts: tmp(), projects: tmp() },
   now?: () => number,
   skillOverrides?: () => SkillOverrides,
+  autonomousGraceMs?: number,
+  transcript?: (id: string) => string,
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
   const activity = new ActivityLog(dirs.config);
@@ -51,6 +53,8 @@ function makeServer(
     history: (id) => activity.events(id),
     now,
     skillOverrides,
+    autonomousGraceMs,
+    transcript,
   });
   const app = createApp({
     auth,
@@ -404,12 +408,12 @@ test("slash commands: listed, updated, run as a prompt, and back after a reload"
   expect((await late.until((v) => v.commands.length > 0)).commands).toEqual(["review", "plan", "extra"]);
   await late.close();
 
-  // Not loaded: no list, and after a reload the agent reports it again.
+  // Not loaded: no list to run from, but the chat shows the commands it last had.
   await server.agents.close();
   const restarted = makeServer(server.dirs);
   expect((await restarted.call(`/sessions/${session.id}/commands`)).status).toBe(409);
   const reopened = await watch(restarted, session.id);
-  expect((await reopened.until((v) => v.commands.length > 0)).commands).toEqual(["review", "plan"]);
+  expect((await reopened.until((v) => v.commands.length > 0)).commands).toEqual(["review", "plan", "extra"]);
   await reopened.close();
 });
 
@@ -644,7 +648,8 @@ test("activity log: every kind of event, per session and merged, kept across a c
     [session.id, 2],
   ]);
   const rest = await activity(`?after=${feed.next}`, restarted);
-  expect(rest.events).toHaveLength(log.events.length - 2 + 2);
+  // The close logged that it was stopping.
+  expect(rest.events).toHaveLength(log.events.length - 2 + 2 + 1);
   expect(rest.events.slice(-2).map((e) => [e.sessionId, e.type])).toEqual([
     [other.id, "session_created"],
     [other.id, "mode_change"],
@@ -656,12 +661,13 @@ test("activity log: every kind of event, per session and merged, kept across a c
   expect((await activity(`/sessions/${session.id}?after=${log.next}`, restarted)).events.map((e) => e.seq)).toEqual([
     log.events.length + 1,
     log.events.length + 2,
+    log.events.length + 3,
   ]);
 
   // The latest page opens on the newest events.
   const tail = await activity(`/sessions/${session.id}?limit=1&latest=true`, restarted);
-  expect(tail.events.map((e) => e.seq)).toEqual([log.events.length + 2]);
-  expect((await activity("?limit=1&latest=true", restarted)).events.map((e) => e.seq)).toEqual([log.events.length + 2]);
+  expect(tail.events.map((e) => e.seq)).toEqual([log.events.length + 3]);
+  expect((await activity("?limit=1&latest=true", restarted)).events.map((e) => e.seq)).toEqual([log.events.length + 3]);
 
   // Errors in a chat are logged too.
   const odd = AgentSession.parse(
@@ -911,6 +917,110 @@ test("the sleep check sleeps only sessions idle long enough, never running ones 
   for (const c of chats) await c.close();
 });
 
+test("a session with a Monitor running shows it and isn't put to sleep until it ends", async () => {
+  let now = 0;
+  const server = makeServer(undefined, () => now);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "monitor" });
+  await chat.until((v) => texts(v).includes("agent: monitor") && idle(v) && v.session?.background === 1);
+  expect(activityTypes(server, session.id)).toContain("background_task");
+
+  now = 60 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+
+  await server.post(`/sessions/${session.id}/prompt`, { text: "monitor ends" });
+  await chat.until((v) => texts(v).includes("agent: monitor ends") && idle(v) && v.session?.background === undefined);
+  now = 120 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([session.id]);
+  await chat.close();
+});
+
+test("a session with a background subagent running shows as waiting and isn't put to sleep until its report turn", async () => {
+  let now = 0;
+  const server = makeServer(undefined, () => now);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent" });
+  await chat.until((v) => texts(v).includes("agent: subagent") && idle(v) && v.session?.background === 1);
+  now = 60 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent ends" });
+  await chat.until((v) => texts(v).includes("agent: subagent ends") && idle(v) && v.session?.background === undefined);
+  now = 120 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([session.id]);
+  await chat.close();
+});
+
+test("a subagent whose turn doesn't name it is ended at the turn's end by the notice in the transcript (task 386)", async () => {
+  // A real case: the turn that took the report was described "Claude Code started a turn without a prompt.",
+  // so no update named the subagent; its completed notice (tool-use-id = the launch call id) was in the transcript.
+  const notice =
+    "<task-notification>\n<task-id>a5d64f4444bfcc4aa</task-id>\n<tool-use-id>agent1</tool-use-id>\n<status>completed</status>\n" +
+    '<summary>Agent "Review it" finished</summary>\n</task-notification>';
+  let transcript = "";
+  const server = makeServer(undefined, undefined, undefined, undefined, () => transcript);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent" });
+  await chat.until((v) => texts(v).includes("agent: subagent") && idle(v) && v.session?.background === 1);
+  transcript = notice;
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent ends unnamed" });
+  await chat.until(
+    (v) => texts(v).includes("agent: subagent ends unnamed") && idle(v) && v.session?.background === undefined,
+  );
+  await chat.close();
+});
+
+test("stop clears a wait on background work and ends an autonomous turn that never ends", async () => {
+  const server = makeServer();
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "monitor" });
+  await chat.until((v) => idle(v) && v.session?.background === 1);
+  await server.post(`/sessions/${session.id}/cancel`);
+  await chat.until((v) => idle(v) && v.session?.background === undefined);
+
+  await server.post(`/sessions/${session.id}/prompt`, { text: "stuck turn" });
+  await chat.until((v) => v.session?.state === "running" && texts(v).includes("agent: stuck turn"));
+  await server.post(`/sessions/${session.id}/cancel`);
+  await chat.until(idle);
+
+  // Its Stop hook ends such a turn too, though no start hook marked it.
+  await server.post(`/sessions/${session.id}/prompt`, { text: "stuck turn" });
+  await chat.until((v) => v.session?.state === "running");
+  server.agents.autonomousTurnStopped(session.id);
+  await chat.until(idle);
+  await server.post(`/sessions/${session.id}/sleep`);
+  await chat.until(asleep);
+  await chat.close();
+});
+
+test("a turn Claude Code started that shows no work is a bare notice and ends by itself", async () => {
+  const server = makeServer(undefined, undefined, undefined, 100);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "stuck turn" });
+  await chat.until((v) => v.session?.state === "running");
+  await chat.until(idle);
+  await chat.close();
+});
+
+test("housekeeping updates after a bare notice's start don't count as work (restart recovery, task 382)", async () => {
+  const server = makeServer(undefined, undefined, undefined, 100);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "stuck turn noisy" });
+  await chat.until((v) => texts(v).includes("agent: stuck turn noisy") && idle(v));
+  // The turn Claude Code starts after it is logged; then the noise (no work) must not keep it running.
+  await expect.poll(() => activityTypes(server, session.id).includes("background_task")).toBe(true);
+  await chat.until((v) => v.session?.state === "running");
+  await chat.until(idle);
+  expect(activityTypes(server, session.id).filter((t) => t === "background_task")).toHaveLength(2);
+  await chat.close();
+});
+
 test("a sleeping session is shown without waking it, wakes by command or on a prompt, and keeps its history", async () => {
   let now = 0;
   const server = makeServer(undefined, () => now);
@@ -1069,7 +1179,7 @@ test("a session whose transcript was never written (a restart came first) shows 
   expect(second.activity.events(session.id).map((e) => e.type)).toContain("session_crashed");
 });
 
-test("after a restart, opening an agent shows its chat from the log at once, then the loaded one", async () => {
+test("after a restart, viewing an agent shows its chat from the log without loading it; a prompt loads it", async () => {
   const first = makeServer();
   const session = await createSession(first);
   const chat = await watch(first, session.id);
@@ -1081,23 +1191,19 @@ test("after a restart, opening an agent shows its chat from the log at once, the
   const second = makeServer(first.dirs);
   const view = await watch(second, session.id);
   const resets = () => view.events.filter((e) => e.event.type === "reset").length;
-  // The first items come from the log, before the agent has loaded, with the commands it last had.
+  // The chat comes from the log, with the commands it last had, and stays there: nothing loads it.
   await view.until((v) => v.items.length === 2 && v.commands.length > 0);
-  // The log's two items arrive before the load's hand-over (the next reset), however the events were batched.
-  const handover = view.events.findIndex((e, i) => i > 0 && e.event.type === "reset");
-  const before = handover < 0 ? view.events : view.events.slice(0, handover);
-  expect(before.filter((e) => e.event.type === "item")).toHaveLength(2);
-  // Someone opening it while it loads also gets the whole chat from the log, never a part of it.
   const late = await watch(second, session.id);
   await late.until((v) => !!v.session);
   expect(texts(late.view)).toEqual(["user: hello", "agent: echo: hello"]);
   await late.close();
-  // The load takes the view over: a reset, then the replay, with nothing doubled.
-  await view.until(
-    (v) => resets() === 2 && idle(v) && JSON.stringify(texts(v)) === '["user: hello","agent: echo: hello"]',
-  );
+  await new Promise((r) => setTimeout(r, 300));
+  expect(second.activity.events(session.id).map((e) => e.type)).not.toContain("session_loaded");
+  expect(resets()).toBe(1);
+  // A prompt loads it; the load takes the view over: a reset, then the replay, with nothing doubled.
   await second.post(`/sessions/${session.id}/prompt`, { text: "again" });
   await view.until((v) => texts(v).includes("agent: echo: again") && idle(v));
+  expect(resets()).toBe(2);
   expect(texts(view.view)).toHaveLength(4);
   await view.close();
 });

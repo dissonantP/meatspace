@@ -123,7 +123,7 @@ test("the text box ending the pane's tab row puts the whole pane on another spac
   test.skip(info.project.name !== "wide", "Only a wide screen has the room.");
   const [a, b] = [await newSpace(page), await newSpace(page)];
   await page.goto(`/s/${b.id}`);
-  await expect(page.locator(".ms-dock-open", { hasText: b.name })).toBeVisible();
+  await page.locator(".ms-dock-open", { hasText: b.name }).dblclick();
   await page.goto(`/s/${a.id}`);
   const strip = page.getByRole("tablist", { name: "Beside the chat" });
   // No "Space" tab; the box shows the space the pane is on.

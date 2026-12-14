@@ -23,19 +23,25 @@ export const nextAfterClose = (ids: string[], id: string) => {
 };
 
 /**
- * The open spaces in the dock, kept per browser, and the one that's open, which the URL names.
+ * The pinned spaces in the dock (`ids`, kept per browser), the one tab that previews, and the open space, which the URL names.
  * `routeTo` is where opening a space goes (the navigator follows it).
- * Opening a space adds it; closing the open one opens its neighbour, or nothing. Once the spaces
- * have loaded, only ids that name one count (a deleted space or a bad URL drops out).
+ * Opening a space that isn't pinned shows it in the one preview tab, which the next such space replaces; `pin` keeps it.
+ * Closing the open tab opens its neighbour, or nothing. Once the spaces have loaded, only ids that name one count
+ * (a deleted space or a bad URL drops out).
  */
 export function useDock(route: Route, spaces: Spaces, routeTo: (id?: string) => Route) {
   const open = route.view === "space" ? route.space : undefined;
   const [all, setIds] = useState(saved);
   const ids = useMemo(() => (spaces.spaces ? all.filter((id) => spaces.space(id)) : all), [all, spaces]);
 
+  const [previewId, setPreview] = useState<string>();
   useEffect(() => {
-    if (open) setIds((d) => withSpace(d, open));
-  }, [open]);
+    if (open && !all.includes(open)) setPreview(open);
+  }, [open, all]);
+  const preview =
+    previewId && !ids.includes(previewId) && (!spaces.spaces || spaces.space(previewId)) ? previewId : undefined;
+  /** The tabs in the bar: the pinned ones, then the preview. */
+  const tabs = preview ? [...ids, preview] : ids;
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify(ids));
@@ -43,21 +49,29 @@ export function useDock(route: Route, spaces: Spaces, routeTo: (id?: string) => 
   }, [ids]);
 
   const openSpace = useCallback((id: string) => navigate(routeTo(id)), [routeTo]);
+  /** Keeps a space as a tab; the preview tab turns into a pinned one. */
+  const pin = useCallback((id: string) => {
+    setIds((d) => withSpace(d, id));
+    setPreview((p) => (p === id ? undefined : p));
+  }, []);
   const close = useCallback(
     (id: string) => {
-      if (id === open) navigate(routeTo(nextAfterClose(ids, id)), { replace: true });
+      if (id === open) navigate(routeTo(nextAfterClose(tabs, id)), { replace: true });
       setIds(ids.filter((x) => x !== id));
+      setPreview((p) => (p === id ? undefined : p));
     },
-    [ids, open, routeTo],
+    [ids, tabs, open, routeTo],
   );
   /** Closes every tab but `id`, which opens if it wasn't. */
   const closeOthers = useCallback(
     (id: string) => {
       if (id !== open) navigate(routeTo(id), { replace: true });
-      setIds([id]);
+      const pinned = ids.includes(id);
+      setIds(pinned ? [id] : []);
+      setPreview(pinned ? undefined : id);
     },
-    [open, routeTo],
+    [ids, open, routeTo],
   );
-  return { open, ids, openSpace, close, closeOthers };
+  return { open, ids, preview, tabs, openSpace, pin, close, closeOthers };
 }
 export type Dock = ReturnType<typeof useDock>;

@@ -45,7 +45,11 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     state: z.enum(["running", "completed", "failed", "stopped", "lost"]),
     taskType: z.string().optional(),
     description: z.string().optional(),
+    /** A `stopped` that the user asked for (Stop on an idle session), as opposed to the agent reporting one. */
+    byUser: z.boolean().optional(),
   }),
+  /** Meatspace began to stop: whatever background work ends after this was killed by the stop, not finished. */
+  z.object({ type: z.literal("server_stopping") }),
   /** A tool call started, or its status changed; `output` once it has some. */
   z.object({
     type: z.literal("tool_call"),

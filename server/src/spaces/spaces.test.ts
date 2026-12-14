@@ -353,7 +353,10 @@ test("an Existing folder's markdown files are the space's docs; folders off the 
   // An Auto folder's path is Meatspace's to choose.
   await refused({ folder: { kind: "auto", path: repo } });
   const auto = await call("", { method: "POST", body: { name: "X", settings: { folder: { kind: "auto" } } } });
-  expect(Space.parse(await auto.json()).settings).toEqual(builtIn);
+  expect(Space.parse(await auto.json()).settings).toEqual({
+    ...builtIn,
+    folder: { kind: "auto", path: expect.any(String) },
+  });
 });
 
 test("a space on another host has its Files there, reached through the host's command prefix", async () => {
@@ -967,12 +970,18 @@ test("links lead across spaces, docs list what links to them, and moves and rena
   await call(`/${a.id}/move-doc-folder`, { method: "POST", body: { from: "plans", to: "old/plans" } });
   expect(read("beta", "spec")).toBe("Back to [[Alpha:old/plans/2026]]");
   expect((await call(`/${b.id}`, { method: "PATCH", body: { name: "Gamma" } })).status).toBe(200);
-  expect(read("alpha", "index")).toBe("[[old/plans/2026]], [[old/plans/2026|the plan]], [[Gamma:spec#Goals]]");
+  // The links follow in the background.
+  await vi.waitFor(() =>
+    expect(read("alpha", "index")).toBe("[[old/plans/2026]], [[old/plans/2026|the plan]], [[Gamma:spec#Goals]]"),
+  );
   expect(await linkedFrom(a.id, "old/plans/2026")).toHaveLength(2);
   // Links name a space by its path from Home, so moving it rewrites them too.
   const work = await create({ name: "Work" });
   expect((await call(`/${b.id}/move`, { method: "POST", body: { parentId: work.id } })).status).toBe(200);
-  expect(read("alpha", "index")).toBe("[[old/plans/2026]], [[old/plans/2026|the plan]], [[Work/Gamma:spec#Goals]]");
+  // The response comes once the move is applied; the links follow in the background.
+  await vi.waitFor(() =>
+    expect(read("alpha", "index")).toBe("[[old/plans/2026]], [[old/plans/2026|the plan]], [[Work/Gamma:spec#Goals]]"),
+  );
 });
 
 test("a space's name is unique among its siblings: create, rename and move refuse a taken one", async () => {

@@ -4,6 +4,7 @@ import {
   MoveSpaceRequest,
   type Space,
   SpaceDefaults,
+  type SpaceDeleted,
   type SpaceDeletion,
   SpaceId,
   type SpaceNode,
@@ -82,31 +83,41 @@ export const spaceRoutes = (
       // Every space's docs, for following wiki links across spaces.
       .get("/doc-index", async (c) => c.json(await wiki.index()))
       .post("/", withBody(CreateSpaceRequest), modesUsersOnly(), async (c) => {
-        const req = spaces.withDefaults(c.var.body);
+        const req: CreateSpaceRequest & { createdBy?: string } = spaces.withDefaults(c.var.body);
         // A space an agent makes runs in that agent's mode, as its workers do, so it never gets more than its maker.
+        // It records the maker's space, whose agent may then set it up wherever it is.
         const agent = c.get("agentSession");
-        if (agent) req.settings = { ...req.settings, permissionMode: callerMode(sessions.get(agent)) };
+        if (agent) {
+          const session = sessions.get(agent);
+          req.settings = { ...req.settings, permissionMode: callerMode(session) };
+          if (session?.spaceId) req.createdBy = session.spaceId;
+        }
         return c.json(withState(await folders.create(req)), 201);
       })
       .get("/:id", (c) => c.json(withState(spaces.get(idParam(c, SpaceId, "space")))))
       // Checked first; then its agent switches to a new mode or model, so one it refuses isn't saved.
       .patch("/:id", withBody(UpdateSpaceRequest), modesUsersOnly(), async (c) => {
         const id = idParam(c, SpaceId, "space");
-        // An agent changes its own space and the ones below it (a hook sets its color), not other branches.
+        // An agent changes its own space and the ones below it (a hook sets its color), and the spaces it made
+        // wherever they are, not other branches. Permission modes stay the user's (modesUsersOnly above).
         const caller = c.get("agentSession");
         const own = caller && sessions.get(caller)?.spaceId;
-        if (caller && !(own && spaces.subtree(own).has(id)))
-          throw new HTTPException(403, { message: "agents can only change their own space and the spaces below it" });
+        if (caller && !(own && (spaces.subtree(own).has(id) || spaces.get(id).createdBy === own)))
+          throw new HTTPException(403, {
+            message: "agents can only change their own space, the spaces below it and the spaces they made",
+          });
         const change = folders.checked(id, c.var.body);
         await agents.useSettings(id, change.settings ?? {});
         // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
         const save = () => spaces.change(id, change);
-        return c.json(withState(await (change.name === undefined ? save() : wiki.keepLinks(save))));
+        const saved = await (change.name === undefined ? save() : wiki.keepLinksToSpaces(save));
+        // A folder chosen as Auto is made now.
+        return c.json(withState(change.settings?.folder ? folders.allocated(saved) : saved));
       })
       .post("/:id/move", withBody(MoveSpaceRequest), async (c) => {
         const id = idParam(c, SpaceId, "space");
         const to = c.var.body;
-        return c.json(withState(await wiki.keepLinks(() => spaces.move(id, to))));
+        return c.json(withState(await wiki.keepLinksToSpaces(() => spaces.move(id, to))));
       })
       .post("/:id/seen", (c) => {
         agents.seen(idParam(c, SpaceId, "space"));
@@ -118,14 +129,20 @@ export const spaceRoutes = (
         const files = (await folders.madeFolders(ids)).some((f) => f.hasFiles);
         return c.json({ subspaces: ids.size - 1, files } satisfies SpaceDeletion);
       })
-      // With `?files=true` the folders Meatspace made for them go too, once what ran in them has stopped.
+      // With `?files=true` the folders Meatspace made for them go too, once what ran in them has stopped. Without it, a
+      // worktree with nothing unmerged (and an empty Auto folder) goes anyway, in the background; a worktree that stays is listed (200, else 204).
       .delete("/:id", withQuery(z.object({ files: z.string().optional() })), async (c) => {
         const id = idParam(c, SpaceId, "space");
-        const made = c.var.query.files === "true" ? await folders.madeFolders(spaces.subtree(id)) : [];
+        const force = c.var.query.files === "true";
+        const made = await folders.madeFolders(spaces.subtree(id));
         await onDeleted(spaces.delete(id, c.get("agentSession")));
         // The spaces are gone either way.
-        await folders.remove(made).catch((e) => console.error("removing a deleted space's files:", e));
-        return c.body(null, 204);
+        if (force) {
+          await folders.remove(made).catch((e) => console.error("removing a deleted space's files:", e));
+          return c.body(null, 204);
+        }
+        const { kept } = await folders.tidy(made);
+        return kept.length === 0 ? c.body(null, 204) : c.json({ kept } satisfies SpaceDeleted);
       })
       .route("/", docRoutes(folders, wiki))
   );

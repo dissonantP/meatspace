@@ -184,7 +184,12 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
       { spaceId: SpaceId },
       async ({ spaceId }) => {
         space(spaceId);
-        return { spaceId, summary: (await summaries.space(spaceId)) || "No activity in this branch yet." };
+        const { text, fresh } = await summaries.spaceWithin(spaceId, BRANCH_SUMMARY_WAIT_MS);
+        return {
+          spaceId,
+          summary: text || (fresh ? "No activity in this branch yet." : "Still being written; ask again shortly."),
+          ...(fresh ? {} : { note: "Out of date: a refresh is running and takes a while; ask again for the new one." }),
+        };
       },
     );
     tool("list_roles", "The roles agents can be started as, for start_worker.", {}, () =>
@@ -234,7 +239,7 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
     }));
     tool(
       "start_worker",
-      "Start a worker: a new child space of your space with its own agent, briefed with `brief`. Its folder is usually your own working folder (`existing` with its path) or a new worktree of your repo (`new-worktree` with the repo's top folder).",
+      "Start a worker: a new child space of your space with its own agent, briefed with `brief`. Its folder is usually your own working folder (`existing` with its path) or a new worktree of your repo (`new-worktree` with the repo's top folder). If making it takes long, it answers 'starting' and messages you when the worker is ready.",
       WorkerRequest.shape,
       (req) => workers.start(self(), req),
     );
@@ -252,11 +257,15 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
 }
 
 /** What every agent's system prompt says about Meatspace; the details stay in each tool's description. */
+/** How long branch_summary waits for a refresh before answering with the last summary; inside a tool call's timeout. */
+const BRANCH_SUMMARY_WAIT_MS = 25_000;
+
 const instructions = (supportSpaceId?: string) =>
   [
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
-    "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do.",
+    "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces.",
+    "When opening a space for a tangent or for work, put the goal and the context it needs from this chat (decisions so far, files, links), enough to stand alone, not a session history dump, in create_space's preamble: the new space's chat shows it right away, before anyone messages it. Tell it \"Don't start work; wait for the user.\" Then tell the user the space name in one line, and drop the tangent from this chat's open threads.",
     ...(supportSpaceId
       ? [
           `If you hit a problem with these tools, message the Meatspace space's agent (space id ${supportSpaceId}) about it.`,

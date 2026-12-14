@@ -52,6 +52,8 @@ export type Route =
       /** The terminal open in the Terminals tab, after `terminals` in the URL. */
       terminal?: string;
       nav?: NavPlace;
+      /** `?embed=1`: just the space's chat, for a frame (see Embed). */
+      embed?: true;
     }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
   | { view: "admin"; section?: string }
@@ -82,6 +84,8 @@ export function parse(path: string): Route {
     case "s": {
       const [space, tab, ...more] = rest;
       if (!space) break;
+      const embed = new URLSearchParams(search).get("embed") === "1";
+      if (embed) return { view: "space", space: dec(space), embed };
       const at = { view: "space" as const, space: dec(space), ...(nav ? { nav } : {}) };
       if (tab === "files") return { ...at, tab, ...(more.length ? { files: filesOf(more) } : {}) };
       if (tab === "terminals" && more.length === 1) return { ...at, tab, terminal: dec(more[0] ?? "") };
@@ -107,6 +111,7 @@ export function href(r: Route): string {
           : r.tab === "terminals" && r.terminal
             ? `/${enc(r.terminal)}`
             : "";
+      if (r.embed) return `/s/${enc(r.space)}?embed=1`;
       return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${files}` : ""}${navQuery(r.nav)}`;
     }
     case "admin":
@@ -115,6 +120,12 @@ export function href(r: Route): string {
       return "/debug";
   }
 }
+
+/** Whether this page is an embed (a space's chat alone, in a frame): its links open in the top window. */
+export const inEmbed = () =>
+  typeof location !== "undefined" &&
+  location.pathname.startsWith("/s/") &&
+  new URLSearchParams(location.search).get("embed") === "1";
 
 /** The current address, without the hash. */
 export const here = () => location.pathname + location.search;

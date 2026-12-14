@@ -22,13 +22,15 @@
   align-items: flex-end;
   gap: var(--sp-2);
   min-width: 0;
+  /* Short of room (a narrow pane, a small zoom), the buttons drop to a row under the text rather than squeezing it to nothing. */
+  flex-wrap: wrap;
 }
 /* Only its height follows the text (field-sizing), its width the room the buttons leave, even for a long
    placeholder. One line is as tall as the buttons, its text centered on them. */
 .ms .ms-message-box-row > textarea {
-  flex: 1;
+  flex: 1 1 var(--composer-text-min-w);
   width: auto;
-  min-width: 0;
+  min-width: min(var(--composer-text-min-w), 100%);
   field-sizing: content;
   min-height: var(--control-h);
   padding-block: var(--row-wrap-pad);
@@ -45,6 +47,8 @@
   align-items: flex-end;
   gap: inherit;
   min-width: 0;
+  /* Under the text on its own row, the buttons sit at the end. */
+  margin-left: auto;
 }
 /* Wrapped or several lines: the text has the full width, the buttons a row under it (attach at the start,
    the rest, send last, at the end). */

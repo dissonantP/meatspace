@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Where Claude Code keeps the transcripts of sessions started in `cwd`: it names the folder after the path. */
@@ -17,4 +17,16 @@ export function copyTranscript(projectsDir: string, id: string, from: string, to
     if (existsSync(join(source, name)))
       cpSync(join(source, name), join(target, name), { recursive: true, force: false });
   }
+}
+
+/**
+ * The text of session `id`'s Claude Code transcript, wherever its folder is (a space can have moved), or "" if
+ * there's none: the complete record of which background agents ended, see `endedSubagentIds`.
+ */
+export function readTranscript(projectsDir: string, id: string): string {
+  for (const dir of readdirSync(projectsDir, { withFileTypes: true })) {
+    const file = join(projectsDir, dir.name, `${id}.jsonl`);
+    if (dir.isDirectory() && existsSync(file)) return readFileSync(file, "utf8");
+  }
+  return "";
 }

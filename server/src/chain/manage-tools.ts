@@ -1,4 +1,4 @@
-import { type AgentSession, type Space, SpaceFolderChoice, SpaceId } from "@meatspace/shared";
+import { type AgentSession, type Space, type SpaceDeleted, SpaceFolderChoice, SpaceId } from "@meatspace/shared";
 import { z } from "zod";
 import { type AppApi, callApi } from "../agent-api/call";
 import type { AgentManager } from "../agents/manager";
@@ -81,12 +81,17 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
   if (!api) return;
   tool(
     "create_space",
-    "Make a new space with no agent, under your own space or one below it. Message it with message_agent to start its agent, which runs in your permission mode; its preamble goes on top of that first message.",
+    "Make a new space with no agent, under your own space or one below it. Message it with message_agent to start its agent, which runs in your permission mode; its preamble shows in the new space's chat right away as context, and goes on top of that first message.",
     {
       name: z.string().min(1),
       parentId: SpaceId.optional().describe("defaults to your own space"),
       description: z.string().optional().describe("what it's for"),
-      preamble: z.string().optional().describe("text put on top of the first message that starts its agent"),
+      preamble: z
+        .string()
+        .optional()
+        .describe(
+          "context for the new space: shown in its chat at once, and put on top of the first message that starts its agent",
+        ),
       role: z.string().optional().describe("a role from list_roles"),
       folder: SpaceFolderChoice.optional().describe("defaults to a new folder"),
     },
@@ -104,13 +109,14 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
   );
   tool(
     "delete_space",
-    "Delete a space below yours with everything under it, ending their agents. Use it to close a finished worker. Its folder's files stay unless `files` is true and Meatspace made the folder.",
+    "Delete a space below yours with everything under it, ending their agents. Use it to close a finished worker. A worktree Meatspace made for it is removed with its branch unless it has uncommitted changes or unmerged commits (the result lists what was kept); other folders' files stay unless `files` is true and Meatspace made the folder.",
     { spaceId: SpaceId, files: z.boolean().optional() },
     async ({ spaceId, files }) => {
       below(spaceId, "delete");
       const spaceCount = spaces.subtree(spaceId).size;
-      await call("DELETE", `/api/spaces/${spaceId}${files ? "?files=true" : ""}`);
-      return { deleted: spaceCount };
+      const { body } = await call("DELETE", `/api/spaces/${spaceId}${files ? "?files=true" : ""}`);
+      const kept = (body as SpaceDeleted | undefined)?.kept;
+      return { deleted: spaceCount, ...(kept && { kept }) };
     },
   );
 }

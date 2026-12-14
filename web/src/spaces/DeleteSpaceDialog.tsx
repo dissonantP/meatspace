@@ -1,4 +1,4 @@
-import type { SpaceDeletion } from "@meatspace/shared";
+import type { SpaceDeleted, SpaceDeletion } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { errorText } from "../api";
 import { Dialog } from "../ui/Dialog";
@@ -21,6 +21,7 @@ export function DeleteSpaceDialog({ space, onDeleted, onClose }: DeleteSpaceDial
   const [files, setFiles] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
+  const [kept, setKept] = useState<SpaceDeleted["kept"]>();
 
   const load = () => {
     setDeletion(undefined);
@@ -32,8 +33,10 @@ export function DeleteSpaceDialog({ space, onDeleted, onClose }: DeleteSpaceDial
     setDeleting(true);
     setError(undefined);
     try {
-      await deleteSpace(space.id, files);
-      onDeleted();
+      const result = await deleteSpace(space.id, files);
+      if (result.kept.length === 0) return onDeleted();
+      setKept(result.kept);
+      setDeleting(false);
     } catch (e) {
       setError(errorText(e));
       setDeleting(false);
@@ -42,15 +45,24 @@ export function DeleteSpaceDialog({ space, onDeleted, onClose }: DeleteSpaceDial
 
   return (
     <Dialog
-      title={`Delete ${space.name}?`}
+      title={kept ? `Deleted ${space.name}` : `Delete ${space.name}?`}
       narrow
-      primary={deleting ? "Deleting…" : "Delete"}
-      danger
-      primaryDisabled={!deletion || "error" in deletion || deleting}
-      onPrimary={() => void remove()}
-      onClose={onClose}
+      primary={kept ? "OK" : deleting ? "Deleting…" : "Delete"}
+      danger={!kept}
+      primaryDisabled={!kept && (!deletion || "error" in deletion || deleting)}
+      onPrimary={kept ? onDeleted : () => void remove()}
+      onClose={kept ? onDeleted : onClose}
     >
-      {!deletion ? (
+      {kept ? (
+        <>
+          <div>These folders were kept so nothing unmerged is lost:</div>
+          {kept.map((k) => (
+            <div key={k.path}>
+              <code>{k.path}</code>: {k.reason}
+            </div>
+          ))}
+        </>
+      ) : !deletion ? (
         <LoadingState />
       ) : "error" in deletion ? (
         <ErrorState message={deletion.error} onRetry={load} />

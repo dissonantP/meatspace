@@ -195,6 +195,14 @@ export class Chain {
     this.opts.inbox.withdraw((e) => e.id === id);
   }
 
+  /** Moves an entry still waiting for `to` one place earlier or later in its queue (delivery follows the queue); NotFoundError as for editWaiting. Does nothing at either end. */
+  moveWaiting(to: string, id: string, direction: "up" | "down") {
+    const entry = this.waitingEntry(to, id);
+    const list = this.waiting(to);
+    const other = list[list.indexOf(entry) + (direction === "up" ? -1 : 1)];
+    if (other) this.opts.inbox.swap(entry.id, other.id);
+  }
+
   private waitingEntry(to: string, id: string): InboxEntry {
     const entry = this.waiting(to).find((e) => e.id === id);
     if (!entry) throw new NotFoundError("it's no longer waiting: it was delivered or cancelled");

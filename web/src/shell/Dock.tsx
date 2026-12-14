@@ -16,10 +16,10 @@ function openMenu(e: MouseEvent<HTMLDivElement>) {
   if (more) openMenuAt(more, e);
 }
 
-/** The bar of open spaces: each with its state and name; a click switches to it, x closes it; a right click or long press offers closing the others. */
+/** The bar of open spaces: each with its state and name; a click switches to it, x closes it. The one preview tab (italic) shows the space last opened without pinning; a double click or dragging pins it; a right click or long press offers closing the others. */
 export function Dock({ dock, spaces }: { dock: DockState; spaces: Spaces }) {
   // Before the spaces load there's nothing to name them by.
-  const shown = dock.ids.flatMap((id) => spaces.space(id) ?? []);
+  const shown = dock.tabs.flatMap((id) => spaces.space(id) ?? []);
   const bar = useRef<HTMLElement>(null);
   const loaded = !!spaces.spaces;
   // The open space scrolls into view only when it changes (a phone fits only one or two), never on a re-render while the user pans the bar.
@@ -34,7 +34,9 @@ export function Dock({ dock, spaces }: { dock: DockState; spaces: Spaces }) {
         // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the tab's menu, which is reachable by keyboard through its button
         <div
           key={s.id}
-          className={s.color ? "ms-dock-item colored" : "ms-dock-item"}
+          className={["ms-dock-item", s.color && "colored", s.id === dock.preview && "preview"]
+            .filter(Boolean)
+            .join(" ")}
           style={spaceColorStyle(s.color)}
           aria-current={s.id === dock.open ? "page" : undefined}
           onContextMenu={openMenu}
@@ -44,10 +46,13 @@ export function Dock({ dock, spaces }: { dock: DockState; spaces: Spaces }) {
             className="ms-dock-open"
             title={s.name}
             onClick={() => dock.openSpace(s.id)}
+            onDoubleClick={() => dock.pin(s.id)}
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData(DOCK_DRAG, s.id);
               e.dataTransfer.effectAllowed = "copy";
+              // Re-rendering the tab inside dragstart makes Chrome/Edge on Windows cancel the drag, so pin after it began.
+              setTimeout(() => dock.pin(s.id));
             }}
           >
             <StateIndicator state={s.state} dot />

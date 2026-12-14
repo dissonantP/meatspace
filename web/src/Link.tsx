@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
-import { here, href, isShellRoute, navigate, parse, type Route } from "./route";
+import { here, href, inEmbed, isShellRoute, navigate, parse, type Route } from "./route";
 
 /**
  * A link to a view in the App: a real address (so it opens in a new tab too), followed without a
@@ -13,6 +13,8 @@ export function Link({
   onClick,
   ...rest
 }: { to: Route; replace?: boolean; keepNav?: boolean } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
+  // In a frame, a link to the App leaves it: the whole App opens in the top window.
+  if (inEmbed()) return <a href={href(to)} target="_top" {...rest} />;
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e);
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

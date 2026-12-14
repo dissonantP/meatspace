@@ -13,6 +13,8 @@ export type RowProps = {
   title?: string;
   /** Makes the row a button that opens something; it covers the whole row apart from its controls. */
   onOpen?: () => void;
+  /** A double click on the row, e.g. pinning what a single click only previews. */
+  onDoubleOpen?: () => void;
   /** For a row that opens something under it: whether it is open. */
   expanded?: boolean;
   /** The row's ⋯ menu, after any other actions. */
@@ -47,6 +49,7 @@ export function Row({
   children,
   title: tooltip,
   onOpen,
+  onDoubleOpen,
   expanded,
   menu,
   actions,
@@ -83,6 +86,7 @@ export function Row({
           aria-current={selected || undefined}
           aria-expanded={expanded}
           onClick={onOpen}
+          onDoubleClick={onDoubleOpen}
         >
           {children}
         </button>

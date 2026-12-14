@@ -5,7 +5,7 @@ import { terminalReconnectPolicy } from "./terminalReconnectPolicy";
 // terminal's raw VT output going down and raw input bytes going up; a text message is JSON control
 // (`{"type":"resize","cols":..,"rows":..}`). Reconnects with the borrowed backoff policy.
 
-export type ConnectionState = "connecting" | "live" | "reconnecting" | "ended";
+export type ConnectionState = "connecting" | "live" | "reconnecting" | "ended" | "failed";
 
 export interface TerminalConnectionHandlers {
   /** Output bytes. */
@@ -65,8 +65,13 @@ export function connectTerminal(paneId: string, handlers: TerminalConnectionHand
     ws.onclose = (event) => {
       if (closed || socket !== ws) return;
       socket = null;
-      if (event.code === TERMINAL_ENDED || attempt >= MAX_FAILED_ATTEMPTS) {
+      if (event.code === TERMINAL_ENDED) {
         handlers.onState("ended");
+        return;
+      }
+      // Gave up: say so, rather than a terminal that looks like it just ended.
+      if (attempt >= MAX_FAILED_ATTEMPTS) {
+        handlers.onState("failed");
         return;
       }
       if (event.code === LIFETIME_REACHED) {

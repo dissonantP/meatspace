@@ -45,8 +45,8 @@
   outline-offset: var(--bw);
 }
 
-/* A colored row: the space's color as a light label chip behind its name only, as wide as the name and a little shorter
-   than the row (a small even gap above and below), outlined in a deeper shade of its hue, with dark text of the hue;
+/* A colored row: the space's color as a label chip behind its name only, as wide as the name and a little shorter
+   than the row (a small even gap above and below), in the exact picked color, outlined in a shade of it, with black or white text;
    nothing else in the row is filled. The row sets --sc (Row's `color`); tokens.css derives the chip's colors from it.
    Selected, the row has its usual selection fill and the chip stays on it, so selection reads the same on every row. */
 .ms-row.colored > .ms-row-text {

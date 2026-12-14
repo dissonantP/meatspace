@@ -209,7 +209,10 @@ export function createApp({
     .route("/api/tasks", tasks ? taskRoutes(tasks, approve) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
-    .route("/api/notifications", notifications ? notificationRoutes(notifications) : new Hono())
+    .route(
+      "/api/notifications",
+      notifications ? notificationRoutes(notifications, (id) => agents.get(id)?.spaceId) : new Hono(),
+    )
     .route(
       "/api/activity",
       activityRoutes(activity, (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set())),

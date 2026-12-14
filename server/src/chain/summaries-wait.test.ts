@@ -1,0 +1,23 @@
+import { expect, test } from "vitest";
+import { BranchSummaries } from "./summaries";
+
+// spaceWithin: a refresh slower than the wait answers with the last summary and finishes in the background.
+test("spaceWithin gives the last summary when the refresh is slow, and the refresh lands", async () => {
+  let release: (t: string) => void = () => {};
+  const summaries = new BranchSummaries({
+    spaces: { path: () => ["Home"], children: () => [] } as never,
+    agents: { list: () => [{ id: "s1", spaceId: "home", title: "a" }] } as never,
+    activity: {
+      last: () => 1,
+      events: () => [{ pos: 1, ts: new Date().toISOString(), type: "prompt", text: "hi" }],
+    } as never,
+    summarize: () => new Promise<string>((r) => (release = r)),
+    prompts: { get: () => ({ text: "", safety: "" }) } as never,
+    inputChars: 10_000,
+    dataDir: (await import("node:fs")).mkdtempSync("/tmp/sw-"),
+  });
+  const slow = await summaries.spaceWithin("home", 20);
+  expect(slow).toEqual({ text: "", fresh: false });
+  release("written");
+  expect(await summaries.spaceWithin("home", 1000)).toEqual({ text: "written", fresh: true });
+});

@@ -295,6 +295,17 @@ input.ms-name-input[aria-invalid="true"] {
   max-width: none;
   overflow: visible;
 }
+/* Triple-clicking in a table cell makes prosemirror-tables select the cell (a CellSelection). ProseMirror then
+   hides the native selection (.ProseMirror-hideselection makes ::selection transparent), while the base
+   ::selection still sets --hl-fg, so the text went dark on the dark page. prosemirror-tables' own CSS isn't
+   imported, so the selected cells get the selection colors here instead. */
+.ms-doc .ms-md :is(td, th).selectedCell {
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+.ms-doc .ms-md .selectedCell :is(a, code) {
+  color: inherit;
+}
 /* With docs linking here, they follow the doc's text straight after it. */
 .ms-doc:has(.ms-linked-from) .markdown-editor .ProseMirror {
   min-height: 0;

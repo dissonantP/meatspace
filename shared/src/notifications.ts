@@ -8,6 +8,9 @@ export type Notifier = z.infer<typeof Notifier>;
 export const AlertEvent = z.enum(["blocked", "crashed", "updates"]);
 export type AlertEvent = z.infer<typeof AlertEvent>;
 
+export const SendMode = z.enum(["all", "some", "none"]);
+export type SendMode = z.infer<typeof SendMode>;
+
 /**
  * Admin › Notifications as the API returns it. Pushover's keys never come back: only whether
  * each is set.
@@ -18,6 +21,10 @@ export const NotificationSettings = z.object({
   pushover: z.object({ userKey: z.boolean(), appToken: z.boolean() }),
   /** How many devices have push on. */
   pushDevices: z.number(),
+  /** The spaces whose agents may send their own notifications (`POST /api/notifications/send`); none by default. */
+  senders: z.array(z.string()),
+  /** Whether every space (all), none (none) or only the `senders` (some) may send their own notifications. */
+  sendMode: SendMode,
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
@@ -31,6 +38,10 @@ export const NotificationSettingsChange = z.object({
   pushover: z
     .object({ userKey: z.string().trim().max(100).optional(), appToken: z.string().trim().max(100).optional() })
     .optional(),
+  /** Replaces the spaces that may send their own notifications; only the user can set it. */
+  senders: z.array(z.string()).optional(),
+  /** Only the user can set it. */
+  sendMode: SendMode.optional(),
 });
 export type NotificationSettingsChange = z.infer<typeof NotificationSettingsChange>;
 
@@ -66,3 +77,10 @@ export const PushKey = z.object({ publicKey: z.string() });
 /** What a push alert carries: shown as a notification, and `url` opens on a tap. */
 export const PushAlert = z.object({ title: z.string(), body: z.string(), url: z.string() });
 export type PushAlert = z.infer<typeof PushAlert>;
+
+/** A push notification an allowed space's agent sends itself: `url` (a path in the App, e.g. a site page, or a full address) opens on a tap. */
+export const AgentNotification = z.object({
+  title: z.string().min(1),
+  body: z.string().min(1),
+  url: z.string().default("/"),
+});

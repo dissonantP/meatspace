@@ -1,4 +1,6 @@
-import type { AlertEvent, NotificationSettings, Notifier } from "@meatspace/shared";
+import { type AlertEvent, type NotificationSettings, type Notifier, type SendMode, SpaceTree } from "@meatspace/shared";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 import { useAutosavedFile } from "../ui/autosave";
 import { Switch, TextField } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
@@ -18,8 +20,17 @@ const EVENTS: { event: AlertEvent; label: string }[] = [
   { event: "updates", label: "has new updates" },
 ];
 
+const SEND_MODES: Segment<SendMode>[] = [
+  { value: "none", label: "None" },
+  { value: "some", label: "Chosen spaces" },
+  { value: "all", label: "All" },
+];
+
 /** The settings as the form holds them: Pushover's keys as typed, "" until a new one is. */
-type Draft = Pick<NotificationSettings, "notifier" | "events"> & { userKey: string; appToken: string };
+type Draft = Pick<NotificationSettings, "notifier" | "events" | "senders" | "sendMode"> & {
+  userKey: string;
+  appToken: string;
+};
 
 /**
  * Admin › Notifications: the default notifier, Pushover's keys with a test, push on this device
@@ -28,13 +39,22 @@ type Draft = Pick<NotificationSettings, "notifier" | "events"> & { userKey: stri
 export function NotificationsSection() {
   const form = useAutosavedFile({
     load: getNotifications,
-    save: ({ notifier, events, userKey, appToken }: Draft) =>
+    save: ({ notifier, events, senders, sendMode, userKey, appToken }: Draft) =>
       changeNotifications({
         notifier,
         events,
+        senders,
+        sendMode,
         pushover: { ...(userKey ? { userKey } : {}), ...(appToken ? { appToken } : {}) },
       }),
-    toDraft: ({ notifier, events }: NotificationSettings): Draft => ({ notifier, events, userKey: "", appToken: "" }),
+    toDraft: ({ notifier, events, senders, sendMode }: NotificationSettings): Draft => ({
+      notifier,
+      events,
+      senders,
+      sendMode,
+      userKey: "",
+      appToken: "",
+    }),
   });
   const { draft, setDraft, file } = form;
   if (form.loadError) return <ErrorState message={form.loadError} onRetry={form.reload} />;
@@ -89,7 +109,45 @@ export function NotificationsSection() {
           ))}
         </div>
       </Panel>
+      <Panel title="Spaces that may send their own notification">
+        <Segmented
+          label="Which spaces may send"
+          segments={SEND_MODES}
+          value={draft.sendMode}
+          onChange={(sendMode) => set({ sendMode })}
+        />
+        {draft.sendMode === "some" && <SpacePicker chosen={draft.senders} onChange={(senders) => set({ senders })} />}
+      </Panel>
     </>
+  );
+}
+
+/** Every space by name, indented under its parent, Home first. */
+const flatten = (n: SpaceTree, depth = 0): { id: string; name: string; depth: number }[] => [
+  { id: n.id, name: n.name, depth },
+  ...n.children.flatMap((c) => flatten(c, depth + 1)),
+];
+
+/** A switch per space: which agents may push a notification of their own (none until you allow one). */
+function SpacePicker({ chosen, onChange }: { chosen: string[]; onChange: (ids: string[]) => void }) {
+  const [spaces, setSpaces] = useState<ReturnType<typeof flatten>>([]);
+  useEffect(() => {
+    void api("/api/spaces")
+      .then((r) => r.json())
+      .then((t) => setSpaces(flatten(SpaceTree.parse(t))));
+  }, []);
+  return (
+    <div className="ms-switches">
+      {spaces.map(({ id, name, depth }) => (
+        <div key={id} style={{ paddingLeft: `${depth}rem` }}>
+          <Switch
+            label={name}
+            checked={chosen.includes(id)}
+            onChange={(on) => onChange(on ? [...chosen, id] : chosen.filter((x) => x !== id))}
+          />
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -36,8 +36,13 @@ test("the dock lists opened spaces, switches between them and closes them", asyn
   await startEmpty(page);
   const dock = page.getByRole("navigation", { name: "Open spaces" });
 
-  for (const id of ids) await open(page, id);
   const items = dock.locator(".ms-dock-item");
+  // Each opens in the preview tab; a double click on it pins it.
+  for (const [i, id] of ids.entries()) {
+    await open(page, id);
+    await items.nth(i).locator(".ms-dock-open").dblclick();
+    await expect(items.nth(i)).not.toHaveClass(/preview/);
+  }
   await expect(items).toHaveCount(3);
   for (const [i, n] of names.entries()) await expect(items.nth(i)).toContainText(n);
   await expect(items.nth(0).getByRole("img", { name: "idle" })).toBeVisible();
@@ -62,6 +67,34 @@ test("the dock lists opened spaces, switches between them and closes them", asyn
   await dock.getByRole("button", { name: `Close ${names[1]}` }).click();
   await expect(items).toHaveCount(0);
   await expect(nothingOpen(page)).toBeVisible();
+});
+
+test("opening a space previews it in one italic tab that the next replaces, until it is pinned", async ({ page }) => {
+  const stamp = Date.now().toString(36);
+  const names = ["Alpha", "Beta"].map((n) => `${n} ${stamp}`);
+  const ids = [];
+  for (const n of names) ids.push(await newSpace(page, n));
+
+  await startEmpty(page);
+  const dock = page.getByRole("navigation", { name: "Open spaces" });
+  const items = dock.locator(".ms-dock-item");
+
+  await open(page, ids[0]);
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toHaveClass(/preview/);
+  await open(page, ids[1]);
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText(names[1]);
+
+  // The preview isn't pinned: the Pinned list doesn't have it until it's pinned.
+  await page.getByTitle("Pinned", { exact: true }).click();
+  await expect(page.getByText("Nothing pinned")).toBeVisible();
+  await items.first().locator(".ms-dock-open").dblclick();
+  await expect(items.first()).not.toHaveClass(/preview/);
+  await expect(page.getByRole("button", { name: `Unpin ${names[1]}` })).toBeVisible();
+  await open(page, ids[0]);
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(1)).toHaveClass(/preview/);
 });
 
 test("a space that doesn't exist never joins the dock", async ({ page }) => {

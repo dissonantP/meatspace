@@ -71,36 +71,24 @@
   --sc-slate: #8a95a5;
 
   /* Type. Sizes scale with --u, which phones and coarse pointers raise. */
-  --u: 1rem;
+  /* --u is the size unit: --u-base (raised on phones) times a pane's own zoom (--zoom, set inline on a .ms-pane). */
+  --u-base: 1rem;
   --font: "Archivo Variable", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --fw: 400;
   /* Two weights: regular, and strong (600) for the space's title, a selected row and real headings only. */
   --fw-bold: 600;
   --lh: 1.4;
-  --fs-s: calc(0.8125 * var(--u));
-  --fs: calc(0.9375 * var(--u));
   /* The one title size (a space, a dialog, Admin, a doc), only a little above body and told apart by weight. */
-  --fs-l: calc(1.0625 * var(--u));
   /* Phones zoom into a field whose text is under 16px. */
-  --fs-input: max(var(--fs), 16px);
 
   /* Sizes: every row is --row-h tall; every icon slot is a --row-h square holding an --icon glyph. */
-  --control-h: calc(1.75 * var(--u));
-  --row-h: calc(1.75 * var(--u));
   /* A band is one row tall, border included: the dock, the mode strip, the search, the space's title row and its
      tab strip, so the navigator's bands line up with the space view's across the divider. */
-  --band-h: var(--row-h);
   /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */
-  --tree-step: calc(var(--row-h) / 2);
-  --icon: var(--u);
   /* Above and below a row's text when it wraps, so its first line sits where a one-line row's would. */
-  --row-wrap-pad: calc((var(--row-h) - 1lh) / 2);
   /* A state mark: a dot, or a square for blocked and crashed. */
-  --dot: calc(0.4375 * var(--u));
   /* A switch's track; its knob fills the height less --sp-1 around it. */
-  --switch-w: calc(1.625 * var(--u));
-  --switch-h: var(--u);
   /* The App fills the window. */
   --app-h: 100dvh;
   /* A dock tab's name ellipsizes past this. */
@@ -126,7 +114,6 @@
   --pulse-fast: 1s;
   --pulse-opacity: 0.55;
   /* How far the working dot's ring spreads. */
-  --spinner: calc(0.75 * var(--u));
   --spin: 0.8s;
   --switch-slide: 0.12s;
 
@@ -193,19 +180,57 @@
   --split-min-w: calc(var(--chat-col-w) + var(--side-min-w));
   --grab: var(--sp-3);
 
-  font: var(--fw) var(--fs) / var(--lh) var(--font);
   color: var(--fg);
   background: var(--bg);
 }
 
+/*
+ * The tokens derived from --u. A pane that zooms on its own (.ms-pane: the navigator and the space view, task 350) sets
+ * --zoom, and this rule runs on it too, so every size inside it scales together; custom properties resolve where they are
+ * declared, so they have to be declared again there.
+ */
+.ms,
+.ms-pane {
+  --u: calc(var(--u-base) * var(--zoom, 1));
+  --fs-s: calc(0.8125 * var(--u));
+  --fs: calc(0.9375 * var(--u));
+  /* The one title size (a space, a dialog, Admin, a doc), only a little above body and told apart by weight. */
+  --fs-l: calc(1.0625 * var(--u));
+  /* Phones zoom into a field whose text is under 16px. */
+  --fs-input: max(var(--fs), 16px);
+  /* The least width the composer's text keeps before the buttons drop to a row under it. */
+  --composer-text-min-w: calc(8 * var(--u));
+  --control-h: calc(1.75 * var(--u));
+  --row-h: calc(1.75 * var(--u));
+  /* A band is one row tall, border included: the dock, the mode strip, the search, the space's title row and its
+     tab strip, so the navigator's bands line up with the space view's across the divider. */
+  --band-h: var(--row-h);
+  /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */
+  --tree-step: calc(var(--row-h) / 2);
+  --icon: var(--u);
+  /* Above and below a row's text when it wraps, so its first line sits where a one-line row's would. */
+  --row-wrap-pad: calc((var(--row-h) - 1lh) / 2);
+  /* A state mark: a dot, or a square for blocked and crashed. */
+  --dot: calc(0.4375 * var(--u));
+  /* A switch's track; its knob fills the height less --sp-1 around it. */
+  --switch-w: calc(1.625 * var(--u));
+  --switch-h: var(--u);
+  /* How far the working dot's ring spreads. */
+  --spinner: calc(0.75 * var(--u));
+  font: var(--fw) var(--fs) / var(--lh) var(--font);
+}
+
 @media (pointer: coarse), (max-width: 700px) {
   .ms {
-    --u: 1.0625rem;
+    --u-base: 1.0625rem;
+    --grab: var(--u);
+  }
+  .ms,
+  .ms-pane {
     --control-h: calc(2.25 * var(--u));
     --row-h: calc(2.25 * var(--u));
     --switch-w: calc(2.5 * var(--u));
     --switch-h: calc(1.5 * var(--u));
-    --grab: var(--u);
   }
 }
 
@@ -215,13 +240,13 @@
 }
 
 /* A colored row's name chip, derived from the row's --sc (a scheme color or a picked #rrggbb) by relative color: the
-   hue is kept and every hue shares one lightness and chroma, so none shouts over another; a gray color stays gray
-   (chroma is capped at the color's own). A light fill, a crisp deeper outline of the hue, and a dark shade of it for the text. */
+   fill is the exact color; the text is black or white, whichever reads better at the color's OKLCH lightness (a clamp
+   turns the comparison into 0 or 1, no JS); the outline and hover shift the lightness away from the text's side. */
 .ms-row.colored {
-  --chip-fill: oklch(from var(--sc) 0.88 min(0.08, c) h);
-  --chip-fill-hover: oklch(from var(--sc) 0.85 min(0.09, c) h);
-  --chip-line: oklch(from var(--sc) 0.62 min(0.13, c) h);
-  --chip-fg: oklch(from var(--sc) 0.24 min(0.045, c) h);
+  --chip-fill: var(--sc);
+  --chip-fill-hover: oklch(from var(--sc) calc(l - 0.06 * clamp(-1, calc((l - 0.62) * 1000), 1)) c h);
+  --chip-line: oklch(from var(--sc) calc(l - 0.18 * clamp(-1, calc((l - 0.62) * 1000), 1)) c h);
+  --chip-fg: oklch(from var(--sc) clamp(0, calc((0.62 - l) * 1000), 1) 0 h);
   /* Shorter than the row, so there is a gap above and below it; both scale with the text size. */
   --chip-gap: calc(0.1875 * var(--u));
   /* The same inset for a name's text in any row, colored or not (its chip's padding, or a plain row's text padding), so a

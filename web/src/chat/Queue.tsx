@@ -71,7 +71,7 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
       {failure && <ErrorState message={`Not delivered: ${failure}`} />}
       {open && (
         <div className="ms-queue-entries">
-          {entries.map((entry) =>
+          {entries.map((entry, i) =>
             entry.id === editing ? (
               <EditEntry
                 key={entry.id}
@@ -84,6 +84,9 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
                 key={entry.id}
                 entry={entry}
                 sender={sender(entry)}
+                first={i === 0}
+                last={i === entries.length - 1}
+                onMove={(direction) => act(agent.moveQueued(entry.id, direction))}
                 onEdit={() => setEditing(entry.id)}
                 onSendNow={() => act(agent.sendNow(entry.id))}
                 onCancel={() => act(agent.cancelQueued(entry.id))}
@@ -146,12 +149,18 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
 function Entry({
   entry,
   sender,
+  first,
+  last,
+  onMove,
   onEdit,
   onSendNow,
   onCancel,
 }: {
   entry: SpaceInboxEntry;
   sender: ReactNode;
+  first: boolean;
+  last: boolean;
+  onMove: (direction: "up" | "down") => void;
   onEdit: () => void;
   onSendNow: () => void;
   onCancel: () => void;
@@ -161,6 +170,14 @@ function Entry({
       title={entry.text}
       icons={
         <>
+          <IconButton name="up" label="Move up" className="ghost" disabled={first} onClick={() => onMove("up")} />
+          <IconButton
+            name="downarrow"
+            label="Move down"
+            className="ghost"
+            disabled={last}
+            onClick={() => onMove("down")}
+          />
           <IconButton name="edit" label="Edit" className="ghost" onClick={onEdit} />
           <IconButton name="send" label="Send now" className="ghost" onClick={onSendNow} />
           <IconButton name="x" label="Cancel" className="ghost" onClick={onCancel} />

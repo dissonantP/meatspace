@@ -34,7 +34,7 @@ export function TopBar({
       />
       <IconButton
         name="spaces"
-        label={waiting ? `Toggle spaces sidebar (${waiting} in What's new)` : "Toggle spaces sidebar"}
+        label={`Toggle spaces sidebar (Ctrl+B)${waiting ? ` (${waiting} in What's new)` : ""}`}
         className="ghost ms-nav-toggle"
         aria-pressed={nav.open}
         onClick={nav.toggle}

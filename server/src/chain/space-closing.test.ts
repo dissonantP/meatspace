@@ -69,3 +69,35 @@ test("a new conversation in a subspace tells the parent the old session closed, 
   await until(() => s.agents.get(next)?.state === "idle" || undefined, "idle");
   expect(await s.ask(next, "hi")).not.toContain("my own work");
 }, 30_000);
+
+test("a manager closing its own space after it reported is one count line; the closer is named by its space", async () => {
+  const s = makeServer();
+  const { task, top, lead, worker } = await s.spaceTeam();
+  const two = await s.createSpace("Task two", top.id);
+  const worker2 = await s.startSpace(two);
+  await s.result(worker, "report", { text: "done" });
+  await s.result(worker2, "report", { text: "done too" });
+  s.spaces.delete(task.id, lead);
+  s.spaces.delete(two.id, lead);
+  const reply = await s.ask(lead, "news?");
+  expect(reply).toContain("- closed 2 worker spaces.");
+  expect(reply).not.toContain("space closed by");
+}, 30_000);
+
+test("a close by the user, by another agent, or without a report keeps its own line", async () => {
+  const s = makeServer();
+  const { task, top, lead, worker } = await s.spaceTeam();
+  const other = await s.createSpace("Other", top.id);
+  const otherWorker = await s.startSpace(other);
+  const third = await s.createSpace("Third", top.id);
+  await s.startSpace(third);
+  await s.result(worker, "report", { text: "done" });
+  await s.result(otherWorker, "report", { text: "done" });
+  s.spaces.delete(task.id, otherWorker); // closed by another agent
+  s.spaces.delete(other.id, lead); // routine
+  s.spaces.delete(third.id, lead); // no report
+  const reply = await s.ask(lead, "news?");
+  expect(reply).toContain("Team / Task: space closed by agent Other");
+  expect(reply).toContain("Team / Third: space closed by agent Team");
+  expect(reply).toContain("- closed 1 worker space.");
+}, 30_000);

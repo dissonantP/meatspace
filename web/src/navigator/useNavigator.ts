@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isShellRoute, type NavMode, navigate, type Route, type ShellRoute, withNav } from "../route";
-import { jumpsToSearch } from "../shortcuts/shortcuts";
-import type { Space, Spaces } from "../spaces/spaces";
+import { jumpsToSearch, togglesSidebar } from "../shortcuts/shortcuts";
+import type { Space } from "../spaces/spaces";
 import { isPhone } from "../ui/phone";
 import { useExpanded } from "./expansion";
 import { useNavFilter } from "./filter";
@@ -60,7 +60,7 @@ function useJumpToSearch(setOpen: (open: boolean) => void) {
  * navigator and the open space take turns: opening a space shows it, and with none open the
  * navigator shows. Ctrl-K shows the navigator and focuses its search. Folders mode's expanded spaces and its filter are remembered.
  */
-export function useNavigator(spaces: Spaces, route: Route) {
+export function useNavigator(route: Route) {
   const opened = route.view === "space" ? route.space : undefined;
   const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
@@ -94,10 +94,19 @@ export function useNavigator(spaces: Spaces, route: Route) {
   }, [open]);
 
   const { input: searchInput, jump: jumpToSearch } = useJumpToSearch(setOpen);
-  const expansion = useExpanded(spaces, opened);
+  const expansion = useExpanded();
   const { filter, setFilter } = useNavFilter();
 
   const toggle = useCallback(() => setOpen((o) => !o), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!togglesSidebar(e)) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
   const setWidth = useCallback((w: number) => {
     setWidthState(w);
     try {

@@ -19,6 +19,7 @@ import { Markdown } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { LoadingState } from "../ui/StatePatterns";
 import { attachmentsOf } from "./attachments";
+import { BackgroundWork } from "./BackgroundWork";
 import { Composer } from "./Composer";
 import { CrashCard } from "./CrashCard";
 import { ImageViewer, Thumb } from "./ImageViewer";
@@ -41,7 +42,7 @@ import "./chat.css";
 
 /**
  * A space's Chat tab: its agent's conversation, live, over what waits for it and the composer, and a
- * note while its host is offline. A space with no agent yet shows just the composer; the first
+ * note while its host is offline. A space with no agent yet shows its preamble, if it has one, as context, over the composer; the first
  * message starts it. From sending until the turn ends, the log ends with a working row (Waking… while its agent is asleep). Files
  * dropped anywhere on it are attached to the message. While its agent is crashed or restarting, the
  * chat ends with that and the composer is off; while it waits for its CLI's login, the chat ends
@@ -56,9 +57,12 @@ export function Chat(props: ChatProps) {
   );
 }
 
-type ChatProps = { space: Space; onChange: () => Promise<void> } & Pick<QueueProps, "spaceOf" | "routeTo">;
+type ChatProps = { space: Space; onChange: () => Promise<void>; onSent?: () => void } & Pick<
+  QueueProps,
+  "spaceOf" | "routeTo"
+>;
 
-function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
+function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -153,6 +157,12 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
           {inLog.map((m) => (
             <PendingRow key={m.key} message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)} />
           ))}
+          {!space.agentId && space.preamble && (
+            <div className="ms-chat-context">
+              <div className="ms-chat-context-label">Context, sent with your first message</div>
+              {space.preamble}
+            </div>
+          )}
           {url && !session && <LoadingState />}
           {working && (
             <div className="ms-chat-working" role="status">
@@ -178,7 +188,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       <Composer
         spaceId={space.id}
         name={space.name}
-        busy={session?.state === "running"}
+        busy={session?.state === "running" || !!session?.background}
         session={session}
         commands={commands}
         attachments={attachments}
@@ -187,9 +197,11 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         onSending={setSending}
         onSend={(...args: Parameters<typeof sent.send>) => {
           setSentCount((n) => n + 1);
+          onSent?.();
           return sent.send(...args);
         }}
       >
+        <BackgroundWork spaceId={space.id} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
       </Composer>

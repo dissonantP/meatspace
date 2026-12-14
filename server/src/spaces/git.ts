@@ -52,3 +52,40 @@ export async function addWorktree(prefix: CommandPrefix, repo: string, folder: s
 export async function removeWorktree(prefix: CommandPrefix, repo: string, folder: string) {
   await git(prefix, repo, "worktree", "remove", "--force", "--", folder);
 }
+
+/**
+ * Why the worktree in `folder` (on branch `branch` of `repo`) can't be removed without losing work, or undefined if it
+ * can: it has no uncommitted changes to tracked files, and its commits are on a remote, in the main branch, or
+ * squash-merged (the main branch already has its changes, or its merged PR's head is its tip). Untracked and ignored
+ * files (node_modules) don't count.
+ */
+export async function unsafeWorktree(
+  prefix: CommandPrefix,
+  repo: string,
+  folder: string,
+  branch: string,
+): Promise<string | undefined> {
+  if ((await git(prefix, folder, "status", "--porcelain", "--untracked-files=no")) !== "")
+    return "it has uncommitted changes";
+  const head = await git(prefix, folder, "rev-parse", "HEAD");
+  if ((await git(prefix, folder, "branch", "-r", "--contains", head)) !== "") return undefined;
+  const main = await mainBranch(prefix, repo).catch(() => undefined);
+  for (const ref of main ? [main, `origin/${main}`] : []) {
+    if (await git(prefix, repo, "merge-base", "--is-ancestor", head, ref).then(yes, no)) return undefined;
+    // Squash-merged: merging the branch into main changes nothing.
+    const merged = await git(prefix, repo, "merge-tree", "--write-tree", ref, head).catch(() => "");
+    if (merged && merged === (await git(prefix, repo, "rev-parse", `${ref}^{tree}`).catch(() => undefined)))
+      return undefined;
+  }
+  const prHeads = await sh(
+    prefix,
+    `cd ${quote(repo)} && exec gh pr list --head ${quote(branch)} --state merged --json headRefOid --jq '.[].headRefOid'`,
+  ).catch(() => "");
+  if (prHeads.split("\n").includes(head)) return undefined;
+  return "its commits aren't on a remote or merged";
+}
+
+/** Deletes the local branch `branch` of `repo`. */
+export async function deleteBranch(prefix: CommandPrefix, repo: string, branch: string) {
+  await git(prefix, repo, "branch", "-D", "--", branch);
+}

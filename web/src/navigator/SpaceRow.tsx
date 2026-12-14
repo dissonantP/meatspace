@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { OfflineMark } from "../spaces/HostOffline";
-import type { Space } from "../spaces/spaces";
+import { markSeen, type Space } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
+import { IconButton } from "../ui/Icon";
 import { NeedsYouMark } from "../ui/NeedsYouMark";
 import { Row, type RowProps } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
@@ -30,10 +31,12 @@ export function SpaceRow({
   space: s,
   open,
   openSpace,
+  pin,
   menuFor,
   caret,
   lines,
   trailing,
+  refresh,
   depth,
   raised,
 }: {
@@ -41,6 +44,8 @@ export function SpaceRow({
   /** The open space's id, whose row is selected. */
   open?: string;
   openSpace: (s: Space) => void;
+  /** A double click pins the space. */
+  pin?: (s: Space) => void;
   menuFor: SpaceActions["menuFor"];
   /** The expand caret, right after the name. */
   caret?: ReactNode;
@@ -48,6 +53,8 @@ export function SpaceRow({
   lines?: Line[];
   /** Extra controls after the offline mark. */
   trailing?: ReactNode;
+  /** Reads the spaces again after the row's check marks the space viewed; without it, no check shows (only with What's new on). */
+  refresh?: () => Promise<void>;
 } & Pick<RowProps, "depth" | "raised">) {
   return (
     <Row
@@ -56,11 +63,25 @@ export function SpaceRow({
       selected={s.id === open}
       color={s.color}
       onOpen={() => openSpace(s)}
+      onDoubleOpen={pin && (() => pin(s))}
       actions={
         <>
           {caret}
           <OfflineMark host={s.offlineHost} />
           {trailing}
+          {s.newUpdates && refresh && (
+            <IconButton
+              name="check"
+              label={`Mark ${s.name} viewed`}
+              className="ghost"
+              tabIndex={-1}
+              onClick={() =>
+                void markSeen(s.id)
+                  .catch(() => {})
+                  .then(refresh)
+              }
+            />
+          )}
         </>
       }
       menu={menuFor(s)}

@@ -132,6 +132,8 @@ test("Back after switching spaces in the dock returns the space before, and Forw
   const { n, ids } = await tree(page);
   await page.goto(`/s/${ids.two}`);
   await expect(heading(page, n.two)).toBeVisible();
+  // Pinned, so it is still in the dock after the reload.
+  await dock(page).locator(".ms-dock-item", { hasText: n.two }).locator(".ms-dock-open").dblclick();
   await page.goto(`/s/${ids.one}/subspaces`);
   await expect(heading(page, n.one)).toBeVisible();
 

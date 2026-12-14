@@ -23,6 +23,9 @@ ExecStart=@ROOT@/deploy/run.sh
 Environment=MEATSPACE_ADDR=@ADDR@
 Environment=MEATSPACE_ALLOWED_SOURCE=@ALLOWED@
 Environment=MEATSPACE_CONFIG=@CONFIG@
+# Only the server gets SIGTERM: it marks each session's log (server_stopping) and then kills the agents itself, so an
+# agent's exit is never logged as a crash first (which made a restart's cut-off turns and background work look finished).
+KillMode=mixed
 Restart=on-failure
 RestartSec=2s
 

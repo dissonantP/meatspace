@@ -16,7 +16,16 @@ import {
 import type { RecordActivity } from "../activity/log";
 import type { RoleStore } from "../roles/store";
 import { activityOf } from "./activity";
-import { turnChange } from "./async-tasks";
+import {
+  type BackgroundTask,
+  backgroundAgentOf,
+  backgroundSubagentOf,
+  endedSubagentIds,
+  endedTaskIds,
+  finishedSubagents,
+  SUBAGENT_TASK_TYPE,
+  turnChange,
+} from "./async-tasks";
 import { saveAttachment } from "./attachments";
 import { listFolders } from "./folder-list";
 import { chatFromLog, interruptsFromLog, timedChatFromLog } from "./history";
@@ -59,6 +68,16 @@ export class SessionOptionError extends Error {}
 /** Where a session goes when it can't get the mode it should start in: the agent asks first. */
 const SAFE_MODE = "default";
 
+const AUTONOMOUS_GRACE_MS = 60_000;
+/** The updates that show a model turn at work; housekeeping (usage, commands, the notice's own text) doesn't. */
+const WORK_UPDATES: ReadonlySet<string> = new Set([
+  "agent_message_chunk",
+  "agent_thought_chunk",
+  "tool_call",
+  "tool_call_update",
+  "plan",
+]);
+
 export type AgentManagerOptions = {
   registry: Registry;
   /** Where sessions started from a role find it. */
@@ -75,6 +94,10 @@ export type AgentManagerOptions = {
   history?: (sessionId: string) => readonly ActivityEvent[];
   /** The clock idle time is measured by, in ms; tests pass a fake one. */
   now?: () => number;
+  /** The text of a session's Claude transcript ("" if none): the complete record of which background work ended, read when a turn ends. */
+  transcript?: (sessionId: string) => string;
+  /** How long a turn Claude Code started may show no work before it counts as a bare notice and ends (default 60 s). */
+  autonomousGraceMs?: number;
   /** The MCP tools each session gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
   tools?: (sessionId: () => string) => ToolsHandler;
   /** What goes on top of a prompt to the session (see ../chain/briefings.ts). None if left out. */
@@ -116,7 +139,7 @@ export type AgentEvent =
   | { type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
-  | { type: "crashed"; id: string; reason: string; running: boolean }
+  | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
   /** The user ended it: it's gone from the registry; `session` is how it was. */
   /** `replacedBy`: a new session took over from it (a space's new conversation), with its inbox and followers. */
   | { type: "ended"; id: string; session: AgentSession; replacedBy?: string };
@@ -629,9 +652,9 @@ export class AgentManager {
   }
 
   /**
-   * The session to show: a sleeping or crashed one as it is, without loading it (after a restart,
-   * or a crash, with its chat rebuilt from the activity log until a wake replays the transcript);
-   * otherwise the loaded one, loading it if needed.
+   * The session to show, never loading it: the loaded one if it is, otherwise its chat rebuilt from
+   * the activity log (asleep, crashed, or just not loaded) until something that needs it loads it:
+   * a prompt, a command, a delivery or a wake, which take this view over.
    */
   view(id: string): Promise<LiveSession> {
     const sleeping = this.sleeping.get(id);
@@ -639,7 +662,7 @@ export class AgentManager {
     const shown = this.previews.get(id) ?? this.live.get(id)?.live;
     if (shown) return Promise.resolve(shown);
     const record = this.opts.registry.get(id);
-    if (!record) return this.open(id);
+    if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
     const dead = this.dead.get(id);
     if (dead) {
       // A crashed one is shown as it is, from its log, until it's restarted: the restart takes this view over.
@@ -653,16 +676,7 @@ export class AgentManager {
       this.sleeping.set(id, { live, closed: Promise.resolve() });
       return Promise.resolve(live);
     }
-    // Loading can take a while (a busy machine, a remote host), so its chat shows from the log
-    // meanwhile, whoever started the load; the load takes this view over.
     this.previews.set(id, live);
-    this.open(id).catch((e: Error) => {
-      // An offline host or an expired login isn't a failure to show: messages wait in the inbox,
-      // and the load that follows when it's back takes this view over.
-      if (this.previews.get(id) !== live || e instanceof HostError || isAuthRequired(e)) return;
-      this.previews.delete(id);
-      live.setSession({ ...live.session, state: "dead", error: e.message });
-    });
     return Promise.resolve(live);
   }
 
@@ -815,6 +829,7 @@ export class AgentManager {
         if (this.opts.brief && this.opts.briefAhead !== false) void this.prepareBriefing(id);
         // Idle time counts from the end of a turn, so a long one isn't slept as soon as it ends.
         this.touch(id);
+        this.reapEnded(live, id);
         if (stopReason !== "end_turn" && stopReason !== "cancelled") live.addError(`turn stopped: ${stopReason}`);
         if (live.session.state !== "running") return;
         this.setState(live, "idle");
@@ -911,10 +926,18 @@ export class AgentManager {
    */
   autonomousTurnStopped(id: string) {
     const live = this.loadedLive(id);
-    if (!live?.hookTurn || this.prompting.has(id)) return;
+    if (!live || this.prompting.has(id)) return;
+    // A turn seen starting (a "stopped" notice on load, say) has no start hook to have marked it, yet this is its end too.
+    if (live.autonomousTask) {
+      this.opts.record(id, { type: "background_task", taskId: live.autonomousTask, state: "completed" });
+      return this.endAutonomousTurn(id, live, "end_turn");
+    }
+    if (!live.hookTurn) return;
     live.hookTurn = false;
-    if (live.session.state === "idle")
+    if (live.session.state === "idle") {
+      this.reapEnded(live, id);
       this.emit({ type: "turn_end", id, stopReason: "end_turn", fromUser: false, update: true });
+    }
   }
 
   private loadedLive(id: string): LiveSession | undefined {
@@ -924,10 +947,34 @@ export class AgentManager {
   /** Cancels the running turn; its waiting requests (permissions, questions) resolve as cancelled. */
   async cancel(id: string) {
     const { live, runtime } = this.loaded(id);
-    if (live.session.state !== "running") return;
     this.touch(id);
+    if (live.session.state !== "running") {
+      // Stop is also how the user clears a wait on background work that will never report back.
+      this.clearBackground(live, id);
+      return;
+    }
     live.cancelPending();
     await runtime.cancel(id);
+    // A turn Claude Code started by itself may never end (the adapter reports no end for a cancel of it, or
+    // lost it in a restart), and nothing else would end it: a stop is its end.
+    const turn = live.autonomousTask;
+    if (turn) {
+      // Closed in the log too, so a restart doesn't count it as cut off.
+      this.opts.record(id, { type: "background_task", taskId: turn, state: "stopped" });
+      this.endAutonomousTurn(id, live, "cancelled");
+    }
+    this.clearBackground(live, id);
+  }
+
+  /** Ends the tracked background work of a session: the user stopped it, or it can no longer report. */
+  private clearBackground(live: LiveSession, id: string) {
+    const tasks = this.background.get(id);
+    for (const taskId of tasks ?? [])
+      this.opts.record(id, { type: "background_task", taskId, state: "stopped", byUser: true });
+    this.background.delete(id);
+    this.backgroundInfo.delete(id);
+    this.subagents.delete(id);
+    if (live.session.background) live.setSession({ ...live.session, background: undefined, backgroundWork: undefined });
   }
 
   /**
@@ -997,6 +1044,7 @@ export class AgentManager {
           !this.loading.has(id) &&
           live.session.state === "idle" &&
           !live.hasPending &&
+          !this.background.get(id)?.size &&
           now - (this.lastInput.get(id) ?? now) >= (this.host(host).sleepAfterMs ?? idleMs),
       )
       .map(([id]) => id);
@@ -1011,7 +1059,7 @@ export class AgentManager {
    */
   setRole(id: string, roleId: string | undefined) {
     const record = this.opts.registry.get(id);
-    if (!record) throw new NotFoundError(`no session ${id}`);
+    if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const recordRole = role && roleRecord(role);
     this.opts.registry.update(id, { role: recordRole, title: titleOf(role, record.cwd) });
@@ -1046,10 +1094,13 @@ export class AgentManager {
     // Everything up to the close is synchronous, so no prompt gets in between.
     this.live.delete(id);
     this.lastInput.delete(id);
+    this.background.delete(id);
+    this.backgroundInfo.delete(id);
+    this.subagents.delete(id);
     // Its modes go with the process; a wake gets them again.
     // Its modes and models stay shown as they were; picking one now applies on the next load.
     this.recordOffered(live);
-    live.setSession({ ...live.session, state: "asleep" });
+    live.setSession({ ...live.session, state: "asleep", background: undefined, backgroundWork: undefined });
     this.opts.registry.update(id, { asleep: true });
     this.opts.record(id, { type: "session_slept" });
     const closed = runtime
@@ -1090,6 +1141,8 @@ export class AgentManager {
 
   /** Kills the agent processes, e.g. on server exit. Running ones are killed before this first awaits. */
   async close() {
+    // Marks the log first: background work the kill ends was lost to the stop, and a restart tells the agent so.
+    for (const id of this.live.keys()) this.opts.record(id, { type: "server_stopping" });
     for (const start of this.starts.values()) start.abort();
     const starting = [...this.runtimes.values()];
     this.runtimes.clear();
@@ -1121,7 +1174,7 @@ export class AgentManager {
 
   private async load(id: string): Promise<LiveSession> {
     let record = this.opts.registry.get(id);
-    if (!record) throw new NotFoundError(`no session ${id}`);
+    if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
     const asleep = this.sleeping.get(id);
     const waking = !!asleep || !!record.asleep;
     // A wake can't start until the agent has finished closing the session.
@@ -1214,7 +1267,10 @@ export class AgentManager {
         const crash = { at: new Date(this.now()).toISOString() };
         this.dead.set(id, { error: message, crash });
         this.opts.record(id, { type: "session_crashed", reason: message });
-        this.emit({ type: "crashed", id, reason: message, running: false });
+        this.emit({ type: "crashed", id, reason: message, running: false, ...(isSessionGone(e) && { gone: true }) });
+      } else if (waking && isSessionGone(e)) {
+        // Slept before its first turn wrote a transcript: it can never wake, so its space takes a new conversation.
+        this.emit({ type: "crashed", id, reason: message, running: false, gone: true });
       }
       throw e;
     }
@@ -1360,6 +1416,8 @@ export class AgentManager {
     // Replayed history was logged when it happened.
     const activity = live.isReplaying ? undefined : activityOf(update, !!live.session.modes, (t) => live.toolTitle(t));
     if (activity) this.opts.record(sessionId, activity);
+    if (activity?.type === "background_task") this.trackBackground(live, sessionId, activity);
+    if (!live.isReplaying) this.trackSubagents(live, sessionId, update);
     if (update.sessionUpdate === "session_info_update" && update.title) {
       this.opts.registry.update(sessionId, { title: update.title });
       live.setSession({ ...live.session, title: update.title });
@@ -1386,27 +1444,161 @@ export class AgentManager {
       }
     }
     live.applyUpdate(update);
+    // The agent reports its commands after it starts, so recording them only when it starts (or sleeps) could miss
+    // them: a restart before then would show no `/` menu for the session until it loaded.
+    if (update.sessionUpdate === "available_commands_update" && !live.isReplaying) this.recordOffered(live);
     if (!live.isReplaying) this.onAutonomousTurn(sessionId, live, update);
+  }
+
+  /** The ids of each loaded session's running background tasks: it's idle but waiting on them, and mustn't sleep. */
+  private readonly background = new Map<string, Set<string>>();
+
+  /** What each running task is (for the chat's list), by session and task id. */
+  private readonly backgroundInfo = new Map<string, Map<string, { type?: string; description?: string }>>();
+
+  private trackBackground(
+    live: LiveSession,
+    id: string,
+    t: { taskId: string; state: string; taskType?: string; description?: string },
+  ) {
+    const tasks = this.background.get(id) ?? new Set<string>();
+    const info = this.backgroundInfo.get(id) ?? new Map();
+    if (t.state === "running") {
+      tasks.add(t.taskId);
+      info.set(t.taskId, { type: t.taskType, description: t.description });
+    } else {
+      tasks.delete(t.taskId);
+      info.delete(t.taskId);
+    }
+    this.background.set(id, tasks);
+    this.backgroundInfo.set(id, info);
+    const work = [...tasks].map((taskId) => ({ id: taskId, ...info.get(taskId) }));
+    if ((live.session.background ?? 0) !== tasks.size || t.state === "running") {
+      live.setSession({
+        ...live.session,
+        background: tasks.size || undefined,
+        backgroundWork: work.length ? work : undefined,
+      });
+    }
+  }
+
+  /** The running background subagents of each loaded session (task id to description), see ./async-tasks.ts. */
+  private readonly subagents = new Map<
+    string,
+    { running: Map<string, string>; seen: Set<string>; titles: Map<string, string>; agents: Map<string, string> }
+  >();
+
+  /** Background subagents are background tasks like the adapter's, though it reports neither their start nor their end. */
+  private trackSubagents(live: LiveSession, id: string, update: acp.SessionUpdate) {
+    const tracked = this.subagents.get(id) ?? {
+      running: new Map<string, string>(),
+      seen: new Set<string>(),
+      titles: new Map<string, string>(),
+      agents: new Map<string, string>(),
+    };
+    const { running, seen, titles } = tracked;
+    const changes: BackgroundTask[] = [];
+    const call = update as { toolCallId?: string; title?: string | null };
+    if (call.toolCallId && call.title && call.title !== "Task") titles.set(call.toolCallId, call.title);
+    const launch = backgroundSubagentOf(update) ?? this.backgroundAgentLaunch(update, tracked);
+    // A launch call keeps getting updates after its subagent ended; they mustn't start it again.
+    if (launch?.state === "running" && !seen.has(launch.taskId)) {
+      seen.add(launch.taskId);
+      running.set(launch.taskId, launch.description ?? "");
+      changes.push(launch);
+    } else if (launch?.state === "failed" && running.delete(launch.taskId)) changes.push(launch);
+    const chunk =
+      update.sessionUpdate === "user_message_chunk" && update.content.type === "text" ? update.content.text : "";
+    const ended = [...finishedSubagents(update, running), ...endedSubagentIds(chunk).filter((id) => running.has(id))];
+    for (const taskId of new Set(ended)) {
+      running.delete(taskId);
+      changes.push({ type: "background_task", taskId, state: "completed" });
+    }
+    // A shell or Monitor that ended on its own (a Monitor by its timeout) may get no update from the adapter.
+    for (const taskId of endedTaskIds(chunk)) {
+      if (this.background.get(id)?.has(taskId)) changes.push({ type: "background_task", taskId, state: "completed" });
+    }
+    if (changes.length) this.subagents.set(id, tracked);
+    for (const change of changes) {
+      this.opts.record(id, change);
+      this.trackBackground(live, id, change);
+    }
+  }
+
+  /**
+   * The ACP updates may not say that a subagent ended (its notice is attached to a turn, or the turn that takes its
+   * report names it differently), so at the end of a turn the transcript, which always has the notice, settles it.
+   */
+  private reapEnded(live: LiveSession, id: string) {
+    const running = this.subagents.get(id)?.running;
+    const open = this.background.get(id);
+    if (!this.opts.transcript || (!running?.size && !open?.size)) return;
+    const text = this.opts.transcript(id);
+    for (const taskId of new Set([...endedSubagentIds(text), ...endedTaskIds(text)])) {
+      if (!running?.delete(taskId) && !open?.has(taskId)) continue;
+      const change: BackgroundTask = { type: "background_task", taskId, state: "completed" };
+      this.opts.record(id, change);
+      this.trackBackground(live, id, change);
+    }
+  }
+
+  /** The launch (or resumption, by SendMessage) of an agent Claude Code runs in the background, if the update is its result. */
+  private backgroundAgentLaunch(
+    update: acp.SessionUpdate,
+    { titles, agents }: { titles: Map<string, string>; agents: Map<string, string> },
+  ): BackgroundTask | undefined {
+    const agent = backgroundAgentOf(update);
+    const taskId = (update as { toolCallId?: string }).toolCallId;
+    if (!agent || !taskId) return undefined;
+    const description = agent.resumed ? agents.get(agent.agentId) : titles.get(taskId);
+    if (!description) return undefined;
+    agents.set(agent.agentId, description);
+    return { type: "background_task", taskId, state: "running", taskType: SUBAGENT_TASK_TYPE, description };
   }
 
   /** A turn Claude Code starts by itself runs the session like a prompt's, and gives the space new updates. */
   private onAutonomousTurn(id: string, live: LiveSession, update: acp.SessionUpdate) {
     const change = turnChange(update, live.autonomousTask);
-    if (!change) return;
+    if (!change) {
+      if (live.autonomousTask && WORK_UPDATES.has(update.sessionUpdate)) live.autonomousWorked = true;
+      return;
+    }
     if (change.type === "start") {
       if (live.session.state !== "idle") return;
       live.autonomousTask = change.taskId;
+      live.autonomousWorked = false;
+      // Logged so that a restart cutting the turn off is noticed (it has no prompt in the log); its end closes it.
+      this.opts.record(id, { type: "background_task", taskId: change.taskId, state: "running", taskType: "turn" });
       this.touch(id);
       this.setState(live, "running");
       this.emit({ type: "turn_start", id });
+      this.endIfBare(id, live, change.taskId);
       return;
     }
+    this.endAutonomousTurn(id, live, change.failed ? "error: the turn Claude Code started failed" : "end_turn");
+  }
+
+  /**
+   * The adapter reports a turn for a "stopped" notice written on load (background work a restart killed), though Claude
+   * Code runs no model turn for it, so nothing ever ends it and the session stays running, its inbox undelivered. Its
+   * start update looks like a real turn's, whatever its description, but a real turn shows work within moments: one
+   * that shows none after the grace is that bare notice, and ends here, whatever made the session load.
+   */
+  private endIfBare(id: string, live: LiveSession, taskId: string) {
+    setTimeout(() => {
+      if (live.autonomousTask !== taskId || live.autonomousWorked) return;
+      this.opts.record(id, { type: "background_task", taskId, state: "completed" });
+      this.endAutonomousTurn(id, live, "end_turn");
+    }, this.opts.autonomousGraceMs ?? AUTONOMOUS_GRACE_MS).unref();
+  }
+
+  private endAutonomousTurn(id: string, live: LiveSession, stopReason: string) {
     live.autonomousTask = undefined;
     live.hookTurn = false;
     if (live.session.state !== "running") return;
     this.touch(id);
+    this.reapEnded(live, id);
     this.setState(live, "idle");
-    const stopReason = change.failed ? "error: the turn Claude Code started failed" : "end_turn";
     this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true });
   }
 
@@ -1429,9 +1621,21 @@ export class AgentManager {
       this.opts.record(id, { type: "session_crashed", reason });
       live.clear();
       // Its modes went with the process; a reload gets them again.
-      live.setSession({ ...live.session, state: "dead", error: reason, crash, modes: undefined, model: undefined });
+      live.setSession({
+        ...live.session,
+        state: "dead",
+        error: reason,
+        crash,
+        modes: undefined,
+        model: undefined,
+        background: undefined,
+        backgroundWork: undefined,
+      });
       this.dead.set(id, { error: reason, crash });
       this.lastInput.delete(id);
+      this.background.delete(id);
+      this.backgroundInfo.delete(id);
+      this.subagents.delete(id);
       this.live.delete(id);
       void status.then((exit) => this.addExitStatus(id, crash, exit));
     }

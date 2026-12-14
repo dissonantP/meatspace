@@ -18,6 +18,7 @@ import { useDock } from "./dock";
 import { lastPlace, useLastPlace } from "./lastPlace";
 import { StatusBar } from "./StatusBar";
 import { useServerNotice } from "./serverNotice";
+import { useSpaceLink } from "./spaceLink";
 import { useSpaceTabs } from "./spaceTabs";
 import { TopBar } from "./TopBar";
 
@@ -25,9 +26,10 @@ import { TopBar } from "./TopBar";
 export function Shell({ route, onError }: { route: Route; onError: (e: unknown) => void }) {
   const polled = useSpaces(onError);
   const notice = useServerNotice(polled.lost);
+  useSpaceLink(route, polled);
   useLastPlace(route, polled);
   useSpaceTabs(route);
-  const nav = useNavigator(polled, route);
+  const nav = useNavigator(route);
   const dock = useDock(route, polled, nav.routeTo);
   const looking = useLookingAt(polled.space(dock.open), !nav.coversSpace);
   const reviewing = useReview(looking, polled.refresh);
@@ -35,7 +37,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const activity = useActivity(polled.spaces, looking?.id);
   const spaces = useMemo(() => withSeen(polled, reviewing), [polled, reviewing]);
   const tab = route.view === "space" ? route.tab : undefined;
-  const actions = useSpaceActions(spaces, nav);
+  const actions = useSpaceActions(spaces, nav, dock);
   const admin = route.view === "admin";
   const closeAdmin = () => goBack(lastPlace());
   return (
@@ -72,6 +74,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                 route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
               }
               onNewSpace={actions.newSpace}
+              onCommit={dock.pin}
             />
           </NavigatorLayout>
         )}

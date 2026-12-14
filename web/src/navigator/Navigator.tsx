@@ -12,8 +12,8 @@ import type { NavigatorState } from "./useNavigator";
 
 export type NavigatorProps = {
   data: Spaces;
-  /** The pinned (docked) spaces, listed in Pinned mode. */
-  dock: Pick<Dock, "ids" | "close">;
+  /** The pinned (docked) spaces, listed in Pinned mode; a double click on a row pins it. */
+  dock: Pick<Dock, "ids" | "close" | "pin">;
   /** The open space, marked in the list. */
   open?: string;
   nav: Pick<NavigatorState, "mode" | "setMode" | "openSpace" | "searchInput" | "expansion" | "filter" | "setFilter">;
@@ -63,6 +63,7 @@ export function Navigator({ data, dock, open, nav, actions }: NavigatorProps) {
           expansion={nav.expansion}
           filter={nav.filter}
           openSpace={nav.openSpace}
+          pin={(s) => dock.pin(s.id)}
           menuFor={actions.menuFor}
         />
       )}

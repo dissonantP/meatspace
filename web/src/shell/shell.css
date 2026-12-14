@@ -75,6 +75,10 @@
   font-size: var(--fs);
   font-weight: var(--fw);
 }
+/* The preview tab is italic until it is pinned. */
+.ms-dock-item.preview .ms-dock-name {
+  font-style: italic;
+}
 .ms-dock-item {
   border-right: var(--bw) solid var(--border);
 }
@@ -318,4 +322,16 @@
 }
 .ms-usage dd[data-high] .ms-usage-percent {
   color: var(--st-blocked);
+}
+
+/* The embed (Embed.tsx): the chat alone, filling the frame; the chat scrolls inside it, never the page. */
+.ms-embed {
+  display: flex;
+  flex-direction: column;
+  height: var(--app-h);
+  overflow: clip;
+  touch-action: pan-x pan-y;
+}
+.ms-embed > * {
+  min-height: 0;
 }

@@ -86,33 +86,86 @@ export class Wiki {
   }
 
   /**
-   * Runs `change` (a move of docs, or a space's rename), then rewrites every link that led to a doc
-   * before it so it still does: to the doc's new name, `moved(space, doc)` (undefined if it didn't move).
+   * Runs `change` (a move of docs), then rewrites every link that led to a doc before it so it
+   * still does: to the doc's new name, `moved(space, doc)` (undefined if it didn't move). Where the docs
+   * are now is worked out from where they were, so no space's docs are read again.
    */
   async keepLinks<T>(
     change: () => T | Promise<T>,
-    moved: (space: string, doc: string) => string | undefined = () => undefined,
+    moved: (space: string, doc: string) => string | undefined,
   ): Promise<T> {
     const before = await this.snapshot();
     const result = await change();
-    // A watcher reports a change only when the OS gets to it, which under load can be after this
-    // reads the docs again; so every folder is read afresh, whatever the watchers have said yet.
-    for (const w of this.watched.values()) w.dirty = true;
-    // Where docs are now is enough: their links are the ones read before.
-    const after = { index: indexOf(await this.spacesWithDocs()) };
-    for (const d of before.docs) {
+    const names = this.layout();
+    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved));
+    return result;
+  }
+
+  /**
+   * Runs `change` (a space's rename or move, which leaves every doc where it is), then rewrites the links
+   * that named a space by its old path. Returns once `change` is applied; the docs are read after,
+   * and only from what was last read of them where nothing changed.
+   */
+  async keepLinksToSpaces<T>(change: () => T | Promise<T>): Promise<T> {
+    const was = this.layout();
+    const result = await change();
+    const now = this.layout();
+    // Reads in chunks, yielding to the event loop, so the response and other requests aren't held up.
+    this.inBackground(
+      this.snapshot().then((after) => {
+        const before = { ...after, index: after.index.map((s) => ({ ...s, ...was.get(s.id) })) };
+        return this.rewriteLinks(
+          before,
+          () => undefined,
+          () => after.index.map((s) => ({ ...s, ...now.get(s.id) })),
+        );
+      }),
+    );
+    return result;
+  }
+
+  private inBackground(done: Promise<void>) {
+    void done.catch((e) => console.error("keeping links after a change:", e));
+  }
+
+  /** Every space's name and path as they are now. */
+  private layout(): Map<string, { name: string; path: string }> {
+    return new Map(this.nodes().map(({ id, name }) => [id, { name, path: this.spaces.path(id).join("/") }]));
+  }
+
+  private nodes(): ReturnType<SpaceStore["tree"]>[] {
+    const nodes: ReturnType<SpaceStore["tree"]>[] = [];
+    const visit = (node: ReturnType<SpaceStore["tree"]>) => {
+      nodes.push(node);
+      node.children.forEach(visit);
+    };
+    visit(this.spaces.tree());
+    return nodes;
+  }
+
+  private async rewriteLinks(
+    before: Snapshot | Promise<Snapshot>,
+    moved: (space: string, doc: string) => string | undefined,
+    indexAfter: () => DocIndex,
+    /** Only links that name a space (`Space:doc`) can lead elsewhere now: for a change that moves no docs, the others are skipped unresolved. */
+    namingSpaces = false,
+  ): Promise<void> {
+    const { index, docs } = await before;
+    const after = indexAfter();
+    for (const [i, d] of docs.entries()) {
+      if (i % CHUNK === CHUNK - 1) await yieldToLoop();
       const edits = d.links.flatMap((l) => {
-        const was = resolveLink(l.target, d.space, before.index);
+        if (namingSpaces && !l.target.includes(":")) return [];
+        const was = resolveLink(l.target, d.space, index);
         if (!was?.exists) return [];
         const want = { space: was.space, doc: moved(was.space, was.doc) ?? was.doc };
-        // Its space can't be reached since the change (its host dropped out, say): left as it is.
-        if (!after.index.some((s) => s.id === want.space)) return [];
-        if (same(resolveLink(l.target, d.space, after.index), want)) return [];
-        return [[l.target, linkText(want.space, want.doc, d.space, after.index)] as const];
+        // Its space is gone since the change: left as it is.
+        if (!after.some((s) => s.id === want.space)) return [];
+        if (same(resolveLink(l.target, d.space, after), want)) return [];
+        return [[l.target, linkText(want.space, want.doc, d.space, after)] as const];
       });
       if (edits.length) await rewrite(d.files, moved(d.space, d.doc) ?? d.doc, new Map(edits));
     }
-    return result;
   }
 
   /**
@@ -120,13 +173,7 @@ export class Wiki {
    * spaces are read together, in one run on each host.
    */
   private async spacesWithDocs(): Promise<SpaceDocs[]> {
-    const nodes: ReturnType<SpaceStore["tree"]>[] = [];
-    const visit = (node: ReturnType<SpaceStore["tree"]>) => {
-      nodes.push(node);
-      node.children.forEach(visit);
-    };
-    visit(this.spaces.tree());
-    const spaces = nodes.flatMap(({ id, name }) => {
+    const spaces = this.nodes().flatMap(({ id, name }) => {
       try {
         const files = this.folders.files(id);
         if (!files) return [];
@@ -169,10 +216,14 @@ export class Wiki {
         ),
     );
     const remote = new Map(spaces.filter((s) => !s.root).map((s, i) => [s.id, texts[i]]));
-    const docs = spaces.map(({ id, root, files, docs }) => {
-      const links = root ? this.localLinks(root, docs, read) : textsOf(remote.get(id) ?? []).map(wikiLinksInMarkdown);
-      return docs.map((doc, i) => ({ space: id, doc, files, links: links[i] ?? [] }));
-    });
+    const docs: IndexedDoc[][] = [];
+    for (const { id, root, files, docs: names } of spaces) {
+      const links = root
+        ? await this.localLinks(root, names, read)
+        : textsOf(remote.get(id) ?? []).map(wikiLinksInMarkdown);
+      docs.push(names.map((doc, i) => ({ space: id, doc, files, links: links[i] ?? [] })));
+      await yieldToLoop();
+    }
     for (const file of this.cache.keys()) if (!read.has(file)) this.cache.delete(file);
     return { index: indexOf(spaces), docs: docs.flat() };
   }
@@ -224,12 +275,16 @@ export class Wiki {
   }
 
   /** The links of `docs`, which a folder's cache holds only if it was made for these very docs. */
-  private localLinks(root: string, docs: string[], read: Set<string>): Link[][] {
+  private async localLinks(root: string, docs: string[], read: Set<string>): Promise<Link[][]> {
     for (const doc of docs) read.add(join(root, `${doc}.md`));
     const seen = this.watched.get(root)?.seen;
     const mine = seen?.docs === docs;
     if (mine && seen.links && !this.watched.get(root)?.dirty) return seen.links;
-    const links = docs.map((doc) => this.linksOf(join(root, `${doc}.md`)));
+    const links: Link[][] = [];
+    for (const [i, doc] of docs.entries()) {
+      links.push(this.linksOf(join(root, `${doc}.md`)));
+      if (i % CHUNK === CHUNK - 1) await yieldToLoop();
+    }
     if (mine) seen.links = links;
     return links;
   }
@@ -297,6 +352,17 @@ async function rewrite(files: SpaceFiles, doc: string, to: Map<string, string>) 
   }
   await files.writeDoc(doc, text, version);
 }
+
+/** The index as it is once docs moved by `moved`, under the spaces' names and paths in `names` (a space gone is dropped). */
+const afterMove = (
+  index: DocIndex,
+  names: Map<string, { name: string; path: string }>,
+  moved: (space: string, doc: string) => string | undefined,
+): DocIndex =>
+  index.flatMap((s) => {
+    const n = names.get(s.id);
+    return n ? [{ ...s, ...n, docs: s.docs.map((d) => moved(s.id, d) ?? d) }] : [];
+  });
 
 const indexOf = (spaces: DocIndex): DocIndex => spaces.map(({ id, name, path, docs }) => ({ id, name, path, docs }));
 
@@ -393,3 +459,8 @@ async function onHosts<I, R>(
   ]);
   return out;
 }
+
+/** Docs handled between two turns of the event loop, so a big wiki never holds it for long. */
+const CHUNK = 200;
+/** Lets what is queued on the event loop (requests, a response being sent) run first. */
+const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));

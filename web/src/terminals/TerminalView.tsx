@@ -17,6 +17,7 @@ const LABELS: Record<ConnectionState, string> = {
   live: "Live",
   reconnecting: "Reconnecting…",
   ended: "Session ended",
+  failed: "Couldn't open the terminal: it can't be reached. Close it and open a new one.",
 };
 
 export interface TerminalViewProps {
@@ -34,6 +35,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
   const [ctrl, setCtrl] = useState(false);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [screen, setScreen] = useState("");
+  const [failure, setFailure] = useState("");
   const [zoom, setZoom] = useState(() => loadZoom(TERMINAL_ZOOM_KEY));
   const zoomRef = useRef(zoom);
   const onDropRef = useRef(onDrop);
@@ -99,46 +101,54 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
     };
     const stopZoom = attachZoomGestures(element, () => zoomRef.current, applyZoom);
 
-    void renderer.mount(element).then(() => {
-      if (disposed) return;
-      renderer.setAccessibleScreenListener(setScreen);
-      renderer.setTapFocusHandler(() => "terminal");
-      renderer.setMobileTouchSelection(
-        "copy",
-        (event) => {
-          if (event.type === "selection")
-            void navigator.clipboard?.writeText(event.text).then(
-              () => flash("Copied"),
-              () => undefined,
-            );
-          else window.open(event.url, "_blank", "noopener");
-        },
-        1500,
-      );
-      stopInput = renderer.onInput((data) => {
-        // Sticky Ctrl from the keys bar turns the next typed character into its control character.
-        if (ctrlRef.current && Array.from(data).length === 1) {
-          arm(false);
-          connection.current?.sendInput(encodeMobileTerminalChord(mobileTerminalPrintableKey(data), ["ctrl"]));
-          return;
-        }
-        connection.current?.sendInput(data);
+    void renderer
+      .mount(element)
+      .then(() => {
+        if (disposed) return;
+        renderer.setAccessibleScreenListener(setScreen);
+        renderer.setTapFocusHandler(() => "terminal");
+        renderer.setMobileTouchSelection(
+          "copy",
+          (event) => {
+            if (event.type === "selection")
+              void navigator.clipboard?.writeText(event.text).then(
+                () => flash("Copied"),
+                () => undefined,
+              );
+            else window.open(event.url, "_blank", "noopener");
+          },
+          1500,
+        );
+        stopInput = renderer.onInput((data) => {
+          // Sticky Ctrl from the keys bar turns the next typed character into its control character.
+          if (ctrlRef.current && Array.from(data).length === 1) {
+            arm(false);
+            connection.current?.sendInput(encodeMobileTerminalChord(mobileTerminalPrintableKey(data), ["ctrl"]));
+            return;
+          }
+          connection.current?.sendInput(data);
+        });
+        connection.current = connectTerminal(paneId, {
+          onOutput: (bytes) => renderer.write(bytes),
+          // Every attach starts with a full paint of the screen: reset first so a reconnect doesn't double it.
+          onFreshStart: () => renderer.write("\x1bc"),
+          onState: (s) => {
+            setState(s);
+            if (s === "ended") onEndedRef.current?.();
+          },
+          onOpen: sendSize,
+          onDrop: () => onDropRef.current?.(),
+        });
+        observer = new ResizeObserver(sendSize);
+        observer.observe(element);
+        if (window.matchMedia("(pointer: fine)").matches) renderer.focus();
+      })
+      // The renderer failing to start (e.g. its wasm didn't load) must not leave "Connecting…" up forever.
+      .catch((e) => {
+        if (disposed) return;
+        setFailure(e instanceof Error ? e.message : String(e));
+        setState("failed");
       });
-      connection.current = connectTerminal(paneId, {
-        onOutput: (bytes) => renderer.write(bytes),
-        // Every attach starts with a full paint of the screen: reset first so a reconnect doesn't double it.
-        onFreshStart: () => renderer.write("\x1bc"),
-        onState: (s) => {
-          setState(s);
-          if (s === "ended") onEndedRef.current?.();
-        },
-        onOpen: sendSize,
-        onDrop: () => onDropRef.current?.(),
-      });
-      observer = new ResizeObserver(sendSize);
-      observer.observe(element);
-      if (window.matchMedia("(pointer: fine)").matches) renderer.focus();
-    });
 
     return () => {
       disposed = true;
@@ -157,6 +167,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
     <div className="terminal-view" data-testid="terminal-view" data-state={state} data-zoom={zoom}>
       <div className="terminal-state" data-testid="terminal-state" data-state={state}>
         {LABELS[state]}
+        {failure && `: ${failure}`}
       </div>
       {notice !== "" && (
         <div className="terminal-notice" role="status" data-testid="terminal-notice">

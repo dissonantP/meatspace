@@ -8,11 +8,12 @@ import { IconButton } from "../ui/Icon";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { downloadFile, fileUrl, getTextFile, leaf, saveTextFile } from "./docs";
+import { MarkdownBody, MarkdownTools, useRawMarkdown } from "./MarkdownBody";
 
 type Props = { space: string; path: string; crumbs: ReactNode };
 
 /**
- * A file that isn't a doc: an image as a preview with its size; any other text in the code editor,
+ * A file that isn't a doc: an image as a preview with its size; any other text in the code editor (Markdown with the rendered/source switch, as a doc has),
  * highlighted for its language and saved as you type, like a doc (only over the version loaded, and
  * loaded again on coming back if it changed meanwhile); anything else (the server says it isn't text) as its size.
  */
@@ -55,12 +56,20 @@ function TextFile({ space, path, crumbs }: Props) {
     save: (text: string, f) => saveTextFile(space, path, text, f.version),
     toDraft: (f) => f.text,
   });
+  const [raw, setRaw] = useRawMarkdown();
+  const markdown = path.toLowerCase().endsWith(".md");
+  const tools = markdown && draft !== undefined && <MarkdownTools raw={raw} onRaw={setRaw} text={draft} />;
   return (
     <FilePage
       space={space}
       path={path}
       crumbs={crumbs}
-      status={draft !== undefined && <SaveStatus state={state} action={<ReloadButton onClick={reload} />} />}
+      status={
+        <>
+          {tools}
+          {draft !== undefined && <SaveStatus state={state} action={<ReloadButton onClick={reload} />} />}
+        </>
+      }
     >
       {notText ? (
         <BinaryFile space={space} path={path} />
@@ -68,6 +77,8 @@ function TextFile({ space, path, crumbs }: Props) {
         <ErrorState message={loadError} onRetry={reload} />
       ) : draft === undefined ? (
         <LoadingState />
+      ) : markdown ? (
+        <MarkdownBody text={draft} raw={raw} loads={loads} label={leaf(path)} onChange={setDraft} />
       ) : (
         <CodeEditor
           key={loads}

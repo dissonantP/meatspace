@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
+import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-tasks";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { AgentLogins } from "./agents/logins";
 import { Registry } from "./agents/registry";
-import { lostTasks, lostTurns, RESUME_GAP_MS, resumePrompt, resumeTurns } from "./agents/resume";
+import { lostTasks, lostTurns, RESUME_GAP_MS, resumeAfterTurn, resumePrompt, resumeTurns } from "./agents/resume";
 import { claudeAdapterCommand } from "./agents/runtime";
+import { readTranscript } from "./agents/transcripts";
 import { createApp } from "./app";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
@@ -108,6 +110,7 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
   {
     registry: new Registry(dataDir),
     projectsDir: join(config.claudeDir, "projects"),
+    transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
     roles,
     inbox,
     skillOverrides: () => skillOverrides.get(),
@@ -137,18 +140,30 @@ chain.start(new Set(lost));
 // Each is told what it lost: its cut-off turn, and the background work a restart killed (the log gets a mark, so it's said once).
 const resumes = new Map<string, string>();
 for (const { id } of agents.list()) {
-  const tasks = lostTasks(activity.events(id));
+  let notified: Set<string> | undefined;
+  const stopConfirmed = (taskId: string) => {
+    notified ??= notifiedTaskIds(readTranscript(join(config.claudeDir, "projects"), id));
+    return notified.has(taskId);
+  };
+  let tasks = lostTasks(activity.events(id), stopConfirmed);
+  // Work whose end was never seen live may have ended (a subagent's notice came during a turn, a Monitor expired): the transcript knows.
+  if (tasks.some((t) => t.taskType !== "turn")) {
+    const transcript = readTranscript(join(config.claudeDir, "projects"), id);
+    const ended = new Set([...endedSubagentIds(transcript), ...endedTaskIds(transcript)]);
+    for (const t of tasks.filter((t) => ended.has(t.taskId))) {
+      activity.record(id, { type: "background_task", taskId: t.taskId, state: "completed" });
+    }
+    tasks = tasks.filter((t) => !ended.has(t.taskId));
+  }
   if (!lost.includes(id) && !tasks.length) continue;
   resumes.set(id, resumePrompt(lost.includes(id), tasks));
   for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
 }
-void resumeTurns(
-  resumes,
-  (id, text) => agents.prompt(id, text),
-  RESUME_GAP_MS,
-  undefined,
-  (id, e) => console.error(`resume ${id}:`, e),
-);
+const sendResume = (id: string, text: string) => agents.prompt(id, text);
+const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
+// A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
+const deferResume = resumeAfterTurn(agents, sendResume, resumeFailed);
+void resumeTurns(resumes, sendResume, RESUME_GAP_MS, undefined, (id, e) => deferResume(id, resumes.get(id) ?? "", e));
 subscriptions.start();
 descriptions.start();
 const tasks = new Tasks({

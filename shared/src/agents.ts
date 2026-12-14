@@ -99,6 +99,12 @@ export const AgentSession = z.object({
   /** When it was last sent a prompt, so the App can open the agent doing the work. */
   lastPromptAt: z.iso.datetime().optional(),
   state: SessionState,
+  /** How many background tasks (a Monitor, a command run in the background) it has running: it waits on them while idle. */
+  background: z.number().int().optional(),
+  /** What those background tasks are, for the chat to list. */
+  backgroundWork: z
+    .array(z.object({ id: z.string(), type: z.string().optional(), description: z.string().optional() }))
+    .optional(),
   /** Why the session is dead, or why waking it failed. */
   error: z.string().optional(),
   /** Set while it's dead because its agent process died. */
@@ -261,6 +267,10 @@ export const PromptRequest = z.object({
   steer: z.boolean().optional(),
 });
 export type PromptRequest = z.infer<typeof PromptRequest>;
+
+/** Moves a message still waiting one place earlier or later in the queue. */
+export const MoveQueuedRequest = z.object({ direction: z.enum(["up", "down"]) });
+export type MoveQueuedRequest = z.infer<typeof MoveQueuedRequest>;
 
 /** Switches a session's permission mode to one of the modes it offers. */
 export const SetModeRequest = z.object({ modeId: z.string().min(1) });

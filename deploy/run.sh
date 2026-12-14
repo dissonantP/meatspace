@@ -28,5 +28,8 @@ node=$(resolve) || { echo "meatspace: no node found (set MEATSPACE_NODE)" >&2; e
 [[ -x $node ]] || { echo "meatspace: $node is not executable" >&2; exit 1; }
 if [[ ${1:-} == --print ]]; then echo "$node"; exit 0; fi
 export PATH="$(dirname "$node"):$HOME/.local/bin:$PATH"
+# Terminals need herdr-core, and nothing else starts it after a boot. It runs in its own units, so it
+# outlives the server; best-effort, Terminals just report an error if it can't start.
+"$HOME/.local/bin/hc" server start >/dev/null 2>&1 || true
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 exec "$node" --enable-source-maps server/dist/main.js

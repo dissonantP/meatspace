@@ -1,4 +1,5 @@
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowUp,
   Bell,
@@ -138,6 +139,7 @@ export const ICONS = {
   tool: Wrench,
   trash: Trash,
   up: ArrowUp,
+  downarrow: ArrowDown,
   x: X,
   xcircle: CircleX,
 } satisfies Record<string, LucideIcon>;

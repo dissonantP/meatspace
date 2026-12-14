@@ -1,12 +1,11 @@
 import type { DocFile, DocIndex, DocRef } from "@meatspace/shared";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { MarkdownEditor } from "../MarkdownEditor";
 import { useVersionedFile } from "../ui/autosave";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { getDoc, leaf, saveDoc } from "./docs";
-import { keepCheckboxes, keepWikiLinks, splitFrontmatter } from "./docText";
 import { LinkedFrom } from "./LinkedFrom";
+import { MarkdownBody, MarkdownTools, useRawMarkdown } from "./MarkdownBody";
 import { NameInput } from "./NameInput";
 import { useWikiLinks } from "./useWikiLinks";
 
@@ -34,7 +33,7 @@ type Props = {
 };
 
 /**
- * An open doc: its folders, its name as an editable title, and its Markdown in the WYSIWYG editor,
+ * An open doc: its folders, its name as an editable title, and its Markdown in the WYSIWYG editor (or as its source, switched in the title bar and kept per browser),
  * saved as you type. Renaming it keeps it open as it is: the doc is loaded again only when it
  * changed (see below), not when its name does. Frontmatter is kept as it is, out of the editor. Coming back to the tab loads
  * the doc again if it changed meanwhile and nothing is waiting to be saved. `[[` opens a picker of docs to link to;
@@ -73,7 +72,7 @@ export function DocPage({
     };
   });
 
-  const { front, body } = splitFrontmatter(draft ?? "");
+  const [raw, setRaw] = useRawMarkdown();
   return (
     <article ref={page} className="ms-doc">
       <header className="ms-doc-head">
@@ -88,6 +87,7 @@ export function DocPage({
             onDone={onTitleDone}
             onEnter={toBody}
           />
+          {draft !== undefined && <MarkdownTools raw={raw} onRaw={setRaw} text={draft} />}
           {draft !== undefined && <SaveStatus state={state} action={<ReloadButton onClick={reload} />} />}
           {menu}
         </div>
@@ -97,13 +97,13 @@ export function DocPage({
       ) : draft === undefined ? (
         <LoadingState />
       ) : (
-        <MarkdownEditor
-          key={loads}
-          initial={body}
+        <MarkdownBody
+          text={draft}
+          raw={raw}
+          loads={loads}
           label={leaf(name)}
-          className="ms-md"
           autoFocus={bodyNext}
-          onChange={(markdown) => setDraft(front + keepCheckboxes(keepWikiLinks(markdown)))}
+          onChange={setDraft}
           wikiLinks={wiki.wikiLinks}
         />
       )}

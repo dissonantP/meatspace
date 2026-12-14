@@ -269,6 +269,25 @@ test("cancel with no turn running, and a queued message after a turn ends normal
   expect(await s.reply(space, "two")).toContain("two");
 });
 
+test("moving a queued message changes the order it's delivered in; the ends stay put", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "wait" });
+  await s.until(space, (a) => a.state === "running");
+  const ids: string[] = [];
+  for (const text of ["one", "two", "three"])
+    ids.push(InboxEntry.parse(await (await s.post(`/${space.id}/agent/prompt`, { text })).json()).id);
+  const order = () => s.chain.waiting(s.agentsOf(space)[0]?.id ?? "").map((e) => e.text);
+  const move = (i: number, direction: string) => s.post(`/${space.id}/agent/queue/${ids[i]}/move`, { direction });
+  expect((await move(2, "up")).status).toBe(204);
+  expect(order()).toEqual(["one", "three", "two"]);
+  await move(0, "up");
+  await move(1, "down");
+  expect(order()).toEqual(["one", "three", "two"]);
+  await move(0, "down");
+  expect(order()).toEqual(["three", "one", "two"]);
+});
+
 test("a space on another host starts its agent there, in its Existing folder", async () => {
   const s = makeServer();
   const space = await s.create({ host: "box", folder: { kind: "existing", path: s.boxRoot } });

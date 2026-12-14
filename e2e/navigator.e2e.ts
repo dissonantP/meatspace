@@ -82,7 +82,9 @@ test.describe("on a wider screen", () => {
     await page.reload();
     await expand(page, n.parent);
     await expand(page, n.design);
-    await row(page, n.mocks).getByRole("button", { name: n.mocks }).click();
+    // Double clicks pin them, so both are in the dock after the reload.
+    await row(page, n.design).getByRole("button", { name: n.design, exact: true }).dblclick();
+    await row(page, n.mocks).getByRole("button", { name: n.mocks }).dblclick();
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
     await page.reload();

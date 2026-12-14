@@ -38,6 +38,20 @@
   background: var(--user);
   border-bottom: var(--bw) solid var(--user-line);
 }
+/* A new space's preamble, shown until the first message sends it to its agent. */
+.ms-chat-context {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  border-bottom: var(--bw) solid var(--user-line);
+}
+.ms-chat-context-label {
+  font-size: var(--fs-s);
+}
 /* Marks a message sent into the turn that was running. */
 .ms-chat-steering {
   color: var(--muted);

@@ -1,5 +1,6 @@
 import type {
   AttachRequest,
+  MoveQueuedRequest,
   PermissionAnswer,
   PromptRequest,
   QuestionAnswer,
@@ -60,6 +61,9 @@ export function spaceAgentApi(spaceId: string) {
       patchJson(`${base}/queue/${encodeURIComponent(entry)}`, { text } satisfies PromptRequest),
     /** Delivers a message still waiting for the agent into the turn it's running now (steering). */
     sendNow: (entry: string) => api(`${base}/queue/${encodeURIComponent(entry)}/send-now`, { method: "POST" }),
+    /** Moves a message still waiting for the agent one place earlier or later in the queue. */
+    moveQueued: (entry: string, direction: MoveQueuedRequest["direction"]) =>
+      postJson(`${base}/queue/${encodeURIComponent(entry)}/move`, { direction } satisfies MoveQueuedRequest),
     /** Takes a message still waiting for the agent back out. */
     cancelQueued: (entry: string) => api(`${base}/queue/${encodeURIComponent(entry)}`, { method: "DELETE" }),
   };

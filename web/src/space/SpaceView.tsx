@@ -1,3 +1,4 @@
+import { isDocName } from "@meatspace/shared";
 import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
@@ -5,10 +6,10 @@ import { Files } from "../files/Files";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
-import { DOCK_DRAG } from "../shell/dockDrag";
+import { DOCK_DRAG, isDockDrag } from "../shell/dockDrag";
 import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
-import type { Space, Spaces } from "../spaces/spaces";
+import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { TasksTable } from "../tasks/TasksTable";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -64,6 +65,8 @@ type Props = {
   onTerminal: (id: string | undefined, replace?: boolean) => void;
   /** Opens the new-space form with this parent. */
   onNewSpace: (parent: string) => void;
+  /** The user commits to a space (sends it a message): pins it if it was only previewed. */
+  onCommit?: (id: string) => void;
   /** The space's ⋯ menu, next to its title. */
   menuFor: (space: Space) => MenuItem[];
 };
@@ -82,7 +85,7 @@ export function OpenSpace({ open, ...props }: Props & { open?: string }) {
       ) : !spaces.spaces ? (
         <LoadingState />
       ) : open ? (
-        <ErrorState message="This space doesn’t exist" />
+        <ErrorState message={noSpaceMessage(spaces.match(open))} />
       ) : (
         <EmptyState label="No space open" />
       )}
@@ -121,7 +124,11 @@ function SpaceView(props: Props & { space: Space }) {
   const paneFiles = sideFiles?.space === paneSpace.id ? sideFiles.place : FILES_START;
   /** A path in a chat opens in the pane's Files tab, pointed at the chat's space (opened if closed); with no pane, in the Files tab. */
   const openFile = (target: string, path: string) => {
-    const place: FilesPlace = { view: "all", file: path };
+    // A doc opens rendered in Docs at once, not as raw text in All.
+    const place: FilesPlace =
+      path.endsWith(".md") && isDocName(path.slice(0, -3))
+        ? { view: "docs", doc: path.slice(0, -3) }
+        : { view: "all", file: path };
     if (!beside) return props.onFiles(place);
     side.setSpace(target === space.id ? undefined : target);
     side.setTab("files");
@@ -198,8 +205,9 @@ function SpaceView(props: Props & { space: Space }) {
               aria-label="Beside the chat"
               data-dropping={dropping || undefined}
               onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes(DOCK_DRAG)) return;
+                if (!isDockDrag(e.dataTransfer.types)) return;
                 e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
                 setDropping(true);
               }}
               onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setDropping(false)}
@@ -232,10 +240,30 @@ function SpaceView(props: Props & { space: Space }) {
 type BodyProps = Omit<Props, "tab" | "files"> & { space: Space; tab: TabName; files: FilesPlace };
 
 /** What a tab shows. */
-function TabBody({ space, spaces, routeTo, tab, files, onFiles, terminal, onTerminal, onNewSpace }: BodyProps) {
+function TabBody({
+  space,
+  spaces,
+  routeTo,
+  tab,
+  files,
+  onFiles,
+  terminal,
+  onTerminal,
+  onNewSpace,
+  onCommit,
+}: BodyProps) {
   switch (tab) {
     case "chat":
-      return <Chat key={space.id} space={space} onChange={spaces.refresh} spaceOf={spaces.space} routeTo={routeTo} />;
+      return (
+        <Chat
+          key={space.id}
+          space={space}
+          onChange={spaces.refresh}
+          spaceOf={spaces.space}
+          routeTo={routeTo}
+          onSent={() => onCommit?.(space.id)}
+        />
+      );
     case "subspaces":
       return (
         <Subspaces space={space} subspaces={spaces.childrenOf(space.id)} routeTo={routeTo} onNewSpace={onNewSpace} />

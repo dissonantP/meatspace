@@ -5,6 +5,7 @@ describe("routes", () => {
   const routes: Route[] = [
     { view: "home" },
     { view: "space", space: "web-ui" },
+    { view: "space", space: "web-ui", embed: true },
     { view: "admin" },
     { view: "admin", section: "roles" },
     { view: "debug" },

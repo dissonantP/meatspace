@@ -381,6 +381,10 @@ legend {
 .terminal-state[data-state="live"] {
   display: none;
 }
+.terminal-state[data-state="failed"] {
+  color: var(--danger);
+  opacity: 1;
+}
 .terminal-notice {
   position: absolute;
   top: var(--sp-2);

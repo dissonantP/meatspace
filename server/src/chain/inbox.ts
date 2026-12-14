@@ -74,6 +74,16 @@ export class InboxStore {
     this.save();
   }
 
+  /** Swaps the places of two entries, so the one that was first is delivered after the other. */
+  swap(a: string, b: string) {
+    this.entries = this.entries.map((e, _i, all) => {
+      if (e.id !== a && e.id !== b) return e;
+      const other = all.find((x) => x.id === (e.id === a ? b : a));
+      return other ?? e;
+    });
+    this.save();
+  }
+
   /** Gives the entries waiting for `from` to `to`, which takes over from it. */
   handOver(from: string, to: string) {
     this.entries = this.entries.map((e) => (e.to === from && !e.deliveredAt ? { ...e, to } : e));

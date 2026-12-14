@@ -20,6 +20,7 @@
 }
 
 .ms-nav-space {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -199,6 +200,8 @@
 }
 .ms-nav-tree {
   --tree-step: var(--icon);
+  /* The connector runs this far into the state slot, so the row's fill, dot and marks start only after the tree line ends. */
+  --tree-gap: calc(var(--icon) / 2);
 }
 .ms-nav-list .ms-row > .ms-icon,
 .ms-nav-list .ms-row > button.icon {
@@ -213,7 +216,7 @@
 /* The indent is a margin, not padding, so the row's own fill (selection, hover) starts at the state slot and the connectors
    stay on the page background. The tree has no hairlines between rows. */
 .ms-nav-tree .ms-row {
-  margin-left: calc(var(--depth, 0) * var(--tree-step));
+  margin-left: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap));
   padding-left: 0;
   border-bottom: 0;
 }
@@ -223,8 +226,8 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(-1 * var(--depth, 0) * var(--tree-step));
-  width: calc(var(--depth, 0) * var(--tree-step));
+  left: calc(-1 * (var(--depth, 0) * var(--tree-step) + var(--tree-gap)));
+  width: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap));
   pointer-events: none;
 }
 .ms-line {
@@ -252,20 +255,32 @@
 .ms-line:is(.tee, .ell)::after {
   top: 50%;
   left: calc(var(--icon) / 2);
-  right: 0;
+  right: calc(-1 * var(--tree-gap));
   height: var(--bw);
 }
 /* With no state mark showing, the stub runs on through the empty slot to the name (not over the selection fill). */
 .ms-row:not(.selected):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
-  right: calc(-1 * var(--icon));
+  right: calc(-1 * (var(--icon) + var(--tree-gap)));
 }
-/* The caret sits right after the name: small and muted. On touch its hit area is a --row-h square, the glyph staying small. */
+/* The caret sits right after the name: small and muted. On touch every icon button in a row after the name (caret, unpin ×) has
+   a hit area 2.75 --u wide and tall (a ::after reaching past the row's edges), so a near miss doesn't land on the name's
+   full-row overlay; the caret's glyph is a bit larger. The width rule must out-rank the icon slot's
+   `.ms-nav-list .ms-row > button.icon` (--icon wide), or it never applies. */
 .ms-nav-list .ms-row > .ms-nav-caret {
   color: var(--muted);
 }
 @media (pointer: coarse) {
-  .ms-nav-list .ms-row > .ms-nav-caret {
-    width: var(--row-h);
+  .ms-nav-list .ms-row > button.icon {
+    width: calc(2.75 * var(--u));
+  }
+  .ms-nav-list .ms-row > button.icon::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--row-h) - 2.75 * var(--u)) / 2) 0;
+  }
+  .ms-nav-caret .i {
+    width: calc(var(--icon) * 1.25);
+    height: calc(var(--icon) * 1.25);
   }
 }
 

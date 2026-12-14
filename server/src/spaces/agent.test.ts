@@ -284,6 +284,20 @@ test("restarting an agent that has no transcript to load starts a new conversati
   expect(await s.reply(space, "after")).toContain("after");
 });
 
+test("a message to an agent whose transcript was never written starts a new conversation by itself and is delivered there", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "first" });
+  const { id } = await s.until(space, (a) => a.state === "idle");
+  await s.agents.sleepNow(id);
+  rmSync(join(s.dir, `${id}.json`));
+  await s.post(`/${space.id}/agent/prompt`, { text: "after" });
+  const fresh = await s.until(space, (a) => a.id !== id && a.state === "idle");
+  expect(s.agents.get(id)).toBeUndefined();
+  expect(fresh.state).toBe("idle");
+  expect(await s.reply(space, "after")).toContain("after");
+});
+
 test("a new conversation: a fresh agent takes over the queue, with nothing of the old conversation and no report to the parent", async () => {
   const s = makeServer();
   const parent = await s.create();

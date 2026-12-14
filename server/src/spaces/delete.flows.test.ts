@@ -263,8 +263,16 @@ test("a plain delete leaves the folders; ?files=true removes the whole subtree's
     const kept = await s.create("Kept");
     await s.writeDoc(kept.id, "notes");
     const wt = await s.create("Kept wt", kept.id, { kind: "new-worktree", repo });
-    const folders = [await s.folderOf(kept.id), await s.folderOf(wt.id)];
-    expect((await s.remove(kept.id, query)).status).toBe(204);
+    const folders: [string, string] = [await s.folderOf(kept.id), await s.folderOf(wt.id)];
+    // An unmerged commit keeps the worktree.
+    writeFileSync(join(folders[1], `unmerged-${query.length}.txt`), "x");
+    git(folders[1], "add", ".");
+    git(folders[1], "commit", "--quiet", "-m", "unmerged");
+    const res = await s.remove(kept.id, query);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      kept: [{ path: folders[1], reason: "its commits aren't on a remote or merged" }],
+    });
     for (const f of folders) expect(existsSync(f)).toBe(true);
     expect(git(repo, "worktree", "list")).toContain(folders[1]);
   }
@@ -320,3 +328,73 @@ test("DELETE on a session that's still loading waits for it, then ends it", asyn
   await woken;
   expect(await s.sessions()).toEqual([]);
 });
+
+/** What a delete kept: nothing on a 204. */
+const keptOf = async (res: Response) => (res.status === 204 ? [] : ((await res.json()) as { kept: unknown[] }).kept);
+
+test("deleting without ?files removes a worktree with nothing to lose, with its branch, and keeps the rest", async () => {
+  const s = makeServer();
+  const repo = join(s.projects, "repo");
+  mkdirSync(repo);
+  git(repo, "init", "--quiet", "-b", "main");
+  git(repo, "commit", "--quiet", "--allow-empty", "-m", "first");
+  const make = async (name: string) => {
+    const sp = await s.create(name, undefined, { kind: "new-worktree", repo });
+    return { sp, path: await s.folderOf(sp.id) };
+  };
+  const gone = async (path: string) => vi.waitFor(() => expect(existsSync(path)).toBe(false), { timeout: 10_000 });
+
+  // Clean and at main: goes, with its branch.
+  const clean = await make("Clean");
+  expect(await keptOf(await s.remove(clean.sp.id))).toEqual([]);
+  await gone(clean.path);
+  expect(git(repo, "worktree", "list")).not.toContain(clean.path);
+  expect(git(repo, "branch", "--list", "clean")).toBe("");
+
+  // Uncommitted change to a tracked file: stays.
+  writeFileSync(join(repo, "a.txt"), "a");
+  git(repo, "add", "a.txt");
+  git(repo, "commit", "--quiet", "-m", "a");
+  const dirty = await make("Dirty");
+  writeFileSync(join(dirty.path, "a.txt"), "changed");
+  const res = await s.remove(dirty.sp.id);
+  expect(await res.json()).toEqual({ kept: [{ path: dirty.path, reason: "it has uncommitted changes" }] });
+  expect(existsSync(dirty.path)).toBe(true);
+  expect(git(repo, "branch", "--list", "dirty")).toContain("dirty");
+
+  // Untracked files don't count; a commit that's squash-merged into main (same content, different commit) doesn't either.
+  const squashed = await make("Squashed");
+  writeFileSync(join(squashed.path, "b.txt"), "b");
+  writeFileSync(join(squashed.path, "untracked.txt"), "u");
+  git(squashed.path, "add", "b.txt");
+  git(squashed.path, "commit", "--quiet", "-m", "b");
+  writeFileSync(join(repo, "b.txt"), "b");
+  git(repo, "add", "b.txt");
+  git(repo, "commit", "--quiet", "-m", "squash of b");
+  expect(await keptOf(await s.remove(squashed.sp.id))).toEqual([]);
+  await gone(squashed.path);
+  expect(git(repo, "branch", "--list", "squashed")).toBe("");
+
+  // Pushed to a remote: goes.
+  const remote = join(s.projects, "remote.git");
+  git(s.projects, "init", "--quiet", "--bare", remote);
+  git(repo, "remote", "add", "origin", remote);
+  const pushed = await make("Pushed");
+  writeFileSync(join(pushed.path, "p.txt"), "p");
+  git(pushed.path, "add", "p.txt");
+  git(pushed.path, "commit", "--quiet", "-m", "only here");
+  git(pushed.path, "push", "--quiet", "origin", "HEAD:refs/heads/pushed");
+  git(repo, "fetch", "--quiet");
+  expect(await keptOf(await s.remove(pushed.sp.id))).toEqual([]);
+  await gone(pushed.path);
+
+  // An empty Auto folder goes; one with files stays.
+  const empty = await s.create("Empty", undefined, { kind: "auto" });
+  const full = await s.create("Full", undefined, { kind: "auto" });
+  await s.writeDoc(full.id, "notes");
+  const [emptyPath, fullPath] = [await s.folderOf(empty.id), await s.folderOf(full.id)];
+  expect(await keptOf(await s.remove(empty.id))).toEqual([]);
+  expect(await keptOf(await s.remove(full.id))).toEqual([]);
+  await gone(emptyPath);
+  expect(existsSync(fullPath)).toBe(true);
+}, 30_000);

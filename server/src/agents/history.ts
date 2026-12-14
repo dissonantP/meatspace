@@ -160,12 +160,20 @@ export function interruptsFromLog(events: readonly ActivityEvent[]): string[] {
   return out;
 }
 
-/** Whether the log's last turn never ended (no end, crash or removal logged after its prompt): a restart cut it off. */
+/**
+ * Whether the log's last turn never ended (no end, crash or removal logged after its prompt): a restart cut it off.
+ * An agent that died while the server was stopping (`server_stopping` logged) was killed by the stop, not crashed.
+ */
 export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
   let open = false;
+  let stopping = false;
   for (const e of events) {
-    if (e.type === "prompt" && !e.steering) open = true;
-    else if (e.type === "turn_end" || e.type === "session_crashed" || e.type === "session_ended") open = false;
+    if (e.type === "server_stopping") stopping = true;
+    else if (e.type === "session_loaded" || e.type === "session_created" || e.type === "session_woken")
+      stopping = false;
+    else if (e.type === "prompt" && !e.steering) open = true;
+    else if (e.type === "turn_end" || e.type === "session_ended" || (e.type === "session_crashed" && !stopping))
+      open = false;
   }
   return open;
 }

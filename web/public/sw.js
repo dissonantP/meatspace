@@ -13,8 +13,9 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(alert.title ?? "Meatspace", {
       body: alert.body,
       data: { url },
-      tag: url,
-      renotify: true,
+      // A tag of its own: pushes sharing one (e.g. the same url) replace each other, and Chrome can
+      // swap the earlier one in place without showing or sounding a new one.
+      tag: crypto.randomUUID(),
     }),
   );
 });

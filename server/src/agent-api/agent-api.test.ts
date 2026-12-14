@@ -213,3 +213,35 @@ test("an agent changes only its own space and the spaces below it", async () => 
       .status,
   ).toBe(200);
 });
+
+test("an agent sets up a space it made, wherever it is, but not its permission mode", async () => {
+  const s = makeServer();
+  const { top, worker } = await s.spaceTeam();
+  const call = (method: string, path: string, body: unknown) => s.result(worker, "app_api", { method, path, body });
+  // Under Home, outside the agent's own subtree.
+  const made = await call("POST", "/api/spaces", {
+    name: "Elsewhere",
+    parentId: HOME_SPACE_ID,
+    settings: { folder: { kind: "auto" }, tags: ["x"] },
+  });
+  expect(made.status).toBe(201);
+  expect(made.body.settings.tags).toEqual(["x"]);
+  // An Auto folder is made at once, and choosing Auto again keeps it.
+  const folder = made.body.settings.folder;
+  expect(folder).toMatchObject({ kind: "auto", path: expect.any(String) });
+  const again = await call("PATCH", `/api/spaces/${made.body.id}`, { settings: { folder: { kind: "auto" } } });
+  expect(again.body.settings.folder).toEqual(folder);
+  const later = await call("POST", "/api/spaces", { name: "Later" });
+  expect(later.body.settings.folder).toBeUndefined();
+  const filled = await call("PATCH", `/api/spaces/${later.body.id}`, { settings: { folder: { kind: "auto" } } });
+  expect(filled.body.settings.folder).toMatchObject({ kind: "auto", path: expect.any(String) });
+  const path = `/api/spaces/${made.body.id}`;
+  expect((await call("PATCH", path, { settings: { description: "Set up", color: "blue" } })).status).toBe(200);
+  expect(s.spaces.get(made.body.id).settings.description).toBe("Set up");
+  // Not the mode, nor a space it didn't make.
+  expect((await call("PATCH", path, { settings: { permissionMode: "auto" } })).status).toBe(403);
+  expect((await call("PATCH", `/api/spaces/${top.id}`, { name: "Nope" })).status).toBe(403);
+  // Every setting given at creation is kept.
+  const sited = await call("POST", "/api/spaces", { name: "Sited", settings: { siteFolder: "site", role: "builder" } });
+  expect(sited.body.settings).toMatchObject({ siteFolder: "site", role: "builder" });
+});

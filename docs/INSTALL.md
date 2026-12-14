@@ -15,7 +15,7 @@ What to know first:
 - **Claude Code** (the `claude` command on your `PATH`), logged in to a Claude subscription. Check with `claude auth status`; if it says you're not logged in, run `claude` once and sign in. Meatspace uses that login for every agent and never calls the Claude API itself.
 - **Linux or macOS.** Windows isn't supported.
 
-Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. The server connects to an `hc` that is already running (set `MEATSPACE_HC_SOCKET` if its socket isn't in the default place); it doesn't start one.
+Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. The server connects to an `hc` that is already running (set `MEATSPACE_HC_SOCKET` if its socket isn't in the default place); the server tries `hc server start` at launch (deploy/run.sh), and the Terminals tab says so when it is down.
 
 ## Install and run
 

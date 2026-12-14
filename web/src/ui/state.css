@@ -23,6 +23,13 @@
 .ms-st:is([data-state="blocked"], [data-state="crashed"]) {
   color: var(--st-blocked);
 }
+.ms-st[data-state="waiting"] {
+  color: var(--st-working);
+}
+.ms-st[data-state="waiting"]::before {
+  background: none;
+  box-shadow: inset 0 0 0 var(--bw) currentColor;
+}
 .ms-st[data-state="new"] {
   color: var(--st-new);
 }

@@ -3,6 +3,7 @@ import { spaceAgentApi } from "../agentApi";
 import { useAgentClis } from "../agentClis";
 import type { NavigatorState } from "../navigator/useNavigator";
 import { navigate } from "../route";
+import type { Dock } from "../shell/dock";
 import type { MenuItem } from "../ui/Menu";
 import { RenameDialog } from "../ui/RenameDialog";
 import { AgentActionDialog } from "./AgentActionDialog";
@@ -19,7 +20,11 @@ import { TagsDialog } from "./TagsDialog";
  * What can be done to a space, wherever it shows: the ⋯ menu that navigator rows and the space
  * title share, and the dialogs those actions open (render `dialogs` once).
  */
-export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode" | "routeTo" | "expansion">) {
+export function useSpaceActions(
+  spaces: Spaces,
+  nav: Pick<NavigatorState, "mode" | "routeTo" | "expansion">,
+  dock: Pick<Dock, "ids" | "pin" | "close">,
+) {
   // Finding the agent CLIs takes a moment: found now, the Agent field of settings and the new-space form has them at once.
   useAgentClis();
   /** The parent the new-space form is open with. */
@@ -53,6 +58,9 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
           void spaces.refresh();
         },
       },
+      dock.ids.includes(s.id)
+        ? { label: "Unpin", icon: "pin", onSelect: () => dock.close(s.id) }
+        : { label: "Pin", icon: "pin", onSelect: () => dock.pin(s.id) },
       { label: "Tags…", icon: "tag", onSelect: () => setTagging(s) },
       { label: "Color…", icon: "palette", onSelect: (anchor) => setColoring({ space: s, anchor }) },
       { label: "Settings", icon: "sliders", onSelect: () => setSettingsOf(s.id) },
@@ -94,11 +102,9 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
       spaces={spaces}
       space={moving}
       onClose={() => setMoving(undefined)}
-      onMoved={async (parent) => {
-        // The navigator shows the space under its new parent.
+      onMoved={async () => {
         await spaces.refresh();
         setMoving(undefined);
-        nav.expansion.setOpen(parent, true);
       }}
     />
   );

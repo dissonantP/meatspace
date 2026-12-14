@@ -45,7 +45,54 @@ export class SpaceAgents {
   /** How many of the user's messages each space is taking now (starting or waking its agent first). */
   private readonly taking = new Map<string, number>();
 
-  constructor(private readonly opts: SpaceAgentsOptions) {}
+  /** Sessions whose agent asked to be restarted once its turn ends. */
+  private readonly restartAfterTurn = new Set<string>();
+
+  constructor(private readonly opts: SpaceAgentsOptions) {
+    // A session whose transcript was never written (a restart came before its first turn) can't ever be loaded: its
+    // space gets a new conversation, which takes over the inbox (the brief and preamble among it), without waiting for a restart.
+    opts.agents.on((e) => {
+      if (e.type === "turn_end" && this.restartAfterTurn.delete(e.id)) {
+        const spaceId = opts.agents.get(e.id)?.spaceId;
+        if (spaceId) void this.restartAtRequest(spaceId, e.id);
+        return;
+      }
+      if (e.type !== "crashed" || !e.gone) return;
+      const spaceId = opts.agents.get(e.id)?.spaceId;
+      if (spaceId) void this.recoverGone(spaceId, e.id);
+    });
+  }
+
+  /** Restarts the agent, then tells it so: it asked for this (see requestRestart). */
+  private async restartAtRequest(spaceId: string, id: string) {
+    try {
+      try {
+        await this.restart(spaceId);
+      } catch (e) {
+        // A queued message started the next turn first: the restart stays pending for that turn's end.
+        if (e instanceof ConflictError) this.restartAfterTurn.add(id);
+        throw e;
+      }
+      await this.prompt(spaceId, "Meatspace restarted you at your request, as your turn ended. Carry on.", {
+        skipBriefing: true,
+      });
+    } catch (e) {
+      console.error(`restart of ${spaceId} at its agent's request:`, e);
+    }
+  }
+
+  /** Has the space's agent restarted (same conversation) once its current turn ends: for an agent restarting itself. */
+  requestRestart(spaceId: string) {
+    this.restartAfterTurn.add(this.mustOf(spaceId).id);
+  }
+
+  private async recoverGone(spaceId: string, id: string) {
+    try {
+      if (this.of(spaceId)?.id === id && !this.starting.has(spaceId)) await this.newConversation(spaceId);
+    } catch (e) {
+      console.error(`new conversation for ${spaceId} (session ${id} has no transcript):`, e);
+    }
+  }
 
   /** The space's agent, if it has one; SpaceNotFoundError if there's no such space. */
   of(spaceId: string): AgentSession | undefined {
@@ -80,6 +127,7 @@ export class SpaceAgents {
         ? { waiting: agent.waiting.request, waitingSince: agent.waiting.since }
         : {}),
       ...(agent?.loginRequired && { loginRequired: true }),
+      ...(state.state === "idle" && agent?.background ? { backgroundTasks: agent.background } : {}),
       newUpdates: this.opts.updates.has(spaceId),
       ...(this.opts.agents.offline(host) ? { offlineHost: host } : {}),
     };
@@ -114,10 +162,12 @@ export class SpaceAgents {
     const preamble = this.takePreamble(spaceId);
     try {
       const session = await this.start(spaceId);
-      return await this.opts.chain.fromUser(session.id, preamble ? `${preamble}\n\n${text}` : text, {
-        queue: true,
-        skipBriefing,
-        steer,
+      const send = (to: string) =>
+        this.opts.chain.fromUser(to, preamble ? `${preamble}\n\n${text}` : text, { queue: true, skipBriefing, steer });
+      // An agent with no transcript to load is replaced by a new conversation (see the constructor): the message goes there.
+      return await send(session.id).catch(async (e) => {
+        if (!isSessionGone(e)) throw e;
+        return send((await (this.starting.get(spaceId) ?? this.newConversation(spaceId))).id);
       });
     } catch (e) {
       if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
@@ -242,6 +292,11 @@ export class SpaceAgents {
     return this.opts.chain.sendNow(this.mustOf(spaceId).id, entryId);
   }
 
+  /** Moves a message still waiting for the space's agent one place earlier or later. */
+  moveQueued(spaceId: string, entryId: string, direction: "up" | "down") {
+    this.opts.chain.moveWaiting(this.mustOf(spaceId).id, entryId, direction);
+  }
+
   /** Takes a message still waiting for the space's agent back out. */
   cancelQueued(spaceId: string, entryId: string) {
     this.opts.chain.cancelWaiting(this.mustOf(spaceId).id, entryId);
@@ -336,7 +391,9 @@ export class SpaceAgents {
     // takes over its inbox instead.
     return this.opts.agents
       .wake(id)
-      .catch((e) => (isSessionGone(e) ? this.newConversation(spaceId) : Promise.reject(e)));
+      .catch((e) =>
+        isSessionGone(e) ? (this.starting.get(spaceId) ?? this.newConversation(spaceId)) : Promise.reject(e),
+      );
   }
 
   /**

@@ -68,6 +68,15 @@ export type Change = Member & {
   reportedTo: string[];
 };
 
+/** Closes as fact lines: routine ones (a manager closing its own reported-back space) folded into one count, the rest each. */
+export const closedFacts = (closed: Closed[]): string[] => {
+  const routine = closed.filter((c) => c.routine).length;
+  return [
+    ...closed.filter((c) => !c.routine).map((c) => `- ${c.text}.`),
+    ...(routine ? [`- closed ${routine} worker space${routine === 1 ? "" : "s"}.`] : []),
+  ];
+};
+
 /** A child space's chunk, as a briefing reads it. */
 type Roll = { place: string[]; at: string; text?: string; error?: string };
 
@@ -105,7 +114,7 @@ export class Briefings {
     // So a parent hears what happened in what's closing (its last exchanges), and that it closed.
     opts.spaces.onDelete((ids, by) => this.spacesClosing(ids, by));
     // So the old parent hears what happened under a space up to its move, and the new parent starts there.
-    opts.spaces.onMove((id, to) => this.spaceMoving(id, to));
+    opts.spaces.onMove((id) => this.spaceMoving(id));
     opts.agents.on((e) => {
       if (e.type === "ended") this.sessionEnded(e.session, e.replacedBy);
     });
@@ -117,7 +126,17 @@ export class Briefings {
     const root = [...ids][0] as string;
     const parentId = spaces.get(root).parentId;
     const at = new Date().toISOString();
-    const who = by ? `agent ${oneLine(agents.get(by)?.title ?? "an agent")} (agent ${by})` : "the user";
+    const closer = by ? agents.get(by) : undefined;
+    const closerSpace = closer?.spaceId && spaces.has(closer.spaceId) ? spaces.get(closer.spaceId).name : undefined;
+    const who = by ? `agent ${oneLine(closerSpace ?? closer?.title ?? "an agent")} (agent ${by})` : "the user";
+    // Routine: the space's manager (the agent of the nearest space above it that has one) closing it after it reported.
+    const all = agents.list();
+    let manager: string | undefined;
+    for (let up = parentId; up && spaces.has(up) && !manager; up = spaces.get(up).parentId)
+      manager = all.find((x) => x.spaceId === up)?.id;
+    const mine = new Set(all.filter((x) => x.spaceId === root).map((x) => x.id));
+    const reported = this.opts.inbox.since("").some((e) => e.kind === "report" && !!e.from && mine.has(e.from));
+    const routine = !!by && by === manager && reported;
     const under = ids.size - 1;
     const text = `${this.pathOf(root).join(" / ")}: space closed by ${who}${under ? ` (with ${under} space${under === 1 ? "" : "s"} under it)` : ""}`;
     const sessions = agents.list().flatMap((session) =>
@@ -135,7 +154,7 @@ export class Briefings {
         : [],
     );
     this.closures.adopt(ids, parentId);
-    this.closures.add(sessions, [{ at, home: root, gone: true, parentId, text }]);
+    this.closures.add(sessions, [{ at, home: root, gone: true, parentId, text, ...(routine ? { routine } : {}) }]);
   }
 
   /**
@@ -143,7 +162,7 @@ export class Briefings {
    * (read from here, up to now), and what it does after counts under the new one: the live reads
    * start at the move (`spaceMember`, `movedPos`). Each parent gets a fact about it.
    */
-  private spaceMoving(id: string, to: string) {
+  private spaceMoving(id: string) {
     const { spaces, agents, activity } = this.opts;
     const from = spaces.get(id).parentId;
     if (!from) return;
@@ -165,15 +184,8 @@ export class Briefings {
           ]
         : [],
     );
-    const here = this.pathOf(id).join(" / ");
-    const line = (parentId: string, text: string) => ({ at, home: id, gone: true, parentId, text });
-    this.closures.add(sessions, [
-      line(from, `${here}: space moved to ${this.pathOf(to).join(" / ")}`),
-      line(
-        to,
-        `${[...this.pathOf(to), ...this.pathOf(id).slice(-1)].join(" / ")}: space moved here from ${this.pathOf(from).join(" / ")}`,
-      ),
-    ]);
+    // Moves aren't facts: they're housekeeping, and each would show up from both sides.
+    this.closures.add(sessions, []);
     this.closures.setMoved(id, { pos, at });
   }
 
@@ -238,7 +250,7 @@ export class Briefings {
     return this.closures
       .linesIn(spaces, parents, cursor.at, until?.at)
       .filter((e) => (e.gone || e.home !== mine) && this.notBeforeMove(e))
-      .map(({ at, text }) => ({ at, text }));
+      .map(({ at, text, routine }) => ({ at, text, ...(routine ? { routine } : {}) }));
   }
 
   /** Whether a closing wasn't from before the space it's read under was moved (the old parent was told). */
@@ -506,10 +518,7 @@ export class Briefings {
   ): Promise<{ what: string; summary: { text?: string; error?: string }; facts: string[] }> {
     const { resolved } = found;
     const source = factsFrom ?? found;
-    const facts = [
-      ...source.changes.flatMap((c) => this.fact(c) ?? []),
-      ...(source.closed ?? []).map((c) => `- ${c.text}.`),
-    ];
+    const facts = [...source.changes.flatMap((c) => this.fact(c) ?? []), ...closedFacts(source.closed ?? [])];
     const what = `What changed ${resolved.label} since ${since}`;
     try {
       const about = `${what[0]?.toLowerCase()}${what.slice(1)}`;
@@ -624,7 +633,7 @@ export class Briefings {
           return text ? [{ ts: r.at, line }] : [];
         }),
       )
-      .concat(closed.map((c) => ({ ts: c.at, line: `${localTime(c.at)} ${c.text}` })))
+      .concat(closed.filter((c) => !c.routine).map((c) => ({ ts: c.at, line: `${localTime(c.at)} ${c.text}` })))
       .sort((a, b) => a.ts.localeCompare(b.ts))
       .map((l) => l.line);
     if (lines.length === 0) return undefined;
@@ -653,6 +662,7 @@ export function briefingHead(
     "Every line in it is news, however small: brief on it, and never say nothing (or nothing significant) changed. An agent's name comes from its first prompt, so go by the log for what it did, not by its name.",
     "A line that says it is a summary of what's under a space is already a roll-up of what happened there: fold it into your account at your reader's level instead of repeating it.",
     "Tell each agent's work only from its own lines. A line 'turn ended: end_turn' is a normal finish, never a sign that anything was cut off; only '[…middle left out…]' marks text that was cut. A turn that ends with the agent asking the user something means it waits on the user. A prompt that came with a briefing has no reply in the log, since the reply retold the briefing: just say the agent answered it, without guessing what it said or remarking that it's missing.",
+    "A manager closing its own worker space after it reported is routine housekeeping and isn't in the log (nor is a space's move). A 'space closed by' line is therefore a close by someone else or without a report: say that it closed and by whom, but it isn't a reason to check anything unless the log shows more.",
     prompt.text,
     prompt.safety,
     ...(withFacts

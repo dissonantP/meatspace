@@ -1,6 +1,6 @@
 import type { SpaceTree } from "@meatspace/shared";
 import { describe, expect, it } from "vitest";
-import { spacesFrom } from "./spaces";
+import { matchSpace, spacesFrom } from "./spaces";
 
 const node = (id: string, children: SpaceTree[] = [], state: SpaceTree["state"] = "idle"): SpaceTree => ({
   id,
@@ -66,6 +66,15 @@ describe("spaces from the space tree", () => {
     ]);
   });
 
+  it("show an idle space that waits on background work as waiting", () => {
+    const home = node("home", [{ ...node("mon"), backgroundTasks: 1 }, node("quiet")]);
+    expect(spacesFrom(home).map((s) => [s.id, s.state])).toEqual([
+      ["home", "idle"],
+      ["mon", "waiting"],
+      ["quiet", "idle"],
+    ]);
+  });
+
   it("say why a space is in What's new, and show an idle one with updates as new updates", () => {
     const home = node("home", [
       { ...node("new"), newUpdates: true },
@@ -82,5 +91,21 @@ describe("spaces from the space tree", () => {
       ["down", "crashed", "crashed"],
       ["quiet", "idle", undefined],
     ]);
+  });
+});
+
+describe("matching a link's space key", () => {
+  const ids = ["09350dff-aaaa", "09351111-bbbb", "5e504abb-cccc"];
+  it("takes a full id or a unique prefix", () => {
+    expect(matchSpace(ids, "09350dff-aaaa")).toEqual({ found: "one", id: "09350dff-aaaa" });
+    expect(matchSpace(ids, "5e504abb")).toEqual({ found: "one", id: "5e504abb-cccc" });
+  });
+  it("reports a shared prefix as several, and an unknown or empty key as none", () => {
+    expect(matchSpace(ids, "0935")).toEqual({ found: "several" });
+    expect(matchSpace(ids, "ffff")).toEqual({ found: "none" });
+    expect(matchSpace(ids, "")).toEqual({ found: "none" });
+  });
+  it("prefers an exact id over longer ids that extend it", () => {
+    expect(matchSpace(["ab", "abc"], "ab")).toEqual({ found: "one", id: "ab" });
   });
 });

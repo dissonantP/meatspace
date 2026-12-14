@@ -5,7 +5,12 @@ import { z } from "zod";
 import { writeJsonFile } from "../json-file";
 
 /** A closing that a briefing says: a line of fact, at a time. */
-export const Closed = z.object({ at: z.string(), text: z.string() });
+export const Closed = z.object({
+  at: z.string(),
+  text: z.string(),
+  /** A manager closing its own space after it reported: briefings only count these. */
+  routine: z.boolean().optional(),
+});
 export type Closed = z.infer<typeof Closed>;
 
 /**
@@ -24,7 +29,7 @@ const ClosedSession = Place.extend({
   window: z.object({ floor: z.number(), cap: z.number() }).optional(),
 });
 export type ClosedSession = z.infer<typeof ClosedSession>;
-export const ClosedLine = Place.extend({ text: z.string() });
+export const ClosedLine = Place.extend({ text: z.string(), routine: z.boolean().optional() });
 export type ClosedLine = z.infer<typeof ClosedLine>;
 /** Where and when a space was last moved. What happened under it before is read as under its old parent. */
 const Moved = z.object({ pos: z.number(), at: z.string() });
