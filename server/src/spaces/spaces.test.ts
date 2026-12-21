@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -337,9 +338,15 @@ test("an Existing folder's markdown files are the space's docs; folders off the 
   expect((await writeDoc(call, a.id, "etc/evil", "x")).status).toBe(400);
   execFileSync("mkfifo", [join(repo, "pipe.md")]);
   expect((await writeDoc(call, a.id, "pipe", "x")).status).toBe(400);
-  symlinkSync("/etc/hostname", join(repo, "host.md"));
-  expect((await writeDoc(call, a.id, "host", "x")).status).toBe(400);
-  expect(readFileSync("/etc/hostname", "utf8")).not.toBe("x");
+  // A symlink that is the file itself is written through, in place; a dangling one is refused.
+  writeFileSync(join(outside, "host.txt"), "old");
+  symlinkSync(join(outside, "host.txt"), join(repo, "host.md"));
+  expect((await writeDoc(call, a.id, "host", "x")).status).toBe(200);
+  expect(readFileSync(join(outside, "host.txt"), "utf8")).toBe("x");
+  expect(lstatSync(join(repo, "host.md")).isSymbolicLink()).toBe(true);
+  symlinkSync(join(outside, "none.txt"), join(repo, "dangling.md"));
+  expect((await writeDoc(call, a.id, "dangling", "x")).status).toBe(400);
+  rmSync(join(outside, "host.txt"));
   expect((await call(`/${a.id}/docs/%2E%2E%2Fout`, { method: "PUT", body: { text: "x" } })).status).toBe(400);
 
   const refused = async (settings: unknown) =>
@@ -829,7 +836,7 @@ test("nothing is reached through a symlink or outside the space's folder", async
     (await call(`/${a.id}${path}`, init)).status;
 
   expect(await status("/docs/out/secret")).toBe(400);
-  expect(await status("/docs/linked")).toBe(400);
+  expect(await status("/docs/linked")).toBe(200); // a symlink that is the doc opens, read-only
   expect(await status("/docs/%2E%2E%2Frepo")).toBe(400);
   expect(await status("/docs/out/secret", { method: "DELETE" })).toBe(400);
   expect(await status("/docs/linked", { method: "DELETE" })).toBe(404);
@@ -841,7 +848,8 @@ test("nothing is reached through a symlink or outside the space's folder", async
   expect(await status("/files?dir=out")).toBe(400);
   expect(await status("/files?dir=..")).toBe(400);
   expect(await status("/file/out/secret.md")).toBe(400);
-  expect(await status("/file/linked.md")).toBe(400);
+  expect(await status("/file/linked.md")).toBe(200); // a symlink that is the file opens, read-only
+  expect(await status("/file/linked.md", { method: "PUT", body: { text: "x" } })).not.toBe(200);
   expect(await status("/file/%2E%2E%2Foutside%2Fsecret.md")).toBe(400);
   expect(readFileSync(join(outside, "secret.md"), "utf8")).toBe("secret");
   expect(readdirSync(outside).sort()).toEqual(["inner", "secret.md"]);

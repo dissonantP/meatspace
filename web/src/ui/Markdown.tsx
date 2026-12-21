@@ -10,7 +10,7 @@ import "./markdown.css";
 
 /**
  * A link to a space (`/s/<spaceId>`) opens it in the App, without a reload and keeping the navigator as it is (one to a space that doesn't exist
- * shows the App's "doesn't exist" state). Other links leave the app in a new tab; images show as links. One whose address was dropped as unsafe (e.g. `javascript:`)
+ * shows the App's "doesn't exist" state). Other web links leave the app in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
  * is plain text and does nothing, rather than opening the app itself.
  */
 function Anchor(props: ComponentProps<"a">) {
@@ -21,7 +21,9 @@ function Anchor(props: ComponentProps<"a">) {
         {props.children}
       </Link>
     );
-  return props.href ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
+  // A path (not a web address, a `#` anchor or a space) that isn't a known file would only open the app's own page, or nothing: plain text.
+  const dead = props.href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(props.href);
+  return props.href && !dead ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
 }
 
 // An image is a link to it, so an agent's text can't make the browser fetch an address by itself.

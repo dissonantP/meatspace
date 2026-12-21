@@ -33,6 +33,8 @@ export const SpaceStatus = z.object({
   offlineHost: HostId.optional(),
   /** While idle: how many background tasks (a Monitor, a command run in the background) the agent waits on. */
   backgroundTasks: z.number().int().optional(),
+  /** While idle: how many of those are subagents; the UI shows the space as working while any runs. */
+  backgroundSubagents: z.number().int().optional(),
 });
 export type SpaceStatus = z.infer<typeof SpaceStatus>;
 

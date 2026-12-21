@@ -88,7 +88,7 @@ export class SpaceFolders {
 
   /**
    * The space, with its folder made now if it's Auto and has none yet, so choosing Auto gives it a folder at once
-   * rather than when its agent first starts. On another host it stays unset: that host's folder is picked in its settings.
+   * rather than when its agent first starts. On another host it stays unset until its agent first starts (see `agentFolder`).
    */
   allocated(space: Space): Space {
     const { folder, host = LOCAL_HOST } = space.settings;
@@ -138,11 +138,17 @@ export class SpaceFolders {
 
   /**
    * Where the space's agent works: an Existing folder, or one Meatspace made on another host (the agent's host checks
-   * it as the agent starts), else the folder Meatspace made for it here (an Auto one first if needed).
+   * it as the agent starts), else the folder Meatspace made for it here. An Auto space with no folder yet gets one
+   * made first, on its own host (on another host, in the host's first allowed folder).
    */
-  agentFolder(id: string): string {
-    const { folder, host = LOCAL_HOST } = this.spaces.get(id).settings;
-    return folder?.path && (folder.kind === "existing" || host !== LOCAL_HOST) ? folder.path : this.ensure(id);
+  async agentFolder(id: string): Promise<string> {
+    const space = this.spaces.get(id);
+    const { folder, host = LOCAL_HOST } = space.settings;
+    if (folder?.path && (folder.kind === "existing" || host !== LOCAL_HOST)) return folder.path;
+    if (host === LOCAL_HOST) return this.ensure(id);
+    const path = await this.maker(host).makeFolder(space.name);
+    this.spaces.setFolder(id, { kind: "auto", path });
+    return path;
   }
 
   /** The space's docs by name, in name order; an Auto space with no folder yet has none. */

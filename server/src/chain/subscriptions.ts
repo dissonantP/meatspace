@@ -159,7 +159,7 @@ export class Subscriptions {
    * each with its own cursor, which moves when the prompt is taken. The prompt also begins its
    * space's built-in subscription, if that one posts to the inbox and hasn't begun.
    */
-  async prepare(watcher: string): Promise<Briefing | undefined> {
+  async prepare(watcher: string, { plain = false } = {}): Promise<Briefing | undefined> {
     const all = this.forWatcher(watcher);
     const own = all.find((s) => s.builtIn);
     if (own && !(own.id in this.cursors)) this.begin(own);
@@ -171,7 +171,7 @@ export class Subscriptions {
     const owed: Record<string, BriefingCursor | undefined> = { ...this.owed };
     const texts = await Promise.all(
       subs.map(async (s) => {
-        const { now, from, found, newer } = await this.pull(s);
+        const { now, from, found, newer } = await this.pull(s, plain);
         snapshots[s.id] = now;
         if (!from || !found) {
           delete owed[s.id];
@@ -180,6 +180,7 @@ export class Subscriptions {
         const { text, summarized } = await this.opts.briefings.write(watcher, found, from, {
           since: from === this.cursors[s.id] ? "your last turn" : "your last briefing with a summary",
           factsFrom: newer,
+          plain,
           ...(s.builtIn ? {} : { subscription: s.id }),
         });
         if (summarized) delete owed[s.id];
@@ -213,7 +214,7 @@ export class Subscriptions {
   }
 
   /** Where the subscription's scope stands now, its cursor, and what changed between them (rolling up what's below a space first). */
-  private async pull(sub: Subscription) {
+  private async pull(sub: Subscription, plain = false) {
     const { briefings } = this.opts;
     const now = briefings.snapshot();
     const cursor = this.cursors[sub.id];
@@ -221,7 +222,9 @@ export class Subscriptions {
     // After a briefing whose summary failed, the summary starts where that one did; the facts only after it.
     const from = cursor && owed && owed.pos < cursor.pos ? owed : cursor;
     const floor = sub.scope.kind === "space" ? this.lowestCursor(sub.scope.spaceId) : undefined;
-    const read = (c: BriefingCursor) => briefings.pull(sub.watcher, sub.scope, c, now, floor);
+    // Plain: from the log alone, with no roll-ups of what's under the subspaces, which are summaries to write.
+    const read = async (c: BriefingCursor) =>
+      plain ? briefings.changes(sub.watcher, sub.scope, c) : briefings.pull(sub.watcher, sub.scope, c, now, floor);
     const found = from ? await read(from) : undefined;
     const newer = from && from !== cursor && cursor ? await read(cursor) : undefined;
     return { now, cursor, from, found, newer };

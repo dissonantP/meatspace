@@ -31,15 +31,14 @@ export const terminalRoutes = (
 ) => {
   const hostOf = (spaceId: string) => spaces.get(spaceId).settings.host ?? LOCAL_HOST;
   /** The folder the space's shells start in unless given another: its own, made first if it's Auto. */
-  const startFolder = (spaceId: string) =>
-    hostOf(spaceId) === LOCAL_HOST ? folders.ensure(spaceId) : folders.agentFolder(spaceId);
+  const startFolder = async (spaceId: string) => folders.agentFolder(spaceId);
 
   /** Where and how the space's new shell starts. */
   async function shellFor(spaceId: string, cwd?: string): Promise<Omit<SpawnOptions, "spaceId" | "name">> {
     const host = hostOf(spaceId);
-    if (host === LOCAL_HOST) return { cwd: cwd ?? startFolder(spaceId) };
+    if (host === LOCAL_HOST) return { cwd: cwd ?? (await startFolder(spaceId)) };
     const prefix = hosts.commandPrefix(host, "terminals can't be opened there");
-    const folder = cwd ? hosts.resolveFolder(cwd, host) : startFolder(spaceId);
+    const folder = cwd ? hosts.resolveFolder(cwd, host) : await startFolder(spaceId);
     if ((await runOnHost(prefix, `test -d ${quote(folder)}`)).code !== 0)
       throw new TerminalRequestError(`no folder ${folder} on ${host}`);
     return { cwd: folder, remote: { argv: remoteShell(prefix, folder) } };

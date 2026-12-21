@@ -14,6 +14,7 @@ import { useComposerFocus } from "./composerFocus";
 import { loadDraftText, saveDraftText, useKeptDraft } from "./drafts";
 import { MessageBox } from "./MessageBox";
 import { SlashPicker, useSlashPicker } from "./SlashPicker";
+import { isClearCommand } from "./slash";
 import type { Attachments } from "./useAttachments";
 import "./composer.css";
 
@@ -79,8 +80,22 @@ export function Composer({
   const empty = !text.trim() && !files.length;
   const shown = error ?? attachments.error;
 
+  // Typing /clear does what the ⋯ menu's "New conversation" does, asking first while the agent works.
+  const clear = async () => {
+    if (busy && !confirm("Start a new conversation? Its current turn stops.")) return;
+    setError(undefined);
+    try {
+      await agent.newConversation();
+      setText("");
+      onSent();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const send = async () => {
     if (empty || attachments.uploading || disabled) return;
+    if (!files.length && isClearCommand(text)) return void clear();
     const sent = files;
     const message = withAttachments(
       text,

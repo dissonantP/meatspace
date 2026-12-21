@@ -1,11 +1,17 @@
-import type { KeyboardEvent } from "react";
-import type { Space, Spaces } from "../spaces/spaces";
+import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { errorText } from "../api";
+import { moveSpace, type Space, type Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
 import { IconButton } from "../ui/Icon";
-import { EmptyState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState } from "../ui/StatePatterns";
 import type { Expansion } from "./expansion";
 import { isFiltering, type NavFilter, shownBy } from "./filter";
 import { type Line, SpaceRow } from "./SpaceRow";
+
+/** The drag data type of a space row dragged to move it. */
+const ROW_DRAG = "application/x-meatspace-row";
+/** How long a drag hovers over a collapsed space before it expands. */
+const EXPAND_AFTER_MS = 600;
 
 const isWorking = (s: Space) => s.state === "working" || s.state === "restarting";
 
@@ -65,6 +71,105 @@ export function FolderTree({
   pin?: (s: Space) => void;
   menuFor: SpaceActions["menuFor"];
 }) {
+  const [dragged, setDragged] = useState<Space>();
+  const [over, setOver] = useState<string>();
+  const [error, setError] = useState<string>();
+  const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
+  const clearHover = () => {
+    if (hover.current) clearTimeout(hover.current.timer);
+    hover.current = undefined;
+  };
+  useEffect(
+    () => () => {
+      if (hover.current) clearTimeout(hover.current.timer);
+    },
+    [],
+  );
+
+  // The move dialog's rules: not into itself, its subspaces or its current parent.
+  const canDrop = (to: Space) =>
+    !!dragged &&
+    to.id !== dragged.id &&
+    to.id !== dragged.parent &&
+    !data.ancestorsOf(to).some((a) => a.id === dragged.id);
+  const endDrag = () => {
+    clearHover();
+    setDragged(undefined);
+    setOver(undefined);
+  };
+  // Hovering a drop target: outlines it, and expands a collapsed one after a moment.
+  const hoverOver = (s: Space, hasChildren: boolean, opened: boolean) => {
+    setOver(s.id);
+    if (hasChildren && !opened && hover.current?.id !== s.id) {
+      clearHover();
+      hover.current = { id: s.id, timer: setTimeout(() => setOpen(s.id, true), EXPAND_AFTER_MS) };
+    }
+  };
+  const leave = (id: string) => {
+    setOver((o) => (o === id ? undefined : o));
+    if (hover.current?.id === id) clearHover();
+  };
+  const dropOn = (moving: Space, to: Space) => {
+    endDrag();
+    moveSpace(moving.id, to.id)
+      .then(() => {
+        setOpen(to.id, true);
+        return data.refresh();
+      })
+      .catch((err) => setError(errorText(err)));
+  };
+  const dndFor = (s: Space, hasChildren: boolean, opened: boolean) => ({
+    dropId: s.id,
+    dragging: dragged?.id === s.id,
+    // Touch: the same rules, with the drop target found under the finger.
+    touch: s.parent
+      ? {
+          onPick: () => {
+            setError(undefined);
+            setDragged(s);
+          },
+          onOver: (id: string | undefined) => {
+            const r = rows.find((x) => x.space.id === id);
+            if (over && over !== id) leave(over);
+            if (r && canDrop(r.space)) hoverOver(r.space, r.hasChildren, isOpen(r));
+          },
+          onDrop: (id: string | undefined) => {
+            const to = data.space(id);
+            if (to && canDrop(to)) dropOn(s, to);
+            else endDrag();
+          },
+          onCancel: endDrag,
+        }
+      : undefined,
+    // Home is the root; it can't move.
+    onDragStart: s.parent
+      ? (e: DragEvent) => {
+          e.dataTransfer.setData(ROW_DRAG, s.id);
+          e.dataTransfer.effectAllowed = "move";
+          setError(undefined);
+          // Re-rendering inside dragstart makes Chrome/Edge on Windows cancel the drag (task 362), so set state after it began.
+          setTimeout(() => setDragged(s));
+        }
+      : undefined,
+    onDragEnd: endDrag,
+    onDragOver: (e: DragEvent) => {
+      if (!canDrop(s)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      hoverOver(s, hasChildren, opened);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      leave(s.id);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!dragged || !canDrop(s)) return;
+      e.preventDefault();
+      dropOn(dragged, s);
+    },
+    dropping: over === s.id && canDrop(s),
+  });
+
   const filtering = isFiltering(filter);
   const keep = filtering ? shownBy(data, filter) : undefined;
   const rows = keep?.size === 0 ? [] : visible(data, expanded, home, keep);
@@ -108,6 +213,7 @@ export function FolderTree({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys move focus between the rows' own buttons.
     <div className="ms-nav-list ms-nav-tree" onKeyDown={onKeyDown}>
+      {error && <ErrorState message={error} />}
       {filtering && !rows.length && <EmptyState label="Nothing matches" />}
       {rows.map((r) => (
         <SpaceRow
@@ -119,6 +225,7 @@ export function FolderTree({
           openSpace={openSpace}
           pin={pin}
           menuFor={menuFor}
+          dnd={dndFor(r.space, r.hasChildren, isOpen(r))}
           refresh={filter.activity ? data.refresh : undefined}
           caret={
             r.hasChildren &&

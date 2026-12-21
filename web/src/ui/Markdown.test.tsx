@@ -10,9 +10,10 @@ test("links open in a new tab; an unsafe one is plain text", () => {
   expect(renderToStaticMarkup(<Markdown text="[bad](javascript:alert(1))" />)).toContain("<span>bad</span>");
 });
 
-test("a link to a space is an in-app link; other paths still open in a new tab", () => {
+test("a link to a space is an in-app link; a path that isn't a known file is plain text, never a dead link", () => {
   expect(renderToStaticMarkup(<Markdown text="[Docs](/s/abc-123)" />)).toContain('<a href="/s/abc-123">Docs</a>');
-  expect(renderToStaticMarkup(<Markdown text="[x](/admin)" />)).toContain('target="_blank"');
+  expect(renderToStaticMarkup(<Markdown text="[x](/admin)" />)).toContain("<span>x</span>");
+  expect(renderToStaticMarkup(<Markdown text="[topics.txt](topics.txt)" />)).toContain("<span>topics.txt</span>");
   expect(renderToStaticMarkup(<Markdown text="[x](//evil.com/s/a)" />)).toContain('target="_blank"');
 });
 

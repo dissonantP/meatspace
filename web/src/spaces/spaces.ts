@@ -71,7 +71,15 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       name: n.name,
       // An idle space with updates to review shows as that.
       // An idle agent that waits on background work (a Monitor, say) is not just idle: if that stalls, nothing else shows it.
-      state: n.state === "idle" && n.backgroundTasks ? "waiting" : n.state === "idle" && n.newUpdates ? "new" : n.state,
+      // A running background subagent is work, so it shows as working; shells and Monitors are often just waiting.
+      state:
+        n.state === "idle" && n.backgroundSubagents
+          ? "working"
+          : n.state === "idle" && n.backgroundTasks
+            ? "waiting"
+            : n.state === "idle" && n.newUpdates
+              ? "new"
+              : n.state,
       ...(n.agentId && { agentId: n.agentId }),
       newUpdates: n.newUpdates,
       ...(reason && { reason }),

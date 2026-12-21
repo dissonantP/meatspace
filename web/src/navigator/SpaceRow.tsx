@@ -39,6 +39,7 @@ export function SpaceRow({
   refresh,
   depth,
   raised,
+  dnd,
 }: {
   space: Space;
   /** The open space's id, whose row is selected. */
@@ -55,11 +56,12 @@ export function SpaceRow({
   trailing?: ReactNode;
   /** Reads the spaces again after the row's check marks the space viewed; without it, no check shows (only with What's new on). */
   refresh?: () => Promise<void>;
-} & Pick<RowProps, "depth" | "raised">) {
+} & Pick<RowProps, "depth" | "raised" | "dnd">) {
   return (
     <Row
       depth={depth}
       raised={raised}
+      dnd={dnd}
       selected={s.id === open}
       color={s.color}
       onOpen={() => openSpace(s)}
@@ -88,10 +90,13 @@ export function SpaceRow({
       icons={
         <>
           <Lines lines={lines} />
-          <span className="ms-icon">
-            <StateIndicator state={s.state} dot />
-          </span>
-          {s.needsYou && <NeedsYouMark />}
+          {s.needsYou ? (
+            <NeedsYouMark />
+          ) : (
+            <span className="ms-icon">
+              <StateIndicator state={s.state} dot />
+            </span>
+          )}
         </>
       }
     >

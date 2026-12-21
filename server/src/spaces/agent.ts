@@ -27,7 +27,7 @@ export type SpaceAgentsOptions = {
   chain: Chain;
   updates: SpaceUpdates;
   /** The space's working folder on its host, made first if it needs one. */
-  folderOf: (spaceId: string) => string;
+  folderOf: (spaceId: string) => string | Promise<string>;
   /** Where the files attached to the space's messages are saved on its host (see SpaceFolders.attachmentsDir). */
   attachmentsDir: (spaceId: string) => Promise<string>;
   /** What the briefing on top of the agent's next prompt would cover (see Subscriptions); none if left out. */
@@ -120,6 +120,7 @@ export class SpaceAgents {
     const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
     const agent = this.of(spaceId);
     const state = this.agentState(spaceId);
+    const subagents = agent?.backgroundWork?.filter((t) => t.type === "subagent").length;
     return {
       ...state,
       ...(agent ? { agentId: agent.id } : {}),
@@ -128,6 +129,7 @@ export class SpaceAgents {
         : {}),
       ...(agent?.loginRequired && { loginRequired: true }),
       ...(state.state === "idle" && agent?.background ? { backgroundTasks: agent.background } : {}),
+      ...(state.state === "idle" && subagents ? { backgroundSubagents: subagents } : {}),
       newUpdates: this.opts.updates.has(spaceId),
       ...(this.opts.agents.offline(host) ? { offlineHost: host } : {}),
     };
@@ -419,7 +421,7 @@ export class SpaceAgents {
       ...settings
     } = this.opts.spaces.get(spaceId).settings;
     if (agentCli !== RUNNABLE_AGENT_CLI) throw new SpaceAgentError(`agent CLI ${agentCli} isn't supported yet`);
-    return this.opts.agents.create(this.opts.folderOf(spaceId), {
+    return this.opts.agents.create(await this.opts.folderOf(spaceId), {
       host,
       roleId: role,
       mode: settings.permissionMode,

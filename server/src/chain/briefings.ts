@@ -477,10 +477,16 @@ export class Briefings {
     watcher: string,
     found: Found,
     cursor: BriefingCursor,
-    { since, subscription, factsFrom }: { since: string; subscription?: string; factsFrom?: Found },
+    {
+      since,
+      subscription,
+      factsFrom,
+      plain,
+    }: { since: string; subscription?: string; factsFrom?: Found; plain?: boolean },
   ): Promise<{ text: string; summarized: boolean }> {
     const { what, summary, facts } = await this.brief(watcher, found, `${since} (${localTime(cursor.at)})`, {
       factsFrom,
+      plain,
     });
     if (summary.error)
       this.opts.record(watcher, { type: "error", message: `briefing summary failed: ${summary.error}` });
@@ -514,12 +520,14 @@ export class Briefings {
       audience = `an agent, ${oneLine(this.opts.agents.get(watcher)?.title ?? watcher)}`,
       withFacts = true,
       factsFrom,
-    }: { audience?: string; withFacts?: boolean; factsFrom?: Found } = {},
+      plain = false,
+    }: { audience?: string; withFacts?: boolean; factsFrom?: Found; plain?: boolean } = {},
   ): Promise<{ what: string; summary: { text?: string; error?: string }; facts: string[] }> {
     const { resolved } = found;
     const source = factsFrom ?? found;
     const facts = [...source.changes.flatMap((c) => this.fact(c) ?? []), ...closedFacts(source.closed ?? [])];
     const what = `What changed ${resolved.label} since ${since}`;
+    if (plain) return { what, summary: { error: "it took too long" }, facts };
     try {
       const about = `${what[0]?.toLowerCase()}${what.slice(1)}`;
       const text = await this.summarize(audience, found, about, withFacts);

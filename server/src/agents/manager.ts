@@ -101,7 +101,7 @@ export type AgentManagerOptions = {
   /** The MCP tools each session gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
   tools?: (sessionId: () => string) => ToolsHandler;
   /** What goes on top of a prompt to the session (see ../chain/briefings.ts). None if left out. */
-  brief?: (sessionId: string) => Promise<Briefing | undefined>;
+  brief?: (sessionId: string, opts?: { plain?: boolean }) => Promise<Briefing | undefined>;
   /** Whether briefings are written ahead on their own, as changes land (default: yes). Tests that count summaries turn it off. */
   briefAhead?: boolean;
   /** The skill visibility every session starts or loads with, read at each start (see sessionMeta). None if left out. */
@@ -176,7 +176,7 @@ export class AgentManager {
   /** The briefing each session's next prompt will carry, being written or written (see prepareBriefing). */
   private readonly prepared = new Map<
     string,
-    { briefing?: Briefing; done: boolean; written: Promise<Briefing | undefined> }
+    { briefing?: Briefing; done: boolean; written: Promise<Briefing | undefined>; previous?: Briefing }
   >();
   /** Sessions whose next prompt's briefing is being written: another prompt is refused meanwhile. */
   private readonly briefing = new Set<string>();
@@ -755,11 +755,13 @@ export class AgentManager {
     let briefing: Briefing | undefined;
     if (brief && this.opts.brief) {
       if (fromUser) {
-        // The user's message never waits for a briefing: it goes with one that's ready, and otherwise goes
-        // now while the next one is written, for a later turn.
+        // The user's message never waits for a briefing: it goes with the one that's ready; with none (a quick send,
+        // a slow summarizer, a restart) it goes at once with the plain facts from the log, so the chip still clears.
         briefing = this.takeReady(id);
-
-        if (!briefing && this.opts.briefAhead !== false) void this.prepareBriefing(id);
+        if (!briefing) {
+          this.prepared.delete(id);
+          briefing = await this.plainBriefing(id);
+        }
       } else {
         // Refused before the briefing is written, if it would be after; and kept awake meanwhile.
         idle();
@@ -861,18 +863,21 @@ export class AgentManager {
     // Another refresh got there first while this one waited: its briefing is as fresh.
     const now = this.prepared.get(id);
     if (now !== current) return void (await now?.written);
+    // The one that's ready stays, for a message that comes while the new one is written.
     this.prepared.delete(id);
-    await this.prepareBriefing(id);
+    await this.prepareBriefing(id, current?.done ? current.briefing : current?.previous);
   }
 
   /** Starts writing the session's next briefing, unless it already is; resolves with it. */
-  prepareBriefing(id: string): Promise<Briefing | undefined> {
+  prepareBriefing(id: string, previous?: Briefing): Promise<Briefing | undefined> {
     const have = this.prepared.get(id);
     if (have) return have.written;
-    const entry: { briefing?: Briefing; done: boolean; written: Promise<Briefing | undefined> } = {
-      done: false,
-      written: Promise.resolve(undefined),
-    };
+    const entry: {
+      briefing?: Briefing;
+      done: boolean;
+      written: Promise<Briefing | undefined>;
+      previous?: Briefing;
+    } = { done: false, written: Promise.resolve(undefined), previous };
     entry.written = this.opts.brief!(id)
       .catch((e: Error) => {
         this.opts.record(id, { type: "error", message: `briefing failed: ${e.message}` });
@@ -887,12 +892,23 @@ export class AgentManager {
     return entry.written;
   }
 
+  /** A briefing from the log alone, with no summary (nothing to wait for), for a user's message with none ready. */
+  private plainBriefing(id: string): Promise<Briefing | undefined> {
+    return this.opts.brief!(id, { plain: true }).catch((e: Error) => {
+      this.opts.record(id, { type: "error", message: `briefing failed: ${e.message}` });
+      return undefined;
+    });
+  }
+
   /** The briefing written ahead for the session, if it's ready (even one with nothing to say: accepting it moves the cursor); taking it clears it. */
   private takeReady(id: string): Briefing | undefined {
     const have = this.prepared.get(id);
-    if (!have?.done) return undefined;
+    if (!have) return undefined;
+    // A newer one still being written: the user's message doesn't wait for it, and goes with the one before.
+    const ready = have.done ? have.briefing : have.previous;
+    if (!have.done && !ready) return undefined;
     this.prepared.delete(id);
-    return have.briefing;
+    return ready;
   }
 
   /**

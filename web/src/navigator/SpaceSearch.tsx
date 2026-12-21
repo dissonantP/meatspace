@@ -116,10 +116,13 @@ export function SearchResults({ search, listId }: { search: SpaceSearchState; li
               <>
                 {/* Lined up with the list's rows, after their chevron slot. */}
                 <span className="ms-icon" />
-                <span className="ms-icon">
-                  <StateIndicator state={m.space.state} dot />
-                </span>
-                {m.space.needsYou && <NeedsYouMark />}
+                {m.space.needsYou ? (
+                  <NeedsYouMark />
+                ) : (
+                  <span className="ms-icon">
+                    <StateIndicator state={m.space.state} dot />
+                  </span>
+                )}
               </>
             }
           >

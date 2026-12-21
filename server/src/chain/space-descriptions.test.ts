@@ -127,3 +127,20 @@ test("any agent lists the space tree with descriptions and handles, describes it
   });
   expect((await space(s, top.id)).settings.description).toBeUndefined();
 }, 30_000);
+
+test("set_description with a spaceId writes that space if it's the caller's or below, and refuses otherwise", async () => {
+  const s = makeServer();
+  const { top, task, lead, worker } = await s.spaceTeam();
+
+  expect(await s.result(lead, "set_description", { text: "Child.", spaceId: task.id })).toMatchObject({
+    spaceId: task.id,
+    description: "Child.",
+  });
+  expect((await space(s, task.id)).settings.description).toBe("Child.");
+  expect((await space(s, top.id)).settings.description).toBeUndefined();
+
+  const { result } = await s.tool(worker, "set_description", { text: "x", spaceId: top.id });
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toContain("isn't yours or below yours");
+  expect((await space(s, top.id)).settings.description).toBeUndefined();
+}, 30_000);

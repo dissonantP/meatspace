@@ -7,6 +7,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   unlinkSync,
@@ -130,8 +131,10 @@ function collect(list: Lister, folder: string, tree: DocTree): boolean {
   return found;
 }
 
-export function readDoc(root: string, name: string): DocFile {
-  const text = readText(docFile(root, name, false), name);
+/** A doc read with `follow` may be a symlink that is the file itself (read-only; see files.ts readableAt). */
+export function readDoc(root: string, name: string, follow = false): DocFile {
+  const file = docFile(root, name, false);
+  const text = readText(follow ? followed(file) : file, name);
   if (text === undefined) throw new DocNotFoundError(`there's no doc ${name}`);
   return { name, text, version: versionOf(text) };
 }
@@ -141,7 +144,7 @@ export function readDoc(root: string, name: string): DocFile {
  * doc), only over that version of it.
  */
 export function writeDoc(root: string, name: string, text: string, version?: string): DocFile {
-  const file = docFile(root, name, true);
+  const file = followed(docFile(root, name, true)); // a symlink that is the file itself is written through, in place
   if (version !== undefined) checkVersion(name, readText(file, name), version);
   const fd = openRegular(file, name, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC);
   try {
@@ -279,6 +282,15 @@ function readText(file: string, name: string) {
     return readFileSync(fd, "utf8");
   } finally {
     closeSync(fd);
+  }
+}
+
+/** Where the symlink `file` leads (a file anywhere); `file` itself if it isn't a link or leads nowhere. */
+export function followed(file: string) {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
   }
 }
 

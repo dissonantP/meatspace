@@ -8,14 +8,14 @@ import { EmptyState } from "../ui/StatePatterns";
 
 const countLabel = (n: number) => `${n} subspace${n === 1 ? "" : "s"}`;
 
-const dot = (s: Space) => (
-  <>
+const dot = (s: Space) =>
+  s.needsYou ? (
+    <NeedsYouMark />
+  ) : (
     <span className="ms-icon">
       <StateIndicator state={s.state} dot />
     </span>
-    {s.needsYou && <NeedsYouMark />}
-  </>
-);
+  );
 
 type Props = {
   space: Space;

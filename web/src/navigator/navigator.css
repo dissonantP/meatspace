@@ -193,13 +193,14 @@
 }
 
 /* The folder tree is an outline: a row is [indent with connectors][state slot][name][caret], each slot its own fixed width
-   (a dot's), so a state mark (and its ring) never shares room with the caret. A level down steps one --icon; dragged narrow
-   (below) it halves. An idle state is hidden, its slot kept. */
+   (a dot's), so a state mark (and its ring) never shares room with the caret. A level down steps more than the parent's
+   state slot, so a child's fill, dot and chip start right of its parent's name, not level with it; dragged narrow (below) the
+   step shrinks but stays above one --icon. An idle state is hidden, its slot kept. */
 .ms-nav-list {
   --tree-step: calc(var(--icon) / 2);
 }
 .ms-nav-tree {
-  --tree-step: var(--icon);
+  --tree-step: calc(1.5 * var(--icon));
   /* The connector runs this far into the state slot, so the row's fill, dot and marks start only after the tree line ends. */
   --tree-gap: calc(var(--icon) / 2);
 }
@@ -302,7 +303,7 @@
    on the row you're on (hovered or focused; on touch, on every row) and is no wider than its glyph, and the bars and the search tighten. */
 @container nav (max-width: 16rem) {
   .ms-nav-tree {
-    --tree-step: calc(var(--icon) / 2);
+    --tree-step: calc(1.25 * var(--icon));
   }
   .ms-nav-list .ms-row .ms-row-more {
     display: none;

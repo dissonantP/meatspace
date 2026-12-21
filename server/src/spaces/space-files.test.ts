@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ABSENT_VERSION } from "@meatspace/shared";
@@ -175,7 +175,6 @@ describe.each(kinds)("a space's files %s", (_, filesOf) => {
     await expect(files.readDoc("out/secret")).rejects.toThrow();
     await expect(files.readDoc("link")).rejects.toThrow("isn't a plain file");
     await expect(files.writeText("out/new.txt", "x")).rejects.toThrow();
-    await expect(files.writeText("link.md", "x")).rejects.toThrow("isn't a plain file");
     await expect(files.readText("../secret.md")).rejects.toThrow();
     await expect(files.readText("/etc/passwd")).rejects.toThrow();
     await expect(files.listFiles("out")).rejects.toThrow();
@@ -186,6 +185,34 @@ describe.each(kinds)("a space's files %s", (_, filesOf) => {
     await expect(files.docFolderContents("plain")).rejects.not.toBeInstanceOf(HostError);
     expect(readFileSync(join(root, "link-target.md"), "utf8")).toBe("x");
   });
+});
+
+test("the viewer reads a symlink that is the file itself, read-only; not through a symlinked folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "meatspace-files-"));
+  const files = localFiles(root);
+  const put = (path: string, text: string) => writeFileSync(join(root, path), text);
+  const outside = mkdtempSync(join(tmpdir(), "meatspace-outside-"));
+  writeFileSync(join(outside, "topics.txt"), "news");
+  symlinkSync(join(outside, "topics.txt"), join(root, "topics.txt"));
+  symlinkSync(outside, join(root, "out"));
+  put("t.md", "doc");
+  symlinkSync(join(root, "t.md"), join(root, "t-link.md"));
+  await expect(files.readText("topics.txt")).rejects.toThrow("isn't a plain file");
+  await expect(files.readText("topics.txt", true)).resolves.toBe("news");
+  await expect(files.readDoc("t-link", true)).resolves.toMatchObject({ text: "doc" });
+  await expect(files.readText("out/topics.txt", true)).rejects.toThrow();
+  await expect(files.writeText("out/topics.txt", "x")).rejects.toThrow();
+  symlinkSync(join(outside, "gone.txt"), join(root, "dangling.txt"));
+  await expect(files.writeText("dangling.txt", "x")).rejects.toThrow("isn't a plain file");
+  expect(readFileSync(join(outside, "topics.txt"), "utf8")).toBe("news");
+  // Saving writes through the link, which stays a link.
+  const loaded = await readVersioned(files, "topics.txt", true);
+  await writeVersioned(files, "topics.txt", "more news", loaded.version);
+  expect(readFileSync(join(outside, "topics.txt"), "utf8")).toBe("more news");
+  expect(lstatSync(join(root, "topics.txt")).isSymbolicLink()).toBe(true);
+  await files.writeDoc("t-link", "edited");
+  expect(readFileSync(join(root, "t.md"), "utf8")).toBe("edited");
+  expect(lstatSync(join(root, "t-link.md")).isSymbolicLink()).toBe(true);
 });
 
 test("a host that can't be reached fails as the host's error", async () => {

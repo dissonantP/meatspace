@@ -79,7 +79,7 @@ export function agentsWithChain(
         },
         id,
       ),
-    brief: (id) => subscriptions.prepare(id),
+    brief: (id, o) => subscriptions.prepare(id, o),
   });
   const chain = new Chain({ spaces: spaces.store, agents, inbox, record });
   const summaries = new BranchSummaries({
@@ -129,7 +129,12 @@ export function agentsWithChain(
     updates,
     folderOf: (id) => spaces.folders.agentFolder(id),
     attachmentsDir: (id) => spaces.folders.attachmentsDir(id),
-    pendingBriefing: (id) => subscriptions.pendingBriefing(id),
+    pendingBriefing: (id) => {
+      const pending = subscriptions.pendingBriefing(id);
+      // The chip promises one: have it written, so the next message carries it (nothing is written ahead after a restart).
+      if (pending) void agents.prepareBriefing(id);
+      return pending;
+    },
   });
   const workers = new SpaceWorkers({
     spaces: spaces.store,

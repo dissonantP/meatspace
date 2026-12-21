@@ -159,11 +159,17 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
     );
     tool(
       "set_description",
-      "Set what your space is for, in a paragraph at most; it's what list_spaces shows other agents. It replaces the one written automatically from your space's activity. Empty text clears yours, so the automatic one counts again.",
-      { text: z.string() },
-      ({ text }) => {
-        const id = mine().spaceId;
-        if (!id) throw new ChainError("you aren't a space's agent");
+      "Set what your space is for, in a paragraph at most; it's what list_spaces shows other agents. It replaces the one written automatically from your space's activity. Empty text clears yours, so the automatic one counts again. With `spaceId` it's another space's, one below yours.",
+      { text: z.string(), spaceId: SpaceId.optional().describe("defaults to your own space") },
+      ({ text, spaceId }) => {
+        const own = mine().spaceId;
+        if (!own) throw new ChainError("you aren't a space's agent");
+        const id = spaceId ?? own;
+        if (id !== own) {
+          space(id);
+          if (!spaces.subtree(own).has(id))
+            throw new ChainError(`space ${id} isn't yours or below yours, so you can't set its description`);
+        }
         const changed = spaces.change(id, { settings: { description: text.trim() || null } });
         return { spaceId: id, ...descriptions.field(changed.id) };
       },
@@ -265,6 +271,7 @@ const instructions = (supportSpaceId?: string) =>
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces.",
+    "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks, e.g. [topics.txt](/abs/space/folder/topics.txt); in chat it opens in the Files tab (a symlink in the folder works too). Only files in your space's folder open: for one outside it, copy or symlink it into the folder and link that, or give it as plain text, never as a link (a bare relative or outside path is a dead link).",
     "When opening a space for a tangent or for work, put the goal and the context it needs from this chat (decisions so far, files, links), enough to stand alone, not a session history dump, in create_space's preamble: the new space's chat shows it right away, before anyone messages it. Tell it \"Don't start work; wait for the user.\" Then tell the user the space name in one line, and drop the tangent from this chat's open threads.",
     ...(supportSpaceId
       ? [

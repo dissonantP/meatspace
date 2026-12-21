@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { matchCommands, slashQuery } from "./slash";
+import { isClearCommand, matchCommands, slashQuery } from "./slash";
+
+test("/clear alone is the clear command, whatever the case or surrounding space", () => {
+  expect(isClearCommand("/clear")).toBe(true);
+  expect(isClearCommand("  /Clear \n")).toBe(true);
+  expect(isClearCommand("/clear now")).toBe(false);
+  expect(isClearCommand("/clearer")).toBe(false);
+  expect(isClearCommand("please /clear")).toBe(false);
+});
 
 const commands = ["security-review", "review", "plan", "Revert"].map((name) => ({ name, description: "" }));
 

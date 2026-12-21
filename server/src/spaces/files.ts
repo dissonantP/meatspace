@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { type FileEntry, InnerFolder, imageType } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
-import { DocExistsError, DocNotFoundError, type FileKind, openRegular, walk } from "./docs";
+import { DocExistsError, DocNotFoundError, type FileKind, followed, openRegular, walk } from "./docs";
 
 // Any file or folder in a space's folder (`root`), hidden ones too, for Files › All and its plain
 // viewer. Paths are walked one folder at a time and never through a symlink, like docs.
@@ -53,8 +53,8 @@ export function makeFolder(root: string, path: string) {
 }
 
 /** The plain file at `path` in the space's folder: its size and a stream of its bytes. */
-export function openFile(root: string, path: string): { size: number; body: ReadableStream } {
-  const fd = open(fileIn(root, path, false), path);
+export function openFile(root: string, path: string, follow = false): { size: number; body: ReadableStream } {
+  const fd = open(readableAt(root, path, follow), path);
   try {
     const { size } = fstatSync(fd);
     return { size, body: Readable.toWeb(createReadStream("", { fd })) as ReadableStream };
@@ -82,9 +82,9 @@ export function textOf(bytes: Uint8Array, path: string): string {
   return text;
 }
 
-/** The text of the plain file at `path` in the space's folder (NotTextError if it isn't text). */
-export function readTextFile(root: string, path: string): string {
-  const fd = open(fileIn(root, path, false), path);
+/** The text of the plain file at `path` in the space's folder (NotTextError if it isn't text); `follow` as for openFile. */
+export function readTextFile(root: string, path: string, follow = false): string {
+  const fd = open(readableAt(root, path, follow), path);
   try {
     return textOf(readFileSync(fd), path);
   } finally {
@@ -92,9 +92,12 @@ export function readTextFile(root: string, path: string): string {
   }
 }
 
-/** Writes `text` to the plain file at `path` in the space's folder, making it and its folders if they aren't there. */
+/**
+ * Writes `text` to the plain file at `path` in the space's folder, making it and its folders if they aren't there.
+ * A symlink that is the file itself is written through, in place (never replaced), so it stays a link.
+ */
 export function writeTextFile(root: string, path: string, text: string) {
-  const fd = openRegular(fileIn(root, path, true), path, constants.O_WRONLY | constants.O_CREAT);
+  const fd = openRegular(followed(fileIn(root, path, true)), path, constants.O_WRONLY | constants.O_CREAT);
   try {
     ftruncateSync(fd);
     writeSync(fd, text);
@@ -112,6 +115,16 @@ export function fileIn(root: string, path: string, make: boolean) {
   const name = all.pop();
   if (!name) throw new FolderError("a file needs a name");
   return join(walk(root, all, path, make), name);
+}
+
+/**
+ * Where to read the file at `path`: with `follow`, a symlink as the file itself (not a folder on the way)
+ * is followed, to a file anywhere, so one left in a space's folder opens like any other. The file is still
+ * opened as a plain file.
+ */
+function readableAt(root: string, path: string, follow: boolean) {
+  const file = fileIn(root, path, false);
+  return follow ? followed(file) : file;
 }
 
 function open(file: string, path: string) {
@@ -133,8 +146,14 @@ function pathParts(path: string) {
  * The plain file at `path` in the space's folder as a response, with `headers` and its length; a
  * HEAD reads none of it, so the file is closed at once.
  */
-export function fileResponse(root: string, path: string, method: string, headers: Record<string, string>): Response {
-  const { size, body } = openFile(root, path);
+export function fileResponse(
+  root: string,
+  path: string,
+  method: string,
+  headers: Record<string, string>,
+  follow = false,
+): Response {
+  const { size, body } = openFile(root, path, follow);
   const all = { ...headers, "content-length": String(size), "x-content-type-options": "nosniff" };
   if (method !== "HEAD") return new Response(body, { headers: all });
   void body.cancel();

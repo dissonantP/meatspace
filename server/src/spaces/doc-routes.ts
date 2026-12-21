@@ -53,7 +53,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
     new Hono()
       .get("/:id/docs", async (c) => c.json(await folders.docs(space(c))))
       .get("/:id/doc-tree", async (c) => c.json((await found(c)?.docTree()) ?? { docs: [], folders: [] }))
-      .get("/:id/docs/:name{.+}", async (c) => withEtag(c, await readIn(c).readDoc(c.req.param("name"))))
+      .get("/:id/docs/:name{.+}", async (c) => withEtag(c, await readIn(c).readDoc(c.req.param("name"), true)))
       // The docs that link to it, in any space.
       .get("/:id/linked-from/:name{.+}", async (c) => c.json(await wiki.linkedFrom(space(c), c.req.param("name"))))
       .put("/:id/docs/:name{.+}", withBody(WriteSpaceDocRequest), async (c) => {
@@ -95,13 +95,14 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
       .get("/:id/files", withQuery(z.object({ dir: z.string().optional() })), async (c) =>
         c.json((await found(c)?.listFiles(c.var.query.dir ?? "")) ?? []),
       )
-      .get("/:id/text/:path{.+}", async (c) => withEtag(c, await readVersioned(readIn(c), c.req.param("path"))))
+      .get("/:id/text/:path{.+}", async (c) => withEtag(c, await readVersioned(readIn(c), c.req.param("path"), true)))
       .put("/:id/text/:path{.+}", withBody(WriteSpaceDocRequest), async (c) =>
         withEtag(c, await writeVersioned(readIn(c), c.req.param("path"), c.var.body.text, ifMatch(c, "file"))),
       )
       // A file's bytes, for the plain viewer: an image as itself, anything else as plain text. The
-      // sandbox keeps a file opened on its own (an SVG, say) from running anything as the app.
-      .get("/:id/file/:path{.+}", (c) => readIn(c).fileResponse(...served(c)))
+      // sandbox keeps a file opened on its own (an SVG, say) from running anything as the app. A symlink
+      // in the folder that is the file is followed, read-only (docs/SECURITY.md).
+      .get("/:id/file/:path{.+}", (c) => readIn(c).fileResponse(...served(c), true))
       // The same for a file attached to a message, which is kept outside the space's folder.
       .get("/:id/attachment/:path{.+}", async (c) =>
         (await folders.attachmentFiles(space(c))).fileResponse(...served(c)),

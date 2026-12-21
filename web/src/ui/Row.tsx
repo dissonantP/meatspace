@@ -1,7 +1,15 @@
 import type { SpaceColor } from "@meatspace/shared";
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import {
+  type CSSProperties,
+  type DragEvent,
+  type DragEventHandler,
+  type MouseEvent,
+  type ReactNode,
+  useRef,
+} from "react";
 import { Menu, type MenuItem, openMenuAt } from "./Menu";
 import { spaceColorStyle } from "./SpaceColorField";
+import { type TouchDrag, useTouchDrag } from "./touchDrag";
 import "./row.css";
 
 export type RowProps = {
@@ -33,6 +41,21 @@ export type RowProps = {
   depth?: number;
   /** Disables opening and the ⋯; controls passed in `icons` and `actions` are the caller's to disable. */
   disabled?: boolean;
+  /** Drag and drop: the row's text is the drag handle, the whole row a drop target; `dropping` marks it as where the drag would land. */
+  dnd?: {
+    onDragStart?: DragEventHandler;
+    onDragEnd?: DragEventHandler;
+    onDragOver?: DragEventHandler;
+    onDragLeave?: DragEventHandler;
+    onDrop?: DragEventHandler;
+    dropping?: boolean;
+    /** This row is the one being dragged. */
+    dragging?: boolean;
+    /** Identifies the row as a drop target for touch drags. */
+    dropId?: string;
+    /** Drag by touch: hold the text, then move; the native drag doesn't start from touch. */
+    touch?: TouchDrag;
+  };
 };
 
 /** A long press on touch, or a right click, opens the row's ⋯ menu at the pointer. */
@@ -59,7 +82,10 @@ export function Row({
   color,
   depth,
   disabled,
+  dnd,
 }: RowProps) {
+  const text = useRef<HTMLButtonElement>(null);
+  const touching = useTouchDrag(text, dnd?.touch);
   const title = tooltip ?? (typeof children === "string" ? children : undefined);
   const classes = [
     "ms-row",
@@ -68,6 +94,8 @@ export function Row({
     muted && "muted",
     color && "colored",
     disabled && "disabled",
+    dnd?.dropping && "dropping",
+    dnd?.dragging && "dragging",
   ];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the ⋯ button, which is the accessible way in
@@ -75,6 +103,10 @@ export function Row({
       className={classes.filter(Boolean).join(" ")}
       style={{ ...(depth !== undefined && ({ "--depth": depth } as CSSProperties)), ...spaceColorStyle(color) }}
       onContextMenu={menu ? openMenu : undefined}
+      data-drop-id={dnd?.dropId}
+      onDragOver={dnd?.onDragOver}
+      onDragLeave={dnd?.onDragLeave}
+      onDrop={dnd?.onDrop}
     >
       {icons}
       {onOpen ? (
@@ -87,6 +119,17 @@ export function Row({
           aria-expanded={expanded}
           onClick={onOpen}
           onDoubleClick={onDoubleOpen}
+          ref={text}
+          draggable={dnd?.onDragStart ? true : undefined}
+          onDragStart={
+            dnd?.onDragStart &&
+            ((e: DragEvent) => {
+              // A finger on it is the touch drag's; the browser's own drag would cancel it.
+              if (touching.current) e.preventDefault();
+              else dnd.onDragStart?.(e);
+            })
+          }
+          onDragEnd={dnd?.onDragEnd}
         >
           {children}
         </button>

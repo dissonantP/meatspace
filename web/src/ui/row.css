@@ -154,3 +154,23 @@
     opacity: 0.45;
   }
 }
+
+/* A row a drag would drop onto. */
+.ms-row.dropping {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: calc(-1 * var(--bw-mark));
+  background: var(--accent-wash, var(--hair));
+}
+
+/* The row being dragged. */
+.ms-row.dragging {
+  opacity: 0.5;
+}
+
+/* A touch drag starts from a held press: no text selection or callout, and no browser drag. */
+@media (pointer: coarse) {
+  .ms-row-open {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}

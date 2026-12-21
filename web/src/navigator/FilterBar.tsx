@@ -1,4 +1,4 @@
-import type { Spaces } from "../spaces/spaces";
+import { markSeen, type Spaces } from "../spaces/spaces";
 import { Count } from "../ui/Count";
 import type { NavFilter } from "./filter";
 
@@ -13,6 +13,9 @@ export function FilterBar({
   setFilter: (f: NavFilter) => void;
 }) {
   const waiting = data.whatsNew.length;
+  const unseen = data.whatsNew.filter((s) => s.newUpdates);
+  /** Every listed space's check at once; needs-you spaces too, since that only marks their updates viewed. */
+  const clearAll = () => void Promise.all(unseen.map((s) => markSeen(s.id).catch(() => {}))).then(data.refresh);
   const toggleTag = (tag: string) =>
     setFilter({
       ...filter,
@@ -29,6 +32,11 @@ export function FilterBar({
         What's new
         {waiting > 0 && <Count n={waiting} />}
       </button>
+      {filter.activity && unseen.length > 0 && (
+        <button type="button" className="ghost" onClick={clearAll}>
+          Clear all
+        </button>
+      )}
       {data.tags.map((tag) => (
         <button
           key={tag}

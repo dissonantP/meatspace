@@ -332,3 +332,36 @@ test("a turn Claude Code starts itself gets the pending briefing from the turn-s
   await s.idle(manager);
   expect(await s.agents.autonomousBriefing(manager)).toMatch(/^\[Meatspace briefing /);
 }, 30_000);
+
+test("the pending briefing the composer shows is written, so the user's next message carries it", async () => {
+  const s = makeServer();
+  const { top, lead: manager, worker } = await s.spaceTeam();
+  await s.ask(manager, "hi");
+  await s.ask(worker, "do the thing");
+  const shown = await s.call(`/spaces/${top.id}/agent/briefing`);
+  expect(await shown.json()).toMatchObject({ agents: 1 });
+  await until(async () => (await s.activityOf(worker)).length > 0, "worker");
+  await new Promise((r) => setTimeout(r, 500));
+  const res = await s.prompt(manager, "now");
+  expect(res.status).toBe(202);
+  await s.idle(manager);
+  const prompt = (await s.activityOf(manager)).findLast((e) => e.type === "prompt") as { text: string };
+  expect(prompt.text).toContain("Meatspace briefing");
+}, 30_000);
+
+test("a message sent before its briefing is written goes at once with the plain facts, and the chip clears", async () => {
+  // The summarizer never answers, so the briefing can't be written in time.
+  const s = makeServer(undefined, undefined, () => new Promise<string>(() => {}));
+  const { top, lead: manager, worker } = await s.spaceTeam();
+  await s.ask(worker, "do the thing");
+  expect((await s.prompt(manager, "hi")).status).toBe(202);
+  await s.idle(manager);
+  expect((await s.prompt(worker, "more")).status).toBe(202);
+  await s.idle(worker);
+  expect((await s.prompt(manager, "status?")).status).toBe(202);
+  await s.idle(manager);
+  const prompt = (await s.activityOf(manager)).findLast((e) => e.type === "prompt") as { text: string };
+  expect(prompt.text).toContain("Meatspace briefing");
+  expect(prompt.text).toContain("it took too long");
+  expect(await (await s.call(`/spaces/${top.id}/agent/briefing`)).json()).toBeNull();
+}, 30_000);

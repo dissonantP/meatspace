@@ -8,7 +8,7 @@ import { AgentManager, type AgentManagerOptions } from "./manager";
 import { Registry } from "./registry";
 import { fakeAgentCommand } from "./testing/fake";
 
-// A user's message never waits for a briefing: briefings are written ahead, or ride on a later turn (tasks 300, 302).
+// A user's message never waits for a briefing: it carries the one written ahead, or a plain one at once (tasks 300, 302, 395).
 
 const running: AgentManager[] = [];
 afterEach(async () => {
@@ -49,21 +49,19 @@ const promptsOf = (activity: ActivityLog, id: string) =>
 const idle = (agents: AgentManager, id: string) =>
   vi.waitFor(() => expect(agents.get(id)?.state).toBe("idle"), { timeout: 5000 });
 
-test("the user's prompt goes at once, however long its briefing takes; the briefing rides on a later turn", async () => {
+test("the user's prompt never waits for a briefing: with none ready it goes at once with the plain one, and the slow one isn't taken", async () => {
   const slow = slowBriefing(400);
-  const { agents, dir, activity } = makeAgents({ brief: slow.brief });
+  const plain: string[] = [];
+  const brief = (_id: string, o?: { plain?: boolean }) =>
+    o?.plain ? Promise.resolve({ text: "PLAIN", accept: () => plain.push("PLAIN") }) : slow.brief();
+  const { agents, dir, activity } = makeAgents({ brief });
   const { id } = await agents.create(dir);
   const started = Date.now();
   await agents.prompt(id, "hello", { fromUser: true });
   expect(Date.now() - started).toBeLessThan(300);
-  expect(promptsOf(activity, id)).toEqual(["hello"]);
+  expect(promptsOf(activity, id)).toEqual(["PLAIN\n\nhello"]);
+  expect(plain).toEqual(["PLAIN"]);
   expect(slow.taken).toEqual([]);
-  await idle(agents, id);
-  // By the next prompt it's been written ahead.
-  await new Promise((r) => setTimeout(r, 500));
-  await agents.prompt(id, "again", { fromUser: true });
-  expect(promptsOf(activity, id)).toEqual(["hello", "BRIEFING 1\n\nagain"]);
-  expect(slow.taken).toEqual(["BRIEFING 1"]);
 });
 
 test("a briefing written while the session is idle goes on top of the user's next prompt", async () => {
