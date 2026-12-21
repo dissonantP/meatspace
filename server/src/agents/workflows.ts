@@ -55,7 +55,7 @@ export function scanRuns(text: string, runs: Map<string, RunNotes & { taskId: st
 const scanned = new Map<string, { offset: number; runs: Map<string, RunNotes & { taskId: string }> }>();
 
 /** The runs a session's transcript names, reading only what was added since it was last asked. */
-function runNotes(file: string | undefined): Map<string, RunNotes> {
+function runNotes(file: string | undefined): Map<string, RunNotes & { taskId: string }> {
   if (!file) return new Map();
   const state = scanned.get(file) ?? { offset: 0, runs: new Map() };
   const size = statSync(file).size;
@@ -77,7 +77,12 @@ function runNotes(file: string | undefined): Map<string, RunNotes> {
   return state.runs;
 }
 
-function workflowRun(dir: string, id: string, notes: RunNotes | undefined, now: number): WorkflowRun & { at: number } {
+function workflowRun(
+  dir: string,
+  id: string,
+  notes: (RunNotes & { taskId?: string }) | undefined,
+  now: number,
+): WorkflowRun & { at: number } {
   const journal = join(dir, "journal.jsonl");
   const results = new Map<string, unknown>();
   const started: { agentId: string; label?: string; phase?: string }[] = [];
@@ -106,7 +111,7 @@ function workflowRun(dir: string, id: string, notes: RunNotes | undefined, now: 
       ? "done"
       : "stopped"
     : statusOf(false, at, now);
-  return { id, ...(notes && { name: notes.name }), status, agents, at };
+  return { id, ...(notes && { name: notes.name }), ...(notes?.taskId && { taskId: notes.taskId }), status, agents, at };
 }
 
 function subagents(dir: string, now: number): (SubagentRun & { at: number })[] {
@@ -149,7 +154,9 @@ export function readSessionWork(projectsDir: string, id: string, now = Date.now(
   if (!sessionDir) return { workflows: [], subagents: [] };
   const runsDir = join(sessionDir, "workflows");
   const runIds = existsSync(runsDir) ? readdirSync(runsDir) : [];
-  const notes = runIds.length ? runNotes(transcriptPath(projectsDir, id)) : new Map<string, RunNotes>();
+  const notes = runIds.length
+    ? runNotes(transcriptPath(projectsDir, id))
+    : new Map<string, RunNotes & { taskId: string }>();
   const workflows = runIds.map((run) => workflowRun(join(runsDir, run), run, notes.get(run), now));
   return { workflows: recent(workflows), subagents: recent(subagents(sessionDir, now)) };
 }

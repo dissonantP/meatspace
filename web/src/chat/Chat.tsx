@@ -32,7 +32,7 @@ import { type PendingMessage, usePendingMessages } from "./pendingMessages";
 import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
-import { SessionWorkList } from "./SessionWorkList";
+import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkList";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
@@ -94,6 +94,7 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
   const [sending, setSending] = useState(false);
   // Bumped on each send, so the log scrolls down to what you sent even if you'd scrolled up.
   const [sentCount, setSentCount] = useState(0);
+  const sessionWork = useSessionWork(space.id);
   // Sent, until the stream says a turn started (one too quick to show as running still moves
   // lastPromptAt) or the state moved (the turn the message waited behind ended).
   const state = session?.state;
@@ -202,8 +203,8 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
           return sent.send(...args);
         }}
       >
-        <BackgroundWork spaceId={space.id} session={session} />
-        <SessionWorkList spaceId={space.id} session={session} />
+        <BackgroundWork spaceId={space.id} session={session} hidden={listedTaskIds(sessionWork)} />
+        <SessionWorkList spaceId={space.id} work={sessionWork} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
       </Composer>

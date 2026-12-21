@@ -52,6 +52,7 @@ test("a workflow run lists its agents with phase, status and result, and names i
     {
       id: "wf_abc-123",
       name: "Find and gate bets",
+      taskId: "w1",
       status: "running",
       agents: [
         { id: "a1", label: "scout-1", phase: "Scout", status: "done", result: '{"candidates":["x"]}' },

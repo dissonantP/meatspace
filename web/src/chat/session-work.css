@@ -2,9 +2,14 @@
 .ms-work {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  max-height: var(--queue-max-h);
-  overflow-y: auto;
+}
+/* Full-width rows like the rest of the strip, and nested bodies don't scroll on their own. */
+.ms-work .ms-xrow {
+  max-width: none;
+}
+.ms-work .ms-xrow-out .ms-xrow-out {
+  max-height: none;
+  overflow-y: visible;
 }
 .ms-work-running {
   color: var(--accent);

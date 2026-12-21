@@ -22,6 +22,8 @@ export const WorkflowRun = z.object({
   id: z.string(),
   /** The summary the run was launched with, if the session's transcript has it. */
   name: z.string().optional(),
+  /** The id of the background task that runs it, which the background-work list uses as its task id. */
+  taskId: z.string().optional(),
   status: WorkStatus,
   agents: z.array(WorkflowAgent),
 });

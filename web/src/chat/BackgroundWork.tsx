@@ -15,9 +15,18 @@ const KINDS: Record<string, string> = {
 };
 
 /** The background work the agent has running (commands, Monitors, subagents), with Stop, which ends it all. */
-export function BackgroundWork({ spaceId, session }: { spaceId: string; session: AgentSession | undefined }) {
+export function BackgroundWork({
+  spaceId,
+  session,
+  hidden,
+}: {
+  spaceId: string;
+  session: AgentSession | undefined;
+  /** Task ids listed elsewhere (the workflow list), so they show once. */
+  hidden?: ReadonlySet<string>;
+}) {
   const [error, setError] = useState<string>();
-  const work = session?.backgroundWork;
+  const work = session?.backgroundWork?.filter((w) => !hidden?.has(w.id));
   if (!work?.length) return null;
   const stop = () => {
     setError(undefined);
