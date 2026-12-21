@@ -32,6 +32,7 @@ import { type PendingMessage, usePendingMessages } from "./pendingMessages";
 import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
+import { SessionWorkList } from "./SessionWorkList";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
@@ -202,6 +203,7 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
         }}
       >
         <BackgroundWork spaceId={space.id} session={session} />
+        <SessionWorkList spaceId={space.id} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
       </Composer>

@@ -7,6 +7,7 @@ import {
   LOCAL_HOST,
   type PendingBriefing,
   RUNNABLE_AGENT_CLI,
+  type SessionWork,
   type SpaceInboxEntry,
   type SpaceStatus,
 } from "@meatspace/shared";
@@ -32,6 +33,8 @@ export type SpaceAgentsOptions = {
   attachmentsDir: (spaceId: string) => Promise<string>;
   /** What the briefing on top of the agent's next prompt would cover (see Subscriptions); none if left out. */
   pendingBriefing?: (sessionId: string) => PendingBriefing | undefined;
+  /** The workflow runs and subagents of a session on this machine, from its transcripts; none if left out. */
+  sessionWork?: (sessionId: string) => SessionWork;
 };
 
 /**
@@ -211,6 +214,17 @@ export class SpaceAgents {
     if (!preamble || this.of(spaceId) || this.starting.has(spaceId)) return undefined;
     this.opts.spaces.change(spaceId, { settings: { preamble: null } });
     return preamble;
+  }
+
+  /**
+   * What the space's agent delegated in-session (workflows, subagents). A remote host's transcripts live on that host,
+   * where Meatspace doesn't read them, so it says so instead.
+   */
+  sessionWork(spaceId: string): SessionWork {
+    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    if (host !== LOCAL_HOST) return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${host}.` };
+    const agent = this.of(spaceId);
+    return (agent && this.opts.sessionWork?.(agent.id)) || { workflows: [], subagents: [] };
   }
 
   /** What the briefing on top of your next message to the space would cover; undefined if none would go. */

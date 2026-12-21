@@ -19,14 +19,20 @@ export function copyTranscript(projectsDir: string, id: string, from: string, to
   }
 }
 
-/**
- * The text of session `id`'s Claude Code transcript, wherever its folder is (a space can have moved), or "" if
- * there's none: the complete record of which background agents ended, see `endedSubagentIds`.
- */
-export function readTranscript(projectsDir: string, id: string): string {
+/** The file of session `id`'s Claude Code transcript, wherever its folder is (a space can have moved), if there is one. */
+export function transcriptPath(projectsDir: string, id: string): string | undefined {
   for (const dir of readdirSync(projectsDir, { withFileTypes: true })) {
     const file = join(projectsDir, dir.name, `${id}.jsonl`);
-    if (dir.isDirectory() && existsSync(file)) return readFileSync(file, "utf8");
+    if (dir.isDirectory() && existsSync(file)) return file;
   }
-  return "";
+  return undefined;
+}
+
+/**
+ * The text of session `id`'s Claude Code transcript, or "" if there's none: the complete record of which
+ * background agents ended, see `endedSubagentIds`.
+ */
+export function readTranscript(projectsDir: string, id: string): string {
+  const file = transcriptPath(projectsDir, id);
+  return file ? readFileSync(file, "utf8") : "";
 }

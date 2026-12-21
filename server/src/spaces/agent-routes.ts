@@ -24,7 +24,7 @@ import { SpaceNotFoundError } from "./store";
 const SpacePrompt = PromptRequest.pick({ text: true, skipBriefing: true, steer: true });
 
 /**
- * A space's agent under /api/spaces/:id/agent: the session (null until it has one), a new
+ * A space's agent under /api/spaces/:id/agent: the session (null until it has one), its `work` (workflow runs and subagents), a new
  * conversation (a fresh agent takes over), prompt (starting it if there's none, and waiting in its
  * inbox while it works), what waits there (edit and cancel), cancel, switching its mode or model to
  * one it offers (which the space keeps as its setting), restart, its chat stream (with what waits), and answers to its permission requests
@@ -46,6 +46,7 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
         throw e;
       })
       .get("/:id/agent", (c) => c.json(spaceAgents.of(space(c)) ?? null))
+      .get("/:id/agent/work", (c) => c.json(spaceAgents.sessionWork(space(c))))
       .get("/:id/agent/briefing", (c) => c.json(spaceAgents.pendingBriefing(space(c)) ?? null))
       .post("/:id/agent/new-conversation", async (c) => c.json(await spaceAgents.newConversation(space(c))))
       .post("/:id/agent/prompt", withBody(SpacePrompt), async (c) => {

@@ -1,0 +1,21 @@
+/* The session's workflow runs and subagents (SessionWorkList.tsx), under the background work. Only tokens. */
+.ms-work {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: var(--queue-max-h);
+  overflow-y: auto;
+}
+.ms-work-running {
+  color: var(--accent);
+}
+.ms-work-stalled,
+.ms-work-stopped {
+  color: var(--danger);
+}
+.ms-work-result {
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
