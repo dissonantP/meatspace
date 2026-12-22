@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
 import {
   type ActivityEvent,
@@ -43,6 +44,7 @@ import {
   type ToolsHandler,
 } from "./runtime";
 import { LiveSession } from "./session";
+import { withFreshModels } from "./shared-models";
 import { copyTranscript } from "./transcripts";
 
 /** A request the session can't take in its current state, e.g. a prompt while a turn is running. */
@@ -514,6 +516,7 @@ export class AgentManager {
     if (modelAsked) await this.startOn(live, runtime, modelAsked);
     if (effortAsked) await this.startEffort(live, runtime, effortAsked);
     this.recordOffered(live);
+    this.shareModels(id, host);
     this.emit({ type: "ready", id });
     return live.session;
   }
@@ -542,13 +545,34 @@ export class AgentManager {
     if (!offered) throw new ConflictError(`session is not loaded and its ${what}s aren't known yet`);
     if (!offered.includes(value)) throw new SessionOptionError(`no ${what} ${value}`);
     this.opts.registry.update(id, { [what]: value });
+    this.refreshShown(id);
+    return true;
+  }
+
+  /** Updates the view of an unloaded session, if it's being shown, from its record. */
+  private refreshShown(id: string) {
     const shown = this.sleeping.get(id)?.live ?? this.previews.get(id);
     const record = this.opts.registry.get(id);
-    if (shown && record) {
-      const { modes, model, effort } = toSession(record, shown.session.state);
-      shown.setSession({ ...shown.session, modes, model, effort });
+    if (!shown || !record) return;
+    const { modes, model, effort } = toSession(record, shown.session.state);
+    shown.setSession({ ...shown.session, modes, model, effort });
+  }
+
+  /**
+   * Gives the host's unloaded sessions the models it has just offered session `from`, so ones asleep
+   * since before an agent upgrade offer the new ones without waking. Each host has its own agent.
+   */
+  private shareModels(from: string, host: string) {
+    const fresh = this.opts.registry.get(from)?.offered;
+    if (!fresh) return;
+    for (const record of this.opts.registry.list()) {
+      const { id } = record;
+      if ((record.host ?? LOCAL_HOST) !== host || this.live.has(id) || this.loading.has(id)) continue;
+      const offered = withFreshModels(record, fresh);
+      if (!offered || isDeepStrictEqual(offered, record.offered)) continue;
+      this.opts.registry.update(id, { offered });
+      this.refreshShown(id);
     }
-    return true;
   }
 
   /** Switches the loaded session's model to one the agent offers, and records it so a reload keeps it. */
@@ -1252,6 +1276,7 @@ export class AgentManager {
       if (this.live.get(id)?.live !== live) throw new Error(live.session.error ?? "the agent process died");
       live.release();
       this.recordOffered(live);
+      this.shareModels(id, record.host ?? LOCAL_HOST);
       if (asleep) this.setState(live, "idle");
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

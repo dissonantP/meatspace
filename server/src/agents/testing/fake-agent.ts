@@ -41,7 +41,7 @@
  *
  * While the file `logged-out` is in its dir, session/new, session/load and every prompt fail with
  * ACP's auth_required, like the Claude adapter once its CLI's login has expired.
- * The `model` config option offers `default`, `opus`, `sonnet` and `haiku`; other values fail.
+ * The `model` config option offers `default`, `opus`, `sonnet`, `haiku` and any in `<dir>/models.json`; other values fail.
  * `session/close` closes a session; prompting a closed one fails until it's loaded again.
  * Every session reports its slash commands (`/review` and `/plan`) after it's created or loaded.
  * Sessions start in mode `acceptEdits`, both new and loaded (like Claude with a permissive
@@ -109,13 +109,18 @@ const listTools = async (client: acp.AgentContext, sessionId: string) => {
   if ("error" in outcome) throw new Error(`tools/list failed: ${outcome.error.message}`);
 };
 const models = ["default", "opus", "sonnet", "haiku"];
+/** `models`, plus those in `<dir>/models.json`, as if an upgrade of the agent had added them. */
+const offeredModels = (): string[] => {
+  const file = join(dir, "models.json");
+  return existsSync(file) ? [...models, ...JSON.parse(readFileSync(file, "utf8"))] : models;
+};
 const modelOption = (model: string): acp.SessionConfigOption[] => [
   {
     id: "model",
     name: "Model",
     type: "select",
     currentValue: model,
-    options: models.map((value) => ({ value, name: value })),
+    options: offeredModels().map((value) => ({ value, name: value })),
   },
 ];
 
@@ -190,7 +195,7 @@ acp
   .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
     const setup = setups.get(params.sessionId);
     if (!setup) throw acp.RequestError.resourceNotFound(params.sessionId);
-    if (params.configId !== "model" || typeof params.value !== "string" || !models.includes(params.value))
+    if (params.configId !== "model" || typeof params.value !== "string" || !offeredModels().includes(params.value))
       throw acp.RequestError.invalidParams(undefined, `no ${params.configId} option ${String(params.value)}`);
     setup.model = params.value;
     return { configOptions: modelOption(setup.model) };
