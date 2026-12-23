@@ -66,6 +66,7 @@ import {
   Type,
   Unplug,
   User,
+  VolumeX,
   Wrench,
   X,
 } from "lucide-react";
@@ -107,6 +108,7 @@ export const ICONS = {
   logout: LogOut,
   more: Ellipsis,
   move: FolderInput,
+  mute: VolumeX,
   page: FileText,
   pageplus: FilePlus,
   palette: Palette,

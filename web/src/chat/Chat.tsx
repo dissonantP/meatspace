@@ -5,6 +5,7 @@ import {
   type DeliveredEntry,
   inboxEntryOf,
   type PermissionItem,
+  QUIET_TOKEN,
   type QuestionItem,
   splitBriefings,
   withoutQuietToken,
@@ -151,7 +152,7 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
               >
                 {head.map(render)}
                 {folded.length > 0 && (
-                  <ToolGroup count={stepsOf(folded)} at={folded[0]?.at}>
+                  <ToolGroup count={stepsOf(folded)} muted={folded.some(isQuietRun)} at={folded[0]?.at}>
                     {folded.map(render)}
                   </ToolGroup>
                 )}
@@ -376,7 +377,9 @@ function foldTurn(turn: Run[], live: boolean): { head: Run[]; folded: Run[]; tai
   return { head, folded, tail };
 }
 const isQuietRun = (run: Run) => !!run.message?.quiet;
-const unhidden = (run: Run): Run => (run.message?.quiet ? { ...run, message: { ...run.message, quiet: false } } : run);
+/** A flagged reply shown after all; one with nothing but the token has nothing to show, so it stays muted. */
+export const unhidden = (run: Run): Run =>
+  run.message?.quiet && hasText(run.message) ? { ...run, message: { ...run.message, quiet: false } } : run;
 
 /** With tool calls left as they are, only a turn's flagged replies go into its steps. */
 function foldQuiet(turn: Run[]): { head: Run[]; folded: Run[]; tail: Run[] } {
@@ -455,8 +458,9 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
 }
 const hasText = (item: Extract<ChatItem, { kind: "message" }>) =>
   (item.role === "user" ? textOf(item.content) : withoutQuietToken(textOf(item.content))).trim() !== "";
-const isMessage = (item: Shown): item is Message =>
-  item.kind === "message" && (item.role === "user" || item.role === "agent") && hasText(item);
+/** A message with text, or a flagged reply, which counts even with nothing besides the token. */
+export const isMessage = (item: Shown): item is Message =>
+  item.kind === "message" && (item.role === "user" || item.role === "agent") && (!!item.quiet || hasText(item));
 const isRow = (item: Shown): item is RowItem =>
   item.kind === "tool_call" ||
   item.kind === "inbox" ||
@@ -489,7 +493,7 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 
 /** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. */
-const Message = memo(function Message({
+export const Message = memo(function Message({
   by,
   text,
   at,
@@ -502,13 +506,19 @@ const Message = memo(function Message({
   steering?: boolean;
 }) {
   const links = useImageLinks();
-  if (by === "agent")
+  if (by === "agent") {
+    const said = withoutQuietToken(text);
     return (
       <>
-        <Markdown text={withoutQuietToken(text)} className="ms-chat-agent" />
+        {!said && text.includes(QUIET_TOKEN) ? (
+          <p className="ms-chat-notice">Muted reply with no text</p>
+        ) : (
+          <Markdown text={said} className="ms-chat-agent" />
+        )}
         {at && <Time at={at} />}
       </>
     );
+  }
   const { text: said, files } = attachmentsOf(text.trim());
   // Images attached show as thumbnails that open full size; their names stay listed with the other files.
   const thumbs = files.flatMap((f) => {

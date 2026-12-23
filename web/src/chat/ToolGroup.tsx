@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "../ui/Icon";
 import { useStoredFlag } from "../ui/storedFlag";
 import { ExpandRow } from "./ExpandRow";
 import { Time } from "./timestamps";
@@ -12,12 +13,28 @@ export function useCollapseToolCalls() {
 }
 
 /** Everything a turn did before its answer as one row, "N steps", that opens to the steps themselves. */
-export function ToolGroup({ count, at, children }: { count: number; at?: string; children: ReactNode }) {
+export function ToolGroup({
+  count,
+  muted,
+  at,
+  children,
+}: {
+  count: number;
+  /** Whether a flagged reply is among the steps. */
+  muted?: boolean;
+  at?: string;
+  children: ReactNode;
+}) {
   return (
     <ExpandRow
       className="ms-tool-group"
       icon="tool"
-      actions={at && <Time at={at} />}
+      actions={
+        <>
+          {muted && <Icon name="mute" label="Has muted messages" />}
+          {at && <Time at={at} />}
+        </>
+      }
       label={
         <b className="ms-xrow-name">
           {count} {count === 1 ? "step" : "steps"}
