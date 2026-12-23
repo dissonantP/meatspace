@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fromMcpServer } from "@agentclientprotocol/sdk/experimental/mcp-server";
-import { type AgentSession, type Space, SpaceId, type SpaceNode, sitePath } from "@meatspace/shared";
+import { type AgentSession, QUIET_TOKEN, type Space, SpaceId, type SpaceNode, sitePath } from "@meatspace/shared";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ApiCall, type AppApi, callApi } from "../agent-api/call";
@@ -299,6 +299,7 @@ const BRANCH_SUMMARY_WAIT_MS = 25_000;
 const instructions = (supportSpaceId?: string) =>
   [
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
+    `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks, e.g. [topics.txt](/abs/space/folder/topics.txt); in chat it opens in the Files tab (a symlink in the folder works too). Only files in your space's folder open: for one outside it, copy or symlink it into the folder and link that, or give it as plain text, never as a link (a bare relative or outside path is a dead link).",

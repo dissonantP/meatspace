@@ -29,8 +29,16 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   z.object({ type: z.literal("session_ended") }),
   /** Its agent process died. */
   z.object({ type: z.literal("session_crashed"), reason: z.string() }),
-  /** `steering`: sent into the turn that was running, not as a turn of its own. */
-  z.object({ type: z.literal("prompt"), text: z.string(), steering: z.boolean().optional() }),
+  /**
+   * `steering`: sent into the turn that was running, not as a turn of its own. `answersUser`: the user
+   * sent it (or it carries on a turn of theirs), so the reply always shows.
+   */
+  z.object({
+    type: z.literal("prompt"),
+    text: z.string(),
+    steering: z.boolean().optional(),
+    answersUser: z.boolean().optional(),
+  }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
   z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),
   /** A turn ended, with ACP's stop reason. */

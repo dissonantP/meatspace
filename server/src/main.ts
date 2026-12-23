@@ -168,7 +168,7 @@ for (const { id } of agents.list()) {
   resumes.set(id, resumePrompt(lost.includes(id) && !agents.isCutOffByLimit(id), tasks));
   for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
 }
-const sendResume = (id: string, text: string) => agents.prompt(id, text);
+const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
 const deferResume = resumeAfterTurn(agents, sendResume, resumeFailed);

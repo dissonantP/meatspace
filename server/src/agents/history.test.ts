@@ -1,6 +1,6 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { chatFromLog, interruptsFromLog } from "./history";
+import { chatFromLog, hiddenFromLog, interruptsFromLog } from "./history";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -130,4 +130,22 @@ test("a steering prompt reads back marked, and isn't a turn of its own", () => {
   });
   // No "cut off by a restart" for the first prompt, which a plain second one would have meant.
   expect(interruptsFromLog(events)).toEqual([]);
+});
+
+test("a flagged reply is hidden unless you're owed it, or the turn needs you", () => {
+  const flagged: ActivityPayload = { type: "message", role: "agent", text: "<nothing-new/> Same." };
+  const end: ActivityPayload = { type: "turn_end", stopReason: "end_turn" };
+  const hidden = (...payloads: ActivityPayload[]) => hiddenFromLog(log(...payloads));
+  const prompt: ActivityPayload = { type: "prompt", text: "hi" };
+  const yours: ActivityPayload = { type: "prompt", text: "hi", answersUser: true };
+  expect(hidden(prompt, flagged, end)).toEqual([true]);
+  expect(hidden(yours, flagged, end)).toEqual([false]);
+  expect(hidden(prompt, { ...yours, steering: true }, flagged, end)).toEqual([false]);
+  expect(hidden(yours, { ...prompt, steering: true }, flagged, end)).toEqual([false]);
+  // A turn Claude Code starts itself answers no one.
+  expect(hidden(yours, end, flagged)).toEqual([true]);
+  expect(hidden(prompt, flagged, { type: "turn_end", stopReason: "cancelled" })).toEqual([false]);
+  expect(hidden(prompt, flagged, { type: "error", message: "boom" })).toEqual([false]);
+  expect(hidden(prompt, flagged, { type: "session_crashed", reason: "boom" })).toEqual([false]);
+  expect(hidden(prompt, flagged, { type: "question_request", requestId: "q", message: "?" }, end)).toEqual([false]);
 });

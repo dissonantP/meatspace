@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ActivityEvent, type AgentSession, type RewriteEstimate, splitBriefing } from "@meatspace/shared";
+import {
+  type ActivityEvent,
+  type AgentSession,
+  type RewriteEstimate,
+  splitBriefing,
+  withoutQuietToken,
+} from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
@@ -383,7 +389,7 @@ export function describeEvent(e: ActivityEvent): string | undefined {
       return `prompted${briefing ? " (with a briefing on other agents' work)" : ""}: ${cut(text)}`;
     }
     case "message":
-      return e.role === "agent" ? `said: ${cut(e.text)}` : undefined;
+      return e.role === "agent" ? `said: ${cut(withoutQuietToken(e.text))}` : undefined;
     case "turn_end":
       return `turn ended: ${e.stopReason}`;
     case "tool_call":

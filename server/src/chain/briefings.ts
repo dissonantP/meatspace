@@ -8,6 +8,7 @@ import {
   type InboxEntry,
   type SubscriptionScope,
   splitBriefing,
+  withoutQuietToken,
 } from "@meatspace/shared";
 import type { ActivityLog, RecordActivity } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
@@ -793,7 +794,7 @@ function changeOf(
       if (e.type === "turn_end" || e.type === "session_crashed") running = false;
       if (e.pos <= after || e.pos > upTo || (covered && e.type !== "session_crashed")) continue;
       if (!covered && !quiet && !(briefed && e.type === "message")) change.news.push(e);
-      if (e.type === "message" && e.role === "agent") closing = e.text;
+      if (e.type === "message" && e.role === "agent") closing = withoutQuietToken(e.text);
       else if (e.type === "turn_end" && ok(e.stopReason) && i === turns.length - 1 && closing?.trim().endsWith("?"))
         // An agent that ends its turn asking something in chat is waiting on the user, not done.
         change.waiting.push(`the user: ${oneLineCut(lastParagraph(closing), 200, true)}`);

@@ -1,4 +1,4 @@
-import { briefingBody, type InboxKind, whatOfAutoReport } from "@meatspace/shared";
+import { briefingBody, type InboxKind, whatOfAutoReport, withoutQuietToken } from "@meatspace/shared";
 import type { IconName } from "../ui/icons";
 import { TextRow } from "./TextRow";
 import "./inbox-row.css";
@@ -22,7 +22,7 @@ const ICONS: Record<InboxKind, IconName> = {
  */
 export function InboxRow({ kind, name, text }: { kind?: InboxKind; name: string; text: string }) {
   if (kind === "briefing") return <BriefingRow briefing={text} />;
-  const shown = kind === "auto_report" ? whatOfAutoReport(text) : text;
+  const shown = withoutQuietToken(kind === "auto_report" ? whatOfAutoReport(text) : text);
   return <TextRow className="ms-inbox-row" icon={kind ? ICONS[kind] : "send"} name={name} text={shown} />;
 }
 

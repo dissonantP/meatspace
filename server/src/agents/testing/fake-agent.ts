@@ -23,6 +23,7 @@
  * - `role`: reports, as JSON, the `_meta` its session was last created or loaded with, the
  *   model set through `session/set_config_option` and the mode set through `session/set_mode`.
  * - `crash`: exits at once.
+ * - `quiet`: replies with a message flagged `<nothing-new/>`.
  * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read.
  * - `cat <path>`: replies with the file's text, as an agent reading an attachment would.
  * - `open`: reports, as JSON, the ids of the sessions open in this process.
@@ -261,6 +262,12 @@ acp
     record({ sessionUpdate: "user_message_chunk", messageId: randomUUID(), content: { type: "text", text: prompt } });
 
     if (text === "crash") process.exit(1);
+    // A reply flagged as not worth showing, its token split across chunks.
+    if (text === "quiet") {
+      await say("<nothing");
+      await say("-new/> Same report.");
+      return { stopReason: "end_turn" };
+    }
     // "limit [<reset time>]": the turn dies on the usage limit, as the adapter reports it.
     if (text.startsWith("limit")) {
       const message = "You've hit your 5-hour limit · resets 6pm (America/Los_Angeles)";

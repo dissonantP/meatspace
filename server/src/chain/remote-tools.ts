@@ -1,4 +1,4 @@
-import { SpaceId, type SpaceNode } from "@meatspace/shared";
+import { QUIET_TOKEN, SpaceId, type SpaceNode } from "@meatspace/shared";
 import { z } from "zod";
 import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
@@ -100,6 +100,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
 export const remoteInstructions = (host: string) =>
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not the one Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
+    `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: flag that your space needs the user. Your own machine you use as usual.",
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",

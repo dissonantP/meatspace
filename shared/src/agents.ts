@@ -299,6 +299,8 @@ export const ChatItem = z.discriminatedUnion("kind", [
     content: z.array(acpValue<acp.ContentBlock>()),
     /** A user message sent into the turn that was running (steering), not as a prompt of its own. */
     steering: z.boolean().optional(),
+    /** An agent's reply flagged as not worth showing: it folds into the turn's steps. */
+    quiet: z.boolean().optional(),
   }),
   /** A tool call with all its updates applied; `name` is the agent's name for the tool (e.g. `Read`), when it gives one. */
   z.object({ kind: z.literal("tool_call"), toolCall: acpValue<acp.ToolCall>(), name: z.string().optional() }),

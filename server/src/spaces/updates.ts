@@ -29,6 +29,8 @@ export class SpaceUpdates {
       if (e.type !== "turn_end" || !e.update) return;
       const spaceId = agents.get(e.id)?.spaceId;
       if (!spaceId) return;
+      // A quiet reply isn't news, unless the space is marked as needing the user.
+      if (e.quiet && !this.spaces.get(spaceId).settings.needsYou) return;
       this.change(() => this.updated.add(spaceId));
       if (e.fromUser) for (const listener of this.listeners) listener(spaceId);
     });

@@ -1,5 +1,5 @@
 import type * as acp from "@agentclientprotocol/sdk";
-import type { ActivityEvent, ChatItem, QuestionAnswer } from "@meatspace/shared";
+import { type ActivityEvent, type ChatItem, isQuiet, type QuestionAnswer } from "@meatspace/shared";
 
 import { CUT_OFF_BY_RESTART, STOPPED } from "./session";
 
@@ -60,8 +60,35 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
     const index = at.get(key);
     return index === undefined ? undefined : items[index]?.item;
   };
+  // The turn as LiveSession keeps it: where it began, and whether a flagged reply in it may hide.
+  let turn = { from: 0, answersUser: false, asked: false };
+  const newTurn = (answersUser = false) => {
+    turn = { from: items.length, answersUser, asked: false };
+  };
+  const unhide = () => {
+    for (const entry of items.slice(turn.from))
+      if (entry.item.kind === "message" && entry.item.quiet) entry.item = { ...entry.item, quiet: undefined };
+  };
   for (const e of events) {
     ts = e.ts;
+    if (e.type === "prompt") {
+      if (e.steering) turn.answersUser ||= !!e.answersUser;
+      else newTurn(e.answersUser);
+    } else if (e.type === "background_task" && e.taskType === "turn" && e.state === "running") newTurn();
+    else if (e.type === "turn_end") {
+      if (e.stopReason !== "end_turn") unhide();
+      newTurn();
+    } else if (
+      // A turn that failed has no end logged, only why.
+      e.type === "error" ||
+      e.type === "session_crashed" ||
+      (e.type === "background_task" && e.taskType === "turn" && e.state === "failed")
+    )
+      unhide();
+    else if (e.type === "permission_request" || e.type === "question_request") {
+      unhide();
+      turn.asked = true;
+    }
     switch (e.type) {
       case "prompt":
         put(undefined, {
@@ -72,7 +99,12 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
         });
         break;
       case "message":
-        put(undefined, { kind: "message", role: e.role, content: [text(e.text)] });
+        put(undefined, {
+          kind: "message",
+          role: e.role,
+          content: [text(e.text)],
+          ...(e.role === "agent" && !turn.answersUser && !turn.asked && isQuiet(e.text) && { quiet: true }),
+        });
         break;
       case "tool_call": {
         const key = `tool:${e.toolCallId}`;
@@ -176,4 +208,21 @@ export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
       open = false;
   }
   return open;
+}
+
+/** For each logged reply that starts with the quiet token, oldest first, whether it's hidden. */
+export const hiddenFromLog = (events: readonly ActivityEvent[]): boolean[] =>
+  chatFromLog(events).flatMap((item) =>
+    item.kind === "message" &&
+    item.role === "agent" &&
+    isQuiet(item.content.map((b) => (b.type === "text" ? b.text : "")).join(""))
+      ? [!!item.quiet]
+      : [],
+  );
+
+/** Whether the user is owed the reply of the last turn logged. */
+export function lastAnswersUser(events: readonly ActivityEvent[]): boolean {
+  let answers = false;
+  for (const e of events) if (e.type === "prompt") answers = e.steering ? answers || !!e.answersUser : !!e.answersUser;
+  return answers;
 }

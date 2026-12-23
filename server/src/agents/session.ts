@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
+import { isQuiet, mayBeQuiet, withoutQuietToken } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import { toolNameOf } from "./toolName";
@@ -63,6 +64,8 @@ export class LiveSession {
   autonomousWorked = false;
   /** The UserPromptSubmit hook fired for a turn Claude Code started by itself, which hasn't stopped (its Stop hook) yet. */
   hookTurn = false;
+  /** The running turn: where its items begin, whether the user is owed its reply, and whether it asked anything. */
+  private turn = { from: 0, answersUser: false, asked: false };
   private openMessage?: { role: MessageRole; index: number; messageId?: string | null };
   private planIndex?: number;
   private sessionEntry: { seq: number; session: AgentSession };
@@ -171,7 +174,7 @@ export class LiveSession {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const item = this.entries[i]?.item;
       if (item?.kind === "message" && item.role === "agent")
-        return item.content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join("");
+        return withoutQuietToken(item.content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(""));
     }
     return undefined;
   }
@@ -246,7 +249,12 @@ export class LiveSession {
    * permission requests or questions, so `requests` (e.g. from the activity log) go back in
    * after the tool call that asked each; ones with no tool call are left out.
    */
-  async replay(load: () => Promise<void>, requests: readonly ChatItem[] = [], interrupts: readonly string[] = []) {
+  async replay(
+    load: () => Promise<void>,
+    requests: readonly ChatItem[] = [],
+    interrupts: readonly string[] = [],
+    hidden: readonly boolean[] = [],
+  ) {
     this.replaying = true;
     this.replayRequests = new Map();
     this.replayInterrupts = [...interrupts];
@@ -257,10 +265,25 @@ export class LiveSession {
     }
     try {
       await load();
+      this.hideReplayed(hidden);
+      this.startTurn();
     } finally {
       this.replaying = false;
       this.replayRequests = new Map();
       this.replayInterrupts = [];
+    }
+  }
+
+  /**
+   * The transcript doesn't say who a reply was owed to, so `hidden` (from the log) does, for each reply
+   * starting with the token. Matched from the newest, as a compacted transcript lacks the oldest.
+   */
+  private hideReplayed(hidden: readonly boolean[]) {
+    let next = hidden.length - 1;
+    for (let i = this.entries.length - 1; i >= 0 && next >= 0; i--) {
+      const item = this.entries[i]?.item;
+      if (item?.kind === "message" && isAgentReply(item) && isQuiet(textOf(item.content)) && hidden[next--])
+        this.put({ ...item, quiet: true }, i);
     }
   }
 
@@ -269,14 +292,53 @@ export class LiveSession {
     this.replaying = true;
     try {
       for (const { item, at } of items) this.put(item, undefined, at);
+      this.startTurn();
     } finally {
       this.replaying = false;
     }
   }
 
-  /** The user's prompt, shown at once (the agent doesn't echo it live). */
-  addUserMessage(content: acp.ContentBlock[], steering = false) {
+  /**
+   * The user's prompt, shown at once (the agent doesn't echo it live). `answersUser`: the reply is owed
+   * to the user, so it shows even if flagged.
+   */
+  addUserMessage(content: acp.ContentBlock[], steering = false, answersUser = false) {
     this.startMessage("user", content, undefined, steering);
+    if (!steering) this.startTurn(answersUser);
+    else this.turn.answersUser ||= answersUser;
+  }
+
+  /**
+   * Ends the turn's bookkeeping. Whether it was quiet: it ended normally on a flagged reply that nothing
+   * needed the user to see. One that failed or was stopped shows everything.
+   */
+  endTurn(stopReason: string): true | undefined {
+    const ok = stopReason === "end_turn";
+    // Its replies are whole now: one that ended up asking something isn't quiet. A failed turn shows them all.
+    this.unhide((reply) => !ok || !isQuiet(reply));
+    const last = this.entries.slice(this.turn.from).findLast((e) => isAgentReply(e.item));
+    this.startTurn();
+    return (ok && last?.item.kind === "message" && last.item.quiet) || undefined;
+  }
+
+  /** Shows the turn's flagged replies after all. */
+  private unhide(which: (reply: string) => boolean = () => true) {
+    for (let i = this.turn.from; i < this.entries.length; i++) {
+      const item = this.entries[i]?.item;
+      if (item?.kind === "message" && item.quiet && which(textOf(item.content)))
+        this.put({ ...item, quiet: undefined }, i);
+    }
+  }
+
+  /** What comes next is a new turn's: nothing shown so far belongs to it. */
+  private startTurn(answersUser = false) {
+    this.turn = { from: this.entries.length, answersUser, asked: false };
+  }
+
+  private isHidden(role: MessageRole, content: acp.ContentBlock[]) {
+    const { answersUser, asked } = this.turn;
+    if (role !== "agent" || this.replaying || answersUser || asked) return undefined;
+    return mayBeQuiet(textOf(content)) || undefined;
   }
 
   addError(message: string) {
@@ -388,6 +450,9 @@ export class LiveSession {
     signal: AbortSignal,
     check?: ZodType,
   ): Promise<O> {
+    // A turn that needs the user shows what it said.
+    this.turn.asked = true;
+    this.unhide();
     const index = this.put(item);
     return new Promise((resolve) => {
       const settle = (outcome: O) => {
@@ -488,14 +553,20 @@ export class LiveSession {
       last?.type === "text" && block.type === "text"
         ? [...open.content.slice(0, -1), { ...last, text: last.text + block.text }]
         : [...open.content, block];
-    this.put({ ...open, content }, at);
+    this.put({ ...open, content, quiet: this.replaying ? open.quiet : this.isHidden(role, content) }, at);
   }
 
   /** A new message, open for chunks of its role. A user message also starts a new turn's plan. */
   private startMessage(role: MessageRole, content: acp.ContentBlock[], messageId?: string | null, steering = false) {
     this.openMessage = {
       role,
-      index: this.put({ kind: "message", role, content, ...(steering && { steering }) }),
+      index: this.put({
+        kind: "message",
+        role,
+        content,
+        ...(steering && { steering }),
+        ...(this.isHidden(role, content) && { quiet: true }),
+      }),
       messageId,
     };
     if (role === "user") this.planIndex = undefined;
@@ -527,3 +598,6 @@ export class LiveSession {
     return { id: `${this.currentEpoch}:${seq}`, event };
   }
 }
+
+const isAgentReply = (item: ChatItem) => item.kind === "message" && item.role === "agent";
+const textOf = (blocks: readonly acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");

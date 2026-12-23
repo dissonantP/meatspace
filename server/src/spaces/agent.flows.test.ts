@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AgentSession,
+  type ChatItem,
   InboxEntry,
   Space,
   type SpaceState,
@@ -701,4 +702,66 @@ test("a host script reaches the script route on the socket, 0600, and nothing el
   expect(await post("/api/script/inbox", `Bearer ${token}`)).toBe(202);
   expect(await post("/api/script/inbox", "Bearer wrong")).toBe(401);
   expect(await post("/api/spaces", `Bearer ${token}`)).toBe(404);
+});
+
+/** The space's agent's replies as its chat has them: each one's text and whether it's hidden. */
+async function replies(s: ReturnType<typeof makeServer>, id: string) {
+  const items: ChatItem[] = [];
+  const live = await s.agents.view(id);
+  live.subscribe(({ event }) => {
+    if (event.type === "item") items[event.index] = event.item;
+  })();
+  return items.flatMap((i) =>
+    i.kind === "message" && i.role === "agent"
+      ? [{ said: i.content.map((b) => (b.type === "text" ? b.text : "")).join(""), quiet: !!i.quiet }]
+      : [],
+  );
+}
+
+test("quiet replies: hidden and no news from another agent's message, shown to you; kept so across sleep and wake", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "quiet" });
+  await s.reply(space, "Same report.");
+  const id = (await s.agentOf(space))?.id as string;
+  expect(await s.whatsNew()).toMatchObject([{ id: space.id }]);
+  await s.post(`/${space.id}/seen`);
+  s.chain.send({ to: id, from: null, kind: "task", task: "t", showInWhatsNew: false, text: "go" });
+  await s.reply(space, "go");
+  s.chain.send({ to: id, from: null, kind: "message", text: "quiet" });
+  await vi.waitFor(async () => expect(await replies(s, id)).toHaveLength(3), { timeout: 10_000 });
+  await s.untilState(space, "idle");
+  expect(await s.whatsNew()).toEqual([]);
+  const quiet = async () => (await replies(s, id)).map((r) => r.quiet);
+  expect(await quiet()).toEqual([false, false, true]);
+  await s.agents.sleepIdle(0);
+  expect(await quiet()).toEqual([false, false, true]);
+  await s.agents.wake(id);
+  expect(await quiet()).toEqual([false, false, true]);
+}, 30_000);
+
+test("quiet replies: still news when the space needs you", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "hello" });
+  await s.reply(space, "hello");
+  await s.post(`/${space.id}/seen`);
+  s.store.change(space.id, { settings: { needsYou: true } });
+  const id = (await s.agentOf(space))?.id as string;
+  s.chain.send({ to: id, from: null, kind: "message", text: "quiet" });
+  await s.reply(space, "Same report.");
+  expect(await s.whatsNew()).toMatchObject([{ id: space.id }]);
+});
+
+test("quiet replies: a scheduled run isn't something you just sent, even one shown in What's new", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "hello" });
+  await s.reply(space, "hello");
+  await s.post(`/${space.id}/seen`);
+  const id = (await s.agentOf(space))?.id as string;
+  s.chain.send({ to: id, from: null, kind: "task", task: "t", showInWhatsNew: true, text: "quiet" });
+  await s.reply(space, "Same report.");
+  expect(await s.whatsNew()).toEqual([]);
+  expect((await replies(s, id)).map((r) => r.quiet)).toEqual([false, true]);
 });

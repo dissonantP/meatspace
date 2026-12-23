@@ -91,7 +91,12 @@ export class Chain {
   ): Promise<InboxEntry | undefined> {
     try {
       // Into the running turn; if none is (it ended meanwhile), it goes as a prompt.
-      if (steer && this.opts.agents.get(to)?.state === "running" && (await this.opts.agents.steer(to, text))) return;
+      if (
+        steer &&
+        this.opts.agents.get(to)?.state === "running" &&
+        (await this.opts.agents.steer(to, text, { fromUser: true }))
+      )
+        return;
       await this.opts.agents.prompt(to, text, { fromUser: true, skipBriefing });
     } catch (e) {
       if (!(e instanceof HostError || (queue && e instanceof ConflictError))) throw e;
@@ -331,11 +336,15 @@ export class Chain {
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
       const text = this.promptFor(entry, to);
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
-      const steered = steering && session.state === "running" && (await this.opts.agents.steer(to, text));
+      const steered =
+        steering &&
+        session.state === "running" &&
+        (await this.opts.agents.steer(to, text, { fromUser: entry.kind === "user" }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
           update,
+          sentByUser: entry.kind === "user",
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
         });

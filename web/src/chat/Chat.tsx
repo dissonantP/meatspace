@@ -7,6 +7,7 @@ import {
   type PermissionItem,
   type QuestionItem,
   splitBriefings,
+  withoutQuietToken,
 } from "@meatspace/shared";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
@@ -138,9 +139,11 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
           {earlier > 0 && <Earlier onVisible={showMore} />}
           {turnsOf(runs).map((turn, n, turns) => {
             const render = (run: Run) => <RunView key={run.at} run={run} spaceId={space.id} spaceOf={spaceOf} />;
+            // The newest turn of a space that needs you shows what it said, flagged or not.
+            const shown = space.needsYou && n === turns.length - 1 ? turn.map(unhidden) : turn;
             const { head, folded, tail } = collapse
-              ? foldTurn(turn, working && n === turns.length - 1)
-              : { head: headOf(turn), folded: [], tail: turn.slice(headOf(turn).length) };
+              ? foldTurn(shown, working && n === turns.length - 1)
+              : foldQuiet(shown);
             return (
               <section
                 key={turn[0]?.at}
@@ -366,18 +369,30 @@ function foldTurn(turn: Run[], live: boolean): { head: Run[]; folded: Run[]; tai
     .slice(head.length)
     .flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
   const final = finalAnswer(after);
-  const tail = after.filter((run, i) => final.includes(run) || isCard(run) || (live && i === after.length - 1));
+  const tail = after.filter(
+    (run, i) => !isQuietRun(run) && (final.includes(run) || isCard(run) || (live && i === after.length - 1)),
+  );
   const folded = after.filter((run) => !tail.includes(run));
   return { head, folded, tail };
 }
+const isQuietRun = (run: Run) => !!run.message?.quiet;
+const unhidden = (run: Run): Run => (run.message?.quiet ? { ...run, message: { ...run.message, quiet: false } } : run);
+
+/** With tool calls left as they are, only a turn's flagged replies go into its steps. */
+function foldQuiet(turn: Run[]): { head: Run[]; folded: Run[]; tail: Run[] } {
+  const head = headOf(turn);
+  const after = turn.slice(head.length);
+  return { head, folded: after.filter(isQuietRun), tail: after.filter((run) => !isQuietRun(run)) };
+}
+
 /**
  * The turn's final answers: the last agent text, plus the agent text before it when only a lone tool call
  * sits between (an answer split by a call, e.g. a status update). Tool calls after the last text don't count.
  */
 export function finalAnswer(after: Run[]): Run[] {
-  const isAgent = (run: Run) => run.message?.role === "agent";
+  const isAgent = (run: Run) => run.message?.role === "agent" && !run.message.quiet;
   const end = after.findLastIndex(isAgent);
-  if (end < 0 || after.slice(end + 1).some((run) => run.message)) return [];
+  if (end < 0 || after.slice(end + 1).some((run) => run.message && !run.message.quiet)) return [];
   const answer: Run[] = [after[end] as Run];
   for (let i = end - 1; i >= 0; i--) {
     const run = after[i] as Run;
@@ -438,7 +453,8 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
   }
   return runs;
 }
-const hasText = (item: Extract<ChatItem, { kind: "message" }>) => textOf(item.content).trim() !== "";
+const hasText = (item: Extract<ChatItem, { kind: "message" }>) =>
+  (item.role === "user" ? textOf(item.content) : withoutQuietToken(textOf(item.content))).trim() !== "";
 const isMessage = (item: Shown): item is Message =>
   item.kind === "message" && (item.role === "user" || item.role === "agent") && hasText(item);
 const isRow = (item: Shown): item is RowItem =>
@@ -466,7 +482,7 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
     case "notice":
       return <p className="ms-chat-notice">{item.notice.title}</p>;
     default:
-      return <Thought text={textOf(item.content)} />;
+      return <Thought text={withoutQuietToken(textOf(item.content))} />;
   }
 }
 
@@ -489,7 +505,7 @@ const Message = memo(function Message({
   if (by === "agent")
     return (
       <>
-        <Markdown text={text} className="ms-chat-agent" />
+        <Markdown text={withoutQuietToken(text)} className="ms-chat-agent" />
         {at && <Time at={at} />}
       </>
     );

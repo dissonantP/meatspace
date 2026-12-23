@@ -1,4 +1,4 @@
-import type { SpaceInboxEntry } from "@meatspace/shared";
+import { type SpaceInboxEntry, withoutQuietToken } from "@meatspace/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
@@ -167,7 +167,7 @@ function Entry({
 }) {
   return (
     <Row
-      title={entry.text}
+      title={withoutQuietToken(entry.text)}
       icons={
         <>
           <IconButton name="up" label="Move up" className="ghost" disabled={first} onClick={() => onMove("up")} />
@@ -184,7 +184,8 @@ function Entry({
         </>
       }
     >
-      <span className="ms-queue-from">{sender}:</span> <span className="ms-queue-text">“{entry.text}”</span>
+      <span className="ms-queue-from">{sender}:</span>{" "}
+      <span className="ms-queue-text">“{withoutQuietToken(entry.text)}”</span>
     </Row>
   );
 }

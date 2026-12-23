@@ -13,6 +13,12 @@ describe("finalAnswer", () => {
     const [a, t, b, t2] = [agent("a"), tool("t"), agent("b"), tool("t2")];
     expect(finalAnswer([tool("x"), a, t, b, t2])).toEqual([a, b]);
   });
+  it("skips a flagged reply, keeping the answer before it", () => {
+    const [a, b] = [agent("a"), agent("b")];
+    b.message.quiet = true;
+    expect(finalAnswer([a, b])).toEqual([a]);
+    expect(finalAnswer([b])).toEqual([]);
+  });
   it("is empty without agent text", () => {
     expect(finalAnswer([tool("1")])).toEqual([]);
   });

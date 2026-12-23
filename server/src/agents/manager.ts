@@ -29,7 +29,7 @@ import {
 } from "./async-tasks";
 import { saveAttachment } from "./attachments";
 import { listFolders } from "./folder-list";
-import { chatFromLog, interruptsFromLog, timedChatFromLog } from "./history";
+import { chatFromLog, hiddenFromLog, interruptsFromLog, lastAnswersUser, timedChatFromLog } from "./history";
 import { type CommandPrefix, HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
@@ -144,7 +144,8 @@ export type AgentEvent =
   /** Its agent CLI's login expired; a `host_up` for its host follows the login. */
   | { type: "login_required"; id: string }
   | { type: "turn_start"; id: string }
-  | { type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean }
+  /** `quiet`: it ended on a reply flagged as not worth showing. */
+  | { type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean; quiet?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
@@ -752,6 +753,8 @@ export class AgentManager {
    * next prompt). A briefing that fails is left out. `fromUser`: the prompt came
    * from the user (their message, or a task of theirs that shows in What's new), not another agent.
    * `update`: the turn gives the space new updates (default: when `fromUser`); other agents' turns set it, bar briefings.
+   * `sentByUser`: the user sent it just now, so its reply always shows (default: `fromUser`; a schedule of theirs isn't).
+   * `continues`: Meatspace carrying on the last turn, so its reply is owed to whoever that one's was.
    * `skipBriefing`: no briefing, so the next prompt gets what this one would have.
    */
   async prompt(
@@ -761,7 +764,9 @@ export class AgentManager {
       fromUser = false,
       update: news,
       skipBriefing = false,
-    }: { fromUser?: boolean; update?: boolean; skipBriefing?: boolean } = {},
+      continues = false,
+      sentByUser,
+    }: { fromUser?: boolean; update?: boolean; skipBriefing?: boolean; continues?: boolean; sentByUser?: boolean } = {},
   ) {
     const update = news ?? fromUser;
     this.refuseCrashedSpaceAgent(id);
@@ -814,8 +819,9 @@ export class AgentManager {
     if (fromUser) loaded.live.hookTurn = false;
     if (briefing?.text) text = `${briefing.text}\n\n${text}`;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
-    loaded.live.addUserMessage(prompt);
-    this.opts.record(id, { type: "prompt", text });
+    const answersUser = (sentByUser ?? fromUser) || (continues && lastAnswersUser(this.opts.history?.(id) ?? []));
+    loaded.live.addUserMessage(prompt, false, answersUser);
+    this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }) });
     briefing?.accept();
     this.runTurn(id, loaded, prompt, fromUser, update);
   }
@@ -826,14 +832,14 @@ export class AgentManager {
    * Claude Code can take it mid-turn, but a prompt sent then is folded into the turn without a turn of
    * its own; this is the adapter's steering request, which is how it's meant to be sent.
    */
-  async steer(id: string, text: string): Promise<boolean> {
+  async steer(id: string, text: string, { fromUser = false } = {}): Promise<boolean> {
     const loaded = this.loaded(id);
     if (loaded.live.session.state !== "running") return false;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
     if (!(await loaded.runtime.steer(id, prompt))) return false;
     this.touch(id);
-    loaded.live.addUserMessage(prompt, true);
-    this.opts.record(id, { type: "prompt", text, steering: true });
+    loaded.live.addUserMessage(prompt, true, fromUser);
+    this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true }) });
     return true;
   }
 
@@ -866,8 +872,9 @@ export class AgentManager {
         this.reapEnded(live, id);
         if (stopReason !== "end_turn" && stopReason !== "cancelled") live.addError(`turn stopped: ${stopReason}`);
         if (live.session.state !== "running") return;
+        const quiet = live.endTurn(stopReason);
         this.setState(live, "idle");
-        this.emit({ type: "turn_end", id, stopReason, fromUser, update });
+        this.emit({ type: "turn_end", id, stopReason, fromUser, update, ...(quiet && { quiet }) });
       },
       (e: Error) => {
         // A dead process has already marked the session dead.
@@ -880,6 +887,7 @@ export class AgentManager {
         live.addError(e.message);
         const limit = limitError(e);
         if (limit) this.markCutOff(id, live, limit.resetsAt);
+        live.endTurn("error");
         this.setState(live, "idle");
         this.emit({ type: "turn_end", id, stopReason: `error: ${e.message}`, fromUser, update });
       },
@@ -995,7 +1003,8 @@ export class AgentManager {
     live.hookTurn = false;
     if (live.session.state === "idle" && this.mayTakeTurn(live)) {
       this.reapEnded(live, id);
-      this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true });
+      const quiet = live.endTurn(stopReason);
+      this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...(quiet && { quiet }) });
     }
   }
 
@@ -1035,7 +1044,7 @@ export class AgentManager {
   async resumeCutOff(id: string, text: string) {
     if (!this.isCutOffByLimit(id)) return;
     this.opts.registry.update(id, { limitResumedAt: new Date(this.now()).toISOString() });
-    await this.prompt(id, text);
+    await this.prompt(id, text, { continues: true });
   }
 
   /** Turns other hosts start by themselves, each of which sets off briefings and summaries here: limited per host. */
@@ -1331,6 +1340,7 @@ export class AgentManager {
         },
         chatFromLog(this.opts.history?.(id) ?? []),
         interruptsFromLog(this.opts.history?.(id) ?? []),
+        hiddenFromLog(this.opts.history?.(id) ?? []),
       );
       this.opts.record(id, { type: waking ? "session_woken" : "session_loaded" });
       if (record.asleep) this.opts.registry.update(id, { asleep: undefined });
@@ -1712,8 +1722,9 @@ export class AgentManager {
     else if (live.autonomousWorked) this.clearLimitCutOff(id);
     this.touch(id);
     this.reapEnded(live, id);
+    const quiet = live.endTurn(stopReason);
     this.setState(live, "idle");
-    this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true });
+    this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...(quiet && { quiet }) });
   }
 
   /**
