@@ -114,7 +114,8 @@ export type SessionRole = RoleFields & { id: string };
  * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
  *   and project's settings), so Meatspace's own config decides which skills a session sees.
  * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
- * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over, and
+ * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over (and a
+ *   StopFailure hook, which runs instead when the turn dies on an API error), and
  *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
  *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
  *   with no prompt of ours to carry the briefing, and adds what the tool answers as context.
@@ -133,6 +134,9 @@ export function sessionMeta(
           { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "pending_briefing", input: {}, timeout: 120 }] },
         ],
         Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
+        StopFailure: [
+          { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: { error: "${error}" } }] },
+        ],
       }
     : undefined;
   const dirs = readable?.length ? { additionalDirectories: [...readable] } : {};

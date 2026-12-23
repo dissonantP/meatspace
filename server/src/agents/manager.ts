@@ -968,20 +968,27 @@ export class AgentManager {
   /**
    * The turn Claude Code started by itself stopped (its Stop hook). If we never saw it end, as with a
    * wakeup or a Monitor event that sends no task update, this is its end: what waited for it is delivered.
+   * `error`: it died instead, on an API error such as the usage limit (its StopFailure hook).
    */
-  autonomousTurnStopped(id: string) {
+  autonomousTurnStopped(id: string, error?: string) {
     const live = this.loadedLive(id);
     if (!live || this.prompting.has(id)) return;
+    const stopReason = error ? `error: ${error}` : "end_turn";
+    if (error && (live.autonomousTask || live.hookTurn)) live.addError(`turn stopped: ${error}`);
     // A turn seen starting (a "stopped" notice on load, say) has no start hook to have marked it, yet this is its end too.
     if (live.autonomousTask) {
-      this.opts.record(id, { type: "background_task", taskId: live.autonomousTask, state: "completed" });
-      return this.endAutonomousTurn(id, live, "end_turn");
+      this.opts.record(id, {
+        type: "background_task",
+        taskId: live.autonomousTask,
+        state: error ? "failed" : "completed",
+      });
+      return this.endAutonomousTurn(id, live, stopReason);
     }
     if (!live.hookTurn) return;
     live.hookTurn = false;
     if (live.session.state === "idle" && this.mayTakeTurn(live)) {
       this.reapEnded(live, id);
-      this.emit({ type: "turn_end", id, stopReason: "end_turn", fromUser: false, update: true });
+      this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true });
     }
   }
 
@@ -1152,6 +1159,8 @@ export class AgentManager {
     // Its modes go with the process; a wake gets them again.
     // Its modes and models stay shown as they were; picking one now applies on the next load.
     this.recordOffered(live);
+    // A turn of Claude Code's own goes with its process; a wake reuses this object.
+    live.hookTurn = false;
     live.setSession({ ...live.session, state: "asleep", background: undefined, backgroundWork: undefined });
     this.opts.registry.update(id, { asleep: true });
     this.opts.record(id, { type: "session_slept" });

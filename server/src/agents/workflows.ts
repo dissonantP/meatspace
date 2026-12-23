@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { SessionWork, SubagentRun, WorkflowAgent, WorkflowRun, WorkStatus } from "@meatspace/shared";
 import { transcriptPath } from "./transcripts";
 
-/** An unfinished agent whose transcript was written to within this long is running; one that's gone quiet is stalled (its process died). */
+/** An unfinished agent or run whose transcript was written to within this long is still going. */
 const QUIET_MS = 10 * 60_000;
 /** How many finished runs and subagents are listed, newest first; running ones always are. */
 const RECENT = 20;
@@ -29,8 +29,11 @@ const summarize = (result: unknown): string | undefined => {
   return line ? (line.length > 300 ? `${line.slice(0, 300)}…` : line) : undefined;
 };
 
-/** What a session's transcript says of its workflow runs: the name each was launched with and how it ended, if it has. */
-type RunNotes = { name: string; ended?: "completed" | "failed" | "killed" | "stopped" };
+/**
+ * What a session's transcript says of its workflow runs: the name each was launched with, when it was launched (again
+ * for each resume, by task id) and how it ended, if it has.
+ */
+type RunNotes = { name: string; ended?: "completed" | "failed" | "killed" | "stopped"; launches: Map<string, number> };
 
 /**
  * The runs the transcript text names, by run id. Raw JSONL text: a newline in a tool result is the two characters `\n`.
@@ -41,7 +44,13 @@ export function scanRuns(text: string, runs: Map<string, RunNotes & { taskId: st
   for (const m of text.matchAll(
     /Workflow launched in background\. Task ID: (\w+)\\nSummary: (.*?)\\n[\s\S]{0,2000}?Run ID: (wf_[\w-]+)/g,
   )) {
-    if (m[1] && m[2] && m[3]) runs.set(m[3], { taskId: m[1], name: m[2] });
+    if (!m[1] || !m[2] || !m[3]) continue;
+    const end = text.indexOf("\n", m.index);
+    const line = text.slice(text.lastIndexOf("\n", m.index) + 1, end < 0 ? text.length : end);
+    const launches = new Map(runs.get(m[3])?.launches);
+    const at = Date.parse(/"timestamp":"([^"]+)"/.exec(line)?.[1] ?? "");
+    if (!Number.isNaN(at) && !launches.has(m[1])) launches.set(m[1], at);
+    runs.set(m[3], { taskId: m[1], name: m[2], launches });
   }
   for (const m of text.matchAll(/<task-notification>[\s\S]*?<\/task-notification>/g)) {
     const taskId = /<task-id>([^<]+)<\/task-id>/.exec(m[0])?.[1];
@@ -77,41 +86,89 @@ function runNotes(file: string | undefined): Map<string, RunNotes & { taskId: st
   return state.runs;
 }
 
+type Attempt = { agentId: string; key: string; launch: number; label?: string; phase?: string };
+
+/**
+ * The jobs of a run's journal, each by its latest attempt, in the order those started. Resuming a run starts its
+ * unfinished jobs (and some finished ones) again, so an attempt replaces one of the same key from an earlier launch: an
+ * unfinished one first. A job whose prompt changed has a new key, so failing that it replaces an unfinished one with its
+ * label and phase. Attempts of one launch are separate jobs (the same prompt run several times on purpose), unless
+ * they're the same agent. A start with no transcript and no result has no agent behind it (a resume notes such).
+ */
+function attempts(dir: string, events: Record<string, unknown>[], launches: number[], results: Set<string>) {
+  const jobs = new Map<string, Attempt>();
+  for (const e of events) {
+    const agentId = str(e.agentId);
+    if (e.type !== "started" || !agentId) continue;
+    const file = join(dir, `agent-${agentId}.jsonl`);
+    const exists = existsSync(file);
+    if (!exists && !results.has(agentId)) continue;
+    let attempt = jobs.get(agentId);
+    if (attempt) jobs.delete(agentId);
+    else {
+      // The file's birth, not its first line: that can be an attachment carried over from hours before.
+      const at = exists ? statSync(file).birthtimeMs : Number.POSITIVE_INFINITY;
+      const launch = launches.filter((l) => l <= at).length;
+      const key = str(e.key) ?? agentId;
+      attempt = { agentId, key, launch, label: str(e.label), phase: str(e.phase) };
+      const { label, phase } = attempt;
+      const earlier = [...jobs.values()].filter((a) => a.launch < launch);
+      const unfinished = earlier.filter((a) => !results.has(a.agentId));
+      const replaced =
+        unfinished.find((a) => a.key === key) ??
+        earlier.find((a) => a.key === key) ??
+        unfinished.find((a) => label && a.label === label && a.phase === phase);
+      if (replaced) jobs.delete(replaced.agentId);
+    }
+    jobs.set(agentId, attempt);
+  }
+  return [...jobs.values()];
+}
+
 function workflowRun(
   dir: string,
   id: string,
-  notes: (RunNotes & { taskId?: string }) | undefined,
+  notes: (RunNotes & { taskId: string }) | undefined,
   now: number,
 ): WorkflowRun & { at: number } {
   const journal = join(dir, "journal.jsonl");
+  const events = read(journal).split("\n").map(json);
   const results = new Map<string, unknown>();
-  const started: { agentId: string; label?: string; phase?: string }[] = [];
-  for (const line of read(journal).split("\n")) {
-    const e = json(line);
+  for (const e of events) {
     const agentId = str(e.agentId);
-    if (!agentId) continue;
-    if (e.type === "started") started.push({ agentId, label: str(e.label), phase: str(e.phase) });
-    else if (e.type === "result") results.set(agentId, e.result);
+    if (e.type === "result" && agentId) results.set(agentId, e.result);
   }
-  const agents: WorkflowAgent[] = started.map(({ agentId, label, phase }) => {
-    const done = results.has(agentId);
-    const result = done ? summarize(results.get(agentId)) : undefined;
-    return {
-      id: agentId,
-      label: label ?? agentId,
-      ...(phase && { phase }),
-      status: statusOf(done, mtime(join(dir, `agent-${agentId}.jsonl`)), now),
-      ...(result && { result }),
-    };
-  });
-  const at = Math.max(mtime(journal), ...agents.map((a) => mtime(join(dir, `agent-${a.id}.jsonl`))));
+  const jobs = attempts(dir, events, [...(notes?.launches.values() ?? [])], new Set(results.keys()));
+  const written = (agentId: string) => mtime(join(dir, `agent-${agentId}.jsonl`));
+  const at = Math.max(mtime(journal), ...jobs.map((a) => written(a.agentId)));
   // The transcript's notice is the end of a run; one without is still going while anything of it is written, else lost.
   const status: WorkStatus = notes?.ended
     ? notes.ended === "completed"
       ? "done"
       : "stopped"
     : statusOf(false, at, now);
-  return { id, ...(notes && { name: notes.name }), ...(notes?.taskId && { taskId: notes.taskId }), status, agents, at };
+  const agents: WorkflowAgent[] = jobs.map(({ agentId, label, phase }) => {
+    const done = results.has(agentId);
+    const result = done ? summarize(results.get(agentId)) : undefined;
+    // A quiet unfinished agent of a live run is waiting to be run again; it's only stalled if the run is.
+    const own = statusOf(done, written(agentId), now);
+    return {
+      id: agentId,
+      label: label ?? agentId,
+      ...(phase && { phase }),
+      status: done
+        ? "done"
+        : notes?.ended
+          ? "stopped"
+          : status !== "running"
+            ? "stalled"
+            : own === "running"
+              ? own
+              : "waiting",
+      ...(result && { result }),
+    };
+  });
+  return { id, ...(notes && { name: notes.name, taskId: notes.taskId }), status, agents, at };
 }
 
 function subagents(dir: string, now: number): (SubagentRun & { at: number })[] {

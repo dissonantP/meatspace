@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 /**
- * `done`; `running` (its transcript was written to lately); `stalled` (it never finished and has gone quiet, e.g. a
- * restart killed it); or `stopped` (a workflow that ended without completing: failed or killed).
+ * `done`; `running` (its transcript was written to lately); `waiting` (a workflow agent that's
+ * quiet and unfinished while its run goes on); `stalled` (it never finished and has gone quiet, e.g. a restart killed
+ * it); or `stopped` (a workflow that ended without completing: failed or killed).
  */
-export const WorkStatus = z.enum(["running", "done", "stalled", "stopped"]);
+export const WorkStatus = z.enum(["running", "waiting", "done", "stalled", "stopped"]);
 export type WorkStatus = z.infer<typeof WorkStatus>;
 
 /** One agent of a workflow run: its label and phase, and once it's done a short summary of its result. */

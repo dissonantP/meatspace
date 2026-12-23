@@ -4,6 +4,7 @@ import { active, agentLabel, currentPhase, listedTaskIds, progressText, shortNam
 
 test("progress counts what's done, running and stalled", () => {
   expect(progressText(["done", "done", "running", "stalled"])).toBe("2 of 4 done, 1 running, 1 stalled");
+  expect(progressText(["done", "waiting"])).toBe("1 of 2 done, 1 waiting");
   expect(progressText(["done"])).toBe("1 of 1 done");
 });
 

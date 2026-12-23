@@ -109,6 +109,20 @@ test("a task runs on its schedule, and a run still going skips the ones due mean
   expect(events[0]).toMatchObject({ type: "task_run_started", trigger: "schedule" });
 });
 
+test("a run whose prompt waits on a turn that died is delivered by a retry, and the schedule goes on", async () => {
+  const s = makeServer();
+  const space = await createSpace(s, "W");
+  const agent = await agentOf(s, space);
+  await s.agents.autonomousBriefing(agent);
+  const task = await create(s, prompt(space.id, "hello", { schedule: "* * * * *", showInWhatsNew: false }));
+  await until(async () => (await runs(s, task.id)).some((e) => e.type === "task_run_ended"), "a run to be skipped");
+  expect(await ended(s, task.id)).toEqual([]);
+  await s.agents.sleepIdle(0);
+  await s.chain.retry();
+  const [first, second] = await untilEnded(s, task.id, 2);
+  expect([first, second]).toMatchObject([{ outcome: "ok" }, { outcome: "ok" }]);
+});
+
 test("a disabled task doesn't run, on its schedule or now", async () => {
   const s = makeServer();
   const task = await create(s, proc(s, "true", { schedule: "* * * * *", enabled: false }));

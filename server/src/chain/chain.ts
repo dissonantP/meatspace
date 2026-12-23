@@ -26,6 +26,7 @@ export type ChainOptions = {
  *   them until it's restarted (its `ready` then delivers). An entry is delivered once its prompt is taken.
  *   One that couldn't be delivered because its host was unreachable is tried again when that host
  *   is next reached, and on every `retry()`.
+ *   So is one refused because the session was busy, in case the turn it waited for never ends.
  * - A brief or message from a session's manager leaves it owing the manager a report (kept in
  *   the inbox, so it survives a restart) until it reports, or messages its manager. A session that
  *   ends a turn still owing, with no sub-agent of its own still owing it (it may have delegated and
@@ -216,9 +217,11 @@ export class Chain {
 
   /**
    * Tries again the deliveries that failed because their host couldn't be reached, by trying each
-   * such host once: reaching it fires `host_up`, which delivers.
+   * such host once: reaching it fires `host_up`, which delivers. And the ones refused as busy: the
+   * turn that was waited for may have died without an end. Other failures aren't retried.
    */
   async retry(): Promise<void> {
+    for (const to of this.opts.inbox.recipients()) if (!this.failures.has(to)) void this.deliver(to);
     const hosts = new Set([...this.unreachable].map((to) => this.hostOf(to)));
     await Promise.all(
       [...hosts].map((host) =>
@@ -344,7 +347,7 @@ export class Chain {
         this.opts.inbox.owe(entry.id);
     } catch (e) {
       // A turn started first (the user's, say): its end brings the entry round again.
-      if (e instanceof ConflictError) return;
+      if (e instanceof ConflictError) return this.setFailure(to);
       // Logged once while the host stays unreachable, not on every retry.
       const offline = e instanceof HostError;
       if (offline && !this.unreachable.has(to))

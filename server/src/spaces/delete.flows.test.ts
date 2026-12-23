@@ -349,7 +349,8 @@ test("deleting without ?files removes a worktree with nothing to lose, with its 
   expect(await keptOf(await s.remove(clean.sp.id))).toEqual([]);
   await gone(clean.path);
   expect(git(repo, "worktree", "list")).not.toContain(clean.path);
-  expect(git(repo, "branch", "--list", "clean")).toBe("");
+  // The branch goes after the folder.
+  await vi.waitFor(() => expect(git(repo, "branch", "--list", "clean")).toBe(""), { timeout: 10_000 });
 
   // Uncommitted change to a tracked file: stays.
   writeFileSync(join(repo, "a.txt"), "a");

@@ -10,7 +10,13 @@ import { usePolled } from "../usePolled";
 import { ExpandRow } from "./ExpandRow";
 import "./session-work.css";
 
-const ICON: Record<WorkStatus, IconName> = { running: "doing", done: "done", stalled: "alert", stopped: "alert" };
+const ICON: Record<WorkStatus, IconName> = {
+  running: "doing",
+  waiting: "clock",
+  done: "done",
+  stalled: "alert",
+  stopped: "alert",
+};
 const POLL_MS = 5_000;
 const parse = (body: unknown) => SessionWork.parse(body);
 
@@ -19,20 +25,21 @@ export function useSessionWork(spaceId: string) {
   return usePolled(`/api/spaces/${encodeURIComponent(spaceId)}/agent/work`, parse, POLL_MS).value;
 }
 
-/** "3 of 5 done", with how many run or stalled. */
+/** "3 of 5 done", with how many run, wait or stalled. */
 export function progressText(statuses: WorkStatus[]): string {
   const count = (s: WorkStatus) => statuses.filter((x) => x === s).length;
   const parts = [`${count("done")} of ${statuses.length} done`];
   if (count("running")) parts.push(`${count("running")} running`);
+  if (count("waiting")) parts.push(`${count("waiting")} waiting`);
   if (count("stalled")) parts.push(`${count("stalled")} stalled`);
   if (count("stopped")) parts.push(`${count("stopped")} stopped`);
   return parts.join(", ");
 }
 
-/** The phase the run is in: that of its newest unfinished agent, else of its last. */
+/** The phase the run is in: that of its newest running agent, else of its newest unfinished one, else of its last. */
 export function currentPhase(agents: { phase?: string; status: WorkStatus }[]): string | undefined {
   const open = agents.filter((a) => a.status !== "done");
-  return (open.at(-1) ?? agents.at(-1))?.phase;
+  return (open.findLast((a) => a.status === "running") ?? open.at(-1) ?? agents.at(-1))?.phase;
 }
 
 /** A short name from a workflow's long launch summary: its first clause, cut at a word. */

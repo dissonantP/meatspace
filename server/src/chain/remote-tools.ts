@@ -4,6 +4,9 @@ import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
 import { reportDescription, type Tool, type ToolsOptions } from "./tools";
 
+/** What the hooks send `turn_stopped`: the API error, from StopFailure. */
+export const TurnStopped = { error: z.string().optional() };
+
 /** What each other host's agents have sent lately: one limit per host, as whoever controls it controls all of them. */
 const sent = new WeakMap<object, RateLimit>();
 
@@ -88,8 +91,8 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
     await agents.autonomousBriefing(self());
     return {};
   });
-  tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", {}, () => {
-    agents.autonomousTurnStopped(self());
+  tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", TurnStopped, (turn) => {
+    agents.autonomousTurnStopped(self(), turn.error);
     return {};
   });
 }

@@ -122,5 +122,73 @@ test("a run is done once the transcript has its completion notice, and stopped i
 test("a notice for another task doesn't end a run, and a task id is matched whole", () => {
   const runs = new Map();
   scanRuns(`${launch}${notice("completed").replace("<task-id>w1<", "<task-id>w10<")}`, runs);
-  expect(runs.get("wf_abc-123")).toEqual({ taskId: "w1", name: "Find and gate bets" });
+  expect(runs.get("wf_abc-123")).toMatchObject({ taskId: "w1", name: "Find and gate bets" });
+});
+
+const launchAt = (taskId: string, at: number) =>
+  jsonl({
+    timestamp: new Date(at).toISOString(),
+    message: {
+      content: `Workflow launched in background. Task ID: ${taskId}\nSummary: Bets\nRun ID: wf_abc-123\nTo resume`,
+    },
+  });
+const start = (agentId: string, key: string) => ({ type: "started", key, agentId, label: agentId });
+const done = (agentId: string, key: string) => ({ type: "result", key, agentId, result: "ok" });
+
+/** A run launched, then resumed after the `first` agents' transcripts were begun and before the `then` ones. */
+function resumed(first: string[], then: string[], ...events: object[]) {
+  const { projects, run } = session();
+  const begin = (id: string) => writeFileSync(join(run, `agent-${id}.jsonl`), "{}\n");
+  // File times come from a coarser clock than Date.now(), so leave a gap either side of the resume.
+  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  const launched = Date.now() - 60_000;
+  first.forEach(begin);
+  pause();
+  const again = Date.now();
+  pause();
+  then.forEach(begin);
+  writeFileSync(join(projects, "-some-space", "s1.jsonl"), launchAt("w1", launched) + launchAt("w2", again));
+  writeFileSync(join(run, "journal.jsonl"), jsonl(...events));
+  const statuses = () =>
+    Object.fromEntries(readSessionWork(projects, "s1").workflows[0]?.agents.map((a) => [a.id, a.status]) ?? []);
+  const quiet = (...files: string[]) => {
+    const old = new Date(Date.now() - 3_600_000);
+    for (const f of files) utimesSync(join(run, f), old, old);
+  };
+  return { statuses, quiet };
+}
+
+test("a resumed run counts each job once, by its latest attempt; one not restarted yet is waiting", () => {
+  const { statuses, quiet } = resumed(
+    ["dead", "pending", "kept", "old"],
+    ["again", "new"],
+    start("dead", "k1"),
+    start("pending", "k2"),
+    start("kept", "k3"),
+    start("again", "k1"),
+    start("kept", "k3"),
+    done("kept", "k3"),
+    // Its prompt changed on the resume, so it came back under another key.
+    { ...start("old", "k4"), label: "critic" },
+    { ...start("new", "k5"), label: "critic" },
+    // Noted by the resume, with no agent behind it.
+    { type: "started", key: "k6", agentId: "ghost" },
+  );
+  quiet("agent-dead.jsonl", "agent-pending.jsonl");
+  expect(statuses()).toEqual({ pending: "waiting", again: "running", kept: "done", new: "running" });
+  quiet("agent-again.jsonl", "agent-new.jsonl", "agent-kept.jsonl", "journal.jsonl");
+  expect(statuses()).toEqual({ pending: "stalled", again: "stalled", kept: "done", new: "stalled" });
+});
+
+test("the same prompt run several times at once stays several jobs, also across a resume", () => {
+  const { statuses } = resumed(
+    ["a", "b", "c"],
+    ["d"],
+    start("a", "k"),
+    start("b", "k"),
+    start("c", "k"),
+    done("a", "k"),
+    start("d", "k"),
+  );
+  expect(statuses()).toEqual({ a: "done", c: "running", d: "running" });
 });

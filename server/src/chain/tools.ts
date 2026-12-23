@@ -18,7 +18,7 @@ import { type Chain, ChainError } from "./chain";
 import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
-import { remoteInstructions, remoteTools } from "./remote-tools";
+import { remoteInstructions, remoteTools, TurnStopped } from "./remote-tools";
 import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
 
@@ -266,8 +266,8 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         return text ? { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } } : {};
       },
     );
-    tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", {}, async () => {
-      agents.autonomousTurnStopped(self());
+    tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", TurnStopped, async (turn) => {
+      agents.autonomousTurnStopped(self(), turn.error);
       return {};
     });
     tool("report", reportDescription(prompts), { text: z.string().min(1) }, ({ text }) => ({

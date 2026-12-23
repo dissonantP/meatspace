@@ -825,6 +825,7 @@ test("a session with tools gets turn hooks that call its pending_briefing and tu
       hooks: {
         UserPromptSubmit: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "pending_briefing" }] }],
         Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped" }] }],
+        StopFailure: [{ hooks: [{ tool: "turn_stopped", input: { error: "${error}" } }] }],
       },
     },
   });

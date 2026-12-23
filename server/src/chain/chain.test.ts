@@ -375,6 +375,34 @@ test("an entry arriving while Claude Code is in a turn of its own waits for that
   await until(async () => (await s.inboxOf(manager)).some((e) => e.deliveredAt), "the report is delivered");
 });
 
+// A turn Claude Code started itself that dies (usage limit, API error) fires no Stop hook (task 407).
+
+/** `manager` in such a turn, with a report waiting for it: its start hook fired, and nothing else came. */
+async function diedInOwnTurn() {
+  const s = makeServer();
+  const { lead: manager, worker } = await s.spaceTeam();
+  await s.ask(manager, "hi");
+  await s.agents.autonomousBriefing(manager);
+  await s.result(worker, "report", { text: "done" });
+  await settle();
+  const delivered = async () => (await s.inboxOf(manager)).some((e) => e.deliveredAt);
+  expect(await delivered()).toBe(false);
+  return { s, manager, delivered };
+}
+
+test("the StopFailure hook ends a turn of Claude Code's own that died, delivering what waited", async () => {
+  const { s, manager, delivered } = await diedInOwnTurn();
+  await s.result(manager, "turn_stopped", { error: "rate_limit" });
+  await until(delivered, "the report is delivered");
+});
+
+test("with no end signal at all, sleeping and the next retry deliver what waited", async () => {
+  const { s, delivered } = await diedInOwnTurn();
+  await s.agents.sleepIdle(0);
+  await s.chain.retry();
+  await until(delivered, "the report is delivered");
+});
+
 // Steering (task 314): a message goes into the turn that's running, instead of waiting for its end.
 
 test("message_agent with steer goes into the running turn; without it, it waits for the turn's end", async () => {
