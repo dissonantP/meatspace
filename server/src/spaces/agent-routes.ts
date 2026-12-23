@@ -47,6 +47,7 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
       })
       .get("/:id/agent", (c) => c.json(spaceAgents.of(space(c)) ?? null))
       .get("/:id/agent/work", (c) => c.json(spaceAgents.sessionWork(space(c))))
+      .get("/:id/agent/work/:run", (c) => c.json(spaceAgents.finishedAgents(space(c), c.req.param("run"))))
       .get("/:id/agent/briefing", (c) => c.json(spaceAgents.pendingBriefing(space(c)) ?? null))
       .post("/:id/agent/new-conversation", async (c) => c.json(await spaceAgents.newConversation(space(c))))
       .post("/:id/agent/prompt", withBody(SpacePrompt), async (c) => {

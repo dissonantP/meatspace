@@ -11,6 +11,7 @@ import { routeList } from "./agent-api/routes";
 import type { AgentTokens } from "./agent-api/tokens";
 import type { HostAdmin } from "./agents/host-admin";
 import { agentCliRoutes, hostRoutes } from "./agents/host-routes";
+import { type ResumeAfterLimitSetting, resumeAfterLimitRoutes } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
 import { agentRoutes } from "./agents/routes";
@@ -79,6 +80,7 @@ export function createApp({
   spacesRoot,
   allowedFolders,
   skillOverrides,
+  resumeAfterLimit,
   activity,
   instructions,
   terminals,
@@ -119,6 +121,8 @@ export function createApp({
   allowedFolders?: AllowedFolders;
   /** Left out by tests that don't use it. */
   skillOverrides?: SkillOverridesSetting;
+  /** Left out by tests that don't use it. */
+  resumeAfterLimit?: ResumeAfterLimitSetting;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -202,6 +206,7 @@ export function createApp({
     .route("/api/settings/allowed-folders", allowedFolders ? allowedFoldersRoutes(allowedFolders) : new Hono())
     .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
+    .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
     .route(
       "/api/agent-clis",

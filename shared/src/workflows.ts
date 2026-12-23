@@ -18,7 +18,7 @@ export const WorkflowAgent = z.object({
 });
 export type WorkflowAgent = z.infer<typeof WorkflowAgent>;
 
-/** A Workflow run of the session (the Workflow tool): its agents, in the order they started. */
+/** A Workflow run of the session (the Workflow tool) that's going. */
 export const WorkflowRun = z.object({
   id: z.string(),
   /** The summary the run was launched with, if the session's transcript has it. */
@@ -26,9 +26,17 @@ export const WorkflowRun = z.object({
   /** The id of the background task that runs it, which the background-work list uses as its task id. */
   taskId: z.string().optional(),
   status: WorkStatus,
+  /** The phase the run is in. */
+  phase: z.string().optional(),
+  /** The unfinished agents: running ones first, then the rest, each in the order they started. */
   agents: z.array(WorkflowAgent),
+  /** How many agents have finished; they're read separately (`FinishedAgents`), so polls stay small. */
+  done: z.number(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
+
+/** A run's finished agents, in the order they started. */
+export const FinishedAgents = z.array(WorkflowAgent);
 
 /** A subagent the session started with the Agent tool (not in a workflow). */
 export const SubagentRun = z.object({
@@ -41,7 +49,8 @@ export const SubagentRun = z.object({
 export type SubagentRun = z.infer<typeof SubagentRun>;
 
 /**
- * What a space's agent delegated in-session, from Claude Code's transcripts, newest first. `unavailable` says why there's
+ * What a space's agent delegated in-session, from Claude Code's transcripts and still going, newest first.
+ * `unavailable` says why there's
  * nothing to show when the transcripts aren't on this machine (the space's host is remote).
  */
 export const SessionWork = z.object({

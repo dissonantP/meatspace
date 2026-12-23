@@ -7,7 +7,9 @@ import { AgentTokens } from "./agent-api/tokens";
 import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-tasks";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
+import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
+import { ConflictError } from "./agents/manager";
 import { isRemote } from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { lostTasks, lostTurns, RESUME_GAP_MS, resumeAfterTurn, resumePrompt, resumeTurns } from "./agents/resume";
@@ -89,6 +91,7 @@ const activity = new ActivityLog(dataDir);
 const instructions = new InstructionsStore(config.claudeDir);
 const skillOverrides = new SkillOverridesSetting(config.configDir);
 const inbox = new InboxStore(dataDir);
+const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");
 mkdirSync(summarizerDir, { recursive: true, mode: 0o700 });
@@ -115,6 +118,7 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     roles,
     inbox,
     skillOverrides: () => skillOverrides.get(),
+    resumeAfterLimit: () => resumeAfterLimit.get(),
     roots: localRoots(),
     command: claudeAdapterCommand(),
     hosts: Object.fromEntries(Object.entries(settings.hosts).map(([name, host]) => [name, remoteHost(host)])),
@@ -159,8 +163,9 @@ for (const { id } of agents.list()) {
     }
     tasks = tasks.filter((t) => !ended.has(t.taskId));
   }
-  if (!lost.includes(id) && !tasks.length) continue;
-  resumes.set(id, resumePrompt(lost.includes(id), tasks));
+  // One the limit cut off waits for the reset (see LimitResumer), unless it has lost work to hear of.
+  if ((!lost.includes(id) || agents.isCutOffByLimit(id)) && !tasks.length) continue;
+  resumes.set(id, resumePrompt(lost.includes(id) && !agents.isCutOffByLimit(id), tasks));
   for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
 }
 const sendResume = (id: string, text: string) => agents.prompt(id, text);
@@ -207,6 +212,20 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.once(signal, () => void agents.close().finally(() => process.exit(0)));
+const limitResumer = new LimitResumer({
+  agents,
+  enabled: () => resumeAfterLimit.get(),
+  usage: () => readUsage(),
+  failed: (id, text, e) => {
+    // Held for the turn's end, where resumeCutOff looks again at whether it's still wanted.
+    if (e instanceof ConflictError) return deferLimitResume(id, text, e);
+    agents.clearLimitCutOff(id);
+    resumeFailed(id, e);
+  },
+  gapMs: RESUME_GAP_MS,
+});
+const deferLimitResume = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
+setInterval(() => void limitResumer.tick().catch((e) => console.error("resume after limit:", e)), 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.
 const endSockets = () => {
@@ -233,6 +252,7 @@ const app = createApp({
   spacesRoot,
   allowedFolders,
   skillOverrides,
+  resumeAfterLimit,
   activity,
   instructions,
   terminals,

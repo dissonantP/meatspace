@@ -10,14 +10,16 @@ import { Row } from "../ui/Row";
 import { Panel } from "./Panel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
+import { UsageLimitPanel } from "./UsageLimitPanel";
 
-/** Admin › App settings: text size, fonts and color scheme, all kept per device. */
+/** Admin › App settings: text size, fonts and color scheme (kept per device), and resuming after the usage limit. */
 export function AppSettingsSection() {
   return (
     <>
       <TextSizePanel />
       <FontPanel />
       <SchemePanel />
+      <UsageLimitPanel />
     </>
   );
 }

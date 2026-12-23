@@ -1,7 +1,7 @@
 import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
-import { readSessionWork } from "../agents/workflows";
+import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import type { Scheduler } from "../schedule/scheduler";
 import { SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
@@ -132,6 +132,7 @@ export function agentsWithChain(
     folderOf: (id) => spaces.folders.agentFolder(id),
     attachmentsDir: (id) => spaces.folders.attachmentsDir(id),
     sessionWork: opts.projectsDir ? (id) => readSessionWork(opts.projectsDir as string, id) : undefined,
+    finishedAgents: opts.projectsDir ? (id, run) => readFinishedAgents(opts.projectsDir as string, id, run) : undefined,
     pendingBriefing: (id) => {
       const pending = subscriptions.pendingBriefing(id);
       // The chip promises one: have it written, so the next message carries it (nothing is written ahead after a restart).

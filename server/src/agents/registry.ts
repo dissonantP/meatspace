@@ -44,6 +44,13 @@ export const SessionRecord = AgentSession.pick({
   loginWait: z
     .object({ retry: z.object({ text: z.string(), fromUser: z.boolean(), update: z.boolean().optional() }).optional() })
     .optional(),
+  /**
+   * The usage limit cut its turn off, and nothing has happened to it since: to be resumed once the
+   * limit resets, not before `notBefore` if that's known. Kept across restarts.
+   */
+  limit: z.object({ notBefore: z.string().optional() }).optional(),
+  /** When it was last resumed after the limit, so one cut off again with no known reset waits. */
+  limitResumedAt: z.string().optional(),
   /** Put to sleep, so it isn't loaded just to be shown, even after a restart. */
   asleep: z.boolean().optional(),
   role: z.object({ id: z.string(), version: z.string(), settings: RoleFields }).optional(),

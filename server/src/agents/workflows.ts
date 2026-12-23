@@ -5,8 +5,6 @@ import { transcriptPath } from "./transcripts";
 
 /** An unfinished agent or run whose transcript was written to within this long is still going. */
 const QUIET_MS = 10 * 60_000;
-/** How many finished runs and subagents are listed, newest first; running ones always are. */
-const RECENT = 20;
 
 const read = (file: string): string => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const mtime = (file: string): number => (existsSync(file) ? statSync(file).mtimeMs : 0);
@@ -86,6 +84,9 @@ function runNotes(file: string | undefined): Map<string, RunNotes & { taskId: st
   return state.runs;
 }
 
+/** A run as read: all its jobs' agents, in the order they started. */
+export type Run = Pick<WorkflowRun, "id" | "name" | "taskId" | "status" | "agents">;
+
 type Attempt = { agentId: string; key: string; launch: number; label?: string; phase?: string };
 
 /**
@@ -130,7 +131,7 @@ function workflowRun(
   id: string,
   notes: (RunNotes & { taskId: string }) | undefined,
   now: number,
-): WorkflowRun & { at: number } {
+): Run & { at: number } {
   const journal = join(dir, "journal.jsonl");
   const events = read(journal).split("\n").map(json);
   const results = new Map<string, unknown>();
@@ -190,30 +191,66 @@ function subagents(dir: string, now: number): (SubagentRun & { at: number })[] {
   return runs;
 }
 
-/** Running ones first, then the newest finished, each newest first. */
-function recent<T extends { status: WorkStatus; at: number }>(runs: T[]): Omit<T, "at">[] {
-  const byNewest = [...runs].sort((a, b) => b.at - a.at);
-  const open = byNewest.filter((r) => r.status === "running");
-  const rest = byNewest.filter((r) => r.status !== "running").slice(0, RECENT);
-  return [...open, ...rest].map(({ at: _, ...run }) => run);
-}
+const newestFirst = <T extends { at: number }>(runs: T[]): Omit<T, "at">[] =>
+  [...runs].sort((a, b) => b.at - a.at).map(({ at: _, ...run }) => run);
 
-/**
- * The workflow runs and subagents of session `id`, read from where Claude Code keeps them: `<session>/subagents/` has
- * an `agent-<id>.jsonl` and `.meta.json` per subagent, and `workflows/<run id>/` a `journal.jsonl` (an event for each
- * agent's start and result) with the agents' own transcripts.
- */
-export function readSessionWork(projectsDir: string, id: string, now = Date.now()): SessionWork {
-  const sessionDir = readdirSync(projectsDir, { withFileTypes: true })
+/** Where Claude Code keeps session `id`'s subagents and workflows, if it has any. */
+const sessionDirOf = (projectsDir: string, id: string): string | undefined =>
+  readdirSync(projectsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => join(projectsDir, d.name, id, "subagents"))
     .find((dir) => existsSync(dir));
-  if (!sessionDir) return { workflows: [], subagents: [] };
+
+const runIdsIn = (sessionDir: string): string[] => {
   const runsDir = join(sessionDir, "workflows");
-  const runIds = existsSync(runsDir) ? readdirSync(runsDir) : [];
-  const notes = runIds.length
-    ? runNotes(transcriptPath(projectsDir, id))
-    : new Map<string, RunNotes & { taskId: string }>();
-  const workflows = runIds.map((run) => workflowRun(join(runsDir, run), run, notes.get(run), now));
-  return { workflows: recent(workflows), subagents: recent(subagents(sessionDir, now)) };
+  return existsSync(runsDir) ? readdirSync(runsDir) : [];
+};
+
+/**
+ * The workflow runs of session `id`, newest first, or only the one named: each in `<session>/subagents/workflows/<run
+ * id>/`, a `journal.jsonl` (an event for each agent's start and result) with the agents' own transcripts.
+ */
+export function readRuns(projectsDir: string, id: string, now = Date.now(), only?: string): Run[] {
+  const sessionDir = sessionDirOf(projectsDir, id);
+  if (!sessionDir) return [];
+  const runIds = runIdsIn(sessionDir).filter((run) => !only || run === only);
+  if (!runIds.length) return [];
+  const notes = runNotes(transcriptPath(projectsDir, id));
+  return newestFirst(runIds.map((run) => workflowRun(join(sessionDir, "workflows", run), run, notes.get(run), now)));
+}
+
+/** The phase the run is in: that of its newest running agent, else of its newest unfinished one, else of its last. */
+export function currentPhase(agents: { phase?: string; status: WorkStatus }[]): string | undefined {
+  const open = agents.filter((a) => a.status !== "done");
+  return (open.findLast((a) => a.status === "running") ?? open.at(-1) ?? agents.at(-1))?.phase;
+}
+
+/** A run as it's polled: its unfinished agents, running ones first, and only a count of the finished. */
+function polled({ agents, ...run }: Run): WorkflowRun {
+  const open = agents.filter((a) => a.status !== "done");
+  const phase = currentPhase(agents);
+  return {
+    ...run,
+    ...(phase && { phase }),
+    agents: [...open.filter((a) => a.status === "running"), ...open.filter((a) => a.status !== "running")],
+    done: agents.length - open.length,
+  };
+}
+
+/** The finished agents of one of the session's runs, with their results. */
+export const readFinishedAgents = (projectsDir: string, id: string, run: string): WorkflowAgent[] =>
+  readRuns(projectsDir, id, Date.now(), run)[0]?.agents.filter((a) => a.status === "done") ?? [];
+
+/**
+ * What session `id` delegated that's still going, from where Claude Code keeps it: its workflow runs (see `readRuns`)
+ * and its subagents, an `agent-<id>.jsonl` and `.meta.json` each in `<session>/subagents/`.
+ */
+export function readSessionWork(projectsDir: string, id: string, now = Date.now()): SessionWork {
+  const sessionDir = sessionDirOf(projectsDir, id);
+  if (!sessionDir) return { workflows: [], subagents: [] };
+  const going = <T extends { status: WorkStatus }>(items: T[]) => items.filter((i) => i.status === "running");
+  return {
+    workflows: going(readRuns(projectsDir, id, now)).map(polled),
+    subagents: going(newestFirst(subagents(sessionDir, now))),
+  };
 }

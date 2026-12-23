@@ -10,6 +10,7 @@ import {
   type SessionWork,
   type SpaceInboxEntry,
   type SpaceStatus,
+  type WorkflowAgent,
 } from "@meatspace/shared";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
@@ -36,6 +37,8 @@ export type SpaceAgentsOptions = {
   pendingBriefing?: (sessionId: string) => PendingBriefing | undefined;
   /** The workflow runs and subagents of a session on this machine, from its transcripts; none if left out. */
   sessionWork?: (sessionId: string) => SessionWork;
+  /** The finished agents of one of a session's workflow runs. */
+  finishedAgents?: (sessionId: string, runId: string) => WorkflowAgent[];
 };
 
 /**
@@ -229,6 +232,13 @@ export class SpaceAgents {
     if (agent && isRemote(agent))
       return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${agent.host}.` };
     return (agent && this.opts.sessionWork?.(agent.id)) || { workflows: [], subagents: [] };
+  }
+
+  /** The finished agents of one of those workflow runs, which the list above only counts. */
+  finishedAgents(spaceId: string, runId: string): WorkflowAgent[] {
+    const agent = this.of(spaceId);
+    if (!agent || isRemote(agent)) return [];
+    return this.opts.finishedAgents?.(agent.id, runId) ?? [];
   }
 
   /** What the briefing on top of your next message to the space would cover; undefined if none would go. */

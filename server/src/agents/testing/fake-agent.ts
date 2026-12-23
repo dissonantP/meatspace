@@ -261,6 +261,12 @@ acp
     record({ sessionUpdate: "user_message_chunk", messageId: randomUUID(), content: { type: "text", text: prompt } });
 
     if (text === "crash") process.exit(1);
+    // "limit [<reset time>]": the turn dies on the usage limit, as the adapter reports it.
+    if (text.startsWith("limit")) {
+      const message = "You've hit your 5-hour limit · resets 6pm (America/Los_Angeles)";
+      const resetsAt = text.split(" ")[1];
+      throw new acp.RequestError(-32003, message, { errorKind: "rate_limit", ...(resetsAt && { resetsAt }) });
+    }
     // Like the adapter: a Monitor is an async task that runs on after the turn, then ends.
     // (Not part of the SDK's schema, so it's sent as the adapter does, unchecked.)
     if (text === "monitor" || text === "monitor ends") {

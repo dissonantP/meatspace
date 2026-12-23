@@ -23,21 +23,39 @@ const noteInput = () => (lastInput = Date.now());
 export const safeToReload = (now: number, lastInputAt: number, dialogOpen: boolean) =>
   !dialogOpen && now - lastInputAt >= IDLE_MS;
 
-/** Once the server is back from a restart, reloads the page if it now serves a newer build, waiting until that can't lose work. */
-async function reloadIfNewBuild() {
+let checking = false;
+
+/**
+ * Reloads the page if the server now serves a newer build, waiting until that can't lose work (the message being typed
+ * is kept either way, see chat/drafts). A read of the page that fails is tried again, so one bad moment after a restart
+ * doesn't leave the page old.
+ */
+export async function reloadIfNewBuild() {
+  if (checking) return;
+  checking = true;
+  let live: string | undefined;
   try {
-    const html = await (await fetch("/", { cache: "no-store" })).text();
-    const live = entryOf(html);
-    const mine = document.querySelector("script[type=module][src]")?.getAttribute("src");
-    if (!live || live === mine) return;
-    const wait = () =>
-      safeToReload(Date.now(), lastInput, !!document.querySelector("dialog[open], [role=dialog]"))
-        ? location.reload()
-        : setTimeout(wait, RETRY_MS);
-    wait();
+    const res = await fetch("/", { cache: "no-store" });
+    if (res.ok) live = entryOf(await res.text());
   } catch {
-    // Still unreachable; the next restart notice tries again.
+    // Unreachable: tried again below.
   }
+  if (!live) {
+    setTimeout(() => {
+      checking = false;
+      void reloadIfNewBuild();
+    }, IDLE_MS);
+    return;
+  }
+  if (live === document.querySelector("script[type=module][src]")?.getAttribute("src")) {
+    checking = false;
+    return;
+  }
+  const wait = () =>
+    safeToReload(Date.now(), lastInput, !!document.querySelector("dialog[open], [role=dialog]"))
+      ? location.reload()
+      : setTimeout(wait, RETRY_MS);
+  wait();
 }
 
 /** What the notice says, most pressing first: a restart announced by a deploy, one that happened, or a server that can't be reached. */

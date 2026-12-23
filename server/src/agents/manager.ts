@@ -32,6 +32,7 @@ import { listFolders } from "./folder-list";
 import { chatFromLog, interruptsFromLog, timedChatFromLog } from "./history";
 import { type CommandPrefix, HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
+import { isLimitMessage, limitError, notBeforeFor } from "./limit";
 import { DEFAULT_MODE } from "./modes";
 import { isRemote, RateLimit } from "./off-machine";
 import { FolderError, type Registry, type SessionRecord } from "./registry";
@@ -103,6 +104,8 @@ export type AgentManagerOptions = {
   transcript?: (sessionId: string) => string;
   /** How long a turn Claude Code started may show no work before it counts as a bare notice and ends (default 60 s). */
   autonomousGraceMs?: number;
+  /** Whether a turn the usage limit cuts off is marked, to be resumed after the reset (see ./limit.ts). */
+  resumeAfterLimit?: () => boolean;
   /** The MCP tools each session on `host` gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
   tools?: (sessionId: () => string, host: string) => ToolsHandler;
   /** What goes on top of a prompt to the session (see ../chain/briefings.ts). None if left out. */
@@ -844,7 +847,7 @@ export class AgentManager {
   ) {
     this.touch(id);
     const lastPromptAt = new Date(this.now()).toISOString();
-    this.opts.registry.update(id, { lastPromptAt });
+    this.opts.registry.update(id, { lastPromptAt, limit: undefined });
     live.setSession({ ...live.session, lastPromptAt, state: "running", error: undefined });
     this.emit({ type: "turn_start", id });
     this.prompting.add(id);
@@ -875,6 +878,8 @@ export class AgentManager {
           return this.waitForLogin(id, { text: textOf(prompt), fromUser, update });
         }
         live.addError(e.message);
+        const limit = limitError(e);
+        if (limit) this.markCutOff(id, live, limit.resetsAt);
         this.setState(live, "idle");
         this.emit({ type: "turn_end", id, stopReason: `error: ${e.message}`, fromUser, update });
       },
@@ -973,6 +978,8 @@ export class AgentManager {
   autonomousTurnStopped(id: string, error?: string) {
     const live = this.loadedLive(id);
     if (!live || this.prompting.has(id)) return;
+    if (error) this.noteSelfTurnFailed(id, live);
+    else if (live.hookTurn) this.clearLimitCutOff(id);
     const stopReason = error ? `error: ${error}` : "end_turn";
     if (error && (live.autonomousTask || live.hookTurn)) live.addError(`turn stopped: ${error}`);
     // A turn seen starting (a "stopped" notice on load, say) has no start hook to have marked it, yet this is its end too.
@@ -992,6 +999,45 @@ export class AgentManager {
     }
   }
 
+  /** A turn Claude Code started itself failed: on the usage limit if that's what the agent last said. */
+  private noteSelfTurnFailed(id: string, live: LiveSession) {
+    if (isLimitMessage(live.lastAgentText() ?? "")) this.markCutOff(id, live);
+    else this.clearLimitCutOff(id);
+  }
+
+  /** Marks a session whose turn the usage limit cut off. Other hosts have their own login and usage, so aren't. */
+  private markCutOff(id: string, { session }: LiveSession, resetsAt?: string) {
+    const record = this.opts.registry.get(id);
+    if (!record || isRemote(session) || !this.opts.resumeAfterLimit?.()) return;
+    const notBefore = notBeforeFor(resetsAt ?? record.limit?.notBefore, record.limitResumedAt, this.now());
+    this.opts.registry.update(id, { limit: { ...(notBefore && { notBefore }) } });
+  }
+
+  /** The sessions the usage limit cut off that haven't had a turn or a stop since. */
+  limitCutOffs(): { id: string; notBefore?: string }[] {
+    return this.opts.registry.list().flatMap(({ id, limit }) => (limit ? [{ id, ...limit }] : []));
+  }
+
+  isCutOffByLimit(id: string): boolean {
+    return !!this.opts.registry.get(id)?.limit;
+  }
+
+  /** Not to be resumed before `notBefore`: the limit is still hit. */
+  deferLimitResume(id: string, notBefore: string) {
+    if (this.isCutOffByLimit(id)) this.opts.registry.update(id, { limit: { notBefore } });
+  }
+
+  clearLimitCutOff(id: string) {
+    if (this.isCutOffByLimit(id)) this.opts.registry.update(id, { limit: undefined });
+  }
+
+  /** Prompts a session the limit cut off to carry on; one that's had a turn or a stop since is left alone. */
+  async resumeCutOff(id: string, text: string) {
+    if (!this.isCutOffByLimit(id)) return;
+    this.opts.registry.update(id, { limitResumedAt: new Date(this.now()).toISOString() });
+    await this.prompt(id, text);
+  }
+
   /** Turns other hosts start by themselves, each of which sets off briefings and summaries here: limited per host. */
   private readonly ownTurns = new RateLimit();
 
@@ -1005,6 +1051,8 @@ export class AgentManager {
 
   /** Cancels the running turn; its waiting requests (permissions, questions) resolve as cancelled. */
   async cancel(id: string) {
+    // Stopped by the user: not to be resumed, even if the limit cut it off.
+    this.clearLimitCutOff(id);
     const { live, runtime } = this.loaded(id);
     this.touch(id);
     if (live.session.state !== "running") {
@@ -1659,6 +1707,9 @@ export class AgentManager {
     live.autonomousTask = undefined;
     live.hookTurn = false;
     if (live.session.state !== "running") return;
+    if (stopReason.startsWith("error")) this.noteSelfTurnFailed(id, live);
+    // A bare notice (no work) isn't a turn since the cut-off.
+    else if (live.autonomousWorked) this.clearLimitCutOff(id);
     this.touch(id);
     this.reapEnded(live, id);
     this.setState(live, "idle");
@@ -1726,7 +1777,18 @@ type Loaded = { live: LiveSession; runtime: Runtime; tools?: ServedTools | undef
  * and sleep are internal (the live session has the real mode and model, and `state` says it's asleep).
  */
 function toSession(
-  { role, mode, model, effort, asleep: _, offered, loginWait: __, ...record }: SessionRecord,
+  {
+    role,
+    mode,
+    model,
+    effort,
+    asleep: _,
+    offered,
+    loginWait: __,
+    limit: ___,
+    limitResumedAt: ____,
+    ...record
+  }: SessionRecord,
   state: SessionState,
 ): AgentSession {
   // What the agent last offered, with the mode and model picked for it since.

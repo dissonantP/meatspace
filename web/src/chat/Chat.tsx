@@ -203,8 +203,8 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
           return sent.send(...args);
         }}
       >
-        <BackgroundWork spaceId={space.id} session={session} hidden={listedTaskIds(sessionWork)} />
-        <SessionWorkList spaceId={space.id} work={sessionWork} session={session} />
+        <BackgroundWork spaceId={space.id} session={session} hidden={listedTaskIds(sessionWork.work)} />
+        <SessionWorkList spaceId={space.id} sessionWork={sessionWork} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
       </Composer>

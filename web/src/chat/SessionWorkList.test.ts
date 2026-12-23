@@ -1,28 +1,12 @@
 import type { AgentSession } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { active, agentLabel, currentPhase, listedTaskIds, progressText, shortName, unlisted } from "./SessionWorkList";
+import { agentLabel, listedTaskIds, progressText, shortName, unlisted } from "./SessionWorkList";
 
 test("progress counts what's done, running and stalled", () => {
   expect(progressText(["done", "done", "running", "stalled"])).toBe("2 of 4 done, 1 running, 1 stalled");
   expect(progressText(["done", "waiting"])).toBe("1 of 2 done, 1 waiting");
   expect(progressText(["done"])).toBe("1 of 1 done");
-});
-
-test("the phase is that of the newest unfinished agent, else the last", () => {
-  expect(
-    currentPhase([
-      { phase: "Scout", status: "done" },
-      { phase: "Audit", status: "running" },
-      { phase: "Gate", status: "done" },
-    ]),
-  ).toBe("Audit");
-  expect(
-    currentPhase([
-      { phase: "Scout", status: "done" },
-      { phase: "Gate", status: "done" },
-    ]),
-  ).toBe("Gate");
-  expect(currentPhase([])).toBeUndefined();
+  expect(progressText(["running", "waiting"], 192)).toBe("192 of 194 done, 1 running, 1 waiting");
 });
 
 test("a subagent the background-work list shows by its launch call isn't listed again", () => {
@@ -47,16 +31,7 @@ test("an agent's label drops the phase it repeats", () => {
   expect(agentLabel("x", undefined)).toBe("x");
 });
 
-test("only running work is listed, and its workflow's task id is left out of the background-work list", () => {
-  expect(active([{ status: "done" as const }, { status: "running" as const }, { status: "stalled" as const }])).toEqual(
-    [{ status: "running" }],
-  );
-  const work = {
-    workflows: [
-      { id: "a", taskId: "t1", status: "running", agents: [] },
-      { id: "b", taskId: "t2", status: "done", agents: [] },
-    ],
-    subagents: [],
-  } as const;
+test("a listed workflow's task id is left out of the background-work list", () => {
+  const work = { workflows: [{ id: "a", taskId: "t1" }, { id: "b" }], subagents: [] };
   expect([...listedTaskIds(work as never)]).toEqual(["t1"]);
 });

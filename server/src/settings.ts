@@ -11,6 +11,8 @@ import { CLAUDE_USAGE_COMMAND } from "./usage/claude-usage";
 export const Settings = z.object({
   /** An agent with no input for this long, and nothing running or waiting, is put to sleep. */
   sleepAfterMinutes: z.number().positive().default(30),
+  /** Resume agents whose turn the usage limit cut off, once it resets (Admin › App settings). */
+  resumeAfterLimit: z.boolean().default(false),
   /** How often the sleep check runs (it also tries inbox deliveries to unreachable hosts again, and the hosts spaces are on); at most what setInterval can take (2^31 - 1 ms, about 24 days). */
   checkEveryMinutes: z
     .number()
