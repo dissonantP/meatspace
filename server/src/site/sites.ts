@@ -1,17 +1,20 @@
 import type { Space } from "@meatspace/shared";
+import { isRemote } from "../agents/off-machine";
 import { DocExistsError, DocNotFoundError } from "../spaces/docs";
 import type { SpaceFolders } from "../spaces/folders";
 import type { SpaceFiles } from "../spaces/space-files";
-import type { SpaceStore } from "../spaces/store";
+import { BadSpaceChangeError, type SpaceStore } from "../spaces/store";
 
 /** The folder a new site goes in when nothing else is chosen, and the one a space that already has it shows. */
 const DEFAULT_SITE_FOLDER = "site";
+const OFF = "sites are off for spaces on other machines";
 
 /**
  * Spaces' sites. A space has one once its site folder is set: a folder in its own folder, which
  * Create site makes, with a first page if it has none (a folder already there is used as it is). Paths are walked
  * one folder at a time and never through a symlink, so a site is always inside its space's folder,
- * on whichever host the space is.
+ * Only spaces on this machine have sites: a site's pages run in the user's browser and its handlers here, so one on
+ * another host would let that host act on this one. A site set up before a space moved away is refused as it's used.
  */
 export class Sites {
   constructor(
@@ -21,7 +24,8 @@ export class Sites {
 
   /** The space's files and its site folder in them; a DocNotFoundError if it has no site. */
   find(id: string): { files: SpaceFiles; site: string } {
-    const { siteFolder } = this.spaces.get(id).settings;
+    const { siteFolder, host } = this.spaces.get(id).settings;
+    if (isRemote({ host })) throw new DocNotFoundError(OFF);
     const files = siteFolder && this.folders.files(id);
     if (!siteFolder || !files) throw new DocNotFoundError("the space has no site");
     return { files, site: siteFolder };
@@ -30,6 +34,7 @@ export class Sites {
   /** Makes `folder` the space's site: made in the space's folder if it isn't there, with an index.html if it has none; what's there is kept. */
   async create(id: string, folder: string): Promise<Space> {
     const space = this.spaces.get(id);
+    if (isRemote(space.settings)) throw new BadSpaceChangeError(OFF);
     const files = this.folders.ensureFiles(id);
     const kind = await files.kind(folder);
     if (kind === "file") throw new DocExistsError(`${folder} is a file, not a folder`);
@@ -42,7 +47,7 @@ export class Sites {
   /** Makes the default site folder the space's site if it's already there with an index.html; the space, or undefined if not. */
   async adopt(id: string): Promise<Space | undefined> {
     const space = this.spaces.get(id);
-    if (space.settings.siteFolder) return undefined;
+    if (space.settings.siteFolder || isRemote(space.settings)) return undefined;
     const kind = await this.folders.files(id)?.kind(`${DEFAULT_SITE_FOLDER}/index.html`);
     return kind === "file" ? this.spaces.change(id, { settings: { siteFolder: DEFAULT_SITE_FOLDER } }) : undefined;
   }

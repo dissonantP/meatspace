@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ApiCall, type AppApi, callApi } from "../agent-api/call";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
+import { agentName, isRemote, spaceIsRemote } from "../agents/off-machine";
 import type { ToolsHandler } from "../agents/runtime";
 import type { RoleStore } from "../roles/store";
 import { SITE_HOWTO } from "../site/handlers";
@@ -17,8 +18,17 @@ import { type Chain, ChainError } from "./chain";
 import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
+import { remoteInstructions, remoteTools } from "./remote-tools";
 import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
+
+/** Registers one tool on the session's server. */
+export type Tool = <A extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  args: A,
+  run: (args: z.infer<z.ZodObject<A>>) => unknown | Promise<unknown>,
+) => unknown;
 
 export type ToolsOptions = {
   chain: Chain;
@@ -48,8 +58,11 @@ export type ToolsOptions = {
  * message any space's agent, report to their manager (the agent of the nearest space above theirs),
  * describe their own space, start workers as child spaces of their own space, and create, sleep, wake, cancel and delete the spaces below it. With `api`, app_api does anything
  * else the UI can, through the same HTTP API, as the session.
+ *
+ * A session on another host (`host`) gets the short list in remote-tools.ts instead. One here acts only on this
+ * machine: of a space or agent on another, it can read what's kept here and send it a message.
  */
-export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler {
+export function makeTools(opts: ToolsOptions, self: () => string, host?: string): ToolsHandler {
   const {
     chain,
     agents,
@@ -77,13 +90,15 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
   };
   const agent = (s: AgentSession) => ({
     sessionId: s.id,
-    title: s.title,
+    title: isRemote(s) ? agentName(s) : s.title,
     state: s.state,
     ...(s.role ? { role: s.role.id } : {}),
     waitingInInbox: inbox.of(s.id).filter((e) => !e.deliveredAt).length,
   });
+  const elsewhere = (id: string) => spaceIsRemote(spaces, agents, id);
   /** A space's docs by name, or why they can't be listed (e.g. its folder is on another host). */
   const docs = async (id: string) => {
+    if (elsewhere(id)) return { docsError: "its folder is on another machine" };
     try {
       return { docs: await folders.docs(id) };
     } catch (e) {
@@ -118,8 +133,12 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
     state: spaceAgents.stateOf(id).state,
     children: children.map(listed),
   });
+  const remote = isRemote({ host });
   const server = () => {
-    const s = new McpServer({ name: "meatspace", version: "1" }, { instructions: instructions(supportSpaceId) });
+    const s = new McpServer(
+      { name: "meatspace", version: "1" },
+      { instructions: remote ? remoteInstructions(host as string) : instructions(supportSpaceId) },
+    );
     const tool = <A extends z.ZodRawShape>(
       name: string,
       description: string,
@@ -135,6 +154,10 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
           return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
         }
       });
+    if (remote) {
+      remoteTools(opts, self, tool, host as string);
+      return s;
+    }
 
     tool(
       "whoami",
@@ -169,6 +192,7 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
           space(id);
           if (!spaces.subtree(own).has(id))
             throw new ChainError(`space ${id} isn't yours or below yours, so you can't set its description`);
+          if (elsewhere(id)) throw new ChainError(`space ${id} is on another machine: you can only message it`);
         }
         const changed = spaces.change(id, { settings: { description: text.trim() || null } });
         return { spaceId: id, ...descriptions.field(changed.id) };
@@ -203,13 +227,19 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
     );
     tool(
       "message_agent",
-      "Send a message to a space's agent's inbox. By default it's delivered between its turns, waking it if it's asleep. With `steer`, it's delivered into the turn the agent is running now, which takes it mid-turn and may change course (use it for a correction or something urgent; the normal queue is the default), or as a normal prompt if the agent is idle. A space with no agent yet gets one started, if its permission mode is the same as yours; otherwise only the user can start it.",
+      "Send a message to a space's agent's inbox. By default it's delivered between its turns, waking it if it's asleep. With `steer` (only for an agent on this machine), it's delivered into the turn the agent is running now, which takes it mid-turn and may change course (use it for a correction or something urgent; the normal queue is the default), or as a normal prompt if the agent is idle. A space with no agent yet gets one started, if it's on this machine and its permission mode is the same as yours; otherwise only the user can start it.",
       { spaceId: SpaceId, text: z.string().min(1), steer: z.boolean().optional() },
       async ({ spaceId, text, steer }) => {
         const { settings } = space(spaceId);
         if (spaceId === mine().spaceId) throw new ChainError("that's your own space");
         let to = spaceAgents.of(spaceId);
+        if (steer && isRemote(to))
+          throw new ChainError(`space ${spaceId}'s agent is on another machine: send it without steer`);
         if (!to) {
+          if (elsewhere(spaceId))
+            throw new ChainError(
+              `space ${spaceId} is on another machine and has no agent yet: only the user can start it`,
+            );
           // Starting it from here must not give it a different mode than the caller's: how freely agents run is the user's call.
           const mode = callerMode(mine());
           if (settings.permissionMode !== mode)
@@ -249,7 +279,7 @@ export function makeTools(opts: ToolsOptions, self: () => string): ToolsHandler 
       WorkerRequest.shape,
       (req) => workers.start(self(), req),
     );
-    manageTools({ tool, mine, space, spaces, spaceAgents, agents, api });
+    manageTools({ tool, mine, space, spaces, spaceAgents, agents, api, elsewhere });
     if (api)
       tool(
         "app_api",
@@ -281,7 +311,7 @@ const instructions = (supportSpaceId?: string) =>
   ].join("\n");
 
 /** The report tool's description: the prompt's text, then its safety line. */
-const reportDescription = (prompts: PromptSource) => {
+export const reportDescription = (prompts: PromptSource) => {
   const { text, safety } = prompts.get("report");
   return `${text}\n${safety}`;
 };

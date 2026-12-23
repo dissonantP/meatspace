@@ -24,6 +24,7 @@ const toTerminal = (t: WireTerminal, spaceId: string): Terminal => {
     name: t.labels[NAME_LABEL] ?? t.name,
     cwd: remoteCwd ?? (t.foreground?.cwd || t.cwd),
     foreground: remoteCwd === undefined ? (t.foreground?.name ?? "") : "",
+    ...(remoteCwd !== undefined && { remote: true }),
     cols: t.cols,
     rows: t.rows,
     spaceId,

@@ -61,7 +61,7 @@ export function agentsWithChain(
     spaceFolder: (id) => spaces.folders.folder(id),
     record,
     history: (id) => activity.events(id),
-    tools: (id) =>
+    tools: (id, host) =>
       makeTools(
         {
           chain,
@@ -79,6 +79,7 @@ export function agentsWithChain(
           supportSpaceId,
         },
         id,
+        host,
       ),
     brief: (id, o) => subscriptions.prepare(id, o),
   });

@@ -6,6 +6,7 @@ import { csrf } from "hono/csrf";
 import type { ActivityLog } from "./activity/log";
 import { activityRoutes } from "./activity/routes";
 import { askOnPermissionCard } from "./agent-api/approval";
+import { ownMachineOnly } from "./agent-api/own-machine";
 import { routeList } from "./agent-api/routes";
 import type { AgentTokens } from "./agent-api/tokens";
 import type { HostAdmin } from "./agents/host-admin";
@@ -160,6 +161,8 @@ export function createApp({
     .route("/api", scriptToken && spaceAgents ? scriptRoutes(scriptToken, spaceAgents) : new Hono())
     // Everything under /api after this needs a session: the user's, or an agent's.
     .use("/api/*", requireSession(auth, { agents: agentTokens }))
+    // An agent's calls act only on its own machine.
+    .use("/api/*", ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions }))
     .route("/api", authApi.session)
     // What agents can use: every route behind a session, but the user's own.
     .get("/api/routes", (c): Response => {
@@ -199,7 +202,7 @@ export function createApp({
     .route("/api/settings/allowed-folders", allowedFolders ? allowedFoldersRoutes(allowedFolders) : new Hono())
     .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
-    .route("/api/hosts", hosts ? hostRoutes(hosts, approve) : new Hono())
+    .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

@@ -2,12 +2,11 @@ import { AgentCliLoginRequest, AgentCliStatus, HostId, HostSettings } from "@mea
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
-import { type Approve, commandsApproved } from "../agent-api/approval";
+import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
 import { TerminalRequestError } from "../terminals/backend";
 import type { HostAdmin } from "./host-admin";
-import { quote } from "./host-exec";
 import type { AgentLogins } from "./logins";
 import { ConflictError, NotFoundError } from "./manager";
 
@@ -17,30 +16,11 @@ const hostParam = (name: string) => {
   return name;
 };
 
-/** Words as a sh command line, quoting those that need it. */
-const commandLine = (words: readonly string[]) =>
-  words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : quote(w))).join(" ");
-
 /**
- * The prefix and command a host's settings set, if either is new or changed from what host `name` has, for the user
- * to approve: both run on this machine (the command through the prefix).
+ * Admin › Hosts under /api/hosts: list, add or change one (PUT), remove one, and Check one. Their commands run on
+ * this machine, so changing and checking hosts is the user's alone.
  */
-function newCommands(hosts: HostAdmin, name: string, { command, prefix = [] }: HostSettings) {
-  const current = hosts.list().find((h) => h.name === name);
-  const same = (a: readonly string[], b: readonly string[] = []) => commandLine(a) === commandLine(b);
-  if (current && same(command, current.command) && same(prefix, current.prefix)) return undefined;
-  const lines = [
-    ...(prefix.length ? [`# runs commands on ${name} through\n${commandLine(prefix)}`] : []),
-    `# starts ${name}'s agent\n${commandLine(command)}`,
-  ];
-  return { title: `${current ? "Change" : "Save"} host “${name}”`, commands: [lines.join("\n")] };
-}
-
-/**
- * Admin › Hosts under /api/hosts: list, add or change one (PUT), remove one, and Check one. A prefix or command an
- * agent sets waits for the user's `approve`.
- */
-export const hostRoutes = (hosts: HostAdmin, approve: Approve) =>
+export const hostRoutes = (hosts: HostAdmin) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
@@ -51,24 +31,16 @@ export const hostRoutes = (hosts: HostAdmin, approve: Approve) =>
     })
     .get("/", (c) => c.json(hosts.list()))
     // `If-None-Match: *` only adds: a host of that name already there is a 409.
-    .put(
-      "/:name",
-      withBody(HostSettings),
-      commandsApproved<HostSettings, "/:name">(approve, (c) =>
-        newCommands(hosts, hostParam(c.req.param("name")), c.var.body),
+    .put("/:name", usersOnly, withBody(HostSettings), (c) =>
+      c.json(
+        hosts.save(hostParam(c.req.param("name")), c.var.body, { onlyNew: c.req.header("if-none-match") === "*" }),
       ),
-      async (c) =>
-        c.json(
-          hosts.save(hostParam(c.req.param("name")), c.var.body, {
-            onlyNew: c.req.header("if-none-match") === "*",
-          }),
-        ),
     )
-    .delete("/:name", (c) => {
+    .delete("/:name", usersOnly, (c) => {
       hosts.remove(hostParam(c.req.param("name")));
       return c.body(null, 204);
     })
-    .post("/:name/check", async (c) => c.json(await hosts.check(hostParam(c.req.param("name")))));
+    .post("/:name/check", usersOnly, async (c) => c.json(await hosts.check(hostParam(c.req.param("name")))));
 
 /**
  * Agent CLIs under /api/agent-clis: each one's status on this machine, found afresh (calls that come

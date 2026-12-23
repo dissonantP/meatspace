@@ -21,6 +21,7 @@ import { ZodError, z } from "zod";
 import { HostError } from "../agents/host-exec";
 import { type AgentManager, NotFoundError as HostNotFoundError } from "../agents/manager";
 import { callerMode } from "../agents/modes";
+import { isRemote } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import { agentError } from "../agents/routes";
 import { modesUsersOnly, usersOnly } from "../auth/middleware";
@@ -81,7 +82,12 @@ export const spaceRoutes = (
       .get("/", (c) => c.json(tree(spaces.tree())))
       .get("/whats-new", (c) => c.json(whatsNew()))
       // Every space's docs, for following wiki links across spaces.
-      .get("/doc-index", async (c) => c.json(await wiki.index()))
+      .get("/doc-index", async (c) => {
+        const index = await wiki.index();
+        // An agent can't read another machine's docs, so it isn't told of them.
+        const agent = c.get("agentSession");
+        return c.json(agent ? index.filter((s) => !isRemote(spaces.get(s.id).settings)) : index);
+      })
       .post("/", withBody(CreateSpaceRequest), modesUsersOnly(), async (c) => {
         const req: CreateSpaceRequest & { createdBy?: string } = spaces.withDefaults(c.var.body);
         // A space an agent makes runs in that agent's mode, as its workers do, so it never gets more than its maker.
@@ -110,14 +116,16 @@ export const spaceRoutes = (
         await agents.useSettings(id, change.settings ?? {});
         // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
         const save = () => spaces.change(id, change);
-        const saved = await (change.name === undefined ? save() : wiki.keepLinksToSpaces(save));
+        const here = !!c.get("agentSession");
+        const saved = await (change.name === undefined ? save() : wiki.keepLinksToSpaces(save, here));
         // A folder chosen as Auto is made now.
         return c.json(withState(change.settings?.folder ? folders.allocated(saved) : saved));
       })
       .post("/:id/move", withBody(MoveSpaceRequest), async (c) => {
         const id = idParam(c, SpaceId, "space");
         const to = c.var.body;
-        return c.json(withState(await wiki.keepLinksToSpaces(() => spaces.move(id, to))));
+        const here = !!c.get("agentSession");
+        return c.json(withState(await wiki.keepLinksToSpaces(() => spaces.move(id, to), here)));
       })
       .post("/:id/seen", (c) => {
         agents.seen(idParam(c, SpaceId, "space"));

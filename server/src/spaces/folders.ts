@@ -151,6 +151,10 @@ export class SpaceFolders {
     return path;
   }
 
+  onAnotherHost(id: string): boolean {
+    return (this.spaces.get(id).settings.host ?? LOCAL_HOST) !== LOCAL_HOST;
+  }
+
   /** The space's docs by name, in name order; an Auto space with no folder yet has none. */
   async docs(id: string): Promise<string[]> {
     return (await this.files(id)?.docTree())?.docs ?? [];

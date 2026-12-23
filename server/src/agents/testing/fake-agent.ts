@@ -39,6 +39,8 @@
  * Only the prompt's last line is matched against these, so a command can follow a header (as in
  * an inbox delivery); the echo has the whole prompt.
  *
+ * While the file `next-id` is in its dir, session/new answers with its text as the session id.
+ *
  * While the file `logged-out` is in its dir, session/new, session/load and every prompt fail with
  * ACP's auth_required, like the Claude adapter once its CLI's login has expired.
  * The `model` config option offers `default`, `opus`, `sonnet`, `haiku` and any in `<dir>/models.json`; other values fail.
@@ -184,7 +186,9 @@ acp
   })
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     refuseIfLoggedOut();
-    const sessionId = randomUUID();
+    // `<dir>/next-id` names the id it answers with, as a hostile peer could choose one.
+    const chosen = join(dir, "next-id");
+    const sessionId = existsSync(chosen) ? readFileSync(chosen, "utf8") : randomUUID();
     writeFileSync(transcript(sessionId), "[]");
     setups.set(sessionId, { meta: params._meta ?? null, model: "default" });
     servers.set(sessionId, params.mcpServers);

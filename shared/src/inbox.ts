@@ -27,6 +27,8 @@ export const InboxEntry = z.object({
   /** The session it's for. */
   to: z.string(),
   /** The session that sent it; null when Meatspace posted it. */
+  /** The other machine its sender is on, if it's not this one. */
+  fromHost: z.string().optional(),
   from: z.string().nullable(),
   kind: InboxKind,
   /** For an automatic report, the session it's about. */

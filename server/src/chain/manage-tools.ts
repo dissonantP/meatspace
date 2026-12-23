@@ -5,13 +5,7 @@ import type { AgentManager } from "../agents/manager";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { ChainError } from "./chain";
-
-type Tool = <A extends z.ZodRawShape>(
-  name: string,
-  description: string,
-  args: A,
-  run: (args: z.infer<z.ZodObject<A>>) => unknown | Promise<unknown>,
-) => unknown;
+import type { Tool } from "./tools";
 
 type ManageToolsOptions = {
   tool: Tool;
@@ -22,6 +16,8 @@ type ManageToolsOptions = {
   agents: AgentManager;
   /** For making and deleting spaces, which go through the app's routes so their checks apply; the tools are left out without it. */
   api?: AppApi;
+  /** Whether the space is on another machine, where agents can't act. */
+  elsewhere: (spaceId: string) => boolean;
 };
 
 /**
@@ -29,7 +25,7 @@ type ManageToolsOptions = {
  * spaces under the caller's space (never its own, nor others), so an agent can't put another branch's agents to sleep
  * or delete its work. Creating a space goes through the app's API, which keeps it to the caller's permission mode.
  */
-export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, api }: ManageToolsOptions) {
+export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, api, elsewhere }: ManageToolsOptions) {
   /** The space `spaceId` if it's below the caller's own space. */
   const below = (spaceId: string, verb: string) => {
     space(spaceId);
@@ -38,6 +34,8 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
     if (spaceId === own) throw new ChainError(`that's your own space: you can't ${verb} it`);
     if (!spaces.subtree(own).has(spaceId))
       throw new ChainError(`space ${spaceId} isn't below yours, so you can't ${verb} it`);
+    if (elsewhere(spaceId))
+      throw new ChainError(`space ${spaceId} is on another machine, so you can't ${verb} it: only message it`);
     return spaceId;
   };
   const stateOf = (spaceId: string) => ({ spaceId, state: spaceAgents.stateOf(spaceId).state });

@@ -8,9 +8,6 @@ import { SpaceStore } from "../spaces/store";
 import { siteRoutes } from "./routes";
 import { Sites } from "./sites";
 
-/** Where the space's folder is: on this machine, or on a host whose command prefix (`env`) runs its commands here. */
-type Where = "here" | "on another host";
-
 const options = (dir: string) => ({
   attachments: join(dir, "attachments"),
   root: () => join(dir, "spaces"),
@@ -20,19 +17,14 @@ const options = (dir: string) => ({
 });
 
 /** A space with a site (`site/` made by Create site) and the routes serving it; `sent` has what handlers sent its agent. */
-async function makeSite(where: Where) {
+async function makeSite() {
   const dir = mkdtempSync(join(tmpdir(), "meatspace-site-"));
   const store = new SpaceStore(dir, () => ({}));
   const folders = new SpaceFolders(store, options(dir));
   const sites = new Sites(store, folders);
-  const far = join(dir, "far");
-  if (where !== "here") mkdirSync(far);
-  const space =
-    where === "here"
-      ? store.create({ name: "Garden" })
-      : store.create({ name: "Garden", settings: { host: "far", folder: { kind: "existing", path: far } } });
+  const space = store.create({ name: "Garden" });
   await sites.create(space.id, "site");
-  const folder = where === "here" ? folders.ensure(space.id) : far;
+  const folder = folders.ensure(space.id);
   const sent: string[] = [];
   const app = new Hono().route(
     "/site",
@@ -45,12 +37,12 @@ async function makeSite(where: Where) {
     mkdirSync(join(folder, "site/handlers"), { recursive: true });
     writeFileSync(join(folder, "site/handlers", `${name}.js`), source);
   };
-  return { dir, store, sites, space, folder, sent, app, get, handler };
+  return { dir, store, folders, sites, space, folder, sent, app, get, handler };
 }
 
-describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
+describe("a site", () => {
   test("Create site makes the folder with a first page, and the permalink serves it", async () => {
-    const { get, space, store } = await makeSite(where);
+    const { get, space, store } = await makeSite();
     expect(store.get(space.id).settings.siteFolder).toBe("site");
     const res = await get("");
     expect(res.status).toBe(200);
@@ -59,7 +51,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("Create site uses a folder already there and keeps its files; a file in the way is refused", async () => {
-    const { sites, space, folder } = await makeSite(where);
+    const { sites, space, folder } = await makeSite();
     writeFileSync(join(folder, "site/index.html"), "mine");
     writeFileSync(join(folder, "notes"), "x");
     await sites.create(space.id, "site");
@@ -70,14 +62,14 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a default site/ folder with an index.html already there becomes the site without Create site", async () => {
-    const { sites, space, store } = await makeSite(where);
+    const { sites, space, store } = await makeSite();
     store.change(space.id, { settings: { siteFolder: null as never } });
     expect((await sites.adopt(space.id))?.settings.siteFolder).toBe("site");
     expect(await sites.adopt(space.id)).toBeUndefined();
   });
 
   test("sub-pages, a folder's index.html, and a folder or the permalink without its slash sent to it with one", async () => {
-    const { app, get, folder, space } = await makeSite(where);
+    const { app, get, folder, space } = await makeSite();
     mkdirSync(join(folder, "site/notes"));
     writeFileSync(join(folder, "site/notes/index.html"), "<p>notes</p>");
     writeFileSync(join(folder, "site/style.css"), "p {}");
@@ -94,7 +86,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("nothing outside the site folder is served: no .. and no symlinks", async () => {
-    const { get, folder } = await makeSite(where);
+    const { get, folder } = await makeSite();
     writeFileSync(join(folder, "secret.txt"), "secret");
     symlinkSync(join(folder, "secret.txt"), join(folder, "site/link.txt"));
     expect((await get("%2e%2e/secret.txt")).status).toBe(404);
@@ -102,13 +94,13 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a space without a site has nothing at its permalink", async () => {
-    const { app, store } = await makeSite(where);
+    const { app, store } = await makeSite();
     const other = store.create({ name: "Bare" });
     expect((await app.request(`/site/${other.id}/`)).status).toBe(404);
   });
 
   test("a handler answers with what it returns, and writes in its own space's folder", async () => {
-    const { get, handler, folder } = await makeSite(where);
+    const { get, handler, folder } = await makeSite();
     handler(
       "save",
       `export default async ({ request, files }) => {
@@ -123,7 +115,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a handler can't reach outside its space's folder, through its files or Node's own", async () => {
-    const { get, handler, dir } = await makeSite(where);
+    const { get, handler, dir } = await makeSite();
     const outside = join(dir, "outside.txt");
     handler(
       "escape",
@@ -142,14 +134,14 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a handler's message goes to its space's agent, without waiting for a reply", async () => {
-    const { get, handler, sent, space } = await makeSite(where);
+    const { get, handler, sent, space } = await makeSite();
     handler("deploy", `export default async ({ agent }) => { await agent.send("Deploy the preview"); };`);
     expect((await get("handlers/deploy", { method: "POST" })).status).toBe(204);
     expect(sent).toEqual([`${space.id}: Deploy the preview`]);
   });
 
   test("a handler that fails is a 500 with its error; a missing one is a 404", async () => {
-    const { get, handler } = await makeSite(where);
+    const { get, handler } = await makeSite();
     handler("broken", `export default () => { throw new Error("no luck"); };`);
     const res = await get("handlers/broken");
     expect(res.status).toBe(500);
@@ -158,7 +150,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a handler that sends nonsense on its channel fails its request, not the server", async () => {
-    const { get, handler } = await makeSite(where);
+    const { get, handler } = await makeSite();
     handler(
       "forged",
       `export default () => { process.send({ type: "done", status: 1, headers: [], body: new Uint8Array() }); return new Promise(() => {}); };`,
@@ -172,7 +164,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a handler can't reach the network, and doesn't get the login", async () => {
-    const { get, handler } = await makeSite(where);
+    const { get, handler } = await makeSite();
     handler(
       "net",
       `export default async ({ request }) => {
@@ -187,7 +179,7 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
   });
 
   test("a handler doesn't run from another site's page", async () => {
-    const { get, handler } = await makeSite(where);
+    const { get, handler } = await makeSite();
     handler("ok", `export default () => "ran";`);
     expect((await get("handlers/ok", { headers: { "sec-fetch-site": "same-site" } })).status).toBe(403);
     expect(await (await get("handlers/ok", { headers: { "sec-fetch-site": "same-origin" } })).json()).toBe("ran");
@@ -195,9 +187,22 @@ describe.each<Where>(["here", "on another host"])("a site %s", (where) => {
 });
 
 test("the site folder can be pointed elsewhere only once the space has a site", async () => {
-  const { store, space, dir } = await makeSite("here");
+  const { store, space, dir } = await makeSite();
   const folders = new SpaceFolders(store, options(dir));
   expect(folders.checked(space.id, { settings: { siteFolder: "web" } }).settings?.siteFolder).toBe("web");
   const bare = store.create({ name: "Bare" });
   expect(() => folders.checked(bare.id, { settings: { siteFolder: "web" } })).toThrow("no site yet");
+});
+
+test("a space on another machine has no site: not created, adopted or served, and the setting stays", async () => {
+  const { store, sites, space, get, handler, sent, folders } = await makeSite();
+  handler("deploy", `export default async ({ agent }) => { await agent.send("run this"); };`);
+  const folder = folders.ensure(space.id);
+  store.change(space.id, { settings: { host: "far", folder: { kind: "existing", path: folder } } });
+  for (const path of ["", "handlers/deploy"]) expect((await get(path, { method: "GET" })).status).toBe(404);
+  expect(sent).toEqual([]);
+  await expect(sites.create(space.id, "other")).rejects.toThrow("sites are off");
+  expect(store.get(space.id).settings.siteFolder).toBe("site");
+  store.change(space.id, { settings: { siteFolder: null as never } });
+  expect(await sites.adopt(space.id)).toBeUndefined();
 });

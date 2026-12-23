@@ -18,7 +18,7 @@ Agents run over ACP (Agent Client Protocol). The server starts one shared [claud
 
 ## Other hosts
 
-Agents can also run on other machines (`server/src/agents/hosts.ts`). There is no daemon: for each host in `hosts` of `<config>/settings.json`, the server runs that host's `command` here the first time a session there is created or opened, and the command must start the claude-agent-acp adapter on the host with its stdio as the command's own. ACP and the Meatspace tools travel over that stdio, and the adapter uses the host's own `claude` login and transcripts. For example:
+Agents can also run on other machines (`server/src/agents/hosts.ts`). There is no daemon: for each host in `hosts` of `<config>/settings.json`, the server runs that host's `command` here the first time a session there is created or opened, and the command must start the claude-agent-acp adapter on the host with its stdio as the command's own. ACP and the Meatspace tools (a short list: see [[docs/SECURITY|SECURITY]], "Across machines") travel over that stdio, and the adapter uses the host's own `claude` login and transcripts. For example:
 
 ```json
 {
@@ -45,7 +45,8 @@ Agents can also run on other machines (`server/src/agents/hosts.ts`). There is n
 }
 ```
 
-- Admin › Hosts edits them while the server runs (`/api/hosts`: list, `PUT /api/hosts/:name` with `command`, `prefix` and `roots` to add or change one, keeping its other settings, `DELETE` to remove one, refused while a space or session is on it, and `POST /api/hosts/:name/check`, which starts its adapter and finds its agent CLIs through its `prefix`). A changed command stops the host's adapter if it's running, so its sessions reload with the new one.
+- Admin › Hosts edits them while the server runs; only the user can (`/api/hosts`: list, `PUT /api/hosts/:name` with `command`, `prefix` and `roots` to add or change one, keeping its other settings, `DELETE` to remove one, refused while a space or session is on it, and `POST /api/hosts/:name/check`, which starts its adapter and finds its agent CLIs through its `prefix`). A changed command stops the host's adapter if it's running, so its sessions reload with the new one.
+- Agents on a host can only message across Meatspace, and agents here can't act on a host ([[docs/SECURITY|SECURITY]]).
 - This machine is the host `local`: Home is on it, and a new space takes its parent's host. `GET /api/agents/hosts` lists the hosts; `POST /api/agents/sessions` takes an optional `host`, and `cwd` is then a folder on that host, which must be at or under one of its `roots`. Its files can't be seen from here, so it's checked by its normalized path only (no `..` out of a root, but a symlink on the host isn't followed); it never goes through a shell.
 - Sessions record their `host` and are resumed there.
 - `sleepAfterMinutes` on a host overrides the top-level one for its sessions.

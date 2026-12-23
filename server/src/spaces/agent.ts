@@ -12,6 +12,7 @@ import {
   type SpaceStatus,
 } from "@meatspace/shared";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
+import { isRemote } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { SpaceStore } from "./store";
 import type { SpaceUpdates } from "./updates";
@@ -224,6 +225,9 @@ export class SpaceAgents {
     const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
     if (host !== LOCAL_HOST) return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${host}.` };
     const agent = this.of(spaceId);
+    // Its space's host was changed since it started.
+    if (agent && isRemote(agent))
+      return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${agent.host}.` };
     return (agent && this.opts.sessionWork?.(agent.id)) || { workflows: [], subagents: [] };
   }
 

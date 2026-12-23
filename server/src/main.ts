@@ -8,6 +8,7 @@ import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { AgentLogins } from "./agents/logins";
+import { isRemote } from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { lostTasks, lostTurns, RESUME_GAP_MS, resumeAfterTurn, resumePrompt, resumeTurns } from "./agents/resume";
 import { claudeAdapterCommand } from "./agents/runtime";
@@ -139,16 +140,19 @@ const lost = lostTurns(
 chain.start(new Set(lost));
 // Each is told what it lost: its cut-off turn, and the background work a restart killed (the log gets a mark, so it's said once).
 const resumes = new Map<string, string>();
+// Another host's transcripts are there: a file here by a session id its agent chose would be someone else's.
+const localTranscript = (id: string) =>
+  isRemote(agents.get(id)) ? "" : readTranscript(join(config.claudeDir, "projects"), id);
 for (const { id } of agents.list()) {
   let notified: Set<string> | undefined;
   const stopConfirmed = (taskId: string) => {
-    notified ??= notifiedTaskIds(readTranscript(join(config.claudeDir, "projects"), id));
+    notified ??= notifiedTaskIds(localTranscript(id));
     return notified.has(taskId);
   };
   let tasks = lostTasks(activity.events(id), stopConfirmed);
   // Work whose end was never seen live may have ended (a subagent's notice came during a turn, a Monitor expired): the transcript knows.
   if (tasks.some((t) => t.taskType !== "turn")) {
-    const transcript = readTranscript(join(config.claudeDir, "projects"), id);
+    const transcript = localTranscript(id);
     const ended = new Set([...endedSubagentIds(transcript), ...endedTaskIds(transcript)]);
     for (const t of tasks.filter((t) => ended.has(t.taskId))) {
       activity.record(id, { type: "background_task", taskId: t.taskId, state: "completed" });
@@ -241,7 +245,7 @@ const app = createApp({
   usage: readUsage,
   spaceUsage: new SpaceUsage(join(config.claudeDir, "projects"), readUsage, (id) => {
     const ids = spaces.subtree(id);
-    return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) ? [s.id] : []));
+    return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) && !isRemote(s) ? [s.id] : []));
   }),
   system: {
     monitor: new LoadMonitor(),

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostCheck, HostInfo } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
-import { askOnPermissionCard } from "../agent-api/approval";
 import { RoleStore } from "../roles/store";
 import { detectClis } from "./clis";
 import { HostAdmin } from "./host-admin";
@@ -47,7 +46,7 @@ function makeAdmin(spacesOn: (host: string) => boolean = () => false) {
   });
   running.push(agents);
   const admin = new HostAdmin(config, agents, spacesOn);
-  const routes = hostRoutes(admin, askOnPermissionCard(agents));
+  const routes = hostRoutes(admin);
   const call = async (
     path: string,
     method = "GET",

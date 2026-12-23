@@ -103,8 +103,6 @@ test("the route list says what each route takes, including the activity feed's q
   ] as const)
     expect(route(m, p)).toBeUndefined();
   // Hosts and raw sessions are open to agents.
-  expect(route("PUT", "/api/hosts/:name")?.body).toBeTruthy();
-  expect(route("POST", "/api/hosts/:name/check")).toBeTruthy();
   expect(route("POST", "/api/agents/sessions")?.body).toBeTruthy();
   expect(route("GET", "/api/tasks")?.query).toBeTruthy();
   // The activity feed pages with after/limit/latest/space/before.
@@ -232,30 +230,26 @@ test("a token is refused once its session is gone, and an agent's token works on
   expect((await s.call(`/spaces/${HOME_SPACE_ID}`)).status).toBe(200);
 });
 
-// QA flows for task 176: agents manage hosts and create raw sessions, but still never pick permission modes.
+// QA flows for task 176: agents create raw sessions, but never pick permission modes. Hosts are the user's alone (405).
 
-test("an agent adds, lists, changes, checks and deletes a host, and bad input is the route's own error", async () => {
+test("an agent can read the hosts, but not add, change, check or delete one", async () => {
   const s = makeServer();
   const { worker } = await s.spaceTeam();
   const api = (args: unknown) => s.result(worker, "app_api", args);
   const routes = (await api({ method: "GET", path: "/api/routes" })).body as Route[];
-  expect(routes.some((r) => r.method === "DELETE" && r.path === "/api/hosts/:name")).toBe(true);
+  expect(routes.some((r) => r.method !== "GET" && r.path.startsWith("/api/hosts"))).toBe(false);
   const box = { command: ["false"], roots: [s.dirs.projects] };
-  expect((await api({ method: "PUT", path: "/api/hosts/qa-box", body: box })).status).toBe(200);
-  // The user sees what the agent added.
-  expect(JSON.stringify(await (await s.call("/hosts")).json())).toContain("qa-box");
-  const changed = await api({ method: "PUT", path: "/api/hosts/qa-box", body: { ...box, roots: ["/tmp"] } });
-  expect(changed.status).toBe(200);
-  expect(JSON.stringify(await (await s.call("/hosts")).json())).toContain('"/tmp"');
-  const checked = await api({ method: "POST", path: "/api/hosts/qa-box/check" });
-  expect(checked.status, JSON.stringify(checked)).toBe(200);
-  expect(checked.body.host.connected).toBe(false);
-  // Bad bodies and names are refused the same as for the user.
-  expect((await api({ method: "PUT", path: "/api/hosts/qa-box", body: { command: "nope" } })).status).toBe(400);
-  expect((await api({ method: "PUT", path: "/api/hosts/bad%20name", body: box })).status).toBe(400);
-  expect([404, 400]).toContain((await api({ method: "POST", path: "/api/hosts/ghost/check" })).status);
-  expect((await api({ method: "DELETE", path: "/api/hosts/qa-box" })).status).toBe(204);
-  expect(JSON.stringify(await (await s.call("/hosts")).json())).not.toContain("qa-box");
+  expect((await s.call("/hosts/qa-box", { method: "PUT", body: box })).status).toBe(200);
+  expect(JSON.stringify((await api({ method: "GET", path: "/api/hosts" })).body)).toContain("qa-box");
+  for (const call of [
+    { method: "PUT", path: "/api/hosts/other", body: box },
+    { method: "PUT", path: "/api/hosts/qa-box", body: { ...box, roots: ["/"] } },
+    { method: "POST", path: "/api/hosts/qa-box/check" },
+    { method: "DELETE", path: "/api/hosts/qa-box" },
+  ])
+    expect((await api(call)).status, call.path).toBe(403);
+  expect((await s.call("/hosts/qa-box/check", { method: "POST" })).status).toBe(200);
+  expect((await s.call("/hosts/qa-box", { method: "DELETE" })).status).toBe(204);
 });
 
 test("an agent's raw session runs in the agent's own mode, through sleep and a restart, and can't be given a mode", async () => {

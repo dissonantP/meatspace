@@ -11,6 +11,7 @@ import {
 } from "@meatspace/shared";
 import type { ActivityLog, RecordActivity } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
+import { agentName } from "../agents/off-machine";
 import type { SpaceStore } from "../spaces/store";
 import { type Closed, Closures, type Place } from "./closures";
 import type { InboxStore } from "./inbox";
@@ -128,7 +129,9 @@ export class Briefings {
     const at = new Date().toISOString();
     const closer = by ? agents.get(by) : undefined;
     const closerSpace = closer?.spaceId && spaces.has(closer.spaceId) ? spaces.get(closer.spaceId).name : undefined;
-    const who = by ? `agent ${oneLine(closerSpace ?? closer?.title ?? "an agent")} (agent ${by})` : "the user";
+    const who = by
+      ? `agent ${oneLine(closerSpace ?? (closer ? agentName(closer) : "an agent"))} (agent ${by})`
+      : "the user";
     // Routine: the space's manager (the agent of the nearest space above it that has one) closing it after it reported.
     const all = agents.list();
     let manager: string | undefined;
@@ -218,7 +221,7 @@ export class Briefings {
     const at = new Date().toISOString();
     const place = this.pathOf(home);
     const how = replacedBy ? "replaced by a new conversation" : "ended";
-    const text = `${place.join(" / ")}: session ${oneLine(session.title)} (agent ${session.id}) closed (${how})`;
+    const text = `${place.join(" / ")}: session ${agentName(session)} (agent ${session.id}) closed (${how})`;
     const closed = { at, home, gone: false, parentId: null };
     this.closures.add([{ ...closed, session: { ...session, state: "dead" }, place }], [{ ...closed, text }]);
   }
@@ -549,7 +552,7 @@ export class Briefings {
       ...c.crashed.map((r) => `crashed (${r})`),
     ];
     if (!parts.length) return undefined;
-    const name = place.length ? place.join(" / ") : oneLine(c.session.title);
+    const name = place.length ? place.join(" / ") : agentName(c.session);
     return `- ${name}${forPeople ? "" : ` (agent ${c.session.id})`}: ${parts.join("; ")}.`;
   }
 
@@ -585,7 +588,7 @@ export class Briefings {
         };
       case "session": {
         const session = others.find((s) => s.id === scope.sessionId);
-        const label = `in session ${session ? `${oneLine(session.title)} (${scope.sessionId})` : `${scope.sessionId} (gone)`}`;
+        const label = `in session ${session ? `${agentName(session)} (${scope.sessionId})` : `${scope.sessionId} (gone)`}`;
         return { scope, label, members: session ? [member(session)] : [] };
       }
     }
@@ -627,7 +630,7 @@ export class Briefings {
     const head = briefingHead(prompt, audience, what, withFacts);
     const lines = changes
       .flatMap((c) => {
-        const who = `${c.place.join(" / ")}, agent ${oneLine(c.session.title)}`;
+        const who = `${c.place.join(" / ")}, agent ${agentName(c.session)}`;
         return c.news.flatMap((e) => {
           const line = describeEvent(e);
           if (!line) return [];

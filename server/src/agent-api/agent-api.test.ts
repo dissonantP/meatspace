@@ -1,4 +1,4 @@
-import { HOME_SPACE_ID, type HostInfo, Space, type Task } from "@meatspace/shared";
+import { HOME_SPACE_ID, Space, type Task } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers, until } from "../chain/testing/server";
 
@@ -68,18 +68,16 @@ test("a session's token is good only while the session exists, and doesn't open 
   expect((await get(token)).status).toBe(401);
 });
 
-test("agents manage hosts and create raw sessions, but not with a permission mode", async () => {
+test("agents create raw sessions, but not with a permission mode, and can't manage hosts", async () => {
   const s = makeServer();
   const { worker } = await s.spaceTeam();
   const api = (args: unknown) => s.result(worker, "app_api", args);
   const box = { command: ["false"], roots: [s.dirs.projects] };
-  expect((await api({ method: "PUT", path: "/api/hosts/box", body: box })).status).toBe(200);
-  const changed = await api({ method: "PUT", path: "/api/hosts/box", body: { ...box, prefix: ["ssh", "-T", "box"] } });
-  expect(changed.body.prefix).toEqual(["ssh", "-T", "box"]);
-  const checked = await api({ method: "POST", path: "/api/hosts/box/check" });
-  expect(checked.status).toBe(200);
-  expect(checked.body.host.connected).toBe(false);
-  expect((await api({ method: "DELETE", path: "/api/hosts/box" })).status).toBe(204);
+  expect((await api({ method: "PUT", path: "/api/hosts/box", body: box })).status).toBe(403);
+  expect((await s.call("/hosts/box", { method: "PUT", body: box })).status).toBe(200);
+  expect((await api({ method: "POST", path: "/api/hosts/box/check" })).status).toBe(403);
+  expect((await api({ method: "DELETE", path: "/api/hosts/box" })).status).toBe(403);
+  expect((await s.call("/hosts/box", { method: "DELETE" })).status).toBe(204);
 
   // A raw session runs in its creator's mode, not its role's.
   expect((await s.call(`/agents/sessions/${worker}/mode`, { method: "PUT", body: { modeId: "plan" } })).status).toBe(
@@ -165,15 +163,6 @@ test("a command an agent sets waits for the user's Allow or Deny on its permissi
   expect((await answered(changed, "deny")).result.status).toBe(403);
   expect(((await (await s.call(`/tasks/${id}`)).json()) as Task).action).toMatchObject({ command: "echo hi" });
 
-  const box = { command: ["false"], roots: [s.dirs.projects] };
-  const host = await answered({ method: "PUT", path: "/api/hosts/box", body: box }, "allow");
-  expect(host.result.status).toBe(200);
-  const prefixed = { method: "PUT", path: "/api/hosts/box", body: { ...box, prefix: ["ssh", "-T", "my box"] } };
-  const refused = await answered(prefixed, "deny");
-  expect(cardText(refused.card)).toContain("ssh -T 'my box'");
-  expect(refused.result.status).toBe(403);
-  expect(((await (await s.call("/hosts")).json()) as HostInfo[]).find((h) => h.name === "box")?.prefix).toBeUndefined();
-
   // A space the agent makes runs in the agent's mode, so its agent can't save one without asking either.
   const made = await s.result(worker, "app_api", {
     method: "POST",
@@ -184,7 +173,6 @@ test("a command an agent sets waits for the user's Allow or Deny on its permissi
 
   // In auto, it's saved without a card.
   await setMode("auto");
-  expect((await s.result(worker, "app_api", prefixed)).status).toBe(200);
   expect((await s.result(worker, "app_api", changed)).status).toBe(200);
 });
 

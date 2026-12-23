@@ -93,11 +93,13 @@ export class Wiki {
   async keepLinks<T>(
     change: () => T | Promise<T>,
     moved: (space: string, doc: string) => string | undefined,
+    /** Rewrites only docs on this machine: for an agent's change, which mustn't write on another. */
+    localOnly = false,
   ): Promise<T> {
     const before = await this.snapshot();
     const result = await change();
     const names = this.layout();
-    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved));
+    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved), { localOnly });
     return result;
   }
 
@@ -106,7 +108,7 @@ export class Wiki {
    * that named a space by its old path. Returns once `change` is applied; the docs are read after,
    * and only from what was last read of them where nothing changed.
    */
-  async keepLinksToSpaces<T>(change: () => T | Promise<T>): Promise<T> {
+  async keepLinksToSpaces<T>(change: () => T | Promise<T>, localOnly = false): Promise<T> {
     const was = this.layout();
     const result = await change();
     const now = this.layout();
@@ -118,6 +120,7 @@ export class Wiki {
           before,
           () => undefined,
           () => after.index.map((s) => ({ ...s, ...now.get(s.id) })),
+          { localOnly },
         );
       }),
     );
@@ -147,13 +150,17 @@ export class Wiki {
     before: Snapshot | Promise<Snapshot>,
     moved: (space: string, doc: string) => string | undefined,
     indexAfter: () => DocIndex,
-    /** Only links that name a space (`Space:doc`) can lead elsewhere now: for a change that moves no docs, the others are skipped unresolved. */
-    namingSpaces = false,
+    /**
+     * `namingSpaces`: only links that name a space (`Space:doc`) can lead elsewhere now, so for a change that moves no
+     * docs the others are skipped unresolved. `localOnly`: docs on other machines are left as they are.
+     */
+    { namingSpaces = false, localOnly = false } = {},
   ): Promise<void> {
     const { index, docs } = await before;
     const after = indexAfter();
     for (const [i, d] of docs.entries()) {
       if (i % CHUNK === CHUNK - 1) await yieldToLoop();
+      if (localOnly && d.files.remote) continue;
       const edits = d.links.flatMap((l) => {
         if (namingSpaces && !l.target.includes(":")) return [];
         const was = resolveLink(l.target, d.space, index);

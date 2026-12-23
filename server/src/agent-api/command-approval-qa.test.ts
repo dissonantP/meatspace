@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { HOME_SPACE_ID, type HostInfo, Space, type Task } from "@meatspace/shared";
+import { HOME_SPACE_ID, type Task } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers, until } from "../chain/testing/server";
 import { askOnPermissionCard } from "./approval";
 
-// QA flows for task 178: a task or host command an agent sets through app_api waits for the user's Allow or Deny.
+// QA flows for task 178: a task command an agent sets through app_api waits for the user's Allow or Deny.
 
 afterEach(stopServers);
 
@@ -131,48 +131,6 @@ test("cancelling the turn while the card waits saves nothing, and the agent can 
   expect((await unasked({ method: "GET", path: "/api/tasks" })).status).toBe(200);
 });
 
-test("host commands: a new host, a new prefix or command asks; a roots change doesn't; Deny keeps the old", async () => {
-  const { s, answered, unasked } = await setup();
-  const box = { command: ["false"], roots: [s.dirs.projects] };
-  const put = (body: unknown, headers?: Record<string, string>) => ({
-    method: "PUT",
-    path: "/api/hosts/box",
-    body,
-    ...(headers && { headers }),
-  });
-  const hosts = async () => (await (await s.call("/hosts")).json()) as HostInfo[];
-
-  const denied = await answered(put(box), "deny");
-  expect(toolCall(denied.card).title).toBe("Save host “box”");
-  expect(toolCall(denied.card).content[0]?.content.text).toContain("false");
-  expect(denied.result).toMatchObject({ status: 403, body: { error: "denied" } });
-  expect((await hosts()).some((h) => h.name === "box")).toBe(false);
-
-  expect((await answered(put(box), "allow")).result.status).toBe(200);
-  expect((await hosts()).find((h) => h.name === "box")?.command).toEqual(["false"]);
-
-  // Only the roots change: no card.
-  const roots = { ...box, roots: [s.dirs.projects, s.dirs.config] };
-  expect((await unasked(put(roots))).status).toBe(200);
-
-  // A changed command: asks, shown with the words quoted as sh would need.
-  const changed = await answered(put({ ...roots, command: ["sh", "-c", "echo $HOME; id"] }), "deny");
-  expect(toolCall(changed.card).title).toBe("Change host “box”");
-  expect(toolCall(changed.card).content[0]?.content.text).toContain(`sh -c 'echo $HOME; id'`);
-  expect(changed.result.status).toBe(403);
-  expect((await hosts()).find((h) => h.name === "box")?.command).toEqual(["false"]);
-
-  // A prefix shows both lines.
-  const prefixed = await answered(put({ ...roots, prefix: ["ssh", "-T", "box"] }), "allow");
-  expect(toolCall(prefixed.card).content[0]?.content.text).toMatch(/ssh -T box[\s\S]*false/);
-  expect((await hosts()).find((h) => h.name === "box")?.prefix).toEqual(["ssh", "-T", "box"]);
-
-  // Removing the prefix changes how commands run there: asks.
-  const unprefixed = await answered(put(roots), "deny");
-  expect(unprefixed.result.status).toBe(403);
-  expect((await hosts()).find((h) => h.name === "box")?.prefix).toEqual(["ssh", "-T", "box"]);
-});
-
 test("the user's own calls never ask; an agent can't answer its card or set its own mode", async () => {
   const { s, worker, lead, card, taskBody, tasks } = await setup();
   expect((await s.call("/tasks", { method: "POST", body: taskBody("echo mine") })).status).toBe(201);
@@ -203,7 +161,7 @@ test("the user's own calls never ask; an agent can't answer its card or set its 
 });
 
 test("modes: plan and acceptEdits ask; auto saves without a card; a space an agent makes can't be looser", async () => {
-  const { s, setMode, answered, unasked, taskBody, tasks } = await setup();
+  const { setMode, answered, unasked, taskBody, tasks } = await setup();
   for (const mode of ["plan", "acceptEdits"]) {
     await setMode(mode);
     const r = await answered({ method: "POST", path: "/api/tasks", body: taskBody(`echo ${mode}`) }, "deny");
@@ -228,10 +186,6 @@ test("modes: plan and acceptEdits ask; auto saves without a card; a space an age
 
   await setMode("auto");
   expect((await unasked({ method: "POST", path: "/api/tasks", body: taskBody("echo auto") })).status).toBe(201);
-  expect(
-    (await unasked({ method: "PUT", path: "/api/hosts/box", body: { command: ["false"], roots: [s.dirs.projects] } }))
-      .status,
-  ).toBe(200);
   expect((await tasks()).map((t) => t.action)).toEqual([{ kind: "process", command: "echo auto" }]);
   // In auto, a space it makes runs in auto (its own mode).
   const autoSpace = await unasked({ method: "POST", path: "/api/spaces", body: { name: "Auto helper" } });
@@ -350,21 +304,4 @@ test("space moves: Allow moves several tasks, other edits, a rename or a reparen
     ).status,
   ).toBe(200);
   expect((await tasks()).length).toBe(3);
-});
-
-test("space moves: changing the space's host asks when it has command tasks", async () => {
-  const { s, task, answered, taskBody } = await setup();
-  expect(
-    (await s.call("/hosts/box", { method: "PUT", body: { command: ["false"], roots: [s.dirs.projects] } })).status,
-  ).toBe(200);
-  await answered({ method: "POST", path: "/api/tasks", body: taskBody("touch x") }, "allow");
-  const before = s.tasks.folderOf(task.id);
-  const r = await answered(
-    { method: "PATCH", path: `/api/spaces/${task.id}`, body: { settings: { host: "box" } } },
-    "deny",
-  );
-  expect(toolCall(r.card).title).toBe("Move tasks “Backup” to a new folder");
-  expect(r.result).toMatchObject({ status: 403, body: { error: "denied" } });
-  expect(Space.parse(await (await s.call(`/spaces/${task.id}`)).json()).settings.host).not.toBe("box");
-  expect(s.tasks.folderOf(task.id)).toBe(before);
 });

@@ -5,6 +5,7 @@ import { type ActivityEvent, type AgentSession, type RewriteEstimate, splitBrief
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
+import { agentName } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import type { SpaceStore } from "../spaces/store";
 import type { PromptSource } from "./prompts";
@@ -147,7 +148,7 @@ export class BranchSummaries {
       prompt.safety,
       "Reply with the summary only.",
       "",
-      `Agent: ${oneLine(session.title)}, in space ${place.join(" / ")}.`,
+      `Agent: ${agentName(session)}, in space ${place.join(" / ")}.`,
       ...(summary ? ["Summary so far:", summary, ""] : []),
       summary ? "New log since then, oldest first:" : "Log, oldest first:",
     ].join("\n");
@@ -266,7 +267,7 @@ export class BranchSummaries {
   /** rewriteEstimate counts its calls the same way: none for no inputs or one, one for more. */
   private async combine(branch: Branch, sessions: Map<string, AgentSession[]>) {
     const own = (sessions.get(branch.id) ?? []).map(async (s) => ({
-      label: `Agent ${oneLine(s.title)}, in this space`,
+      label: `Agent ${agentName(s)}, in this space`,
       text: await this.session(s, branch.path),
     }));
     const children = branch.children.map(async (c) => ({

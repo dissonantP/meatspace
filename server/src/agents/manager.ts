@@ -33,6 +33,7 @@ import { chatFromLog, interruptsFromLog, timedChatFromLog } from "./history";
 import { type CommandPrefix, HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
 import { DEFAULT_MODE } from "./modes";
+import { isRemote, RateLimit } from "./off-machine";
 import { FolderError, type Registry, type SessionRecord } from "./registry";
 import {
   type AgentCommand,
@@ -71,6 +72,8 @@ export class SessionOptionError extends Error {}
 const SAFE_MODE = "default";
 
 const AUTONOMOUS_GRACE_MS = 60_000;
+/** Claude Code's session ids. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The updates that show a model turn at work; housekeeping (usage, commands, the notice's own text) doesn't. */
 const WORK_UPDATES: ReadonlySet<string> = new Set([
   "agent_message_chunk",
@@ -100,8 +103,8 @@ export type AgentManagerOptions = {
   transcript?: (sessionId: string) => string;
   /** How long a turn Claude Code started may show no work before it counts as a bare notice and ends (default 60 s). */
   autonomousGraceMs?: number;
-  /** The MCP tools each session gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
-  tools?: (sessionId: () => string) => ToolsHandler;
+  /** The MCP tools each session on `host` gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
+  tools?: (sessionId: () => string, host: string) => ToolsHandler;
   /** What goes on top of a prompt to the session (see ../chain/briefings.ts). None if left out. */
   brief?: (sessionId: string, opts?: { plain?: boolean }) => Promise<Briefing | undefined>;
   /** Whether briefings are written ahead on their own, as changes land (default: yes). Tests that count summaries turn it off. */
@@ -463,7 +466,7 @@ export class AgentManager {
     const recordRole = role && roleRecord(role);
     // The tools are served before the session exists, so they learn its id once it does.
     let started: string | undefined;
-    const tools = this.serveTools(runtime, () => started);
+    const tools = this.serveTools(runtime, host, () => started);
     const {
       sessionId: id,
       modes,
@@ -482,11 +485,13 @@ export class AgentManager {
         void tools?.dispose();
         throw e;
       });
-    // A session id is ours to identify it by only if it's new (another host's agent could reuse one).
-    if (this.opts.registry.get(id) || this.live.has(id)) {
+    // A session id is ours to identify it by only if it's new (another host's agent could reuse one). Another
+    // host's must also look like one, as it names logs and files here, and not be an ended session's or a task's.
+    const unfit = isRemote({ host }) && (!SESSION_ID.test(id) || !!this.opts.history?.(id).length);
+    if (unfit || this.opts.registry.get(id) || this.live.has(id)) {
       void runtime.closeSession(id).catch(() => undefined);
       void tools?.dispose();
-      throw new HostError(`host ${host} returned the id of a session that already exists`);
+      throw new HostError(`host ${host} returned a session id that is taken or malformed`);
     }
     started = id;
     const record: SessionRecord = {
@@ -974,10 +979,17 @@ export class AgentManager {
     }
     if (!live.hookTurn) return;
     live.hookTurn = false;
-    if (live.session.state === "idle") {
+    if (live.session.state === "idle" && this.mayTakeTurn(live)) {
       this.reapEnded(live, id);
       this.emit({ type: "turn_end", id, stopReason: "end_turn", fromUser: false, update: true });
     }
+  }
+
+  /** Turns other hosts start by themselves, each of which sets off briefings and summaries here: limited per host. */
+  private readonly ownTurns = new RateLimit();
+
+  private mayTakeTurn({ session }: LiveSession) {
+    return !isRemote(session) || this.ownTurns.allow(session.host as string);
   }
 
   private loadedLive(id: string): LiveSession | undefined {
@@ -1239,7 +1251,7 @@ export class AgentManager {
     let tools: ServedTools | undefined;
     try {
       // A new registration each load: the old one, if any, went with its close or its process.
-      tools = this.serveTools(runtime, () => id);
+      tools = this.serveTools(runtime, host, () => id);
       // Registered before loading, so the replayed updates reach it.
       this.live.set(id, { live, runtime, tools, host });
       await live.replay(
@@ -1338,7 +1350,7 @@ export class AgentManager {
   }
 
   /** The session's tools, served on `runtime`, for the session `id()` names once it's known. */
-  private serveTools(runtime: Runtime, id: () => string | undefined) {
+  private serveTools(runtime: Runtime, host: string, id: () => string | undefined) {
     const make = this.opts.tools;
     if (!make) return undefined;
     // Claude lists the tools while the session is being created, before it has an id; a tool
@@ -1348,7 +1360,7 @@ export class AgentManager {
         const sessionId = id();
         if (!sessionId) throw new Error("the session hasn't started yet");
         return sessionId;
-      }),
+      }, host),
     );
   }
 
@@ -1573,7 +1585,8 @@ export class AgentManager {
   private reapEnded(live: LiveSession, id: string) {
     const running = this.subagents.get(id)?.running;
     const open = this.background.get(id);
-    if (!this.opts.transcript || (!running?.size && !open?.size)) return;
+    // Another host's transcripts are there; a file here by its id would be someone else's.
+    if (!this.opts.transcript || isRemote(live.session) || (!running?.size && !open?.size)) return;
     const text = this.opts.transcript(id);
     for (const taskId of new Set([...endedSubagentIds(text), ...endedTaskIds(text)])) {
       if (!running?.delete(taskId) && !open?.has(taskId)) continue;
@@ -1605,7 +1618,7 @@ export class AgentManager {
       return;
     }
     if (change.type === "start") {
-      if (live.session.state !== "idle") return;
+      if (live.session.state !== "idle" || !this.mayTakeTurn(live)) return;
       live.autonomousTask = change.taskId;
       live.autonomousWorked = false;
       // Logged so that a restart cutting the turn off is noticed (it has no prompt in the log); its end closes it.

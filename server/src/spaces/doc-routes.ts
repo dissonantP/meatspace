@@ -55,7 +55,11 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
       .get("/:id/doc-tree", async (c) => c.json((await found(c)?.docTree()) ?? { docs: [], folders: [] }))
       .get("/:id/docs/:name{.+}", async (c) => withEtag(c, await readIn(c).readDoc(c.req.param("name"), true)))
       // The docs that link to it, in any space.
-      .get("/:id/linked-from/:name{.+}", async (c) => c.json(await wiki.linkedFrom(space(c), c.req.param("name"))))
+      .get("/:id/linked-from/:name{.+}", async (c) => {
+        const linking = await wiki.linkedFrom(space(c), c.req.param("name"));
+        // Another machine's docs aren't an agent's to read.
+        return c.json(c.get("agentSession") ? linking.filter((d) => !folders.onAnotherHost(d.space)) : linking);
+      })
       .put("/:id/docs/:name{.+}", withBody(WriteSpaceDocRequest), async (c) => {
         const { text } = c.var.body;
         const version = c.req.header("if-match")?.replace(/^"(.*)"$/, "$1");
@@ -71,6 +75,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
         await wiki.keepLinks(
           () => readIn(c).moveDoc(from, to),
           (s, doc) => (s === id && doc === from ? to : undefined),
+          !!c.get("agentSession"),
         );
         return done(c);
       })
@@ -89,6 +94,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
         await wiki.keepLinks(
           () => readIn(c).moveDocFolder(from, to),
           (s, doc) => (s === id && doc.startsWith(`${from}/`) ? to + doc.slice(from.length) : undefined),
+          !!c.get("agentSession"),
         );
         return done(c);
       })

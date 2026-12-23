@@ -14,6 +14,7 @@ import {
 import { z } from "zod";
 import type { RecordActivity } from "../activity/log";
 import type { AgentEvent, AgentManager, Briefing } from "../agents/manager";
+import { isRemote } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import { cronEvery } from "../schedule/cron";
 import type { Scheduler } from "../schedule/scheduler";
@@ -104,6 +105,7 @@ export class Subscriptions {
   create(req: CreateSubscriptionRequest): Subscription {
     const { agents } = this.opts;
     if (!agents.get(req.watcher)) throw new SubscriptionError(`no agent session ${req.watcher}`);
+    if (this.deaf(req.watcher)) throw new SubscriptionError("agents on other machines get no briefings");
     const { scope } = req;
     if (scope.kind === "space" && !this.opts.spaces.has(scope.spaceId))
       throw new SubscriptionError(`no space ${scope.spaceId}`);
@@ -160,6 +162,7 @@ export class Subscriptions {
    * space's built-in subscription, if that one posts to the inbox and hasn't begun.
    */
   async prepare(watcher: string, { plain = false } = {}): Promise<Briefing | undefined> {
+    if (this.deaf(watcher)) return undefined;
     const all = this.forWatcher(watcher);
     const own = all.find((s) => s.builtIn);
     if (own && !(own.id in this.cursors)) this.begin(own);
@@ -261,8 +264,14 @@ export class Subscriptions {
     else this.begin(sub);
   }
 
+  /** A briefing reports other spaces' work, which an agent on another machine can't read. */
+  private deaf(watcher: string) {
+    return isRemote(this.opts.agents.get(watcher));
+  }
+
   /** The watcher's subscriptions: its space's built-in one first, if it has one. */
   private forWatcher(watcher: string): Subscription[] {
+    if (this.deaf(watcher)) return [];
     const session = this.opts.agents.get(watcher);
     const own = session ? this.builtIn(session) : undefined;
     return [...(own ? [own] : []), ...this.stored.filter((s) => s.watcher === watcher)];
@@ -279,7 +288,7 @@ export class Subscriptions {
   private builtIn(session: AgentSession): Subscription | undefined {
     const { spaceId } = session;
     const delivery = spaceId ? this.delivery(spaceId) : undefined;
-    if (!spaceId || !delivery) return undefined;
+    if (!spaceId || !delivery || isRemote(session)) return undefined;
     return {
       id: spaceSubscriptionId(spaceId),
       watcher: session.id,
@@ -350,7 +359,7 @@ export class Subscriptions {
     const live = () => this.list().find((s) => s.id === id);
     const sub = live();
     try {
-      if (!sub || !this.opts.agents.get(sub.watcher)) return;
+      if (!sub || !this.opts.agents.get(sub.watcher) || this.deaf(sub.watcher)) return;
       const { now, from, found, newer } = await this.pull(sub);
       if (!from || !found) {
         this.setOwed(id, undefined);

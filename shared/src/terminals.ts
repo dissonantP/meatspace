@@ -16,6 +16,8 @@ export const Terminal = z.object({
   spaceId: SpaceId,
   /** Its shell's process id on this machine, when the holder says. */
   pid: z.number().optional(),
+  /** Its shell is on another machine. */
+  remote: z.boolean().optional(),
 });
 export type Terminal = z.infer<typeof Terminal>;
 
