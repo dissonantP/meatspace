@@ -124,9 +124,18 @@ test("a workflow an agent changed waits for the user's save before it runs on an
   const s = kitchen();
   const run = runnableWorkflow(s.flows, s.roles, (space) => space === "far");
   const agents = s.flows.update(s.flow.id, s.flow.version, s.flow.definition, { byAgent: true });
-  const renamed = s.flows.rename(agents.id, agents.version, "supper");
+  const renamed = s.flows.change(agents.id, agents.version, { name: "supper" });
   expect(() => run(renamed.id, "far")).toThrow("an agent last changed");
   expect(run(renamed.id, "here").name).toBe("supper");
   s.flows.update(renamed.id, renamed.version, renamed.definition);
   expect(run(renamed.id, "far").name).toBe("supper");
+});
+
+test("another machine gets no description", () => {
+  const s = makeServer();
+  const made = s.flows.create("supper");
+  s.flows.change("supper", made.version, { description: "Plans supper" });
+  const run = runnableWorkflow(s.flows, s.roles, (space) => space === "far");
+  expect(run("supper", "near").prompt).toContain("Plans supper");
+  expect(run("supper", "far").prompt).not.toContain("Plans supper");
 });

@@ -106,6 +106,7 @@
   const style = document.createElement("style");
   style.textContent = `${HIDDEN.join(",")},[data-meatspace-hidden]{display:none!important}
 [data-tour="save-button"]{background:var(--vscode-focusBorder)!important;color:var(--vscode-editor-background)!important}
+:disabled[data-tour="save-button"],:disabled [data-tour="save-button"]{opacity:.4!important;cursor:default!important}
 .react-flow__controls button{background:var(--vscode-editorWidget-background);border-color:var(--vscode-panel-border);color:var(--vscode-foreground);fill:currentColor}
 .react-flow__controls button:hover{background:var(--vscode-list-hoverBackground)}
 [role="dialog"] input{min-width:0}
@@ -136,6 +137,10 @@ body{margin:0;background:var(--vscode-editor-background);color:var(--vscode-fore
       const root = document.documentElement;
       for (const [name, value] of Object.entries(data.vars)) root.style.setProperty(name, value);
       root.style.colorScheme = data.colorScheme;
+    }
+    if (data.type === "MEATSPACE_GONE") {
+      const button = document.querySelector('[data-tour="save-button"]')?.closest("button");
+      if (button) button.disabled = data.gone;
     }
     if (data.type === "SAVE_SUCCESS") {
       saved = saving;

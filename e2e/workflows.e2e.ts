@@ -131,8 +131,8 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   await expect(nodes).toHaveCount(3);
   await frame.getByRole("button", { name: "Close", exact: true }).click();
   // Running would use what's saved, so not until it is.
-  await expect(run).toBeDisabled();
-  await expect(page.getByText("Save to run")).toBeVisible();
+  await expect(run).toBeHidden();
+  await expect(page.getByText("Unsaved", { exact: true })).toBeVisible();
 
   const discard = page.getByRole("dialog", { name: "Discard changes?" });
   const back = page.getByRole("button", { name: "Back", exact: true });
@@ -224,7 +224,7 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   const row = page.locator(".ms-row", { hasText: name });
   await row.getByRole("button", { name: /More/ }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page.getByRole("dialog")).toContainText(`“${name}” will fail`);
+  await expect(page.getByRole("dialog")).toContainText(`The schedule “${name}” in kitchen`);
   await shot(page, info, "delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(row).toHaveCount(0);
@@ -322,3 +322,196 @@ test("with two editors unsaved, one discarded and one kept loses nothing unasked
   await page.getByRole("button", { name: "Admin", exact: true }).click();
   await expect(discard).toBeVisible();
 });
+
+// The tab as it's used, start to finish: in the space's tab at every width, and beside the chat where there's room.
+for (const where of ["tab", "beside"] as const) {
+  test(`workflows are made, renamed, copied, scheduled and deleted ${where === "tab" ? "in the tab" : "beside the chat"}`, async ({
+    page,
+  }, info) => {
+    test.skip(where === "beside" && info.project.name !== "wide", "no pane beside the chat at this width");
+    // Twenty steps, each with a screenshot.
+    test.setTimeout(150_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const step = (name: string) => shot(page, info, `${where}-${name}`);
+    const spaceName = unique("kitchen");
+    const space = (await (await page.request.post("/api/spaces", { data: { name: spaceName } })).json()).id;
+    const tab =
+      where === "tab"
+        ? page.getByRole("tabpanel", { name: "Workflows" }).first()
+        : page.getByRole("region", { name: "Beside the chat" });
+    const dialog = page.getByRole("dialog");
+    const name = unique("soup");
+    const renamed = unique("broth");
+    const copy = `${renamed}-copy`;
+    const row = (of: string) =>
+      tab.locator(".ms-row").filter({ has: page.getByRole("button", { name: of, exact: true }) });
+    const pick = async (item: string) => page.getByRole("menuitem", { name: item, exact: true }).click();
+    const nameIt = async (to: string, action: string) => {
+      await dialog.getByRole("textbox", { name: "Name" }).fill(to);
+      await dialog.getByRole("button", { name: action }).click();
+      await expect(dialog).toBeHidden();
+    };
+    const title = (of: string) => tab.getByRole("heading", { name: of, exact: true });
+    const editorMenu = () => tab.getByRole("button", { name: "Workflow actions" }).click();
+    const back = () => tab.getByRole("button", { name: "Back", exact: true }).click();
+
+    // None yet: the server is shared by every test, so the list is made empty.
+    await page.route("**/api/flows", (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.continue(),
+    );
+    // Not in the editor's frame, which has no storage.
+    if (where === "beside")
+      await page.addInitScript(() => window === window.top && localStorage.setItem("meatspace.sideTab", "tasks"));
+    await page.goto(where === "tab" ? `/s/${space}/tasks` : `/s/${space}/chat`);
+    await expect(tab.getByText("No workflows yet")).toBeVisible();
+    if (where === "tab") {
+      // On a phone the strip of tabs has scrolled to it.
+      await expect(page.getByRole("tab", { name: "Workflows" })).toBeInViewport({ ratio: 1 });
+    }
+    await step("01-none");
+    await page.unroute("**/api/flows");
+
+    await tab.getByRole("button", { name: "New workflow" }).click();
+    await nameIt(name, "Create");
+    await expect(title(name)).toBeVisible();
+    await editor(page);
+    await step("02-made");
+
+    await editorMenu();
+    await step("03-editor-menu");
+    await pick("Rename");
+    await nameIt(renamed, "Rename");
+    await expect(title(renamed)).toBeVisible();
+    await editor(page);
+    await step("04-renamed");
+
+    await editorMenu();
+    await pick("Duplicate");
+    await nameIt(copy, "Create");
+    await expect(title(copy)).toBeVisible();
+    await editor(page);
+    await step("05-copied");
+
+    await editorMenu();
+    await pick("Delete");
+    await expect(dialog).toContainText("every space");
+    await step("06-delete");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    // Back to the list, without it.
+    await expect(row(renamed)).toBeVisible();
+    await expect(row(copy)).toHaveCount(0);
+    await step("07-one-deleted");
+
+    await row(renamed).getByRole("button", { name: "More" }).click();
+    await step("08-row-menu");
+    await pick("Duplicate");
+    await nameIt(copy, "Create");
+    await expect(title(copy)).toBeVisible();
+    await back();
+    await expect(row(copy)).toBeVisible();
+    await row(copy).getByRole("button", { name: "More" }).click();
+    await pick("Delete");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(row(copy)).toHaveCount(0);
+
+    await tab.getByRole("button", { name: `Schedule ${renamed}` }).click();
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(tab.getByRole("status").filter({ hasText: "Scheduled" })).toContainText("next run");
+    const schedule = tab.getByRole("row", { name: `Edit ${renamed}` });
+    await expect(schedule).toBeVisible();
+    await step("09-scheduled");
+
+    const scheduleMenu = () => tab.getByRole("button", { name: `More for ${renamed}` }).click();
+    await scheduleMenu();
+    await step("10-schedule-menu");
+    await pick("Turn off");
+    // The row's menu says "Turn off" too, so what's read is under the name.
+    const notes = schedule.locator(".ms-task-notes");
+    await expect(notes).toContainText("off");
+    await step("11-off");
+    await scheduleMenu();
+    await pick("Turn on");
+    await expect(notes).not.toContainText("off");
+    await expect(notes).toContainText("next");
+
+    // The schedule keeps its name, and says which workflow it now runs.
+    const last = unique("stock");
+    await row(renamed).getByRole("button", { name: "More" }).click();
+    await pick("Rename");
+    await nameIt(last, "Rename");
+    await expect(schedule).toContainText(`runs ${last}`);
+    await step("12-runs");
+
+    // Scheduling from the editor says so there.
+    await row(last).getByRole("button", { name: last, exact: true }).click();
+    await editor(page);
+    await tab.getByRole("button", { name: `Schedule ${last}` }).click();
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(tab.getByRole("status").filter({ hasText: "Scheduled" })).toBeVisible();
+    await step("13-editor-scheduled");
+
+    // Changed and deleted elsewhere while open.
+    const at = async () =>
+      (await (await page.request.get("/api/flows")).json()).find((f: { name: string }) => f.name.startsWith(last));
+    const moved = `${last}-2`;
+    const before = await at();
+    await page.request.patch(`/api/flows/${before.id}`, {
+      headers: { "if-match": before.version },
+      data: { name: moved },
+    });
+    await expect(title(moved)).toBeVisible({ timeout: 10_000 });
+    await editor(page);
+    await step("14-renamed-elsewhere");
+    const now = await at();
+    await page.request.delete(`/api/flows/${now.id}`, { headers: { "if-match": now.version } });
+    await expect(tab.getByText("This workflow was deleted.")).toBeVisible({ timeout: 10_000 });
+    await step("15-deleted-elsewhere");
+    await tab.locator(".ms-state").getByRole("button", { name: "Back" }).click();
+    await expect(tab.getByRole("row").filter({ hasText: "workflow deleted" })).toHaveCount(2);
+    await step("16-orphaned-schedules");
+
+    await tab.getByRole("button", { name: `More for ${last}` }).click();
+    await pick("Delete");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(tab.getByRole("row", { name: `Edit ${last}` })).toHaveCount(0);
+
+    // Many, and a long name.
+    const long = `${unique("a-very-long-workflow-name-for-the-weekend")}-dinner`;
+    for (const n of [long, ...Array.from({ length: 12 }, (_, i) => unique(`dish-${i}`))])
+      expect((await page.request.post("/api/flows", { data: { name: n } })).status()).toBe(201);
+    await expect(row(long)).toBeVisible({ timeout: 10_000 });
+    await step("17-many");
+    await row(long).getByRole("button", { name: long, exact: true }).click();
+    await editor(page);
+    await step("18-long-name");
+
+    // Coming back to it later.
+    if (where === "tab") {
+      await page.reload();
+      await expect(title(long)).toBeVisible();
+      await editor(page);
+      // On a phone the strip of tabs has scrolled to it.
+      await expect(page.getByRole("tab", { name: "Workflows" })).toBeInViewport({ ratio: 1 });
+    }
+
+    // Changes that can't be saved any more.
+    const frame = await editor(page);
+    await page.waitForTimeout(1500);
+    await unfoldPalette(frame);
+    await frame.locator('[data-tour="add-prompt-button"]').click();
+    await frame.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(tab.getByText("Unsaved", { exact: true })).toBeVisible();
+    await expect(tab.getByRole("button", { name: "Workflow actions" })).toBeDisabled();
+    await step("19-unsaved");
+    const open = (await (await page.request.get("/api/flows")).json()).find((f: { name: string }) => f.name === long);
+    await page.request.delete(`/api/flows/${open.id}`, { headers: { "if-match": open.version } });
+    await expect(tab.getByRole("alert")).toContainText("was deleted", { timeout: 10_000 });
+    await expect(frame.locator('[data-tour="save-button"]')).toBeDisabled();
+    await step("20-unsaved-deleted");
+    await back();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(tab.getByRole("button", { name: "New workflow" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

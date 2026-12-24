@@ -72,6 +72,7 @@ export function agentsWithChain(
   const record = activity.record;
   const agents: AgentManager = new AgentManager({
     ...rest,
+    workflowNames: () => flows?.list().map((f) => f.name) ?? [],
     readableDirs: [attachmentsRoot(dataDir)],
     spaceFolder: (id) => spaces.folders.folder(id),
     record,

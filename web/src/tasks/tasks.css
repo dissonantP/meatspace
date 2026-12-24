@@ -31,9 +31,27 @@
   }
 }
 @container (max-width: 40rem) {
+  .ms-task-last-head,
   .ms-task-last-at {
     display: none;
   }
+}
+/* The name over its notes, each cut short on its own. */
+.ms-task-name {
+  display: flex;
+  flex-direction: column;
+}
+.ms-task-title,
+.ms-task-notes {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-task-notes {
+  display: flex;
+  flex-wrap: wrap;
+  white-space: normal;
+  gap: var(--sp-3);
+  font-size: var(--fs-s);
 }
 .ms-task-off {
   color: var(--muted);
@@ -75,5 +93,27 @@
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-s);
   font-weight: var(--fw);
+  color: var(--muted);
+}
+
+/* A schedule's row ends in Run now and its menu. */
+.ms-task-actions {
+  display: flex;
+}
+.ms-workflows > .ms-state {
+  padding: var(--sp-2) var(--sp-4);
+}
+/* Stays in sight however far down the list the schedule was made from. */
+.ms-scheduled {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: var(--bw) solid var(--hair);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
   color: var(--muted);
 }

@@ -75,6 +75,8 @@ export const FlowDefinition = z.looseObject({
   id: z.string(),
   name: FlowName,
   description: Text.optional(),
+  /** False: sessions aren't told of it, so none starts it unasked. Left out, it's on, like a skill. */
+  autoStart: z.boolean().optional(),
   version: z.string().max(20),
   nodes: z.array(FlowNode).max(200),
   connections: z
@@ -95,6 +97,7 @@ export const FlowSummary = z.object({
   id: FlowId,
   name: z.string(),
   description: z.string().optional(),
+  autoStart: z.boolean().optional(),
   /** A hash of the file. Saves, renames and deletes send it as If-Match. */
   version: z.string(),
 });
@@ -107,7 +110,13 @@ export type Flow = z.infer<typeof Flow>;
 
 /** A new flow, empty or with `from`'s steps. */
 export const CreateFlowRequest = z.object({ name: FlowName, from: FlowId.optional() });
-export const RenameFlowRequest = z.object({ name: FlowName });
+/** What changes about a workflow without its steps; what's left out stays. */
+export const ChangeFlowRequest = z.object({
+  name: FlowName.optional(),
+  description: Text.optional(),
+  autoStart: z.boolean().optional(),
+});
+export type ChangeFlowRequest = z.infer<typeof ChangeFlowRequest>;
 
 /** What a session is sent, or reads, to follow a flow. */
 export const FlowPrompt = z.object({ id: FlowId, name: z.string(), prompt: z.string() });

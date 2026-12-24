@@ -1,10 +1,15 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { FlowSummary } from "@meatspace/shared";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { guardLeave, type Route } from "../route";
+import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Menu } from "../ui/Menu";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { useFlows } from "./api";
 import { DiscardChanges } from "./DiscardChanges";
-import { editorHost } from "./host";
+import { useFlowActions } from "./FlowActions";
+import { appApi, editorHost } from "./host";
 import { editorTheme } from "./theme";
 import "./flows.css";
 
@@ -17,18 +22,34 @@ const START_MS = 30_000;
  */
 function EditorFrame({
   id,
+  gone,
   onDirty,
   onSaved,
+  onVersion,
   onRetry,
 }: {
   id: string;
+  /** The workflow has been deleted, so there's nothing to save to. */
+  gone: boolean;
   onDirty: (dirty: boolean) => void;
   /** How each save went: why it failed, or nothing. */
   onSaved: (error?: string) => void;
+  /** Each version of the workflow the editor has read or written. */
+  onVersion: (version: string) => void;
   onRetry: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const host = useMemo(() => editorHost(id), [id]);
+  const host = useMemo(() => {
+    const seen = <T extends { version: string }>(flow: T) => {
+      onVersion(flow.version);
+      return flow;
+    };
+    return editorHost(id, {
+      ...appApi,
+      getFlow: async (flow) => seen(await appApi.getFlow(flow)),
+      saveFlow: async (...args) => seen(await appApi.saveFlow(...args)),
+    });
+  }, [id, onVersion]);
   const [up, setUp] = useState(false);
   const [failed, setFailed] = useState<string>();
 
@@ -40,6 +61,10 @@ function EditorFrame({
     const late = setTimeout(() => setFailed("The editor didn’t start."), START_MS);
     return () => clearTimeout(late);
   }, [up, failed]);
+
+  useEffect(() => {
+    if (up) frame.current?.contentWindow?.postMessage({ type: "MEATSPACE_GONE", gone }, "*");
+  }, [up, gone]);
 
   useEffect(() => {
     loads.current = 0;
@@ -85,25 +110,33 @@ function EditorFrame({
 }
 
 /**
- * A workflow in the graphical editor, under a title band: Admin's whole view, or a space's Workflows
- * tab. Unsaved changes are asked about before going anywhere that `keeps` says no to.
+ * A workflow in the graphical editor, under a title band with its name and menu: Admin's whole view, or
+ * a space's Workflows tab. Unsaved changes are asked about before going anywhere that `keeps` says no to.
  */
 export function FlowEditor({
   id,
+  spaces,
   onBack,
+  onOpen,
   keeps,
   hidden,
   onDirty,
   actions,
+  notices,
 }: {
   id: string;
+  spaces: Spaces;
   onBack: () => void;
+  /** Opens another workflow here: a copy of this one. */
+  onOpen: (id: string) => void;
   keeps?: (to: Route) => boolean;
   /** Kept mounted, out of sight, so it keeps its changes. */
   hidden?: boolean;
   onDirty?: (dirty: boolean) => void;
   /** More for the title band's end. */
-  actions?: (dirty: boolean) => ReactNode;
+  actions?: (flow: FlowSummary) => ReactNode;
+  /** What those actions have to say, under the title band while the workflow is there. */
+  notices?: ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
 
@@ -130,12 +163,33 @@ export function FlowEditor({
     };
   }, [dirty]);
 
+  const { list: flows, refresh } = useFlows();
+  const flow = flows?.find((f) => f.id === id);
+  // Deleted here, in another pane or anywhere else.
+  const gone = !!flows && !flow;
+  const menu = useFlowActions({ spaces, onCreated: onOpen, onChanged: () => void refresh(), onDeleted: onBack });
+  const versions = useRef(new Set<string>());
+  const onVersion = useCallback((version: string) => void versions.current.add(version), []);
+  // What it was last called, to still say which one went.
+  const lastName = useRef<string>(undefined);
+  if (flow) lastName.current = flow.name;
+  // Changed by someone else since the editor read or wrote it.
+  const changed = !!flow && versions.current.size > 0 && !versions.current.has(flow.version);
+
   /** Loads the editor anew, from what's saved. */
   const reload = () => {
+    versions.current.clear();
     setDirty(false);
     setSaveError(undefined);
     setAttempt((n) => n + 1);
   };
+
+  // With nothing to lose, a change made elsewhere just shows. Not while hidden: the editor lays itself
+  // out from its frame's size.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each new version.
+  useEffect(() => {
+    if (changed && !dirty && !hidden) reload();
+  }, [flow?.version, dirty, hidden]);
 
   // In a space's tab, the space's name is the page's heading.
   const Title = keeps ? "h2" : "h1";
@@ -143,18 +197,55 @@ export function FlowEditor({
     <div className="ms-flow" hidden={hidden}>
       <div className="ms-flow-head">
         <IconButton name="back" label="Back" className="ghost" onClick={onBack} />
-        <Title>Workflows</Title>
-        {actions && <div className="ms-flow-actions">{actions(dirty)}</div>}
+        <Title>{flow?.name ?? lastName.current ?? "Workflow"}</Title>
+        {flow && (
+          <div className="ms-flow-actions">
+            {/* What's in the menu and the actions takes the saved workflow, so not while there's more to it here. */}
+            {/* In the place of what it turns off, so the band keeps its size and the editor stays put. */}
+            {dirty && <span className="ms-flow-dirty">Unsaved</span>}
+            {!dirty && actions?.(flow)}
+            <Menu label="Workflow actions" items={menu.menu(flow)} disabled={dirty} />
+          </div>
+        )}
       </div>
-      {saveError && (
+      {flow && notices}
+      {dirty && (gone || changed || saveError) ? (
         <div className="ms-flow-unsaved" role="alert">
-          <span>Not saved: {saveError}.</span>
-          <button type="button" onClick={reload}>
-            Reload and lose my changes
-          </button>
+          <span>
+            {gone
+              ? "This workflow was deleted, so these changes can't be saved."
+              : saveError
+                ? `Not saved: ${saveError}.`
+                : "Changed elsewhere since you opened it, so saving is refused."}
+          </span>
+          {!gone && (
+            <button type="button" onClick={reload}>
+              Reload and lose my changes
+            </button>
+          )}
         </div>
+      ) : null}
+      {gone && !dirty ? (
+        <EmptyState
+          label="This workflow was deleted."
+          action={
+            <button type="button" onClick={onBack}>
+              Back
+            </button>
+          }
+        />
+      ) : (
+        <EditorFrame
+          key={`${id}:${attempt}`}
+          id={id}
+          gone={gone}
+          onDirty={setDirty}
+          onSaved={setSaveError}
+          onVersion={onVersion}
+          onRetry={reload}
+        />
       )}
-      <EditorFrame key={`${id}:${attempt}`} id={id} onDirty={setDirty} onSaved={setSaveError} onRetry={reload} />
+      {!hidden && menu.dialogs}
       {leaving &&
         // Out of the editor, which may be hidden.
         createPortal(

@@ -118,7 +118,9 @@ export type SessionRole = RoleFields & { id: string };
  *   StopFailure hook, which runs instead when the turn dies on an API error), and
  *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
  *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
- *   with no prompt of ours to carry the briefing, and adds what the tool answers as context.
+ *   with no prompt of ours to carry the briefing, and adds what the tool answers as context. It's also given the
+ *   prompt, which may be a workflow's `/name`. A SessionStart hook after a compaction calls `after_compaction`,
+ *   which tells the session again what it may have lost.
  */
 export function sessionMeta(
   role: SessionRole | undefined,
@@ -131,7 +133,23 @@ export function sessionMeta(
   const hooks = tools
     ? {
         UserPromptSubmit: [
-          { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "pending_briefing", input: {}, timeout: 120 }] },
+          {
+            hooks: [
+              {
+                type: "mcp_tool",
+                server: "meatspace",
+                tool: "pending_briefing",
+                input: { prompt: "${prompt}" },
+                timeout: 120,
+              },
+            ],
+          },
+        ],
+        SessionStart: [
+          {
+            matcher: "compact",
+            hooks: [{ type: "mcp_tool", server: "meatspace", tool: "after_compaction", input: {} }],
+          },
         ],
         Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
         StopFailure: [

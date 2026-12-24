@@ -1,11 +1,18 @@
-import { Flow, FlowList } from "@meatspace/shared";
+import { type ChangeFlowRequest, Flow, FlowList } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
-import { useList } from "../useList";
+import { usePolled } from "../usePolled";
 
 export const flowUrl = (id: string) => `/api/flows/${encodeURIComponent(id)}`;
 
 const parseFlows = (body: unknown) => FlowList.parse(body);
-export const useFlows = () => useList("/api/flows", parseFlows);
+
+/** How often the list is read again, so a change made in another pane, device or by an agent shows. */
+const POLL_MS = 3000;
+
+export function useFlows() {
+  const { value: list, error, refresh } = usePolled("/api/flows", parseFlows, POLL_MS);
+  return { list, error, refresh };
+}
 
 export const createFlow = async (name: string, from?: string) =>
   Flow.parse(await (await postJson("/api/flows", { name, from })).json());
@@ -16,11 +23,11 @@ export const getFlow = async (id: string) => Flow.parse(await (await api(flowUrl
 export const saveFlow = async (id: string, version: string, definition: unknown) =>
   Flow.parse(await (await putJson(flowUrl(id), definition, { "if-match": version })).json());
 
-export const renameFlow = (id: string, version: string, name: string) =>
+export const changeFlow = (id: string, version: string, changes: ChangeFlowRequest) =>
   api(flowUrl(id), {
     method: "PATCH",
     headers: { "content-type": "application/json", "if-match": version },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(changes),
   });
 
 export const deleteFlow = (id: string, version: string) =>

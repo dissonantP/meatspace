@@ -17,9 +17,15 @@ function hiddenSides(el: HTMLElement): Hidden {
   return before && after ? "both" : before ? "start" : after ? "end" : "none";
 }
 
+/** Scrolls a strip so its current tab, with its actions, is in view. */
+function reveal(strip: HTMLElement) {
+  const tab = strip.querySelector('[aria-selected="true"]');
+  (tab?.closest(".ms-tab-with-actions") ?? tab)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 /**
  * A strip of tabs, the current one underlined. It scrolls sideways when they don't fit, fading the edge
- * that has more. One Tab stop; the arrow keys, Home and End move between tabs. `panel` is the id of the
+ * that has more, and keeps the current tab in view. One Tab stop; the arrow keys, Home and End move between tabs. `panel` is the id of the
  * element the tabs control; label it with `tabId(panel, value)`. `actions` are the current tab's own
  * controls (e.g. rename and close), right after it.
  */
@@ -49,7 +55,10 @@ export function Tabs<T extends string>({
     const el = strip.current;
     if (!el) return;
     // The strip and its tabs: tabs that lay out after it (their font loading) change what's hidden too.
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      reveal(el);
+      measure();
+    });
     observer.observe(el);
     for (const tab of el.children) observer.observe(tab);
     return () => observer.disconnect();
@@ -57,6 +66,11 @@ export function Tabs<T extends string>({
   // Tabs coming or going change what's hidden without resizing the strip.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the tabs change.
   useEffect(measure, [measure, tabs.length]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each tab that's picked, however it was.
+  useEffect(() => {
+    if (strip.current) reveal(strip.current);
+  }, [value]);
 
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = tabs.findIndex((t) => t.value === value);

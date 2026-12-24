@@ -1,8 +1,10 @@
 import { type FlowSummary, TaskViewList } from "@meatspace/shared";
+import type { Spaces } from "../spaces/spaces";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { RenameDialog } from "../ui/RenameDialog";
 import { useList } from "../useList";
 import { createFlow, deleteFlow, flowName } from "./api";
+import { deleteWarning } from "./deleteWarning";
 
 const parseTasks = (body: unknown) => TaskViewList.parse(body);
 
@@ -31,24 +33,24 @@ export function NewFlowDialog({
 
 /** Asks before deleting a workflow, naming the schedules that run it: they fail once it's gone. */
 export function DeleteFlowDialog({
+  spaces,
   flow,
   onDeleted,
   onClose,
 }: {
+  spaces: Spaces;
   flow: FlowSummary;
   onDeleted: () => void;
   onClose: () => void;
 }) {
   const { list: tasks } = useList("/api/tasks", parseTasks);
-  const scheduled = tasks?.filter((t) => t.action.kind === "workflow" && t.action.workflow === flow.id) ?? [];
-  const names = scheduled.map((t) => `“${t.name}”`).join(", ");
   return (
     <ConfirmDelete
       name={flow.name}
       what={
-        scheduled.length
-          ? `It's scheduled: ${names} will fail from now on, until deleted or set to another workflow.`
-          : undefined
+        tasks
+          ? deleteWarning(flow.id, tasks, (id) => spaces.space(id)?.name)
+          : "Deletes it from every space. Checking its schedules…"
       }
       onDelete={async () => {
         await deleteFlow(flow.id, flow.version);

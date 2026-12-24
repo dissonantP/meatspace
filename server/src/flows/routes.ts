@@ -1,4 +1,4 @@
-import { CreateFlowRequest, FlowDefinition, FlowId, type FlowPrompt, RenameFlowRequest } from "@meatspace/shared";
+import { ChangeFlowRequest, CreateFlowRequest, FlowDefinition, FlowId, type FlowPrompt } from "@meatspace/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -42,10 +42,10 @@ export const flowRoutes = (flows: FlowStore, roles: RoleStore) =>
         }),
       ),
     )
-    .patch("/:id", withBody(RenameFlowRequest), (c) =>
+    .patch("/:id", withBody(ChangeFlowRequest), (c) =>
       withEtag(
         c,
-        flows.rename(idParam(c, FlowId, "workflow"), ifMatch(c, "workflow"), c.var.body.name, {
+        flows.change(idParam(c, FlowId, "workflow"), ifMatch(c, "workflow"), c.var.body, {
           byAgent: !!c.get("agentSession"),
         }),
       ),

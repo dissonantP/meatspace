@@ -53,6 +53,8 @@ export const SessionRecord = AgentSession.pick({
   limitResumedAt: z.string().optional(),
   /** Put to sleep, so it isn't loaded just to be shown, even after a restart. */
   asleep: z.boolean().optional(),
+  /** The list of workflows it was last told (its hash), so it's told again only once that changes. */
+  workflowsTold: z.string().optional(),
   role: z.object({ id: z.string(), version: z.string(), settings: RoleFields }).optional(),
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;

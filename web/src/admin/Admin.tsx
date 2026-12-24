@@ -32,7 +32,15 @@ export function Admin({
   const open = (to: string) => navigate({ view: "admin", section: to }, { replace: !phone });
   const toList: Route = { view: "admin" };
   if (item && given?.id === "workflows")
-    return <FlowEditor key={item} id={item} onBack={() => goBack({ view: "admin", section: "workflows" })} />;
+    return (
+      <FlowEditor
+        key={item}
+        id={item}
+        spaces={spaces}
+        onBack={() => goBack({ view: "admin", section: "workflows" })}
+        onOpen={(to) => navigate({ view: "admin", section: "workflows", item: to })}
+      />
+    );
   return (
     <div className="ms-admin" data-show={given ? "section" : "list"}>
       <nav className="ms-admin-list" aria-label="Admin sections">

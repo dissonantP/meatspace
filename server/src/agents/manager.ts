@@ -114,6 +114,8 @@ export type AgentManagerOptions = {
   briefAhead?: boolean;
   /** The skill visibility every session starts or loads with, read at each start (see sessionMeta). None if left out. */
   skillOverrides?: () => SkillOverrides;
+  /** The names of the user's workflows: `/name` runs one on this machine's sessions, like a command. */
+  workflowNames?: () => string[];
   /** Folders on this machine the agents may read without asking, beyond their working folder (the attachments). */
   readableDirs?: readonly string[];
   /**
@@ -1131,7 +1133,18 @@ export class AgentManager {
 
   /** Whether `text` runs one of the loaded session's slash commands: `/name`, then its arguments if any. */
   private isCommand(id: string, text: string) {
-    return commandOf(text, this.commands(id)) !== undefined;
+    const own = isRemote(this.loaded(id).live.session) ? [] : (this.opts.workflowNames?.() ?? []);
+    return commandOf(text, [...this.commands(id), ...own.map((name) => ({ name }))]) !== undefined;
+  }
+
+  /** The list of workflows the session was last told, kept with it. */
+  workflowsTold(id: string) {
+    return {
+      get: () => this.opts.registry.get(id)?.workflowsTold,
+      set: (workflowsTold: string | undefined) => {
+        if (this.opts.registry.get(id)) this.opts.registry.update(id, { workflowsTold });
+      },
+    };
   }
 
   /** The loaded session's slash commands. */
@@ -1143,7 +1156,7 @@ export class AgentManager {
   async runCommand(id: string, name: string, args = "", { fromUser = false } = {}) {
     this.refuseCrashedSpaceAgent(id);
     await this.open(id);
-    if (!this.commands(id).some((c) => c.name === name)) throw new NotFoundError(`no command /${name}`);
+    if (!this.isCommand(id, `/${name}`)) throw new NotFoundError(`no command /${name}`);
     await this.prompt(id, args.trim() ? `/${name} ${args.trim()}` : `/${name}`, { fromUser });
   }
 

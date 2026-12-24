@@ -33,7 +33,9 @@ export const runnableWorkflow =
       throw new FlowUnreviewedError(
         `an agent last changed the workflow ${definition.name}: open it and save it to run it on another machine`,
       );
-    return { name: definition.name, prompt: flowPrompt(definition, roles) };
+    // Another machine gets no description: an agent's can outlast the user's save, which the editor makes without one.
+    const shown = remote(spaceId) ? { ...definition, description: undefined } : definition;
+    return { name: definition.name, prompt: flowPrompt(shown, roles) };
   };
 
 /**

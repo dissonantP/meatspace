@@ -86,6 +86,8 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
       return { spaceId: space.id, needsYou };
     },
   );
+  // Workflows are for this machine's sessions, so there's nothing to tell again.
+  tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () => ({}));
   tool("pending_briefing", "Called by Meatspace's own hook when a turn starts, not by you.", {}, async () => {
     // Marks a turn Claude Code started itself, so that its stop ends it. There's never a briefing to give.
     await agents.autonomousBriefing(self());

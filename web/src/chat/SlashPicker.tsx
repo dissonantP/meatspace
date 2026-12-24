@@ -37,6 +37,7 @@ export function SlashPicker({ picker, listId }: { picker: SlashPickerState; list
         text: (
           <>
             <span className="ms-slash-name">/{c.name}</span>
+            {c._meta?.workflow === true && <span className="ms-slash-mark">workflow</span>}
             {c.description && <span className="ms-slash-desc">{asText(c.description)}</span>}
           </>
         ),

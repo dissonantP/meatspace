@@ -7,6 +7,13 @@
   flex: none;
   font-weight: var(--fw);
 }
+.ms-slash-mark {
+  flex: none;
+  padding: 0 var(--sp-2);
+  border: var(--bw) solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
 .ms-slash-desc {
   min-width: 0;
   overflow: hidden;

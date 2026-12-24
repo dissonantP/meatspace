@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { type Flow, FlowDefinition, FlowId, type FlowSummary } from "@meatspace/shared";
+import { type ChangeFlowRequest, type Flow, FlowDefinition, FlowId, type FlowSummary } from "@meatspace/shared";
 import { writeJsonFile } from "../json-file";
 import { slug } from "../slug";
 import { versionOf } from "../version";
@@ -28,11 +28,12 @@ export class FlowStore {
   list(): FlowSummary[] {
     return this.ids()
       .flatMap((id) => this.read(id) ?? [])
-      .map(({ id, version, definition: { name, description } }) => ({
+      .map(({ id, version, definition: { name, description, autoStart } }) => ({
         id,
         version,
         name,
         ...(description ? { description } : {}),
+        ...(autoStart === false ? { autoStart } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -65,17 +66,20 @@ export class FlowStore {
     });
   }
 
-  /** Saves the definition as the user's, or as an agent's; what it says about that itself doesn't count. */
+  /**
+   * Saves the definition as the user's, or as an agent's; what it says about that itself doesn't count.
+   * A description or `autoStart` it leaves out stays: the editor's saves have neither.
+   */
   update(id: string, version: string, definition: FlowDefinition, { byAgent = false } = {}): Flow {
-    this.current(id, version);
+    const { description, autoStart } = this.current(id, version).definition;
     this.checkName(definition.name, id);
-    return this.write(id, marked(definition, byAgent));
+    return this.write(id, marked({ description, autoStart, ...definition }, byAgent));
   }
 
-  rename(id: string, version: string, name: string, { byAgent = false } = {}): Flow {
+  change(id: string, version: string, changes: ChangeFlowRequest, { byAgent = false } = {}): Flow {
     const { definition } = this.get(id);
-    // A new name alone doesn't make an agent's workflow the user's.
-    return this.update(id, version, { ...definition, name }, { byAgent: byAgent || !!definition.byAgent });
+    // Changing these alone doesn't make an agent's workflow the user's.
+    return this.update(id, version, { ...definition, ...changes }, { byAgent: byAgent || !!definition.byAgent });
   }
 
   delete(id: string, version: string) {
@@ -89,7 +93,9 @@ export class FlowStore {
   }
 
   private current(id: string, version: string) {
-    if (this.get(id).version !== version) throw new StaleFlowError("the workflow has changed since it was loaded");
+    const flow = this.get(id);
+    if (flow.version !== version) throw new StaleFlowError("the workflow has changed since it was loaded");
+    return flow;
   }
 
   private checkName(name: string, own?: string) {

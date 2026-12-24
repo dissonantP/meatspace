@@ -2,6 +2,7 @@ import { type AgentSession, type acp, commandOf } from "@meatspace/shared";
 import { type ClipboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
+import { useWorkflowCommands } from "../flows/commands";
 import { IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { ErrorState } from "../ui/StatePatterns";
@@ -28,6 +29,8 @@ type Props = {
   session?: AgentSession;
   /** The agent's slash commands and skills, for the picker "/" opens. */
   commands: acp.AvailableCommand[];
+  /** The agent is on another machine, where the user's workflows don't run. */
+  remote: boolean;
   /** The files attached to the message (Chat's, so a drop anywhere in it attaches). */
   attachments: Attachments;
   /** Off while the agent can't take a message: it crashed, or is restarting. */
@@ -54,7 +57,8 @@ export function Composer({
   name,
   busy,
   session,
-  commands,
+  commands: agentCommands,
+  remote,
   attachments,
   disabled = false,
   onSent,
@@ -68,6 +72,7 @@ export function Composer({
   // A phone has no room for the name (in the title right above) or the chips' choices.
   const phone = usePhone();
   const autoFocus = useComposerFocus();
+  const commands = useWorkflowCommands(agentCommands, remote, text.startsWith("/"));
   const picker = useSlashPicker(text, commands, setText);
   const listId = useId();
   const fileInput = useRef<HTMLInputElement>(null);

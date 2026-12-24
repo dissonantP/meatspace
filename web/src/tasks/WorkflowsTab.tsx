@@ -1,16 +1,18 @@
+import type { TaskView } from "@meatspace/shared";
 import { useState } from "react";
 import { useFlows } from "../flows/api";
-import { NewFlowDialog } from "../flows/FlowDialogs";
+import { ManualMark, NO_FLOWS, useFlowActions } from "../flows/FlowActions";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { ScheduledNotice } from "./ScheduledNotice";
 import { type OpenTask, TasksTable } from "./TasksTable";
 import { useRunWorkflow } from "./useRunWorkflow";
 
 /**
- * A space's Workflows tab: the workflows, each to run now in the space's chat, schedule or edit, then
- * the space's schedules. `onEdit` opens a workflow's editor in this pane.
+ * A space's Workflows tab: the workflows, each to run now in the space's chat, schedule, edit, rename,
+ * copy or delete, then the space's schedules. `onEdit` opens a workflow's editor in this pane.
  */
 export function WorkflowsTab({
   spaces,
@@ -24,24 +26,33 @@ export function WorkflowsTab({
   const { list: flows, error, refresh } = useFlows();
   const dialog = useState<OpenTask>();
   const [, openTask] = dialog;
-  const [creating, setCreating] = useState(false);
+  const actions = useFlowActions({ spaces, onCreated: onEdit, onChanged: () => void refresh() });
+  const [scheduled, setScheduled] = useState<TaskView>();
   const { run, running, runError } = useRunWorkflow(spaceId);
 
   return (
     <div className="ms-workflows">
       <section aria-label="Run a workflow">
-        {error ? (
-          <ErrorState message={error} onRetry={refresh} />
-        ) : !flows ? (
-          <LoadingState />
+        {/* Above the list, where it shows however long that is. */}
+        {runError && <ErrorState message={runError} />}
+        {scheduled && <ScheduledNotice task={scheduled} onDismiss={() => setScheduled(undefined)} />}
+        {flows?.length === 0 && <EmptyState label={NO_FLOWS} />}
+        {!flows ? (
+          error ? (
+            <ErrorState message={error} onRetry={refresh} />
+          ) : (
+            <LoadingState />
+          )
         ) : (
           flows.map((f) => (
             <Row
               key={f.id}
               icons={<Icon name="layers" />}
               onOpen={() => onEdit(f.id)}
+              menu={actions.menu(f)}
               actions={
                 <>
+                  <ManualMark flow={f} />
                   <IconButton
                     name="play"
                     label={`Run ${f.name} now`}
@@ -62,16 +73,15 @@ export function WorkflowsTab({
             </Row>
           ))
         )}
-        {runError && <ErrorState message={runError} />}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setCreating(true)}>
+        <Row icons={<Icon name="plus" />} muted onOpen={actions.create}>
           New workflow
         </Row>
       </section>
       <section aria-label="Scheduled">
         <h2>Scheduled</h2>
-        <TasksTable spaces={spaces} spaceId={spaceId} dialog={dialog} />
+        <TasksTable spaces={spaces} spaceId={spaceId} dialog={dialog} onCreated={setScheduled} />
       </section>
-      {creating && <NewFlowDialog onCreated={onEdit} onClose={() => setCreating(false)} />}
+      {actions.dialogs}
     </div>
   );
 }

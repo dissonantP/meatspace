@@ -12,6 +12,7 @@ import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
+import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { flowPrompt } from "./prompt";
 import { FlowStore } from "./store";
@@ -105,7 +106,7 @@ test("create, save, rename, duplicate and delete, with versions", async () => {
 test("find goes by name before id", async () => {
   const { flows } = await makeServer();
   const old = flows.create("deploy");
-  flows.rename(old.id, old.version, "old");
+  flows.change(old.id, old.version, { name: "old" });
   const now = flows.create("deploy");
   expect([flows.find("deploy").id, flows.find("old").id]).toEqual([now.id, "deploy"]);
 });
@@ -212,3 +213,29 @@ test("the editor is served without a login, as one sandboxed page with everythin
   expect(gunzipSync(await small.arrayBuffer()).toString()).toBe(html);
   expect((await app.request("/flow-editor/assets/main2.js")).status).toBe(404);
 }, 30_000);
+
+test("instructions name each step by what it is or decides, and start no copies in parallel", async () => {
+  const { create, dataDir } = await makeServer();
+  const { definition } = await create("labels");
+  const step = (id: string, type: string, data: object) => ({ id, type, name: id, position: at, data });
+  const prompt = flowPrompt(
+    {
+      ...definition,
+      nodes: [
+        step("write-up", "prompt", { label: "Write the task down", prompt: "Open a doc and\nfill it" }),
+        step("room", "ifElse", { evaluationTarget: "Room left", branches: [] }),
+        step("review", "subAgent", { prompt: "Review it", builtInType: "explore" }),
+        step("ask", "askUserQuestion", { questionText: "Ship it?", options: [] }),
+      ] as FlowDefinition["nodes"],
+      connections: [],
+    },
+    new RoleStore(join(dataDir, "agents"), dataDir),
+  );
+  expect(prompt).toContain("This is one of the user's workflows.");
+  expect(prompt).toContain("PROMPT: Write the task down");
+  expect(prompt).toContain("#### write-up(Write the task down)");
+  expect(prompt).toContain("Room left");
+  expect(prompt).toContain("Ship it?");
+  expect(prompt).toContain("Start the `explore` agent");
+  expect(prompt).not.toContain("Parallel Execution");
+});

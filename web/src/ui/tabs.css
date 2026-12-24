@@ -6,6 +6,8 @@
   height: var(--band-h);
   border-bottom: var(--bw) solid var(--border);
   overflow-x: auto;
+  /* A tab scrolled into view clears the fade. */
+  scroll-padding-inline: var(--tabs-fade);
   scrollbar-width: none;
 }
 .ms-tabs::-webkit-scrollbar {

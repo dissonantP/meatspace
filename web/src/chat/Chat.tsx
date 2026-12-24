@@ -4,6 +4,7 @@ import {
   type ChatItem,
   type DeliveredEntry,
   inboxEntryOf,
+  LOCAL_HOST,
   type PermissionItem,
   QUIET_TOKEN,
   type QuestionItem,
@@ -197,6 +198,7 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
         busy={session?.state === "running" || !!session?.background}
         session={session}
         commands={commands}
+        remote={(space.host ?? LOCAL_HOST) !== LOCAL_HOST}
         attachments={attachments}
         disabled={down}
         onSent={() => void onChange()}

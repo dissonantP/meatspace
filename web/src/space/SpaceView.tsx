@@ -244,6 +244,7 @@ function SpaceView(props: Props & { space: Space }) {
                   (to.tab !== "tasks" || to.workflow === editor)
                 }
                 onBack={props.onWorkflowList}
+                onOpen={props.onWorkflow}
               />
             )}
             {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
@@ -463,6 +464,7 @@ function Side({
           hidden={hidden || !editing}
           keeps={keeps}
           onBack={editor.close}
+          onOpen={editor.edit}
           onDirty={editor.onDirty}
         />
       )}

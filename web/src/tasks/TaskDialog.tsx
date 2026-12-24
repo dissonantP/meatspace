@@ -114,6 +114,8 @@ type Props = {
   workflow?: FlowSummary;
   /** Opens on the newest run (Last run in the table). */
   openRun?: boolean;
+  /** Told of the schedule New schedule made, before it closes. */
+  onCreated?: (task: TaskView) => void;
   onClose: () => void;
 };
 
@@ -122,7 +124,7 @@ export function TaskDialog({ task, ...props }: Props) {
   return task ? <EditTask task={task} {...props} /> : <NewTask {...props} />;
 }
 
-function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onClose }: Props) {
+function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onCreated, onClose }: Props) {
   const [draft, setDraft] = useState<Draft>(() => ({
     ...newDraft(newIn),
     ...(workflow && { name: workflow.name, does: "workflow", workflow: workflow.id }),
@@ -135,7 +137,8 @@ function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onClose }: Props) {
     setCreating(true);
     setError(undefined);
     try {
-      await createTask(req);
+      const made = await createTask(req);
+      onCreated?.(made);
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -312,8 +315,7 @@ function TaskFields({
 /** Which workflow a schedule runs; one that's gone stays picked, and says so. */
 function WorkflowPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const { list: flows, error, refresh } = useFlows();
-  if (error) return <ErrorState message={error} onRetry={refresh} />;
-  if (!flows) return <LoadingState />;
+  if (!flows) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   const options = flows.map((f) => ({ value: f.id, label: f.name }));
   if (!flows.some((f) => f.id === value))
     options.unshift({ value, label: value ? `${value} (deleted)` : "Pick a workflow" });

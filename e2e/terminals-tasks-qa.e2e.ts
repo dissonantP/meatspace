@@ -505,7 +505,7 @@ test("past runs: each run listed newest first with its own output; edits persist
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.reload();
   const edited = taskRow(page, `${task.name} edited`);
-  if (!isPhone(page)) await expect(edited).toContainText("30 6 * * 1-5");
+  await expect(edited).toContainText("Every weekday at 6:30");
   await edited.click();
   const again = page.getByRole("dialog", { name: `${task.name} edited` });
   await expect(again.getByRole("textbox", { name: "Schedule" })).toHaveValue("30 6 * * 1-5");

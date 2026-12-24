@@ -3,8 +3,8 @@ import { Markdown } from "../ui/Markdown";
 import { ExpandRow } from "./ExpandRow";
 
 /**
- * A text as one row: its name in bold and, while closed, the text's first line, opening to the
- * whole text as Markdown.
+ * A text as one row: its name in bold and, while closed, the text's first line (unless that only
+ * repeats the name), opening to the whole text as Markdown.
  */
 export function TextRow({
   icon,
@@ -18,7 +18,9 @@ export function TextRow({
   className?: string;
 }) {
   // Without Markdown's marks, as texts often open with a bold heading.
-  const first = (text.trim().split("\n")[0] ?? "").replace(/[*_#`]/g, "").trim();
+  const plain = (line: string) => line.replace(/[*_#`]/g, "").trim();
+  const line = plain(text.trim().split("\n")[0] ?? "");
+  const first = line === plain(name) ? "" : line;
   return (
     <ExpandRow
       className={className}
