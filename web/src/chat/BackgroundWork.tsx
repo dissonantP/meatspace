@@ -2,9 +2,10 @@ import type { AgentSession } from "@meatspace/shared";
 import { useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
-import { IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { StatusIcon } from "./SessionWorkList";
+import { StopButton } from "./StopButton";
 
 const KINDS: Record<string, string> = {
   subagent: "Subagent",
@@ -36,24 +37,19 @@ export function BackgroundWork({
   };
   return (
     <div className="ms-background" role="status">
-      {work.map((w, i) => (
+      {work.map((w) => (
         <Row
           key={w.id}
           title={w.description}
-          icons={
-            i === 0 && work.length === 1 ? (
-              <IconButton name="stop" label="Stop background work" className="ghost" onClick={stop} />
-            ) : undefined
-          }
+          icons={<StatusIcon status="running" />}
+          actions={work.length === 1 && <StopButton label="Stop background work" onClick={stop} />}
         >
           {(w.type && (KINDS[w.type] ?? w.type)) || "Background task"}
           {w.description ? `: ${w.description}` : ""}
         </Row>
       ))}
       {work.length > 1 && (
-        <Row icons={<IconButton name="stop" label="Stop all background work" className="ghost" onClick={stop} />} muted>
-          Stop all
-        </Row>
+        <Row actions={<StopButton label="Stop all background work" text="Stop all" onClick={stop} />}>{""}</Row>
       )}
       {error && <ErrorState message={error} />}
     </div>

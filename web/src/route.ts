@@ -56,7 +56,7 @@ export type Route =
       embed?: true;
     }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
-  | { view: "admin"; section?: string }
+  | { view: "admin"; section?: string; item?: string }
   | { view: "debug" };
 
 const enc = encodeURIComponent;
@@ -92,7 +92,9 @@ export function parse(path: string): Route {
       return tab && !more.length ? { ...at, tab: dec(tab) } : at;
     }
     case "admin":
-      return rest[0] ? { view: "admin", section: dec(rest[0]) } : { view: "admin" };
+      return rest[0]
+        ? { view: "admin", section: dec(rest[0]), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
+        : { view: "admin" };
     case "debug":
       return { view: "debug" };
   }
@@ -115,7 +117,7 @@ export function href(r: Route): string {
       return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${files}` : ""}${navQuery(r.nav)}`;
     }
     case "admin":
-      return r.section ? `/admin/${enc(r.section)}` : "/admin";
+      return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
     case "debug":
       return "/debug";
   }
@@ -151,6 +153,21 @@ export function restoreTo(path: string) {
   history.replaceState({ restored: true } satisfies EntryState, "", path);
 }
 
+/** A view with unsaved work, at `path`: leaving it asks first. */
+let guard: { path: string; ask: (proceed: () => void) => void } | undefined;
+
+/**
+ * Holds the App on the current view: `navigate`, Back and Forward call `ask` instead of going, with
+ * what goes there after all. Returns the function that lets go, to call before that.
+ */
+export function guardLeave(ask: (proceed: () => void) => void) {
+  const mine = { path: here(), ask };
+  guard = mine;
+  return () => {
+    if (guard === mine) guard = undefined;
+  };
+}
+
 /**
  * Goes to a route: a new history entry, or with `replace` the current one (for a correction, such as
  * the agent a space picked for you, that Back shouldn't stop at). The hash (Debug's) is dropped.
@@ -158,6 +175,7 @@ export function restoreTo(path: string) {
 export function navigate(r: Route, { replace = false } = {}) {
   const path = href(r);
   if (path === here() && !location.hash) return;
+  if (guard && path !== guard.path) return guard.ask(() => navigate(r, { replace }));
   if (replace) history.replaceState({ depth: depth() }, "", path);
   else history.pushState({ depth: depth() + 1 }, "", path);
   notify();
@@ -173,7 +191,16 @@ export function goBack(fallback: Route) {
 export function useRoute(): Route {
   const [path, setPath] = useState(here);
   useEffect(() => {
-    const on = () => setPath(here());
+    const on = () => {
+      if (guard && here() !== guard.path) {
+        // Back or Forward left already: return to the guarded view, and ask. From the entry put
+        // back, Back goes where that did.
+        history.pushState({ depth: depth() + 1 }, "", guard.path);
+        guard.ask(() => history.back());
+        return;
+      }
+      setPath(here());
+    };
     listeners.add(on);
     window.addEventListener("popstate", on);
     return () => {

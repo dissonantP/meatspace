@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: Object.fromEntries(
-      ["/api", "^/site/"].map((path) => [
+      ["/api", "^/site/", "^/flow-editor/"].map((path) => [
         path,
         `http://${process.env.MEATSPACE_ADDR ?? process.env.MEATSTICK_ADDR ?? "127.0.0.1:8095"}`,
       ]),

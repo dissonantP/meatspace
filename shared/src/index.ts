@@ -7,6 +7,7 @@ export * from "./agents";
 export * from "./auth";
 export * from "./briefing";
 export * from "./docs";
+export * from "./flows";
 export * from "./health";
 export * from "./heartbeat";
 export * from "./inbox";

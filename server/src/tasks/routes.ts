@@ -102,6 +102,6 @@ export const taskRoutes = (tasks: Tasks, approve: Approve) =>
       return c.body(null, 204);
     })
     .post("/:id/run", (c) => {
-      tasks.runNow(c.req.param("id"));
+      tasks.runNow(c.req.param("id"), { byUser: !c.get("agentSession") });
       return c.body(null, 202);
     });

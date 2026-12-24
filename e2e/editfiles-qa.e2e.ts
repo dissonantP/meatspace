@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { projectsFixture } from "../playwright.config";
+import { FAKE_HOST, projectsFixture } from "../playwright.config";
 
 // QA's flows for tasks 181 (edit any text file in Files, with syntax highlighting) and 182 (folder
 // fields typed as a path), beyond the builder's own in files, remote-files, space-settings and login.

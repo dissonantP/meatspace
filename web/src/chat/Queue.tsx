@@ -165,9 +165,11 @@ function Entry({
   onSendNow: () => void;
   onCancel: () => void;
 }) {
+  // A workflow run now goes by its name: its instructions are long, and not for editing.
+  const workflow = entry.kind === "workflow";
   return (
     <Row
-      title={withoutQuietToken(entry.text)}
+      title={workflow ? entry.taskName : withoutQuietToken(entry.text)}
       icons={
         <>
           <IconButton name="up" label="Move up" className="ghost" disabled={first} onClick={() => onMove("up")} />
@@ -178,14 +180,20 @@ function Entry({
             disabled={last}
             onClick={() => onMove("down")}
           />
-          <IconButton name="edit" label="Edit" className="ghost" onClick={onEdit} />
+          {!workflow && <IconButton name="edit" label="Edit" className="ghost" onClick={onEdit} />}
           <IconButton name="send" label="Send now" className="ghost" onClick={onSendNow} />
           <IconButton name="x" label="Cancel" className="ghost" onClick={onCancel} />
         </>
       }
     >
-      <span className="ms-queue-from">{sender}:</span>{" "}
-      <span className="ms-queue-text">“{withoutQuietToken(entry.text)}”</span>
+      {workflow ? (
+        <span className="ms-queue-text">{entry.taskName}</span>
+      ) : (
+        <>
+          <span className="ms-queue-from">{sender}:</span>{" "}
+          <span className="ms-queue-text">“{withoutQuietToken(entry.text)}”</span>
+        </>
+      )}
     </Row>
   );
 }

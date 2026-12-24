@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { FlowsSection } from "../flows/FlowsSection";
 import type { Spaces } from "../spaces/spaces";
 import { TasksTable } from "../tasks/TasksTable";
 import type { IconName } from "../ui/icons";
@@ -19,6 +20,7 @@ export type AdminSection = { id: string; label: string; icon: IconName; Body: Co
 /** Admin's sections, in the order its list shows them. */
 export const ADMIN_SECTIONS: AdminSection[] = [
   { id: "tasks", label: "All schedules", icon: "clock", Body: TasksTable },
+  { id: "workflows", label: "Workflows", icon: "layers", Body: FlowsSection },
   { id: "roles", label: "Roles", icon: "role", Body: RolesSection },
   { id: "instructions", label: "Instructions & skills", icon: "book", Body: InstructionsSection },
   { id: "hosts", label: "Hosts", icon: "server", Body: HostsSection },

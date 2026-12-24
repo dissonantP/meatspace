@@ -52,7 +52,7 @@ test("switching tabs keeps the site's typed text and scroll", async ({ page }) =
   await frame(page).locator("#f").fill("typed");
   const y = await toBottom(page);
   await settle(page);
-  await page.getByRole("tab", { name: "Schedules" }).click();
+  await page.getByRole("tab", { name: "Workflows" }).click();
   await expect(page.locator("iframe.ms-site-frame")).toBeHidden();
   await page.getByRole("tab", { name: "Site" }).click();
   await expect(frame(page).locator("#f")).toHaveValue("typed");

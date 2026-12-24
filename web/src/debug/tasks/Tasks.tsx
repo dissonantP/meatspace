@@ -9,7 +9,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { ApiError, api, errorText, postJson, putJson } from "../../api";
 
-type Kind = "prompt" | "process";
+type Kind = "prompt" | "process" | "workflow";
 type Draft = {
   id?: string;
   name: string;
@@ -44,7 +44,9 @@ function toRequest(d: Draft): CreateTaskRequest {
     action:
       d.kind === "process"
         ? { kind: "process", command: d.text, ...(d.cwd ? { cwd: d.cwd } : {}) }
-        : { kind: "prompt", text: d.text },
+        : d.kind === "workflow"
+          ? { kind: "workflow", workflow: d.text }
+          : { kind: "prompt", text: d.text },
     ...(d.output ? { output: { spaceId: d.output } } : {}),
     enabled: d.enabled,
     showInWhatsNew: d.showInWhatsNew,
@@ -60,7 +62,7 @@ function toDraft(t: TaskView): Draft {
     spaceId: t.spaceId,
     schedule: t.schedule,
     kind: action.kind,
-    text: action.kind === "process" ? action.command : action.text,
+    text: action.kind === "process" ? action.command : action.kind === "workflow" ? action.workflow : action.text,
     cwd: action.kind === "process" ? (action.cwd ?? "") : "",
     output: t.output?.spaceId ?? "",
     enabled: t.enabled,
@@ -140,7 +142,9 @@ export function Tasks() {
   const describeAction = (t: TaskView) =>
     t.action.kind === "process"
       ? `runs \`${t.action.command}\` in ${t.action.cwd ?? "the space's folder"}`
-      : "prompts its agent";
+      : t.action.kind === "workflow"
+        ? `runs the workflow ${t.action.workflow}`
+        : "prompts its agent";
 
   return (
     <section>
@@ -202,6 +206,7 @@ export function Tasks() {
           <select value={draft.kind} onChange={(e) => set({ kind: e.target.value as Kind })}>
             <option value="prompt">prompt</option>
             <option value="process">command</option>
+            <option value="workflow">workflow (its id)</option>
           </select>
         </label>{" "}
         {draft.kind === "process" && (

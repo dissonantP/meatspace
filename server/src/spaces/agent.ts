@@ -190,21 +190,24 @@ export class SpaceAgents {
     }
   }
 
+  /** A message from the script `sender` to the space's agent's inbox, like an agent's message_agent (see post). */
+  messageFromScript(spaceId: string, sender: string, text: string): Promise<InboxEntry> {
+    return this.post(spaceId, { from: null, kind: "script", sender, text });
+  }
+
   /**
-   * A message from the script `sender` to the space's agent's inbox, like an agent's message_agent: delivered between its
-   * turns, starting its agent in the space's own saved settings if there's none. The entry.
+   * Puts an entry in the space's agent's inbox: delivered between its turns, starting its agent in the space's own
+   * saved settings if there's none. The entry.
    */
-  async messageFromScript(spaceId: string, sender: string, text: string): Promise<InboxEntry> {
+  async post(spaceId: string, entry: Omit<Parameters<Chain["send"]>[0], "to">): Promise<InboxEntry> {
     this.opts.spaces.get(spaceId);
     const preamble = this.takePreamble(spaceId);
     try {
       const session = await this.start(spaceId);
       return this.opts.chain.send({
+        ...entry,
         to: session.id,
-        from: null,
-        kind: "script",
-        sender,
-        text: preamble ? `${preamble}\n\n${text}` : text,
+        text: preamble ? `${preamble}\n\n${entry.text}` : entry.text,
       });
     } catch (e) {
       if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });

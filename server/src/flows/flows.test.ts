@@ -1,0 +1,197 @@
+import { writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Flow, type FlowDefinition, FlowList, FlowPrompt } from "@meatspace/shared";
+import { generateSignedCookie } from "hono/cookie";
+import { expect, test } from "vitest";
+import { makeTestAgents } from "../agents/testing/fake";
+import { createApp } from "../app";
+import { SESSION_COOKIE } from "../auth/session";
+import { makeTestAuth } from "../auth/testing";
+import { FakeTerminalBackend } from "../terminals/testing/fake";
+import { flowPrompt } from "./prompt";
+import { FlowStore } from "./store";
+
+const auth = await makeTestAuth();
+const cookie = await generateSignedCookie(SESSION_COOKIE, String(Date.now() + 600_000), auth.secret);
+
+async function makeServer() {
+  const deps = makeTestAgents();
+  const dataDir = await mkdtemp(join(tmpdir(), "flows-"));
+  const flows = new FlowStore(dataDir);
+  const app = createApp({ auth, ...deps, flows, terminals: new FakeTerminalBackend() });
+  const call = (path: string, init: Omit<RequestInit, "body"> & { body?: unknown } = {}) =>
+    app.request(`/api/flows${path}`, {
+      ...init,
+      headers: { cookie, "content-type": "application/json", ...init.headers },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  const create = async (name: string, from?: string) =>
+    Flow.parse(await (await call("", { method: "POST", body: { name, from } })).json());
+  return { ...deps, app, call, create, flows, dataDir };
+}
+
+const at = { x: 0, y: 0 };
+
+/** Cook (one of the user's roles) and a critic described in the flow, then an ask step. */
+const dinner = (base: FlowDefinition): FlowDefinition => ({
+  ...base,
+  nodes: [
+    { id: "start", type: "start", position: at, data: {} },
+    { id: "cook", type: "subAgent", position: at, data: { prompt: "Suggest dinners", commandFilePath: "role:cook" } },
+    {
+      id: "critic",
+      type: "subAgent",
+      name: "critic",
+      position: at,
+      data: { prompt: "Pick one", agentDefinition: "You are picky", model: "haiku" },
+    },
+    {
+      id: "check",
+      type: "askUserQuestion",
+      position: at,
+      data: { questionText: "Save it?", options: [{ label: "Save" }, { label: "Skip" }] },
+    },
+    { id: "end", type: "end", position: at, data: {} },
+  ],
+  connections: [
+    { id: "1", from: "start", to: "cook" },
+    { id: "2", from: "cook", to: "critic" },
+    { id: "3", from: "critic", to: "check" },
+    { id: "4", from: "check", to: "end", fromPort: "branch-0" },
+  ],
+});
+
+test("needs a session cookie", async () => {
+  const { app } = await makeServer();
+  expect((await app.request("/api/flows")).status).toBe(401);
+});
+
+test("create, save, rename, duplicate and delete, with versions", async () => {
+  const { call, create } = await makeServer();
+  const made = await create("dinner");
+  expect(made.id).toBe("dinner");
+  const saved = await call("/dinner", {
+    method: "PUT",
+    body: { ...dinner(made.definition), id: "elsewhere" },
+    headers: { "if-match": made.version },
+  });
+  const flow = Flow.parse(await saved.json());
+  // The id is the file's, whatever the editor sends.
+  expect([flow.id, flow.definition.id, flow.definition.nodes.length]).toEqual(["dinner", "dinner", 5]);
+  const stale = await call("/dinner", { method: "PUT", body: flow.definition, headers: { "if-match": made.version } });
+  expect(stale.status).toBe(412);
+
+  const renamed = await call("/dinner", {
+    method: "PATCH",
+    body: { name: "supper" },
+    headers: { "if-match": flow.version },
+  });
+  const supper = Flow.parse(await renamed.json());
+  expect([supper.id, supper.definition.name]).toEqual(["dinner", "supper"]);
+  // The old name is free again, but its id stays taken.
+  const copy = await create("dinner", "dinner");
+  expect([copy.id, copy.definition.nodes.length]).toEqual(["dinner-2", 5]);
+  expect(FlowList.parse(await (await call("")).json()).map((f) => f.name)).toEqual(["dinner", "supper"]);
+
+  expect((await call("/dinner", { method: "DELETE", headers: { "if-match": supper.version } })).status).toBe(204);
+  expect((await call("/dinner")).status).toBe(404);
+});
+
+test("find goes by name before id", async () => {
+  const { flows } = await makeServer();
+  const old = flows.create("deploy");
+  flows.rename(old.id, old.version, "old");
+  const now = flows.create("deploy");
+  expect([flows.find("deploy").id, flows.find("old").id]).toEqual([now.id, "deploy"]);
+});
+
+test("no two flows share a name", async () => {
+  const { call, create } = await makeServer();
+  await create("one");
+  const two = await create("two");
+  expect((await call("", { method: "POST", body: { name: "one" } })).status).toBe(409);
+  for (const [method, body] of [
+    ["PATCH", { name: "one" }],
+    ["PUT", { ...two.definition, name: "one" }],
+  ] as const)
+    expect((await call("/two", { method, body, headers: { "if-match": two.version } })).status).toBe(409);
+});
+
+test("bad names, ids and definitions are refused", async () => {
+  const { call, create } = await makeServer();
+  for (const name of ["", "Has Space", "../x", "a".repeat(65)])
+    expect((await call("", { method: "POST", body: { name } })).status).toBe(400);
+  expect((await call("/..%2Fsettings")).status).toBe(400);
+  expect((await call("", { method: "POST", body: { name: "x", from: "../../settings" } })).status).toBe(400);
+  const { definition, version } = await create("x");
+  const put = (body: unknown) => call("/x", { method: "PUT", body, headers: { "if-match": version } });
+  const bad = { id: "a", type: "mcp", position: at, data: {} };
+  expect((await put({ ...definition, nodes: [bad] })).status).toBe(400);
+  expect((await put({ ...definition, nodes: [{ ...bad, type: "prompt" }] })).status).toBe(400);
+  expect((await put({ ...definition, name: "Nope!" })).status).toBe(400);
+  expect((await put({ ...definition, description: "a".repeat(1024 * 1024) })).status).toBe(413);
+});
+
+test("a file that doesn't parse is left out", async () => {
+  const { flows, dataDir, create } = await makeServer();
+  await create("ok");
+  writeFileSync(join(dataDir, "flows", "broken.json"), "{");
+  expect(flows.list().map((f) => f.id)).toEqual(["ok"]);
+});
+
+test("the prompt passes outputs on, asks with AskUserQuestion and says who runs each step", async () => {
+  const { call, create, roles } = await makeServer();
+  roles.create({ id: "cook", name: "Cook", description: "", prompt: "You cook.", model: "sonnet" });
+  const made = await create("dinner");
+  await call("/dinner", { method: "PUT", body: dinner(made.definition), headers: { "if-match": made.version } });
+  const { prompt } = FlowPrompt.parse(await (await call("/dinner/prompt")).json());
+  expect(prompt).toContain("pass it to the steps after it");
+  expect(prompt).toContain("put the output it's about into the question");
+  expect(prompt).toContain("AskUserQuestion");
+  expect(prompt).toContain("subagent_type `cook`");
+  expect(prompt).toContain("> You cook.");
+  expect(prompt).toContain("a general-purpose subagent (model `haiku`)");
+  expect(prompt).toContain("> You are picky");
+  expect(prompt).toContain("check -->|Save|");
+  expect(prompt).toContain("Suggest dinners");
+});
+
+test("a role's step takes its model from the role, not the editor's copy", async () => {
+  const { create, roles } = await makeServer();
+  roles.create({ id: "cook", name: "Cook", description: "", prompt: "You cook." });
+  const { definition } = await create("x");
+  const data = { prompt: "p", commandFilePath: "role:cook", model: "sonnet", tools: "Read" };
+  const prompt = flowPrompt(
+    { ...definition, nodes: [{ id: "a", type: "subAgent", position: at, data }], connections: [] },
+    roles,
+  );
+  expect(prompt).not.toMatch(/sonnet|\*\*Tools\*\*/);
+});
+
+test("a step's role is only ever read by a valid id, and a missing one is said so", async () => {
+  const { create, roles } = await makeServer();
+  const { definition } = await create("x");
+  const step = (commandFilePath: string): FlowDefinition => ({
+    ...definition,
+    nodes: [{ id: "a", type: "subAgent", position: at, data: { prompt: "p", commandFilePath } }],
+    connections: [],
+  });
+  expect(flowPrompt(step("role:gone"), roles)).toContain("`gone`, is missing");
+  expect(flowPrompt(step("role:../../secret"), roles)).not.toContain("subagent_type");
+});
+
+test("the editor is served without a login, sandboxed, with the bridge first", async () => {
+  const { app } = await makeServer();
+  const page = await app.request("/flow-editor/");
+  expect(page.status).toBe(200);
+  expect(page.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+  const html = await page.text();
+  expect(html.indexOf("/flow-editor-bridge.js")).toBeGreaterThan(0);
+  expect(html.indexOf("/flow-editor-bridge.js")).toBeLessThan(html.indexOf('type="module"'));
+  const script = await app.request("/flow-editor/assets/main2.js");
+  expect(script.status).toBe(200);
+  expect(script.headers.get("access-control-allow-origin")).toBe("*");
+  expect((await app.request("/flow-editor/assets/..%2F..%2Fpackage.json")).status).toBe(404);
+});

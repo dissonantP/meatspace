@@ -66,3 +66,14 @@
 .ms-heartbeat-day-opts abbr {
   text-decoration: none;
 }
+
+/* A space's Workflows tab (WorkflowsTab.tsx): the workflows to run, then the schedules. */
+.ms-workflows {
+  max-width: var(--content-w);
+}
+.ms-workflows h2 {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-s);
+  font-weight: var(--fw);
+  color: var(--muted);
+}

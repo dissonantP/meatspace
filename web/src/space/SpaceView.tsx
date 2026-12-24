@@ -11,7 +11,7 @@ import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
 import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
-import { TasksTable } from "../tasks/TasksTable";
+import { WorkflowsTab } from "../tasks/WorkflowsTab";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { usePhone } from "../ui/phone";
 import { spaceColorStyle } from "../ui/SpaceColorField";
@@ -33,7 +33,7 @@ const TABS = [
   { value: "files", label: "Files" },
   { value: "site", label: "Site" },
   { value: "terminals", label: "Terminals" },
-  { value: "tasks", label: "Schedules" },
+  { value: "tasks", label: "Workflows" },
   { value: "subspaces", label: "Subspaces" },
   { value: "summary", label: "Summary" },
 ] as const satisfies Tab<string>[];
@@ -273,7 +273,7 @@ function TabBody({
     case "terminals":
       return <Terminals key={space.id} space={space} open={terminal} onOpen={onTerminal} />;
     case "tasks":
-      return <TasksTable spaces={spaces} spaceId={space.id} />;
+      return <WorkflowsTab key={space.id} spaces={spaces} spaceId={space.id} />;
     case "site":
       return <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} />;
     case "files":

@@ -61,8 +61,8 @@ test("tasks table: a malformed tasks list shows one line, not JSON", async ({ pa
   const space = await newSpace(page, unique("QA 175 tasks"));
   await page.route(/\/api\/tasks\?/, (route) => route.fulfill({ json: [{ id: 5 }] }));
   await page.goto(`/s/${space.id}`);
-  await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Schedules" }).click();
-  const tasksAlert = page.getByRole("tabpanel", { name: "Schedules" }).getByRole("alert");
+  await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Workflows" }).click();
+  const tasksAlert = page.getByRole("tabpanel", { name: "Workflows" }).getByRole("alert");
   await expect(tasksAlert.locator(".ms-state-message")).toHaveText(/^Unexpected reply from the server at 0\.\w+$/);
   await oneLine(tasksAlert, (await tasksAlert.locator(".ms-state-message").textContent()) ?? "");
   await shot(page, "175-tasks-table-error");

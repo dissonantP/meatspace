@@ -10,6 +10,7 @@ import type { AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
+import type { RunnableWorkflow } from "../flows/run";
 import { writeJsonFile } from "../json-file";
 import { cronEvery } from "../schedule/cron";
 import type { Scheduler } from "../schedule/scheduler";
@@ -33,6 +34,7 @@ export type TasksOptions = {
   scheduler: Scheduler;
   activity: ActivityLog;
   dataDir: string;
+  workflow: RunnableWorkflow;
 };
 
 const jobId = (id: string) => `task:${id}`;
@@ -52,8 +54,8 @@ type Outcome = {
 type Running = { child?: ChildProcess; cancel?: (why: string) => void };
 
 /**
- * Scheduled tasks: each belongs to a space and has a cron schedule and an action (a prompt to the
- * space's agent, or a shell command), and may post each run's result to a space's queue. All of them are kept in
+ * Scheduled tasks: each belongs to a space and has a cron schedule and an action (a prompt or a
+ * workflow for the space's agent, or a shell command), and may post each run's result to a space's queue. All of them are kept in
  * `<config>/tasks.json`; they run on the shared Scheduler, so a restart keeps their clocks, and a
  * run missed while the server was down runs once at startup. A task due while its run is still
  * going skips that run. Each run is recorded in the task's activity log, `task-<id>`.
@@ -142,11 +144,11 @@ export class Tasks {
   }
 
   /** Runs the task now, in the background. */
-  runNow(id: string) {
+  runNow(id: string, { byUser = false } = {}) {
     const task = this.find(id);
     if (!task.enabled) throw new TaskConflictError("the task is disabled");
     if (this.running.has(id)) throw new TaskConflictError("the task is already running");
-    void this.run(task, "now");
+    void this.run(task, "now", byUser);
   }
 
   /** Where a process task in space `spaceId` runs: `cwd`, checked, else the space's folder. */
@@ -176,6 +178,13 @@ export class Tasks {
     if (action.kind === "process" && action.cwd && !same(action, old?.action)) {
       try {
         action.cwd = this.opts.agents.resolveFolder(action.cwd);
+      } catch (e) {
+        throw new TaskError((e as Error).message);
+      }
+    }
+    if (action.kind === "workflow" && !same(action, old?.action)) {
+      try {
+        this.opts.workflow(action.workflow, spaceId);
       } catch (e) {
         throw new TaskError((e as Error).message);
       }
@@ -212,7 +221,7 @@ export class Tasks {
   }
 
   /** One run: skipped if one is going; recorded in the task's log, and its result sent on. */
-  private async run(task: Task, trigger: "schedule" | "now") {
+  private async run(task: Task, trigger: "schedule" | "now", byUser = false) {
     if (this.running.has(task.id)) {
       this.record(task.id, { type: "task_run_ended", outcome: "skipped" });
       return;
@@ -224,10 +233,14 @@ export class Tasks {
     let result: Outcome;
     try {
       if (!this.opts.spaces.has(task.spaceId)) throw new TaskError(`its space ${task.spaceId} is gone`);
-      result =
-        task.action.kind === "process"
-          ? await this.runProcess(task, task.action, running)
-          : await this.runPrompt(task, task.action, running);
+      const { action } = task;
+      if (action.kind === "process") result = await this.runProcess(task, action, running);
+      else {
+        // A workflow is read at each run, so later edits count.
+        const text = action.kind === "prompt" ? action.text : this.opts.workflow(action.workflow, task.spaceId).prompt;
+        // Run now on a workflow is the user starting it, so its reply shows like one to their prompt.
+        result = await this.runPrompt(task, text, running, byUser && action.kind === "workflow");
+      }
     } catch (e) {
       result = { outcome: "failed", error: (e as Error).message };
     } finally {
@@ -275,11 +288,7 @@ export class Tasks {
    * Sends the prompt to its space's agent's inbox (starting the agent first if the space has none)
    * and waits for the turn it was delivered in to end; its last agent message is the output.
    */
-  private async runPrompt(
-    task: Task,
-    action: Extract<Task["action"], { kind: "prompt" }>,
-    running: Running,
-  ): Promise<Outcome> {
+  private async runPrompt(task: Task, text: string, running: Running, byUser: boolean): Promise<Outcome> {
     const { agents, chain, inbox } = this.opts;
     const sessionId = (await this.opts.spaceAgents.start(task.spaceId)).id;
     // The turn that delivered the entry is the run: entries go one at a time, between turns. Chain
@@ -325,7 +334,8 @@ export class Tasks {
         task: task.id,
         taskName: task.name,
         showInWhatsNew: task.showInWhatsNew,
-        text: action.text,
+        ...(byUser && { byUser }),
+        text,
       }).id;
       return await ended;
     } finally {

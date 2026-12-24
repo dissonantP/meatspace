@@ -13,6 +13,7 @@ const ICONS: Record<InboxKind, IconName> = {
   briefing: "layers",
   user: "send",
   script: "send",
+  workflow: "layers",
 };
 
 /**

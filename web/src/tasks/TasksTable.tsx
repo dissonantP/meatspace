@@ -1,4 +1,4 @@
-import { describeHeartbeat, heartbeatOf, type TaskView } from "@meatspace/shared";
+import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from "@meatspace/shared";
 import { useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
@@ -13,17 +13,30 @@ import { runTask, useTasks } from "./tasks";
 import "./tasks.css";
 import { errorText } from "../api";
 
-/** What's open over the table: a schedule's dialog (on its last run, from Last run), or New schedule's or New heartbeat's. */
-type Open = { task: TaskView; lastRun?: boolean } | "new" | "heartbeat";
+/**
+ * What's open over the table: a schedule's dialog (on its last run, from Last run), New schedule's (on a
+ * workflow, from its row) or New heartbeat's.
+ */
+export type OpenTask = { task: TaskView; lastRun?: boolean } | { workflow: FlowSummary } | "new" | "heartbeat";
 
 /**
  * The schedules table: every schedule, or with `spaceId` that space's. A row opens its dialog (a
  * heartbeat's simple form, or the full one), Last run opens it on that run, and Run now runs it;
  * New heartbeat (in a space) and New schedule add one.
  */
-export function TasksTable({ spaces, spaceId }: { spaces: Spaces; spaceId?: string }) {
+export function TasksTable({
+  spaces,
+  spaceId,
+  dialog,
+}: {
+  spaces: Spaces;
+  spaceId?: string;
+  /** The open dialog, when what's around the table opens it too. */
+  dialog?: [OpenTask | undefined, (open: OpenTask | undefined) => void];
+}) {
   const { tasks, error, refresh } = useTasks(spaceId);
-  const [open, setOpen] = useState<Open>();
+  const own = useState<OpenTask>();
+  const [open, setOpen] = dialog ?? own;
   const [runError, setRunError] = useState<string>();
 
   const runNow = async (t: TaskView) => {
@@ -42,11 +55,19 @@ export function TasksTable({ spaces, spaceId }: { spaces: Spaces; spaceId?: stri
   };
   const openDialog = () => {
     const task = openTask;
-    const openRun = typeof open === "object" && open.lastRun;
+    const openRun = typeof open === "object" && "task" in open && open.lastRun;
+    const workflow = typeof open === "object" && "workflow" in open ? open.workflow : undefined;
     return open === "heartbeat" || (task && isHeartbeat(task)) ? (
       <HeartbeatDialog {...(task && { task })} spaceId={spaceId} openRun={openRun} onClose={closeDialog} />
     ) : (
-      <TaskDialog spaces={spaces} task={task} newIn={spaceId} openRun={openRun} onClose={closeDialog} />
+      <TaskDialog
+        spaces={spaces}
+        task={task}
+        newIn={spaceId}
+        workflow={workflow}
+        openRun={openRun}
+        onClose={closeDialog}
+      />
     );
   };
 
@@ -77,7 +98,8 @@ export function TasksTable({ spaces, spaceId }: { spaces: Spaces; spaceId?: stri
   ];
 
   // As the table last read it, so its dialog's runs follow a run going; as it opened, once moved to another space.
-  const openTask = typeof open === "object" ? (tasks?.find((t) => t.id === open.task.id) ?? open.task) : undefined;
+  const openTask =
+    typeof open === "object" && "task" in open ? (tasks?.find((t) => t.id === open.task.id) ?? open.task) : undefined;
   if (!tasks) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
   return (
     <div className="ms-tasks">

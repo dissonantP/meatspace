@@ -52,7 +52,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
       />
       <main className="ms-body">
         {admin ? (
-          <Admin section={route.section} spaces={spaces} close={closeAdmin} />
+          <Admin section={route.section} item={route.item} spaces={spaces} close={closeAdmin} />
         ) : (
           <NavigatorLayout
             nav={nav}

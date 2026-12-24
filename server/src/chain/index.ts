@@ -2,6 +2,7 @@ import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
+import type { FlowStore } from "../flows/store";
 import type { Scheduler } from "../schedule/scheduler";
 import { SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
@@ -36,6 +37,8 @@ export function agentsWithChain(
     inputChars: number;
     scheduler: Scheduler;
     dataDir: string;
+    /** The user's workflows, for the get_workflow tool; left out by tests that don't use it. */
+    flows?: FlowStore;
     spaces: { store: SpaceStore; folders: SpaceFolders };
     /** The app's own API, for the app_api tool; left out by tests that don't use it. */
     api?: AppApi;
@@ -52,8 +55,20 @@ export function agentsWithChain(
   descriptions: SpaceDescriptions;
   updates: SpaceUpdates;
 } {
-  const { inbox, activity, summarize, prompts, inputChars, scheduler, dataDir, spaces, api, supportSpaceId, ...rest } =
-    opts;
+  const {
+    inbox,
+    activity,
+    summarize,
+    prompts,
+    inputChars,
+    scheduler,
+    dataDir,
+    spaces,
+    flows,
+    api,
+    supportSpaceId,
+    ...rest
+  } = opts;
   const record = activity.record;
   const agents: AgentManager = new AgentManager({
     ...rest,
@@ -67,6 +82,7 @@ export function agentsWithChain(
           chain,
           agents,
           roles: opts.roles,
+          flows,
           inbox,
           summaries,
           spaces: spaces.store,

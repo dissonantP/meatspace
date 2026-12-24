@@ -40,8 +40,8 @@ test("a parent's Summary tab tells the work in its child since you last looked, 
   const phone = (page.viewportSize()?.width ?? 0) <= 700;
   await expect(tabs(page)).toHaveText(
     phone
-      ? ["Chat", "Summary", "Files", "Site", "Terminals", "Schedules", "Subspaces"]
-      : ["Chat", "Files", "Site", "Terminals", "Schedules", "Subspaces", "Summary"],
+      ? ["Chat", "Summary", "Files", "Site", "Terminals", "Workflows", "Subspaces"]
+      : ["Chat", "Files", "Site", "Terminals", "Workflows", "Subspaces", "Summary"],
   );
   await tabs(page).filter({ hasText: "Summary" }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${parent}/summary$`));

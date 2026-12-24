@@ -11,16 +11,25 @@ import { ErrorState } from "./StatePatterns";
 export function RenameDialog({
   title,
   name: current,
+  initial = current,
+  action = "Rename",
+  format = (typed) => typed,
   onRename,
   onClose,
 }: {
   title: string;
   name: string;
+  /** What the field starts with, when it isn't the current name. */
+  initial?: string;
+  /** The button's label, for naming something new. */
+  action?: string;
+  /** What's typed, as a name it allows. */
+  format?: (typed: string) => string;
   /** Saves the new name, already trimmed; the dialog closes once it's done. */
   onRename: (to: string) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(current);
+  const [name, setName] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const to = name.trim();
@@ -43,7 +52,7 @@ export function RenameDialog({
     <Dialog
       narrow
       title={title}
-      primary={saving ? "Renaming…" : "Rename"}
+      primary={saving ? "Saving…" : action}
       onPrimary={() => void rename()}
       primaryDisabled={saving || !to}
       onClose={onClose}
@@ -54,7 +63,7 @@ export function RenameDialog({
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
         value={name}
-        onChange={(e) => setName(e.currentTarget.value)}
+        onChange={(e) => setName(format(e.currentTarget.value))}
         invalid={!to}
       />
       {error && <ErrorState message={error} />}

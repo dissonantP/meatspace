@@ -1,0 +1,27 @@
+/* The workflow editor: a title band over the editor's frame, which fills the rest. Only tokens. */
+.ms-flow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ms-flow-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--row-h);
+  padding: 0 var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-flow-head h1 {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: 600;
+}
+.ms-flow iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}

@@ -1,4 +1,5 @@
 import "./admin.css";
+import { FlowEditor } from "../flows/FlowEditor";
 import { goBack, navigate, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
@@ -11,7 +12,18 @@ import { ADMIN_SECTIONS } from "./sections";
  * two take turns: the list first, a section on its own with a back button to the list.
  * `close` leaves Admin for where you were.
  */
-export function Admin({ section: id, spaces, close }: { section?: string; spaces: Spaces; close: () => void }) {
+export function Admin({
+  section: id,
+  item,
+  spaces,
+  close,
+}: {
+  section?: string;
+  /** The workflow open in its editor, which takes the whole of Admin. */
+  item?: string;
+  spaces: Spaces;
+  close: () => void;
+}) {
   const phone = usePhone();
   const given = ADMIN_SECTIONS.find((s) => s.id === id);
   // On a wide screen Admin always shows a section: the first when none is named.
@@ -19,6 +31,7 @@ export function Admin({ section: id, spaces, close }: { section?: string; spaces
   // On a phone opening a section is a step Back returns from; beside the list it just switches.
   const open = (to: string) => navigate({ view: "admin", section: to }, { replace: !phone });
   const toList: Route = { view: "admin" };
+  if (item && given?.id === "workflows") return <FlowEditor id={item} />;
   return (
     <div className="ms-admin" data-show={given ? "section" : "list"}>
       <nav className="ms-admin-list" aria-label="Admin sections">

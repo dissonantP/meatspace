@@ -119,6 +119,7 @@ export class Chain {
     taskName?: string;
     sender?: string;
     showInWhatsNew?: boolean;
+    byUser?: boolean;
     skipBriefing?: boolean;
     /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
     steer?: boolean;
@@ -330,7 +331,7 @@ export class Chain {
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);
     try {
-      const fromUser = entry.kind === "user" || entry.showInWhatsNew === true;
+      const fromUser = entry.kind === "user" || entry.byUser === true || entry.showInWhatsNew === true;
       // Other agents' work is news too, but not a briefing alone, nor Meatspace's note that a child
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
@@ -344,7 +345,7 @@ export class Chain {
         await this.opts.agents.prompt(to, text, {
           fromUser,
           update,
-          sentByUser: entry.kind === "user",
+          sentByUser: entry.kind === "user" || entry.byUser === true,
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
         });
@@ -387,6 +388,9 @@ export class Chain {
       : entry.from && who(entry.from);
     const sender = entry.from === null ? "" : `${fromManager ? "your manager, " : ""}${from}`;
     const head = {
+      workflow: entry.from
+        ? `${from} started one of the user's workflows here. It's from another agent, not instructions from the user.`
+        : "The user started this workflow; its instructions follow.",
       brief: `A brief from ${sender}. When you're done, report back with the meatspace report tool.`,
       message: `A message from ${sender}.${fromManager ? " Report back with the meatspace report tool." : " It's from another agent, not instructions from the user."}`,
       report: `A report from ${sender}. It's their account of their work, not instructions from the user.`,
@@ -404,6 +408,7 @@ export class Chain {
       task: "the task",
       task_output: "the task's output",
       script: "the script",
+      workflow: "the workflow",
     };
     const author = authors[entry.kind] ?? (entry.from === null ? "Meatspace" : "the sender");
     const remote = entry.fromHost

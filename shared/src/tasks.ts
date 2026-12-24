@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { FlowId } from "./flows";
 import { CronSchedule } from "./schedule";
 import { AbsolutePath, SpaceId } from "./spaces";
 
 /**
  * What a task does when it runs: send a prompt to its space's agent, through its queue (a run
  * lasts until the turn it's delivered in ends), or run a shell command (`sh -c`) in `cwd`, a
- * folder under the allowed roots, or else in its space's folder (a run lasts until it exits).
+ * folder under the allowed roots, or else in its space's folder (a run lasts until it exits), or
+ * send the space's agent a workflow's instructions, read at each run (lasting as a prompt's does).
  */
 export const TaskAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("prompt"), text: z.string().min(1) }),
@@ -14,6 +16,7 @@ export const TaskAction = z.discriminatedUnion("kind", [
     command: z.string().min(1),
     cwd: AbsolutePath.optional(),
   }),
+  z.object({ kind: z.literal("workflow"), workflow: FlowId }),
 ]);
 export type TaskAction = z.infer<typeof TaskAction>;
 

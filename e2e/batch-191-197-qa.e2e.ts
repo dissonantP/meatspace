@@ -66,7 +66,7 @@ test.describe("191 the pane beside the chat", () => {
         "Files",
         "Site",
         "Terminals",
-        "Schedules",
+        "Workflows",
         "Subspaces",
         "Summary",
       ]);
@@ -123,7 +123,7 @@ test.describe("191 the pane beside the chat", () => {
     // Narrower than its tabs, the space's strip fades at its end and scrolls sideways (as at a tablet's
     // width); scrolled to, each tab is the thing under the pointer, not covered by the pane.
     await expect(spaceStrip(page)).toHaveAttribute("data-hidden", "end");
-    for (const name of ["Files", "Site", "Terminals", "Schedules", "Subspaces", "Summary"]) {
+    for (const name of ["Files", "Site", "Terminals", "Workflows", "Subspaces", "Summary"]) {
       const tab = spaceStrip(page).getByRole("tab", { name });
       await tab.scrollIntoViewIfNeeded();
       const box = await tab.boundingBox();

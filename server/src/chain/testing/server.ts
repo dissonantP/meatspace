@@ -16,11 +16,14 @@ import { ActivityLog } from "../../activity/log";
 import { AgentTokens } from "../../agent-api/tokens";
 import { HostAdmin } from "../../agents/host-admin";
 import type { AgentManager } from "../../agents/manager";
+import { spaceIsRemote } from "../../agents/off-machine";
 import { Registry } from "../../agents/registry";
 import { fakeAgentCommand } from "../../agents/testing/fake";
 import { createApp } from "../../app";
 import { SESSION_COOKIE } from "../../auth/session";
 import { makeTestAuth } from "../../auth/testing";
+import { runnableWorkflow } from "../../flows/run";
+import { FlowStore } from "../../flows/store";
 import { notificationsFor } from "../../notify";
 import { sendAlerts } from "../../notify/alerts";
 import { PushoverError } from "../../notify/pushover";
@@ -93,6 +96,7 @@ export function makeServer(
   { describeIdle = true } = {},
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
+  const flows = new FlowStore(dirs.config);
   const activity = new ActivityLog(dirs.config);
   const inbox = new InboxStore(dirs.config);
   const scheduler = new Scheduler(join(dirs.config, "schedule.json"), fastClock);
@@ -113,6 +117,7 @@ export function makeServer(
     agentsWithChain({
       registry: new Registry(dirs.config),
       roles,
+      flows,
       inbox,
       roots: [dirs.projects],
       command: fakeAgentCommand(dirs.transcripts),
@@ -137,6 +142,7 @@ export function makeServer(
     scheduler,
     activity,
     dataDir: dirs.config,
+    workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
   });
   tasks.start();
   const stops = [
@@ -172,6 +178,7 @@ export function makeServer(
     inbox,
     chain,
     roles,
+    flows,
     spaces: { store: spaces, folders },
     spaceAgents,
     hosts: new HostAdmin(dirs.config, agents, (host) => spaces.hosts().has(host)),
@@ -264,6 +271,7 @@ export function makeServer(
     return { top, task, lead, worker };
   };
   return {
+    flows,
     app,
     agentTokens,
     dirs,

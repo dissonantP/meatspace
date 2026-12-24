@@ -10,7 +10,7 @@ import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import { ConflictError } from "./agents/manager";
-import { isRemote } from "./agents/off-machine";
+import { isRemote, spaceIsRemote } from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { lostTasks, lostTurns, RESUME_GAP_MS, resumeAfterTurn, resumePrompt, resumeTurns } from "./agents/resume";
 import { claudeAdapterCommand } from "./agents/runtime";
@@ -25,6 +25,8 @@ import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
 import { loadConfig } from "./config";
+import { runnableWorkflow } from "./flows/run";
+import { FlowStore } from "./flows/store";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
 import { listenScriptSocket } from "./net/script-socket";
@@ -91,6 +93,7 @@ const activity = new ActivityLog(dataDir);
 const instructions = new InstructionsStore(config.claudeDir);
 const skillOverrides = new SkillOverridesSetting(config.configDir);
 const inbox = new InboxStore(dataDir);
+const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");
@@ -116,6 +119,7 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     projectsDir: join(config.claudeDir, "projects"),
     transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
     roles,
+    flows,
     inbox,
     skillOverrides: () => skillOverrides.get(),
     resumeAfterLimit: () => resumeAfterLimit.get(),
@@ -185,6 +189,7 @@ const tasks = new Tasks({
   scheduler,
   activity,
   dataDir,
+  workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
 });
 tasks.start();
 scheduler.start();
@@ -245,6 +250,7 @@ const app = createApp({
   inbox,
   chain,
   roles,
+  flows,
   spaces: { store: spaces, folders: spaceFolders },
   spaceAgents,
   spaceDefaults,

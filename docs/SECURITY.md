@@ -14,7 +14,7 @@ Through Meatspace an agent acts only on its own machine; across machines it can 
 - Only spaces on this machine have sites.
 - What another machine sends is labelled with the machine in other agents' prompts, its messages, reports and self-started turns are rate-limited per host, and its session ids must be unused UUIDs.
 
-Not covered: an agent's own shell here can still `ssh` to a host the server can, SSH keys other machines hold for this one, a local agent being talked into something by a message, what a local agent's own site pages or `script-token` can do with the access they already give, and role or skill-visibility edits reaching sessions later started on a host. A remote agent's permission cards (and their push alerts) aren't rate-limited.
+Not covered: an agent's own shell here can still `ssh` to a host the server can, SSH keys other machines hold for this one, a local agent being talked into something by a message, what a local agent's own site pages or `script-token` can do with the access they already give, role or skill-visibility edits reaching sessions later started on a host, and a local agent writing a workflow that another space on this machine later follows (on another machine it waits for the user to save it). A remote agent's permission cards (and their push alerts) aren't rate-limited.
 
 Keep it bound to localhost and share it on the tailnet only with `tailscale serve`, or bind it to an interface only a private reverse proxy can reach (as on the Pi); never expose it on the LAN or the internet.
 

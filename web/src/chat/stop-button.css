@@ -1,0 +1,6 @@
+/* The stop control (StopButton.tsx): at the row's right end, never squeezed out by the text. Only tokens. */
+:where(.ms) .ms-row button.ms-stop {
+  flex: none;
+  margin-left: auto;
+  height: calc(var(--row-h) - var(--sp-2));
+}

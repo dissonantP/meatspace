@@ -1,0 +1,79 @@
+import {
+  generateExecutionInstructions,
+  generateMermaidFlowchart,
+  type Workflow as StudioWorkflow,
+} from "@cc-wf-studio/core";
+import { type FlowDefinition, type FlowNode, RoleId } from "@meatspace/shared";
+import type { RoleStore } from "../roles/store";
+
+type RoleStep = Extract<FlowNode, { type: "subAgent" }>;
+
+/** How a session follows a flow; the steps themselves come from CC Workflow Studio's own export. */
+const RULES = `This is a workflow the user drew. Follow the flowchart from Start to End yourself, one step at a time; there's no engine.
+
+- Keep each step's output and pass it to the steps after it: put it in their prompts (a subagent sees only what you give it) and use it in branch conditions.
+- At an ask step, use the AskUserQuestion tool, and put the output it's about into the question, so the user can answer without looking anywhere else. Wait for the answer, then follow that option's arrow.
+- Start each sub-agent step as its "Who runs each sub-agent step" entry below says.
+- Run each subagent in the foreground (run_in_background: false) and wait for its result before going on, so your turn ends only at End.`;
+
+/** What a session is given to follow `flow`: the rules, the chart, each step and who runs it. */
+export function flowPrompt(flow: FlowDefinition, roles: RoleStore): string {
+  const roleSteps = flow.nodes.filter((n) => n.type === "subAgent");
+  const nodes = flow.nodes.map((n) => (n.type === "subAgent" ? forStudio(n) : n));
+  const studio = { ...flow, nodes } as unknown as StudioWorkflow;
+  return [
+    `# Workflow: ${flow.name}`,
+    flow.description,
+    RULES,
+    generateMermaidFlowchart(studio),
+    generateExecutionInstructions(studio, { provider: "claude-code", highlightEnabled: false }),
+    roleSteps.length && ["## Who runs each sub-agent step", ...roleSteps.map((n) => runner(n, roles))].join("\n\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * A sub-agent step as Studio's export takes it. It names the step after its node, which the editor
+ * often leaves unnamed. A role's step takes its model and tools from the role, not from the copy
+ * the editor made of them (with a model of its own when the role has none).
+ */
+function forStudio(node: RoleStep) {
+  const id = roleIdOf(node);
+  const data = id ? { ...node.data, model: undefined, tools: undefined } : node.data;
+  return { ...node, name: node.name || id || node.id, data };
+}
+
+/** The role a step is linked to, if it is. Only a valid role id, as it names a file. */
+function roleIdOf(node: RoleStep) {
+  const id = node.data.commandFilePath?.match(/^role:(.+)$/)?.[1];
+  return id && RoleId.safeParse(id).success ? id : undefined;
+}
+
+/**
+ * Who runs a step. A role's instructions are read now and included, since the session may be on a
+ * machine that doesn't have the role; a role described in the flow is never written to a file.
+ */
+function runner(node: RoleStep, roles: RoleStore) {
+  const heading = `### ${node.id}`;
+  const id = roleIdOf(node);
+  if (!id) {
+    const who = node.data.builtInType ? `the \`${String(node.data.builtInType)}\` agent` : "a general-purpose subagent";
+    const role = node.data.agentDefinition?.trim();
+    return `${heading}\n\nStart ${who}${model(node.data.model)} with the step's prompt${
+      role ? `, after these instructions:\n\n${quoted(role)}` : "."
+    }`;
+  }
+  const role = roles.get(id);
+  if (!role || "error" in role)
+    return `${heading}\n\nThis step's role, \`${id}\`, is missing or broken: tell the user instead of running it.`;
+  return `${heading}\n\nStart the \`${id}\` agent (Agent tool, subagent_type \`${id}\`) with the step's prompt. If there's no such agent type here, start a general-purpose subagent${model(role.model)} with these instructions before the prompt:\n\n${quoted(role.prompt)}`;
+}
+
+const model = (name?: string) => (name && name !== "inherit" ? ` (model \`${name}\`)` : "");
+
+const quoted = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");

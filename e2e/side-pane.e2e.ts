@@ -61,10 +61,10 @@ test("a wide screen shows Summary beside the chat; another tab picked there is k
   await page.screenshot({ path: info.outputPath("files.png") });
 
   // Kept after a reload.
-  await strip.getByRole("tab", { name: "Schedules" }).click();
+  await strip.getByRole("tab", { name: "Workflows" }).click();
   await page.reload();
-  await expect(strip.getByRole("tab", { name: "Schedules", selected: true })).toBeVisible();
-  await expect(side(page).getByRole("tabpanel", { name: "Schedules" })).toBeVisible();
+  await expect(strip.getByRole("tab", { name: "Workflows", selected: true })).toBeVisible();
+  await expect(side(page).getByRole("tabpanel", { name: "Workflows" })).toBeVisible();
 
   // Another tab in the space's strip takes the whole width.
   await page

@@ -196,7 +196,8 @@ const newestFirst = <T extends { at: number }>(runs: T[]): Omit<T, "at">[] =>
 
 /** Where Claude Code keeps session `id`'s subagents and workflows, if it has any. */
 const sessionDirOf = (projectsDir: string, id: string): string | undefined =>
-  readdirSync(projectsDir, { withFileTypes: true })
+  // There's no projects folder until Claude Code has run here.
+  (existsSync(projectsDir) ? readdirSync(projectsDir, { withFileTypes: true }) : [])
     .filter((d) => d.isDirectory())
     .map((d) => join(projectsDir, d.name, id, "subagents"))
     .find((dir) => existsSync(dir));

@@ -16,14 +16,14 @@ test("a space opens on the tab it was last on; an explicit tab in the link wins"
   const a = await newSpace(page, `Tabs A ${stamp}`);
   const b = await newSpace(page, `Tabs B ${stamp}`);
   await page.goto(`/s/${a}/tasks`);
-  await expect(page.getByRole("tab", { name: "Schedules" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Workflows" })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(new RegExp(`/s/${a}/tasks`));
   await page.goto(`/s/${b}/chat`);
   await expect(page.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
   // A bare link to A goes back to its Tasks tab, and survives a reload.
   await page.goto(`/s/${a}`);
   await expect(page).toHaveURL(new RegExp(`/s/${a}/tasks`));
-  await expect(page.getByRole("tab", { name: "Schedules" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Workflows" })).toHaveAttribute("aria-selected", "true");
   // B stays on Chat; an explicit tab wins and is remembered.
   await page.goto(`/s/${b}`);
   await expect(page.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");

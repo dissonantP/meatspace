@@ -1,6 +1,14 @@
-import { type CreateTaskRequest, CronSchedule, HOME_SPACE_ID, LOCAL_HOST, type TaskView } from "@meatspace/shared";
+import {
+  type CreateTaskRequest,
+  CronSchedule,
+  type FlowSummary,
+  HOME_SPACE_ID,
+  LOCAL_HOST,
+  type TaskView,
+} from "@meatspace/shared";
 import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
+import { useFlows } from "../flows/api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
 import { type Space, type Spaces, spaceOptions } from "../spaces/spaces";
@@ -14,10 +22,11 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { TaskRuns } from "./TaskRuns";
 import { createTask, deleteTask, getTask, saveTask } from "./tasks";
 
-type Does = "prompt" | "process";
+type Does = "prompt" | "process" | "workflow";
 const DOES = [
   { value: "prompt", label: "Prompt" },
   { value: "process", label: "Command" },
+  { value: "workflow", label: "Workflow" },
 ] satisfies { value: Does; label: string }[];
 
 /** A task as its dialog edits it: the prompt and the command each kept while the other is picked. */
@@ -28,6 +37,8 @@ type Draft = {
   does: Does;
   prompt: string;
   command: string;
+  /** The workflow's id, or "" for none picked. */
+  workflow: string;
   /** The command's folder, if it's not the space's. */
   cwd?: string;
   /** The Result to space's id, or "" for none. */
@@ -47,6 +58,7 @@ const newDraft = (spaceId: string): Draft => ({
   does: "prompt",
   prompt: "",
   command: "",
+  workflow: "",
   output: NO_OUTPUT,
   enabled: true,
   showInWhatsNew: true,
@@ -59,9 +71,9 @@ function toDraft(t: TaskView): Draft {
     name: t.name,
     schedule: t.schedule,
     does: action.kind,
-    ...(action.kind === "prompt"
-      ? { prompt: action.text }
-      : { command: action.command, ...(action.cwd && { cwd: action.cwd }) }),
+    ...(action.kind === "prompt" && { prompt: action.text }),
+    ...(action.kind === "process" && { command: action.command, ...(action.cwd && { cwd: action.cwd }) }),
+    ...(action.kind === "workflow" && { workflow: action.workflow }),
     output: t.output?.spaceId ?? NO_OUTPUT,
     enabled: t.enabled,
     showInWhatsNew: t.showInWhatsNew,
@@ -71,14 +83,19 @@ function toDraft(t: TaskView): Draft {
 /** The task the draft makes, if it's a valid one. */
 function toRequest(d: Draft): CreateTaskRequest | undefined {
   if (!d.name.trim() || !CronSchedule.safeParse(d.schedule).success) return undefined;
-  const text = (d.does === "prompt" ? d.prompt : d.command).trim();
+  const text = { prompt: d.prompt, process: d.command, workflow: d.workflow }[d.does].trim();
   if (!text) return undefined;
+  const action: CreateTaskRequest["action"] =
+    d.does === "prompt"
+      ? { kind: "prompt", text }
+      : d.does === "workflow"
+        ? { kind: "workflow", workflow: text }
+        : { kind: "process", command: text, ...(d.cwd && { cwd: d.cwd }) };
   return {
     name: d.name.trim(),
     spaceId: d.spaceId,
     schedule: d.schedule.trim(),
-    action:
-      d.does === "prompt" ? { kind: "prompt", text } : { kind: "process", command: text, ...(d.cwd && { cwd: d.cwd }) },
+    action,
     ...(d.output !== NO_OUTPUT && { output: { spaceId: d.output } }),
     enabled: d.enabled,
     showInWhatsNew: d.showInWhatsNew,
@@ -93,6 +110,8 @@ type Props = {
   task?: TaskView;
   /** The space a new task starts in; Home when none is given. */
   newIn?: string;
+  /** The workflow a new schedule starts on, from its row's Schedule. */
+  workflow?: FlowSummary;
   /** Opens on the newest run (Last run in the table). */
   openRun?: boolean;
   onClose: () => void;
@@ -103,8 +122,11 @@ export function TaskDialog({ task, ...props }: Props) {
   return task ? <EditTask task={task} {...props} /> : <NewTask {...props} />;
 }
 
-function NewTask({ spaces, newIn = HOME_SPACE_ID, onClose }: Props) {
-  const [draft, setDraft] = useState(() => newDraft(newIn));
+function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onClose }: Props) {
+  const [draft, setDraft] = useState<Draft>(() => ({
+    ...newDraft(newIn),
+    ...(workflow && { name: workflow.name, does: "workflow", workflow: workflow.id }),
+  }));
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
   const req = toRequest(draft);
@@ -216,7 +238,9 @@ function TaskFields({
               value={draft.does}
               onChange={(does) => set({ does: does as Does })}
             />
-            {draft.does === "prompt" ? (
+            {draft.does === "workflow" ? (
+              <WorkflowPicker value={draft.workflow} onChange={(workflow) => set({ workflow })} />
+            ) : draft.does === "prompt" ? (
               <TextArea
                 label="Prompt"
                 required
@@ -283,6 +307,17 @@ function TaskFields({
       )}
     </>
   );
+}
+
+/** Which workflow a schedule runs; one that's gone stays picked, and says so. */
+function WorkflowPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const { list: flows, error, refresh } = useFlows();
+  if (error) return <ErrorState message={error} onRetry={refresh} />;
+  if (!flows) return <LoadingState />;
+  const options = flows.map((f) => ({ value: f.id, label: f.name }));
+  if (!flows.some((f) => f.id === value))
+    options.unshift({ value, label: value ? `${value} (deleted)` : "Pick a workflow" });
+  return <Select label="Workflow" options={options} value={value} onChange={onChange} />;
 }
 
 const SCHEDULE_INFO =

@@ -10,13 +10,14 @@ import { useEffect, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { reloadIfNewBuild } from "../shell/serverNotice";
-import { Icon, IconButton } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
 import { useList } from "../useList";
 import { usePolled } from "../usePolled";
 import { ExpandRow } from "./ExpandRow";
+import { StopButton } from "./StopButton";
 import "./session-work.css";
 
 const ICON: Record<WorkStatus, IconName> = {
@@ -79,7 +80,7 @@ export function listedTaskIds(work: SessionWork | undefined): Set<string> {
   return new Set((work?.workflows ?? []).flatMap((r) => (r.taskId ? [r.taskId] : [])));
 }
 
-const StatusIcon = ({ status }: { status: WorkStatus }) => (
+export const StatusIcon = ({ status }: { status: WorkStatus }) => (
   <span className={`ms-work-${status}`} title={status}>
     <Icon name={ICON[status]} />
   </span>
@@ -111,9 +112,9 @@ function Run({ spaceId, run, onStop }: { spaceId: string; run: WorkflowRun; onSt
   return (
     <ExpandRow
       icon={<StatusIcon status={run.status} />}
-      title={run.name ?? run.id}
-      label={`${name}${run.phase ? ` · ${run.phase}` : ""} · ${progress}`}
-      actions={onStop && <IconButton name="stop" label="Stop background work" className="ghost" onClick={onStop} />}
+      title={`Claude Code run: ${run.name ?? run.id}`}
+      label={`Claude Code run: ${name}${run.phase ? ` · ${run.phase}` : ""} · ${progress}`}
+      actions={onStop && <StopButton label="Stop background work" onClick={onStop} />}
       body={
         <>
           {run.agents.map((a) => (

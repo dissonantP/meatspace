@@ -36,3 +36,10 @@ jobs:
         with:
           name: playwright-report-${{ matrix.project }}
           path: test-results
+      # The workflow editor's screenshots, to look at on passing runs too.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workflow-editor-${{ matrix.project }}
+          path: test-results/**/editor-*.png
+          if-no-files-found: ignore

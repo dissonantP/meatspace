@@ -20,6 +20,7 @@ const APP_DIRS = [
   "web/src/chat",
   "web/src/files",
   "web/src/tasks",
+  "web/src/flows",
 ];
 
 // CSS named colors (CSS Color 4), apart from transparent and currentColor, which aren't design values.

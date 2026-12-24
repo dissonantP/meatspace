@@ -14,6 +14,7 @@ import { agentCliRoutes, hostRoutes } from "./agents/host-routes";
 import { type ResumeAfterLimitSetting, resumeAfterLimitRoutes } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
+import { spaceIsRemote } from "./agents/off-machine";
 import { agentRoutes } from "./agents/routes";
 import { requireSession, usersOnly } from "./auth/middleware";
 import { type AuthRouteOptions, authRoutes } from "./auth/routes";
@@ -27,6 +28,10 @@ import type { SpaceSummaries } from "./chain/space-summaries";
 import { spaceSummaryRoutes } from "./chain/space-summary-routes";
 import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
+import { flowEditorRoutes } from "./flows/editor";
+import { flowRoutes } from "./flows/routes";
+import { runnableWorkflow, workflowRunRoutes } from "./flows/run";
+import type { FlowStore } from "./flows/store";
 import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
@@ -73,6 +78,7 @@ export function createApp({
   inbox,
   chain,
   roles,
+  flows,
   spaces,
   spaceAgents,
   spaceDefaults,
@@ -110,6 +116,8 @@ export function createApp({
   /** Left out by tests that don't use the chain of command. */
   chain?: Chain;
   roles: RoleStore;
+  /** Left out by tests that don't use it. */
+  flows?: FlowStore;
   /** Left out by tests that don't use it. */
   spaces?: { store: SpaceStore; folders: SpaceFolders };
   /** Each space's agent, which its state comes from; the spaces API needs it. Left out by tests that don't use it. */
@@ -179,6 +187,7 @@ export function createApp({
     .route("/api/health", healthRoutes)
     .route("/api/agents", agentRoutes(agents, inbox, chain))
     .route("/api/roles", roleRoutes(roles))
+    .route("/api/flows", flows ? flowRoutes(flows, roles) : new Hono())
     // Re-pointing a space's folder moves where its tasks run, so an agent's is asked first (before the spaces routes).
     .route("/api/spaces", tasks ? spaceMovesApproved(tasks, approve) : new Hono())
     .route(
@@ -198,6 +207,16 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/spaces", spaceAgents ? spaceAgentRoutes(spaceAgents, agents) : new Hono())
+    .route(
+      "/api/spaces",
+      flows && spaces && spaceAgents
+        ? workflowRunRoutes(
+            runnableWorkflow(flows, roles, (id) => spaces.store.has(id) && spaceIsRemote(spaces.store, agents, id)),
+            spaceAgents,
+            agents,
+          )
+        : new Hono(),
+    )
     .route("/api/spaces", sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id)) : new Hono())
     .route("/api/spaces", spaceSummaries ? spaceSummaryRoutes(spaceSummaries) : new Hono())
     .route("/api/spaces", spaceUsage ? spaceUsageRoutes(spaceUsage) : new Hono())
@@ -232,6 +251,8 @@ export function createApp({
     .use("/site/*", fromBrowser(csrf()))
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
     .route("/site", sites && spaceAgents ? siteRoutes(sites, (id, text) => spaceAgents.prompt(id, text)) : new Hono());
+  // The workflow editor's own files, which its sandboxed frame loads.
+  if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
     // The built UI, with index.html for any other path so client-side routes work.
     app.use("*", serveStatic({ root: webDist }));
