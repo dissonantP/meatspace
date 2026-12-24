@@ -148,7 +148,8 @@ export class ActivityLog {
     this.lastPos.set(sessionId, pos);
   }
 
-  private sessions(): string[] {
+  /** The ids that have a log: sessions, and tasks as `task-<id>`. */
+  sessions(): string[] {
     return readdirSync(this.dir)
       .filter((f) => f.endsWith(EXT) && SESSION_ID.test(f.slice(0, -EXT.length)))
       .map((f) => f.slice(0, -EXT.length));

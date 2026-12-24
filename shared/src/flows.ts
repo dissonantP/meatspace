@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SpaceId } from "./spaces";
 
 /**
  * The workflows the user draws in Admin › Workflows. "Flow" in the code, so they aren't mixed up with
@@ -109,7 +110,12 @@ export const Flow = z.object({ id: FlowId, version: z.string(), definition: Flow
 export type Flow = z.infer<typeof Flow>;
 
 /** A new flow, empty or with `from`'s steps. */
-export const CreateFlowRequest = z.object({ name: FlowName, from: FlowId.optional() });
+export const CreateFlowRequest = z.object({
+  name: FlowName,
+  from: FlowId.optional(),
+  /** The space it's being made in, which then counts as using it; an agent's own space if left out. */
+  space: SpaceId.optional(),
+});
 /** What changes about a workflow without its steps; what's left out stays. */
 export const ChangeFlowRequest = z.object({
   name: FlowName.optional(),
@@ -132,3 +138,7 @@ export type FlowChange = z.infer<typeof FlowChange>;
 /** What a session is sent, or reads, to follow a flow. */
 export const FlowPrompt = z.object({ id: FlowId, name: z.string(), prompt: z.string() });
 export type FlowPrompt = z.infer<typeof FlowPrompt>;
+
+/** The workflows a space uses: those it has run, fetched or made, and those its schedules run. */
+export const SpaceWorkflows = z.array(z.object({ id: FlowId, scheduled: z.boolean() }));
+export type SpaceWorkflows = z.infer<typeof SpaceWorkflows>;

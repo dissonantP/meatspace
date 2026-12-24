@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 /**
  * Where the Files tab is: All (the default) or Site (the site folder) with a file open or none, or
@@ -145,7 +145,7 @@ const notify = () => {
  * What the App keeps in each history entry: how many App entries are behind it, so Back can stay
  * inside the App, and whether it's the place the App came back to as it opened.
  */
-type EntryState = { depth?: number; restored?: boolean; from?: string };
+type EntryState = { depth?: number; restored?: boolean; from?: string; step?: string };
 const entry = () => (history.state as EntryState | null) ?? {};
 const depth = () => entry().depth ?? 0;
 
@@ -186,11 +186,37 @@ export function navigate(r: Route, options: { replace?: boolean; onArrive?: () =
   if (path === here() && !location.hash) return options.onArrive?.();
   const guard = blocking(r);
   if (guard) return guard.ask(() => navigate(r, options));
-  if (options.replace) history.replaceState({ depth: depth(), from: entry().from }, "", path);
-  else history.pushState({ depth: depth() + 1, from: here() } satisfies EntryState, "", path);
+  // A step (see useBackStep) stays through other tabs, for the pane that keeps showing it; going to the Workflows
+  // tab's own list closes it.
+  const toList = r.view === "space" && r.tab === "tasks" && !r.workflow;
+  const step = toList && new URL(path, location.origin).pathname !== location.pathname ? undefined : entry().step;
+  if (options.replace) history.replaceState({ depth: depth(), from: entry().from, step }, "", path);
+  else history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", path);
   shown = here();
   notify();
   options.onArrive?.();
+}
+
+const subscribe = (on: () => void) => {
+  listeners.add(on);
+  window.addEventListener("popstate", on);
+  return () => {
+    listeners.delete(on);
+    window.removeEventListener("popstate", on);
+  };
+};
+
+/**
+ * A view within a page that Back closes, without an address of its own: `enter` adds a history
+ * entry that says it's open (so it stays open through a reload), and `leave` goes Back from it.
+ */
+export function useBackStep(step: string) {
+  const open = useSyncExternalStore(subscribe, () => entry().step === step);
+  const enter = () => {
+    history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", here());
+    notify();
+  };
+  return { open, enter, leave: () => history.back() };
 }
 
 /** Back to where you came from in the App, or to `fallback` when this page was opened directly. */
@@ -222,12 +248,7 @@ export function useRoute(): Route {
       shown = here();
       setPath(shown);
     };
-    listeners.add(on);
-    window.addEventListener("popstate", on);
-    return () => {
-      listeners.delete(on);
-      window.removeEventListener("popstate", on);
-    };
+    return subscribe(on);
   }, []);
   return useMemo(() => parse(path), [path]);
 }

@@ -187,6 +187,9 @@
   border: 0;
   border-bottom: var(--bw) solid var(--border);
 }
+.ms-nav-filter .ms-count {
+  margin-left: var(--sp-3);
+}
 .ms-nav-filter > button[aria-pressed="true"] {
   background: var(--hl);
   color: var(--hl-fg);

@@ -25,6 +25,7 @@ import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
 import { dropOwnSettings, loadConfig } from "./config";
+import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow } from "./flows/run";
 import { FlowStore } from "./flows/store";
 import { SkillOverridesSetting } from "./instructions/overrides";
@@ -191,8 +192,14 @@ const tasks = new Tasks({
   activity,
   dataDir,
   workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
+  usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();
+// Once, as the record of which spaces use which workflows starts: what was used before it.
+if (flows.uses.isNew)
+  flows.uses.fill(
+    pastUses({ flows: flows.list(), spaces: spaces.list(), sessions: agents.list(), tasks: tasks.list(), activity }),
+  );
 scheduler.start();
 // The hosts spaces are on are tried now and on every check, so one that's down shows as offline.
 const checkHosts = () => void agents.checkHosts(spaces.hosts());

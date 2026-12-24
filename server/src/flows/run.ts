@@ -1,4 +1,4 @@
-import { FlowId, SpaceId } from "@meatspace/shared";
+import { FlowId, SpaceId, type SpaceWorkflows, type Task } from "@meatspace/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AgentManager } from "../agents/manager";
@@ -7,7 +7,7 @@ import { agentError } from "../agents/routes";
 import { idParam } from "../http";
 import type { RoleStore } from "../roles/store";
 import { SpaceAgentError, type SpaceAgents } from "../spaces/agent";
-import { SpaceNotFoundError } from "../spaces/store";
+import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
 import { flowPrompt } from "./prompt";
 import { FlowNotFoundError, type FlowStore, FlowUnreviewedError } from "./store";
 
@@ -38,11 +38,33 @@ export const runnableWorkflow =
     return { name: definition.name, prompt: flowPrompt(shown, roles) };
   };
 
+/** The workflows the space uses: the recorded ones and its schedules', leaving out any that are gone. */
+function spaceWorkflows(flows: FlowStore, tasks: readonly Task[], spaceId: string): SpaceWorkflows {
+  const scheduled = new Set(
+    tasks.flatMap((t) => (t.spaceId === spaceId && t.action.kind === "workflow" ? [t.action.workflow] : [])),
+  );
+  const used = new Set([...flows.uses.of(spaceId), ...scheduled]);
+  return flows.list().flatMap(({ id }) => (used.has(id) ? [{ id, scheduled: scheduled.has(id) }] : []));
+}
+
+const flowParam = (raw: string) => {
+  const id = FlowId.safeParse(raw);
+  if (!id.success) throw new HTTPException(400, { message: "invalid workflow id" });
+  return id.data;
+};
+
 /**
- * Run now under /api/spaces: POST /:id/workflows/:workflow/run sends the workflow to the space's
- * agent's inbox. Run by the user it counts as their prompt; run by an agent it's from that agent.
+ * A space's workflows under /api/spaces. GET /:id/workflows lists those it uses, DELETE
+ * /:id/workflows/:workflow takes one off that list, and POST /:id/workflows/:workflow/run sends it
+ * to the space's agent's inbox: run by the user it counts as their prompt; run by an agent it's
+ * from that agent.
  */
-export const workflowRunRoutes = (workflow: RunnableWorkflow, spaceAgents: SpaceAgents, agents: AgentManager) =>
+export const spaceWorkflowRoutes = (
+  workflow: RunnableWorkflow,
+  spaceAgents: SpaceAgents,
+  agents: AgentManager,
+  { flows, spaces, tasks }: { flows: FlowStore; spaces: SpaceStore; tasks: () => readonly Task[] },
+) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof FlowNotFoundError || e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
@@ -53,11 +75,19 @@ export const workflowRunRoutes = (workflow: RunnableWorkflow, spaceAgents: Space
       if (res) return res;
       throw e;
     })
+    .get("/:id/workflows", (c) => {
+      const { id } = spaces.get(idParam(c, SpaceId, "space"));
+      return c.json(spaceWorkflows(flows, tasks(), id));
+    })
+    .delete("/:id/workflows/:workflow", (c) => {
+      const { id } = spaces.get(idParam(c, SpaceId, "space"));
+      flows.uses.remove(id, flowParam(c.req.param("workflow")));
+      return c.body(null, 204);
+    })
     .post("/:id/workflows/:workflow/run", async (c) => {
       const spaceId = idParam(c, SpaceId, "space");
-      const id = FlowId.safeParse(c.req.param("workflow"));
-      if (!id.success) return c.json({ error: "invalid workflow id" }, 400);
-      const { name, prompt } = workflow(id.data, spaceId);
+      const id = flowParam(c.req.param("workflow"));
+      const { name, prompt } = workflow(id, spaceId);
       const from = c.get("agentSession") ?? null;
       // As for a prompt: how freely agents run is the user's call.
       if (from && !spaceAgents.mayStart(spaceId, callerMode(agents.get(from))))
@@ -71,5 +101,6 @@ export const workflowRunRoutes = (workflow: RunnableWorkflow, spaceAgents: Space
         ...(!from && { byUser: true }),
         text: prompt,
       });
+      flows.uses.add(spaceId, id);
       return c.body(null, 202);
     });

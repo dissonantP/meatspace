@@ -14,8 +14,9 @@ export function useFlows() {
   return { list, error, refresh };
 }
 
-export const createFlow = async (name: string, from?: string) =>
-  Flow.parse(await (await postJson("/api/flows", { name, from })).json());
+/** `space` is the one it's made in, if any. */
+export const createFlow = async (name: string, from?: string, space?: string) =>
+  Flow.parse(await (await postJson("/api/flows", { name, from, space })).json());
 
 export const getFlow = async (id: string) => Flow.parse(await (await api(flowUrl(id))).json());
 

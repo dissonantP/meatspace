@@ -245,6 +245,7 @@ for (const width of [700, 480]) {
     }, width);
     await page.goto(`/s/${space}/chat`);
     const pane = page.getByRole("region", { name: "Beside the chat" });
+    await pane.getByRole("button", { name: "All workflows" }).click();
     await pane.getByRole("button", { name, exact: true }).click();
     const frame = await editor(page);
     const nodes = frame.locator(".react-flow__node");
@@ -310,6 +311,7 @@ test("with two editors unsaved, one discarded and one kept loses nothing unasked
   await change(page);
   await page.getByRole("tablist", { name: "Space", exact: true }).getByRole("tab", { name: "Chat" }).click();
   const pane = page.getByRole("region", { name: "Beside the chat" });
+  await pane.getByRole("button", { name: "All workflows" }).click();
   await pane.getByRole("button", { name: names[1], exact: true }).click();
   await change(pane);
 
@@ -476,7 +478,8 @@ for (const where of ["tab", "beside"] as const) {
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(tab.getByRole("row", { name: `Edit ${last}` })).toHaveCount(0);
 
-    // Many, and a long name.
+    // Many, and a long name: none of them used here, so from all of them.
+    await tab.getByRole("button", { name: "All workflows" }).click();
     const long = `${unique("a-very-long-workflow-name-for-the-weekend")}-dinner`;
     for (const n of [long, ...Array.from({ length: 12 }, (_, i) => unique(`dish-${i}`))])
       expect((await page.request.post("/api/flows", { data: { name: n } })).status()).toBe(201);
@@ -513,5 +516,90 @@ for (const where of ["tab", "beside"] as const) {
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(tab.getByRole("button", { name: "New workflow" })).toBeVisible();
     expect(errors).toEqual([]);
+  });
+}
+
+// 850px is about the unfolded phone the list was reported from.
+for (const width of [undefined, 850]) {
+  test(`a space lists the workflows it uses, with all of them a step away${width ? `, ${width}px wide` : ""}`, async ({
+    page,
+  }, info) => {
+    test.skip(!!width && info.project.name !== "tablet", "one extra width is enough");
+    if (width) await page.setViewportSize({ width, height: 900 });
+    const step = (name: string) => shot(page, info, `used-${width ?? "own"}-${name}`);
+    const used = unique("soup");
+    const other = unique("broth");
+    for (const name of [used, other]) {
+      expect((await page.request.post("/api/flows", { data: { name } })).status()).toBe(201);
+    }
+    const flow = await (await page.request.get(`/api/flows/${other}`)).json();
+    await page.request.patch(`/api/flows/${other}`, {
+      headers: { "if-match": flow.version },
+      data: { autoStart: false },
+    });
+    const space = (await (await page.request.post("/api/spaces", { data: { name: unique("kitchen") } })).json()).id;
+    const tab = page.getByRole("tabpanel", { name: "Workflows" }).first();
+    const list = tab.getByRole("region", { name: "Run a workflow" });
+    const row = (of: string) =>
+      list.locator(".ms-row").filter({ has: page.getByRole("button", { name: of, exact: true }) });
+    const all = list.getByRole("button", { name: "All workflows" });
+    const heading = list.getByRole("heading", { name: "All workflows" });
+
+    await page.goto(`/s/${space}/tasks`);
+    await expect(list.getByText("doesn't use any workflows yet")).toBeVisible();
+    await expect(row(used)).toHaveCount(0);
+    await step("01-none");
+
+    await all.click();
+    await expect(heading).toBeVisible();
+    await expect(row(used)).toBeVisible();
+    // The mark after a name stands apart from it.
+    await expect(row(other).getByText("Manual")).toBeVisible();
+    const text = await row(other)
+      .locator(".ms-row-text")
+      .evaluate((e) => parseFloat(getComputedStyle(e).paddingRight));
+    expect(text).toBeGreaterThan(0);
+    await step("02-all");
+    // The browser's or phone's own Back, then the page's.
+    await page.goBack();
+    await expect(heading).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/s/${space}/tasks$`));
+    await all.click();
+    await list.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(heading).toBeHidden();
+
+    // An editor opened from all of them goes back there, then to the space's list.
+    await all.click();
+    await row(used).getByRole("button", { name: used, exact: true }).click();
+    await editor(page);
+    await tab.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(heading).toBeVisible();
+    await page.goBack();
+    await expect(heading).toBeHidden();
+    await expect(row(used)).toHaveCount(0);
+
+    // Scheduling one puts it on the space's list.
+    await all.click();
+    await list.getByRole("button", { name: `Schedule ${used}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await page.goBack();
+    await expect(row(used)).toBeVisible();
+    await expect(row(other)).toHaveCount(0);
+    await row(used).getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("menuitem", { name: "Remove from this space" })).toBeHidden();
+    await page.keyboard.press("Escape");
+
+    // So does running one, which can be taken off again.
+    await all.click();
+    await list.getByRole("button", { name: `Run ${other} now` }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${space}/chat$`));
+    await page.goto(`/s/${space}/tasks`);
+    await expect(row(other)).toBeVisible();
+    await step("03-used");
+    await row(other).getByRole("button", { name: "More" }).click();
+    await step("04-menu");
+    await page.getByRole("menuitem", { name: "Remove from this space" }).click();
+    await expect(row(other)).toHaveCount(0);
+    await expect(row(used)).toBeVisible();
   });
 }

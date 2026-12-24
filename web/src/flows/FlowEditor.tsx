@@ -122,6 +122,7 @@ export function FlowEditor({
   hidden,
   onDirty,
   actions,
+  spaceId,
   notices,
 }: {
   id: string;
@@ -135,6 +136,8 @@ export function FlowEditor({
   onDirty?: (dirty: boolean) => void;
   /** More for the title band's end. */
   actions?: (flow: FlowSummary) => ReactNode;
+  /** The space the editor is in, if it's in one. */
+  spaceId?: string;
   /** What those actions have to say, under the title band while the workflow is there. */
   notices?: ReactNode;
 }) {
@@ -167,7 +170,13 @@ export function FlowEditor({
   const flow = flows?.find((f) => f.id === id);
   // Deleted here, in another pane or anywhere else.
   const gone = !!flows && !flow;
-  const menu = useFlowActions({ spaces, onCreated: onOpen, onChanged: () => void refresh(), onDeleted: onBack });
+  const menu = useFlowActions({
+    spaces,
+    spaceId,
+    onCreated: onOpen,
+    onChanged: () => void refresh(),
+    onDeleted: onBack,
+  });
   const versions = useRef(new Set<string>());
   const onVersion = useCallback((version: string) => void versions.current.add(version), []);
   // What it was last called, to still say which one went.

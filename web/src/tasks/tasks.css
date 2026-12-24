@@ -96,6 +96,17 @@
   color: var(--muted);
 }
 
+/* Over every workflow: Back to the space's own, and which list this is. */
+.ms-workflows-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-workflows-head h2 {
+  margin: 0;
+}
+
 /* A schedule's row ends in Run now and its menu. */
 .ms-task-actions {
   display: flex;

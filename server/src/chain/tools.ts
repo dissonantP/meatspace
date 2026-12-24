@@ -238,7 +238,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         { workflow: z.string().optional() },
         ({ workflow }) => {
           if (!workflow) return flows.list().map(({ version: _, ...flow }) => flow);
-          return fetchWorkflow(flows, roles, workflow, agents.workflowFollowed(self()));
+          return fetchWorkflow(flows, roles, workflow, followed());
         },
       );
     tool(
@@ -273,6 +273,18 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         return { entryId: chain.send({ to: to.id, from: self(), kind: "message", text, steer }).id };
       },
     );
+    // What this session is given, its space counts as using.
+    const followed = () => {
+      const following = agents.workflowFollowed(self());
+      return {
+        get: following.get,
+        set: (next: Parameters<typeof following.set>[0]) => {
+          following.set(next);
+          const space = agents.get(self())?.spaceId;
+          if (space) flows?.uses.add(space, next.id);
+        },
+      };
+    };
     const hookContext = (hookEventName: string, parts: (string | undefined)[]) => {
       const additionalContext = parts.filter(Boolean).join("\n\n");
       return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -284,7 +296,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       async ({ prompt = "" }) => {
         // First: a slow one may outlast the hook, and the list must not count as told then.
         const briefing = await agents.autonomousBriefing(self());
-        const following = agents.workflowFollowed(self());
+        const following = followed();
         if (flows) noteRun(flows, prompt, following);
         return hookContext("UserPromptSubmit", [
           flows && workflowNews(flows, agents.workflowsTold(self())),

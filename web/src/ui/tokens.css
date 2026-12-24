@@ -208,6 +208,9 @@
   /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */
   --tree-step: calc(var(--row-h) / 2);
   --icon: var(--u);
+  /* The inset of a name's text in any row, colored or not (its chip's padding, or a plain row's text padding), so a name
+     starts at the same x either way, depth reads only from the indent, and nothing after it touches it. */
+  --chip-pad: calc(0.375 * var(--u));
   /* Above and below a row's text when it wraps, so its first line sits where a one-line row's would. */
   --row-wrap-pad: calc((var(--row-h) - 1lh) / 2);
   /* A state mark: a dot, or a square for blocked and crashed. */
@@ -249,7 +252,4 @@
   --chip-fg: oklch(from var(--sc) clamp(0, calc((0.62 - l) * 1000), 1) 0 h);
   /* Shorter than the row, so there is a gap above and below it; both scale with the text size. */
   --chip-gap: calc(0.1875 * var(--u));
-  /* The same inset for a name's text in any row, colored or not (its chip's padding, or a plain row's text padding), so a
-     name starts at the same x either way and depth reads only from the indent. */
-  --chip-pad: calc(0.375 * var(--u));
 }

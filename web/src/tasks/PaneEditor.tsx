@@ -18,6 +18,7 @@ export function PaneEditor({ spaceId, ...editor }: Props) {
     <>
       <FlowEditor
         {...editor}
+        spaceId={spaceId}
         notices={
           <>
             {runError && <ErrorState message={runError} />}

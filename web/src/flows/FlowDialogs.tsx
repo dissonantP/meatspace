@@ -11,10 +11,12 @@ const parseTasks = (body: unknown) => TaskViewList.parse(body);
 /** Names a new workflow (a copy of `from`, if given), creates it and hands on its id. */
 export function NewFlowDialog({
   from,
+  spaceId,
   onCreated,
   onClose,
 }: {
   from?: FlowSummary;
+  spaceId?: string | undefined;
   onCreated: (id: string) => void;
   onClose: () => void;
 }) {
@@ -25,7 +27,7 @@ export function NewFlowDialog({
       name=""
       initial={from ? `${from.name}-copy` : ""}
       format={flowName}
-      onRename={async (name) => onCreated((await createFlow(name, from?.id)).id)}
+      onRename={async (name) => onCreated((await createFlow(name, from?.id, spaceId)).id)}
       onClose={onClose}
     />
   );

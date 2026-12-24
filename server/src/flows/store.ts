@@ -11,6 +11,7 @@ import {
 import { writeJsonFile } from "../json-file";
 import { slug } from "../slug";
 import { versionOf } from "../version";
+import { FlowUses } from "./uses";
 
 export class FlowNotFoundError extends Error {}
 /** Another flow has that name. */
@@ -27,8 +28,11 @@ export class StaleFlowError extends Error {}
  */
 export class FlowStore {
   private readonly dir: string;
+  /** Which spaces have used which. */
+  readonly uses: FlowUses;
 
   constructor(dataDir: string) {
+    this.uses = new FlowUses(dataDir);
     this.dir = join(dataDir, "flows");
   }
 
@@ -111,6 +115,7 @@ export class FlowStore {
   delete(id: string, version: string) {
     this.current(id, version);
     unlinkSync(this.file(id));
+    this.uses.forget(id);
   }
 
   private write(id: string, definition: FlowDefinition): Flow {

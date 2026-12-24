@@ -30,7 +30,7 @@ import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
 import { flowEditorRoutes } from "./flows/editor";
 import { flowRoutes } from "./flows/routes";
-import { runnableWorkflow, workflowRunRoutes } from "./flows/run";
+import { runnableWorkflow, spaceWorkflowRoutes } from "./flows/run";
 import type { FlowStore } from "./flows/store";
 import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
@@ -187,7 +187,15 @@ export function createApp({
     .route("/api/health", healthRoutes)
     .route("/api/agents", agentRoutes(agents, inbox, chain))
     .route("/api/roles", roleRoutes(roles))
-    .route("/api/flows", flows ? flowRoutes(flows, roles) : new Hono())
+    .route(
+      "/api/flows",
+      flows
+        ? flowRoutes(flows, roles, {
+            of: (id) => agents.get(id)?.spaceId,
+            has: (id) => spaces?.store.has(id) ?? false,
+          })
+        : new Hono(),
+    )
     // Re-pointing a space's folder moves where its tasks run, so an agent's is asked first (before the spaces routes).
     .route("/api/spaces", tasks ? spaceMovesApproved(tasks, approve) : new Hono())
     .route(
@@ -210,10 +218,11 @@ export function createApp({
     .route(
       "/api/spaces",
       flows && spaces && spaceAgents
-        ? workflowRunRoutes(
+        ? spaceWorkflowRoutes(
             runnableWorkflow(flows, roles, (id) => spaces.store.has(id) && spaceIsRemote(spaces.store, agents, id)),
             spaceAgents,
             agents,
+            { flows, spaces: spaces.store, tasks: () => tasks?.list() ?? [] },
           )
         : new Hono(),
     )

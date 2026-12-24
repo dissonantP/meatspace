@@ -21,11 +21,14 @@ type Open =
  */
 export function useFlowActions({
   spaces,
+  spaceId,
   onCreated,
   onChanged,
   onDeleted,
 }: {
   spaces: Spaces;
+  /** The space they're shown in, which a new workflow or copy then counts as made in. */
+  spaceId?: string | undefined;
   onCreated: (id: string) => void;
   onChanged?: () => void;
   onDeleted?: () => void;
@@ -36,17 +39,24 @@ export function useFlowActions({
     onChanged?.();
   };
 
-  const menu = (flow: FlowSummary): MenuItem[] => [
+  /** `extra` goes before Delete. */
+  const menu = (flow: FlowSummary, extra: MenuItem[] = []): MenuItem[] => [
     { label: "Settings", icon: "settings", onSelect: () => setOpen({ settings: flow }) },
     { label: "Rename", icon: "pencil", onSelect: () => setOpen({ rename: flow }) },
     { label: "Duplicate", icon: "copy", onSelect: () => setOpen({ create: flow }) },
+    ...extra,
     { label: "Delete", icon: "trash", danger: true, onSelect: () => setOpen({ remove: flow }) },
   ];
 
   const dialogs = open && (
     <>
       {"create" in open && (
-        <NewFlowDialog from={open.create === "new" ? undefined : open.create} onCreated={onCreated} onClose={close} />
+        <NewFlowDialog
+          from={open.create === "new" ? undefined : open.create}
+          spaceId={spaceId}
+          onCreated={onCreated}
+          onClose={close}
+        />
       )}
       {"rename" in open && (
         <RenameDialog

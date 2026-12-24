@@ -143,6 +143,7 @@ export function makeServer(
     activity,
     dataDir: dirs.config,
     workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
+    usedWorkflow: (space, flow) => flows.uses.add(space, flow),
   });
   tasks.start();
   const stops = [

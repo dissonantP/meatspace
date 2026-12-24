@@ -35,6 +35,8 @@ export type TasksOptions = {
   activity: ActivityLog;
   dataDir: string;
   workflow: RunnableWorkflow;
+  /** Told of each workflow a schedule runs in its space. */
+  usedWorkflow: (spaceId: string, flowId: string) => void;
 };
 
 const jobId = (id: string) => `task:${id}`;
@@ -238,6 +240,7 @@ export class Tasks {
       else {
         // A workflow is read at each run, so later edits count.
         const text = action.kind === "prompt" ? action.text : this.opts.workflow(action.workflow, task.spaceId).prompt;
+        if (action.kind === "workflow") this.opts.usedWorkflow(task.spaceId, action.workflow);
         // Run now on a workflow is the user starting it, so its reply shows like one to their prompt.
         result = await this.runPrompt(task, text, running, byUser && action.kind === "workflow");
       }

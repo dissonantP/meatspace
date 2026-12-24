@@ -14,6 +14,8 @@ test("a workflow's description and switch are set in the Workflows tab, and / of
   const { flow, id } = await setup(page);
   await page.goto(`/s/${id}/tasks`);
   const list = page.getByRole("region", { name: "Run a workflow" });
+  // Not one this space uses yet.
+  await list.getByRole("button", { name: "All workflows" }).click();
   const row = list.locator(".ms-row").filter({ hasText: flow });
   await expect(row).toBeVisible();
   await expect(row.getByText("Manual")).toBeHidden();

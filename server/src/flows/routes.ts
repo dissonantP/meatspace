@@ -37,7 +37,11 @@ const changedStepFields = (before: Flow, after: Flow, step: string) => {
 };
 
 /** The user's workflows under /api/flows. Each response with one flow has its version as ETag. */
-export const flowRoutes = (flows: FlowStore, roles: RoleStore) =>
+export const flowRoutes = (
+  flows: FlowStore,
+  roles: RoleStore,
+  spaces: { of: (session: string) => string | undefined; has: (id: string) => boolean },
+) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) {
@@ -52,9 +56,13 @@ export const flowRoutes = (flows: FlowStore, roles: RoleStore) =>
     })
     .use(bodyLimit({ maxSize: MAX_BYTES, onError: (c) => c.json({ error: "the workflow is too big" }, 413) }))
     .get("/", (c) => c.json(flows.list()))
-    .post("/", withBody(CreateFlowRequest), (c) =>
-      withEtag(c, flows.create(c.var.body.name, c.var.body.from, { byAgent: !!c.get("agentSession") }), 201),
-    )
+    .post("/", withBody(CreateFlowRequest), (c) => {
+      const agent = c.get("agentSession");
+      const flow = flows.create(c.var.body.name, c.var.body.from, { byAgent: !!agent });
+      const space = c.var.body.space ?? (agent ? spaces.of(agent) : undefined);
+      if (space && spaces.has(space)) flows.uses.add(space, flow.id);
+      return withEtag(c, flow, 201);
+    })
     .get("/:id", (c) => withEtag(c, flows.get(idParam(c, FlowId, "workflow"))))
     .get("/:id/prompt", (c) => {
       const { id, definition } = flows.get(idParam(c, FlowId, "workflow"));
