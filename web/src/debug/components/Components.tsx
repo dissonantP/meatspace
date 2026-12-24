@@ -277,6 +277,7 @@ function StatePatterns() {
       <LoadingState />
       <ErrorState message="ENOENT: no such file or directory, open 'site/index.html'" onRetry={click("Retry")} />
       <ErrorState message="Space not found" />
+      <ErrorState message="Couldn't unpin" onDismiss={click("Dismiss")} />
       <span className="cp-muted" data-testid="state-clicks">
         {Object.entries(clicked)
           .map(([name, n]) => `${name} ×${n}`)

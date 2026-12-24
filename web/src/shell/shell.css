@@ -43,6 +43,16 @@
   background: var(--accent);
 }
 
+/* The shell's error bar: the close stays beside a message that wraps. */
+.ms-shell > .ms-state {
+  flex: none;
+  flex-wrap: nowrap;
+  padding-left: var(--sp-4);
+}
+.ms-shell > .ms-state > .ms-state-message {
+  flex: 1;
+}
+
 /* The pins scroll sideways when they don't fit; the page never does. New space follows the last. */
 .ms-pins {
   display: flex;
@@ -104,6 +114,13 @@
   height: auto;
   opacity: 0;
   pointer-events: none;
+}
+/* A long press opens the pin's menu: no text selection or callout of the browser's own. */
+@media (pointer: coarse) {
+  .ms-pin-open {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
 }
 .ms-pin-open {
   display: flex;

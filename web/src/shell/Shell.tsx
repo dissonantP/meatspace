@@ -57,7 +57,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           openPin={openPin}
           onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
         />
-        {pins.error && <ErrorState message={pins.error} />}
+        {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
         <main className="ms-body">
           {admin ? (
             <Admin section={route.section} item={route.item} spaces={spaces} close={closeAdmin} />

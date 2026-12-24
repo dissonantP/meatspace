@@ -63,6 +63,27 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
   await expect(page).toHaveURL(new RegExp(`/s/${first.id}/site`));
   await expect(row.locator('[aria-current="page"] .ms-pin-open')).toHaveAccessibleName("Money, Site");
 
+  if (phone) {
+    // A long press by touch opens the pin's menu, which stays open on release, without opening the pin or dragging it.
+    const at = await other.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: (at?.x ?? 0) + 10, y: (at?.y ?? 0) + 10 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(700);
+    // Headless Chromium starts no drag from a touch as Android does, so ask the pin what it would do with one.
+    const dragged = await other.evaluate((node) =>
+      node.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }),
+      ),
+    );
+    expect(dragged).toBe(false);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.getByRole("menuitem", { name: "Move left" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/s/${first.id}/site`));
+    await shot("long-press");
+    await page.keyboard.press("Escape");
+  }
+
   await other.click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Move left" })).toBeVisible();
   await shot("menu");
@@ -81,6 +102,16 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
   await navigator.getByRole("button", { name: "Unpin Money, Files" }).click();
   await expect(files).toBeHidden();
   await expect(navigator.locator(".ms-row")).toHaveCount(2);
+
+  // A pin change that fails says so until dismissed.
+  await page.route("**/api/settings/pins/**", (route) => route.fulfill({ status: 500 }));
+  await page.locator(".ms-pin-open").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
+  const dismiss = page.getByRole("button", { name: "Dismiss" });
+  await shot("error");
+  await dismiss.click();
+  await expect(dismiss).toBeHidden();
+  await page.unroute("**/api/settings/pins/**");
 
   await unpinAll(page);
   await expect(row).toBeHidden();

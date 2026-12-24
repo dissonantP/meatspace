@@ -30,7 +30,7 @@ export function pinLabel({ space }: ShownPin, pinned: ShownPin[], spaces: Pick<S
 
 /** The pins, kept by the server so every device has them, and read again as often as the spaces. */
 export function usePinList(onError: (e: unknown) => void) {
-  /** Why the last change failed, until one works. */
+  /** Why the last change failed, until one works or it's dismissed. */
   const [error, setError] = useState<string>();
   const { value: pins = [], refresh } = usePolled(URL, parse, POLL_MS);
   const one = ({ space, tab }: Pin) => `${URL}/${encodeURIComponent(space)}/${tab}`;
@@ -44,6 +44,7 @@ export function usePinList(onError: (e: unknown) => void) {
       .finally(refresh);
   return {
     error,
+    dismissError: () => setError(undefined),
     has: (pin: Pin) => pins.some((p) => samePin(p, pin)),
     shown: (spaces: Pick<Spaces, "space">) => shownPins(pins, spaces),
     add: (pin: Pin) => change(api(one(pin), { method: "PUT" })),
@@ -56,6 +57,7 @@ export type PinsState = ReturnType<typeof usePinList>;
 
 const NONE: PinsState = {
   error: undefined,
+  dismissError: () => {},
   has: () => false,
   shown: () => [],
   add: () => {},

@@ -9,6 +9,7 @@ import { spaceColorStyle } from "../ui/SpaceColorField";
 import { StateIndicator } from "../ui/State";
 import { wheelSideways } from "../ui/sideways";
 import { type Hidden, hiddenSides } from "../ui/Tabs";
+import { useTouchDrag } from "../ui/touchDrag";
 import { PIN_DRAG } from "./pinDrag";
 import { type Pin, pinLabel, type ShownPin, samePin, usePins } from "./pins";
 
@@ -75,43 +76,75 @@ export function PinRow({
   };
   return (
     <nav className="ms-pins" aria-label="Pinned" {...strip}>
-      {pinned.map((shown, i) => {
-        const { pin, space } = shown;
-        const { label, icon } = tabInfo(pin.tab);
-        const shownName = pinLabel(shown, pinned, spaces);
-        const name = `${shownName}, ${label}`;
-        const state = space.needsYou ? "needs you" : space.state !== "idle" ? space.state : undefined;
-        const offline = space.offlineHost && `${space.offlineHost} offline`;
-        return (
-          // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the pin's menu, which is reachable by keyboard through its button
-          <div
-            key={keyOf(pin)}
-            className={space.color ? "ms-pin colored" : "ms-pin"}
-            style={spaceColorStyle(space.color)}
-            aria-current={open && samePin(pin, open) ? "page" : undefined}
-            onContextMenu={openMenu}
-          >
-            <button
-              type="button"
-              className="ms-pin-open"
-              title={name}
-              aria-label={[name, state, offline].filter(Boolean).join(", ")}
-              onClick={() => onOpen(shown)}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData(PIN_DRAG, space.id);
-                e.dataTransfer.effectAllowed = "copy";
-              }}
-            >
-              <Glyph name={icon} />
-              {space.needsYou ? <NeedsYouMark /> : space.state !== "idle" && <StateIndicator state={space.state} dot />}
-              <span className="ms-pin-name">{shownName}</span>
-              <OfflineMark host={space.offlineHost} />
-            </button>
-            <Menu label={`${name} pin`} heading={name} className="ghost ms-pin-more" items={menuOf(shown, i)} />
-          </div>
-        );
-      })}
+      {pinned.map((shown, i) => (
+        <PinItem
+          key={keyOf(shown.pin)}
+          shown={shown}
+          shownName={pinLabel(shown, pinned, spaces)}
+          current={!!open && samePin(shown.pin, open)}
+          items={menuOf(shown, i)}
+          onOpen={onOpen}
+        />
+      ))}
     </nav>
+  );
+}
+
+/** A hold opens the menu as it does on a sidebar row; a pin isn't reordered by dragging, so the drag does nothing. */
+const HOLD_ONLY = { onPick() {}, onOver() {}, onDrop() {}, onCancel() {} };
+
+function PinItem({
+  shown,
+  shownName,
+  current,
+  items,
+  onOpen,
+}: {
+  shown: ShownPin;
+  shownName: string;
+  current: boolean;
+  items: MenuItem[];
+  onOpen: (pinned: ShownPin) => void;
+}) {
+  const { pin, space } = shown;
+  const button = useRef<HTMLButtonElement>(null);
+  const touching = useTouchDrag(button, HOLD_ONLY);
+  const { label, icon } = tabInfo(pin.tab);
+  const name = `${shownName}, ${label}`;
+  const state = space.needsYou ? "needs you" : space.state !== "idle" ? space.state : undefined;
+  const offline = space.offlineHost && `${space.offlineHost} offline`;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the pin's menu, which is reachable by keyboard through its button
+    <div
+      className={space.color ? "ms-pin colored" : "ms-pin"}
+      style={spaceColorStyle(space.color)}
+      aria-current={current ? "page" : undefined}
+      onContextMenu={openMenu}
+    >
+      <button
+        ref={button}
+        type="button"
+        className="ms-pin-open"
+        title={name}
+        aria-label={[name, state, offline].filter(Boolean).join(", ")}
+        onClick={() => onOpen(shown)}
+        draggable
+        onDragStart={(e) => {
+          // A finger on it is the hold's; the browser's own drag would cancel it.
+          if (touching.current) {
+            e.preventDefault();
+            return;
+          }
+          e.dataTransfer.setData(PIN_DRAG, space.id);
+          e.dataTransfer.effectAllowed = "copy";
+        }}
+      >
+        <Glyph name={icon} />
+        {space.needsYou ? <NeedsYouMark /> : space.state !== "idle" && <StateIndicator state={space.state} dot />}
+        <span className="ms-pin-name">{shownName}</span>
+        <OfflineMark host={space.offlineHost} />
+      </button>
+      <Menu label={`${name} pin`} heading={name} className="ghost ms-pin-more" items={items} />
+    </div>
   );
 }

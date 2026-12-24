@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Icon } from "./Icon";
+import { Icon, IconButton } from "./Icon";
 import type { IconName } from "./icons";
 import "./state-patterns.css";
 
@@ -23,8 +23,16 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
   );
 }
 
-/** A failed request: the server's message, and Retry where retrying makes sense. */
-export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+/** A failed request: the server's message, Retry where retrying makes sense, and a close where it can be put away. */
+export function ErrorState({
+  message,
+  onRetry,
+  onDismiss,
+}: {
+  message: string;
+  onRetry?: () => void;
+  onDismiss?: () => void;
+}) {
   return (
     <div className="ms-state ms-state-error" role="alert">
       <span className="ms-state-message">{message}</span>
@@ -33,6 +41,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
           Retry
         </button>
       )}
+      {onDismiss && <IconButton name="x" label="Dismiss" className="ghost" onClick={onDismiss} />}
     </div>
   );
 }
