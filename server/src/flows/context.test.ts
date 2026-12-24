@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers } from "../chain/testing/server";
+import { flowPrompt } from "./prompt";
 
 afterEach(stopServers);
 
@@ -77,3 +78,26 @@ test("/name adds the workflow's instructions, and no other slash does", async ()
   expect(await s.hook("/dinners")).toBe("");
   expect(await s.hook("run /dinner")).toBe("");
 });
+
+const reminder = async (s: Awaited<ReturnType<typeof setup>>) => (await s.compacted())?.additionalContext ?? "";
+
+test("after a compaction a session hears once which workflow it was on, until it fetches it again", async () => {
+  const s = await setup();
+  s.flows.create("dinner");
+  expect(await reminder(s)).not.toContain("you were last given");
+  await s.tool(s.agent, "get_workflow", { workflow: "dinner" });
+  expect(await reminder(s)).toContain('{"workflow": "dinner"}');
+  expect(await reminder(s)).not.toContain("you were last given");
+  await s.tool(s.agent, "get_workflow", { workflow: "dinner" });
+  expect(await reminder(s)).toContain("you were last given");
+}, 60_000);
+
+test("a /name and a run are remembered too", async () => {
+  const s = await setup();
+  s.flows.create("dinner");
+  s.flows.create("lunch");
+  await s.hook("/dinner");
+  expect(await reminder(s)).toContain('{"workflow": "dinner"}');
+  await s.hook(`Scheduled.\n\n${flowPrompt(s.flows.get("lunch").definition, s.roles)}`);
+  expect(await reminder(s)).toContain('{"workflow": "lunch"}');
+}, 60_000);

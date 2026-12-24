@@ -118,6 +118,17 @@ export const ChangeFlowRequest = z.object({
 });
 export type ChangeFlowRequest = z.infer<typeof ChangeFlowRequest>;
 
+/** What changes in one step: what's left out stays, and a null in `data` removes that field. */
+export const ChangeFlowStepRequest = z.strictObject({
+  name: Text.optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+export type ChangeFlowStepRequest = z.infer<typeof ChangeFlowStepRequest>;
+
+/** The reply to a change of part of a flow: the new version and the fields that differ now. */
+export const FlowChange = z.object({ id: FlowId, version: z.string(), changed: z.array(z.string()) });
+export type FlowChange = z.infer<typeof FlowChange>;
+
 /** What a session is sent, or reads, to follow a flow. */
 export const FlowPrompt = z.object({ id: FlowId, name: z.string(), prompt: z.string() });
 export type FlowPrompt = z.infer<typeof FlowPrompt>;

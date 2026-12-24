@@ -24,7 +24,7 @@ import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
-import { loadConfig } from "./config";
+import { dropOwnSettings, loadConfig } from "./config";
 import { runnableWorkflow } from "./flows/run";
 import { FlowStore } from "./flows/store";
 import { SkillOverridesSetting } from "./instructions/overrides";
@@ -62,6 +62,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException, origin) => {
 });
 
 const config = loadConfig();
+dropOwnSettings();
 const auth = new Auth(config.configDir);
 // Until first run sets the password, only someone with this link (printed in the server's log) can.
 const setupToken = auth.hasPassword() ? undefined : randomBytes(24).toString("base64url");

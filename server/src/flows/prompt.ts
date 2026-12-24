@@ -14,7 +14,9 @@ const RULES = `This is one of the user's workflows. Follow the flowchart from St
 - Keep each step's output and pass it to the steps after it: put it in their prompts (a subagent sees only what you give it) and use it in branch conditions.
 - At an ask step, use the AskUserQuestion tool, and put the output it's about into the question, so the user can answer without looking anywhere else. Wait for the answer, then follow that option's arrow.
 - Start each sub-agent step as its "Who runs each sub-agent step" entry below says.
-- Run each subagent in the foreground (run_in_background: false) and wait for its result before going on, so your turn ends only at End.`;
+- Run each subagent in the foreground (run_in_background: false) and wait for its result before going on. Never end your turn to wait for a subagent or background work.
+- End your turn only at End, or when the workflow has to wait for the user in ordinary chat (e.g. an interview, one question per turn). When they answer, carry on from that step.
+- A scheduled task's run is the exception to that: it counts as done once your turn ends, so end it only at End, and put every question for the user to them with the AskUserQuestion tool, even where a step says to ask in chat.`;
 
 /** What a session is given to follow `flow`: the rules, the chart, each step and who runs it. */
 export function flowPrompt(flow: FlowDefinition, roles: RoleStore): string {

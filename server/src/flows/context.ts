@@ -7,11 +7,18 @@ import type { FlowStore } from "./store";
 /**
  * What a session on this machine is told about the user's workflows, so they work like skills: the
  * names and descriptions of those it may start by itself, told again only when that list changes,
- * and a workflow's instructions when its `/name` is typed.
+ * a workflow's instructions when its `/name` is typed, and after a compaction which one it was on.
  */
 
 /** Where the list's text for a session is remembered: its hash, or nothing before the first one. */
 export type Told = { get: () => string | undefined; set: (hash: string | undefined) => void };
+
+/**
+ * The workflow a session was last given (a run, `/name` or `get_workflow`). Nothing tells us a session
+ * reached End, so a compaction mentions it only once; fetching it again makes it mentionable again.
+ */
+export type Followed = { id: string; reminded?: boolean };
+export type Following = { get: () => Followed | undefined; set: (followed: Followed) => void };
 
 const MAX_DESCRIPTION = 500;
 
@@ -43,6 +50,30 @@ export function workflowNews(flows: FlowStore, told: Told): string | undefined {
   return before === undefined ? text : `${CHANGED}\n\n${text}`;
 }
 
+/** Notes the workflow whose instructions `prompt` carries, if it's a run of one. */
+export function noteRun(flows: FlowStore, prompt: string, following: Following) {
+  const name = prompt.match(/^# Workflow: ([a-z0-9_-]+)$/m)?.[1];
+  const flow = flows.list().find((f) => f.name === name);
+  if (flow) following.set({ id: flow.id });
+}
+
+/** The instructions of a workflow a session asked for, by name or id. */
+export function fetchWorkflow(flows: FlowStore, roles: RoleStore, workflow: string, following: Following) {
+  const { id, definition } = flows.find(workflow);
+  following.set({ id });
+  return flowPrompt(definition, roles);
+}
+
+/** What a session is told after a compaction about the workflow it may be in the middle of. */
+export function workflowReminder(flows: FlowStore, following: Following): string | undefined {
+  const followed = following.get();
+  if (!followed || followed.reminded) return undefined;
+  const name = flows.list().find((f) => f.id === followed.id)?.name;
+  if (!name) return undefined;
+  following.set({ ...followed, reminded: true });
+  return `Before this compaction you were last given the user's workflow \`${name}\`. If you haven't reached its End, get its instructions again before going on, by calling \`mcp__meatspace__get_workflow\` with \`{"workflow": "${name}"}\`, and carry on from the step you were at. If you finished or dropped it, ignore this.`;
+}
+
 /**
  * The instructions for the workflow `prompt` runs as `/name`, if it does. A skill or command of the
  * session's with that name wins.
@@ -52,11 +83,13 @@ export function workflowCommand(
   roles: RoleStore,
   prompt: string,
   commands: readonly { name: string }[],
+  following: Following,
 ): string | undefined {
   if (commandOf(prompt, commands)) return undefined;
   const listed = flows.list();
   const name = commandOf(prompt, listed);
   const flow = listed.find((f) => f.name === name);
   if (!flow) return undefined;
+  following.set({ id: flow.id });
   return `\`/${name}\` is one of the user's workflows, not a missing command: run it now. Anything typed after it is its input.\n\n${flowPrompt(flows.get(flow.id).definition, roles)}`;
 }

@@ -29,6 +29,20 @@ export type Config = {
 /** A setting from `MEATSPACE_<name>`, or from `MEATSTICK_<name>`, which a service or agent started before the rename still has. */
 const setting = (env: NodeJS.ProcessEnv, name: string) => env[`MEATSPACE_${name}`] ?? env[`MEATSTICK_${name}`];
 
+/** The settings that are this server's own, under either prefix; `MEATSPACE=1` and the like aren't among them. */
+const OWN_SETTINGS = ["ADDR", "CONFIG", "PROJECTS", "CLAUDE_DIR", "HC_SOCKET", "ALLOWED_SOURCE"];
+
+/**
+ * Takes this server's settings out of its environment once they're read, so the sessions, terminals
+ * and commands it starts don't have them: a server one of them starts would take them as its own.
+ */
+export function dropOwnSettings(env: NodeJS.ProcessEnv = process.env) {
+  for (const name of OWN_SETTINGS) {
+    delete env[`MEATSPACE_${name}`];
+    delete env[`MEATSTICK_${name}`];
+  }
+}
+
 export function loadConfig(env = process.env): Config {
   const addr = setting(env, "ADDR") ?? "127.0.0.1:8095";
   const colon = addr.lastIndexOf(":");

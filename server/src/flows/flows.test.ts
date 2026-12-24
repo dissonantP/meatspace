@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { Flow, type FlowDefinition, FlowList, FlowPrompt } from "@meatspace/shared";
+import { Flow, FlowChange, type FlowDefinition, FlowList, FlowPrompt } from "@meatspace/shared";
 import { transform } from "esbuild";
 import { generateSignedCookie } from "hono/cookie";
 import { expect, test } from "vitest";
@@ -92,8 +92,10 @@ test("create, save, rename, duplicate and delete, with versions", async () => {
     body: { name: "supper" },
     headers: { "if-match": flow.version },
   });
-  const supper = Flow.parse(await renamed.json());
-  expect([supper.id, supper.definition.name]).toEqual(["dinner", "supper"]);
+  const change = FlowChange.parse(await renamed.json());
+  expect(change).toEqual({ id: "dinner", version: change.version, changed: ["name"] });
+  const supper = Flow.parse(await (await call("/dinner")).json());
+  expect([supper.version, supper.definition.name]).toEqual([change.version, "supper"]);
   // The old name is free again, but its id stays taken.
   const copy = await create("dinner", "dinner");
   expect([copy.id, copy.definition.nodes.length]).toEqual(["dinner-2", 5]);
@@ -238,4 +240,26 @@ test("instructions name each step by what it is or decides, and start no copies 
   expect(prompt).toContain("Ship it?");
   expect(prompt).toContain("Start the `explore` agent");
   expect(prompt).not.toContain("Parallel Execution");
+});
+
+test("one step's fields change, with the same version check and validation, and the reply says which", async () => {
+  const { call, create, flows } = await makeServer();
+  const made = await create("dinner");
+  const { version } = flows.update("dinner", made.version, dinner(made.definition));
+  const patch = (step: string, body: unknown, at = version) =>
+    call(`/dinner/steps/${step}`, { method: "PATCH", body, headers: { "if-match": at } });
+
+  expect((await patch("nope", { data: {} })).status).toBe(404);
+  expect((await patch("critic", { data: {} }, made.version)).status).toBe(412);
+  expect((await patch("critic", { data: { prompt: null } })).status).toBe(400);
+  expect((await patch("critic", { type: "end" })).status).toBe(400);
+  expect(flows.get("dinner").version).toBe(version);
+
+  const res = await patch("critic", { name: "judge", data: { prompt: "Pick two", model: null } });
+  const change = FlowChange.parse(await res.json());
+  expect(change).toEqual({ id: "dinner", version: change.version, changed: ["name", "data.prompt", "data.model"] });
+  expect(res.headers.get("etag")).toBe(`"${change.version}"`);
+  const step = flows.get("dinner").definition.nodes.find((n) => n.id === "critic");
+  expect(step).toMatchObject({ name: "judge", data: { prompt: "Pick two", agentDefinition: "You are picky" } });
+  expect(step?.data).not.toHaveProperty("model");
 });

@@ -1,4 +1,13 @@
-import { ChangeFlowRequest, CreateFlowRequest, FlowDefinition, FlowId, type FlowPrompt } from "@meatspace/shared";
+import {
+  ChangeFlowRequest,
+  ChangeFlowStepRequest,
+  CreateFlowRequest,
+  type Flow,
+  type FlowChange,
+  FlowDefinition,
+  FlowId,
+  type FlowPrompt,
+} from "@meatspace/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -9,6 +18,23 @@ import { flowPrompt } from "./prompt";
 import { FlowExistsError, FlowNotFoundError, type FlowStore, StaleFlowError } from "./store";
 
 const MAX_BYTES = 1024 * 1024;
+
+/** The keys whose values differ. */
+const differing = (before: object, after: object) => {
+  const [a, b] = [before, after] as Record<string, unknown>[];
+  return Object.keys({ ...a, ...b }).filter((key) => JSON.stringify(a?.[key]) !== JSON.stringify(b?.[key]));
+};
+
+/** The workflow's own fields that differ, apart from what saving sets by itself. */
+const changedFields = (before: Flow, after: Flow) =>
+  differing(before.definition, after.definition).filter((key) => key !== "updatedAt" && key !== "byAgent");
+
+/** The fields of one step that differ, as `name` or `data.<field>`. */
+const changedStepFields = (before: Flow, after: Flow, step: string) => {
+  const [a, b] = [before, after].map((flow) => flow.definition.nodes.find((n) => n.id === step));
+  const data = differing(a?.data ?? {}, b?.data ?? {}).map((key) => `data.${key}`);
+  return a?.name === b?.name ? data : ["name", ...data];
+};
 
 /** The user's workflows under /api/flows. Each response with one flow has its version as ETag. */
 export const flowRoutes = (flows: FlowStore, roles: RoleStore) =>
@@ -42,14 +68,23 @@ export const flowRoutes = (flows: FlowStore, roles: RoleStore) =>
         }),
       ),
     )
-    .patch("/:id", withBody(ChangeFlowRequest), (c) =>
-      withEtag(
-        c,
-        flows.change(idParam(c, FlowId, "workflow"), ifMatch(c, "workflow"), c.var.body, {
-          byAgent: !!c.get("agentSession"),
-        }),
-      ),
-    )
+    .patch("/:id", withBody(ChangeFlowRequest), (c) => {
+      const before = flows.get(idParam(c, FlowId, "workflow"));
+      const after = flows.change(before.id, ifMatch(c, "workflow"), c.var.body, { byAgent: !!c.get("agentSession") });
+      const { id, version } = after;
+      const reply: FlowChange = { id, version, changed: changedFields(before, after) };
+      return withEtag(c, reply);
+    })
+    .patch("/:id/steps/:step", withBody(ChangeFlowStepRequest), (c) => {
+      const before = flows.get(idParam(c, FlowId, "workflow"));
+      const step = c.req.param("step");
+      const after = flows.changeStep(before.id, ifMatch(c, "workflow"), step, c.var.body, {
+        byAgent: !!c.get("agentSession"),
+      });
+      const { id, version } = after;
+      const reply: FlowChange = { id, version, changed: changedStepFields(before, after, step) };
+      return withEtag(c, reply);
+    })
     .delete("/:id", (c) => {
       flows.delete(idParam(c, FlowId, "workflow"), ifMatch(c, "workflow"));
       return c.body(null, 204);

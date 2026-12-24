@@ -55,6 +55,8 @@ export const SessionRecord = AgentSession.pick({
   asleep: z.boolean().optional(),
   /** The list of workflows it was last told (its hash), so it's told again only once that changes. */
   workflowsTold: z.string().optional(),
+  /** The workflow it was last given (see ../flows/context.ts). */
+  workflowFollowed: z.object({ id: z.string(), reminded: z.boolean().optional() }).optional(),
   role: z.object({ id: z.string(), version: z.string(), settings: RoleFields }).optional(),
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;

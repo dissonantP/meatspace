@@ -8,8 +8,7 @@ import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
 import { agentName, isRemote, spaceIsRemote } from "../agents/off-machine";
 import type { ToolsHandler } from "../agents/runtime";
-import { workflowCommand, workflowNews } from "../flows/context";
-import { flowPrompt } from "../flows/prompt";
+import { fetchWorkflow, noteRun, workflowCommand, workflowNews, workflowReminder } from "../flows/context";
 import type { FlowStore } from "../flows/store";
 import type { RoleStore } from "../roles/store";
 import { SITE_HOWTO } from "../site/handlers";
@@ -239,7 +238,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         { workflow: z.string().optional() },
         ({ workflow }) => {
           if (!workflow) return flows.list().map(({ version: _, ...flow }) => flow);
-          return flowPrompt(flows.find(workflow).definition, roles);
+          return fetchWorkflow(flows, roles, workflow, agents.workflowFollowed(self()));
         },
       );
     tool(
@@ -285,9 +284,11 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       async ({ prompt = "" }) => {
         // First: a slow one may outlast the hook, and the list must not count as told then.
         const briefing = await agents.autonomousBriefing(self());
+        const following = agents.workflowFollowed(self());
+        if (flows) noteRun(flows, prompt, following);
         return hookContext("UserPromptSubmit", [
           flows && workflowNews(flows, agents.workflowsTold(self())),
-          flows && workflowCommand(flows, roles, prompt, agents.commands(self())),
+          flows && workflowCommand(flows, roles, prompt, agents.commands(self()), following),
           briefing,
         ]);
       },
@@ -295,7 +296,10 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () => {
       const told = agents.workflowsTold(self());
       told.set(undefined);
-      return hookContext("SessionStart", [flows && workflowNews(flows, told)]);
+      return hookContext("SessionStart", [
+        flows && workflowNews(flows, told),
+        flows && workflowReminder(flows, agents.workflowFollowed(self())),
+      ]);
     });
     tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", TurnStopped, async (turn) => {
       agents.autonomousTurnStopped(self(), turn.error);

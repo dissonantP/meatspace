@@ -1,6 +1,13 @@
 import { mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { type ChangeFlowRequest, type Flow, FlowDefinition, FlowId, type FlowSummary } from "@meatspace/shared";
+import {
+  type ChangeFlowRequest,
+  type ChangeFlowStepRequest,
+  type Flow,
+  FlowDefinition,
+  FlowId,
+  type FlowSummary,
+} from "@meatspace/shared";
 import { writeJsonFile } from "../json-file";
 import { slug } from "../slug";
 import { versionOf } from "../version";
@@ -80,6 +87,25 @@ export class FlowStore {
     const { definition } = this.get(id);
     // Changing these alone doesn't make an agent's workflow the user's.
     return this.update(id, version, { ...definition, ...changes }, { byAgent: byAgent || !!definition.byAgent });
+  }
+
+  /** Changes one step's fields, checked as a whole definition is. */
+  changeStep(
+    id: string,
+    version: string,
+    step: string,
+    { name, data = {} }: ChangeFlowStepRequest,
+    { byAgent = false } = {},
+  ): Flow {
+    const { definition } = this.current(id, version);
+    if (!definition.nodes.some((n) => n.id === step)) throw new FlowNotFoundError(`no step ${step} in workflow ${id}`);
+    const nodes = definition.nodes.map((n) => {
+      if (n.id !== step) return n;
+      const merged = Object.entries({ ...n.data, ...data }).filter(([, value]) => value !== null);
+      return { ...n, ...(name !== undefined && { name }), data: Object.fromEntries(merged) };
+    });
+    const changed = FlowDefinition.parse({ ...definition, nodes });
+    return this.update(id, version, changed, { byAgent: byAgent || !!definition.byAgent });
   }
 
   delete(id: string, version: string) {

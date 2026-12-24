@@ -15,6 +15,7 @@ import {
   type SkillOverrides,
 } from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
+import type { Following } from "../flows/context";
 import type { RoleStore } from "../roles/store";
 import { activityOf } from "./activity";
 import {
@@ -1143,6 +1144,16 @@ export class AgentManager {
       get: () => this.opts.registry.get(id)?.workflowsTold,
       set: (workflowsTold: string | undefined) => {
         if (this.opts.registry.get(id)) this.opts.registry.update(id, { workflowsTold });
+      },
+    };
+  }
+
+  /** The workflow the session was last given, kept with it (see ../flows/context.ts). */
+  workflowFollowed(id: string): Following {
+    return {
+      get: () => this.opts.registry.get(id)?.workflowFollowed,
+      set: (workflowFollowed) => {
+        if (this.opts.registry.get(id)) this.opts.registry.update(id, { workflowFollowed });
       },
     };
   }
