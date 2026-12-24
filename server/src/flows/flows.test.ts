@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { Flow, type FlowDefinition, FlowList, FlowPrompt } from "@meatspace/shared";
+import { transform } from "esbuild";
 import { generateSignedCookie } from "hono/cookie";
 import { expect, test } from "vitest";
 import { makeTestAgents } from "../agents/testing/fake";
@@ -182,16 +185,30 @@ test("a step's role is only ever read by a valid id, and a missing one is said s
   expect(flowPrompt(step("role:../../secret"), roles)).not.toContain("subagent_type");
 });
 
-test("the editor is served without a login, sandboxed, with the bridge first", async () => {
+test("the editor is served without a login, as one sandboxed page with everything in it", async () => {
   const { app } = await makeServer();
   const page = await app.request("/flow-editor/");
   expect(page.status).toBe(200);
-  expect(page.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+  const policy = page.headers.get("content-security-policy") ?? "";
+  expect(policy).toContain("sandbox allow-scripts");
+  expect(policy).not.toContain("allow-same-origin");
   const html = await page.text();
-  expect(html.indexOf("/flow-editor-bridge.js")).toBeGreaterThan(0);
-  expect(html.indexOf("/flow-editor-bridge.js")).toBeLessThan(html.indexOf('type="module"'));
-  const script = await app.request("/flow-editor/assets/main2.js");
-  expect(script.status).toBe(200);
-  expect(script.headers.get("access-control-allow-origin")).toBe("*");
-  expect((await app.request("/flow-editor/assets/..%2F..%2Fpackage.json")).status).toBe(404);
-});
+  expect(html).not.toContain("\0");
+  expect(html).not.toMatch(/<(script|link)[^>]*(src|href)=/);
+  // Each script is allowed by its hash, parses as written, and the bridge is first.
+  const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
+  expect(scripts).toHaveLength(2);
+  expect(scripts[0]).toContain("acquireVsCodeApi");
+  for (const script of scripts) {
+    expect(policy).toContain(`'sha256-${createHash("sha256").update(script).digest("base64")}'`);
+    expect(script).not.toContain("<!--");
+    await transform(script, { format: "esm" });
+  }
+
+  const etag = page.headers.get("etag") ?? "";
+  expect((await app.request("/flow-editor/", { headers: { "if-none-match": etag } })).status).toBe(304);
+  const small = await app.request("/flow-editor/", { headers: { "accept-encoding": "gzip, br" } });
+  expect(small.headers.get("content-encoding")).toBe("gzip");
+  expect(gunzipSync(await small.arrayBuffer()).toString()).toBe(html);
+  expect((await app.request("/flow-editor/assets/main2.js")).status).toBe(404);
+}, 30_000);

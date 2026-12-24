@@ -1,8 +1,12 @@
 name: full suite
 on:
   workflow_dispatch:
+    inputs:
+      e2e:
+        description: Run only the e2e files matching this name, without the checks job
 jobs:
   checks:
+    if: ${{ !inputs.e2e }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +34,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run test:e2e -- --project=${{ matrix.project }}
+      - run: npm run test:e2e -- --project=${{ matrix.project }} $ONLY
+        env:
+          ONLY: ${{ inputs.e2e }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.js --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\""
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --external:esbuild --outfile=dist/main.js --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\""
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",
@@ -14,6 +14,7 @@
     "@meatspace/shared": "*",
     "@modelcontextprotocol/server": "^2.4.0",
     "croner": "10.0.1",
+    "esbuild": "^0.28.2",
     "hono": "^4.13.20",
     "tsx": "^4.23.15",
     "web-push": "4.0.0",
@@ -24,7 +25,6 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/web-push": "^3.6.4",
-    "@types/ws": "^8.18.2",
-    "esbuild": "^0.28.2"
+    "@types/ws": "^8.18.2"
   }
 }

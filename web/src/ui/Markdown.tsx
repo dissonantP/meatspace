@@ -1,3 +1,4 @@
+import { SpaceId } from "@meatspace/shared";
 import { type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -10,9 +11,12 @@ import "./markdown.css";
 
 /**
  * A link to a space (`/s/<spaceId>`) opens it in the App, without a reload and keeping the navigator as it is (one to a space that doesn't exist
- * shows the App's "doesn't exist" state). Other web links leave the app in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
+ * shows the App's "doesn't exist" state). Other web links, and ones to a page of a space's Site (`/site/<spaceId>/…`, which the server
+ * serves), open in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
  * is plain text and does nothing, rather than opening the app itself.
  */
+const isSitePage = (href: string) => SpaceId.safeParse(/^\/site\/([^/?#]+)/.exec(href)?.[1]).success;
+
 function Anchor(props: ComponentProps<"a">) {
   const to = props.href?.startsWith("/s/") ? parse(props.href) : undefined;
   if (to?.view === "space")
@@ -21,8 +25,8 @@ function Anchor(props: ComponentProps<"a">) {
         {props.children}
       </Link>
     );
-  // A path (not a web address, a `#` anchor or a space) that isn't a known file would only open the app's own page, or nothing: plain text.
-  const dead = props.href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(props.href);
+  // A path (not a web address, a `#` anchor, a space or a Site page) that isn't a known file would only open the app's own page, or nothing: plain text.
+  const dead = props.href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(props.href) && !isSitePage(props.href);
   return props.href && !dead ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
 }
 

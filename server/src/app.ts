@@ -251,7 +251,7 @@ export function createApp({
     .use("/site/*", fromBrowser(csrf()))
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
     .route("/site", sites && spaceAgents ? siteRoutes(sites, (id, text) => spaceAgents.prompt(id, text)) : new Hono());
-  // The workflow editor's own files, which its sandboxed frame loads.
+  // The workflow editor's page, which its sandboxed frame loads.
   if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
     // The built UI, with index.html for any other path so client-side routes work.

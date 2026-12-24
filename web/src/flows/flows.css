@@ -1,4 +1,4 @@
-/* The workflow editor: a title band over the editor's frame, which fills the rest. Only tokens. */
+/* The workflow editor: a title band over the editor's frame, which fills the rest (covered until it's up). Only tokens. */
 .ms-flow {
   display: flex;
   flex: 1;
@@ -18,6 +18,20 @@
   margin: 0;
   font-size: var(--fs-l);
   font-weight: 600;
+}
+.ms-flow-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.ms-flow-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
 }
 .ms-flow iframe {
   flex: 1;

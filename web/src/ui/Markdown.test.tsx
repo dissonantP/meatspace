@@ -17,6 +17,15 @@ test("a link to a space is an in-app link; a path that isn't a known file is pla
   expect(renderToStaticMarkup(<Markdown text="[x](//evil.com/s/a)" />)).toContain('target="_blank"');
 });
 
+test("a link to a Site page opens it in a new tab; a /site/ path naming no space is plain text", () => {
+  for (const href of ["/site/abc-123/", "/site/abc-123", "/site/abc-123/a/page.html?x=1#top"])
+    expect(renderToStaticMarkup(<Markdown text={`[p](${href})`} />)).toContain(
+      `<a href="${href.replace("&", "&amp;")}" target="_blank" rel="noreferrer">p</a>`,
+    );
+  for (const href of ["/site", "/site/", "/site/a.b/page.html", "site/abc/page.html"])
+    expect(renderToStaticMarkup(<Markdown text={`[p](${href})`} />)).toContain("<span>p</span>");
+});
+
 test("inside an image viewer, image paths in code, links and plain text open the image; others are untouched", () => {
   const links = {
     space: "s",

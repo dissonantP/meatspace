@@ -1,48 +1,53 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { buildEditorPage } from "./editor-page";
 
-/** The editor's prebuilt UI, as CC Workflow Studio publishes it (MIT; its licence comes with the package). */
-const editorDir = () => {
-  const require = createRequire(import.meta.url);
-  // The package only exports its entry, `dist/index.js`, which the UI is beside.
-  return join(dirname(require.resolve("@cc-wf-studio/cli")), "webview");
-};
+type EditorPage = Awaited<ReturnType<typeof buildEditorPage>>;
 
 /**
- * What the editor's page may do: run its own scripts, in an origin of its own, so it can't reach
+ * What the editor's page may do: run its own two scripts, in an origin of its own, so it can't reach
  * the App's cookie, API or storage, and can't fetch from or post to anywhere. It talks to the page
- * that frames it (web/public/flow-editor-bridge.js).
+ * that frames it (./editor-bridge.js).
  */
-const POLICY = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  "frame-ancestors 'self'",
-  "sandbox allow-scripts",
-].join("; ");
+const policy = (scriptHashes: string[]) =>
+  [
+    "default-src 'none'",
+    `script-src ${scriptHashes.join(" ")}`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    "frame-ancestors 'self'",
+    "sandbox allow-scripts",
+  ].join("; ");
+
+/** The page, compressed for whoever takes that, or only that it hasn't changed. */
+function send(c: Context, page: EditorPage) {
+  const headers: Record<string, string> = {
+    "content-security-policy": policy(page.scriptHashes),
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-cache",
+    "x-content-type-options": "nosniff",
+    vary: "accept-encoding",
+    etag: page.etag,
+  };
+  if (c.req.header("if-none-match") === page.etag) return c.body(null, 304, headers);
+  if (!c.req.header("accept-encoding")?.includes("gzip")) return c.body(page.html, 200, headers);
+  return c.body(new Uint8Array(page.gzip), 200, { ...headers, "content-encoding": "gzip" });
+}
 
 /**
- * The editor under /flow-editor, without a login: it's a public package's files with nothing of the
- * user's in them, and its sandboxed page couldn't send the cookie for them anyway (hence the CORS header).
+ * The editor at /flow-editor/, without a login: it's a public package's code with nothing of the
+ * user's in it. The page is put together when first asked for, then kept.
  */
 export function flowEditorRoutes() {
-  const root = editorDir();
-  const page = readFileSync(join(root, "index.html"), "utf8").replace(
-    '<script type="module"',
-    '<script src="/flow-editor-bridge.js"></script>\n    <script type="module"',
-  );
+  let built: Promise<EditorPage> | undefined;
+  const page = () => {
+    built ??= buildEditorPage().catch((e) => {
+      built = undefined;
+      throw e;
+    });
+    return built;
+  };
   return new Hono()
-    .use("/flow-editor/*", async (c, next) => {
-      await next();
-      c.header("access-control-allow-origin", "*");
-      c.header("x-content-type-options", "nosniff");
-    })
-    .get("/flow-editor/", (c) => c.html(page, 200, { "content-security-policy": POLICY, "cache-control": "no-cache" }))
-    .use("/flow-editor/assets/*", serveStatic({ root, rewriteRequestPath: (p) => p.replace(/^\/flow-editor/, "") }))
+    .get("/flow-editor/", async (c) => send(c, await page()))
     .all("/flow-editor/*", (c) => c.text("not found", 404));
 }
