@@ -14,6 +14,9 @@ import {
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
+import { ConversationMode } from "../conversation/ConversationMode";
+import { markOf as readFrom } from "../conversation/news";
+import { useSpeechAvailable } from "../conversation/useSpeechAvailable";
 import { useSessionStream } from "../sessionStream";
 import type { Space } from "../spaces/spaces";
 import { Glyph, IconButton } from "../ui/Icon";
@@ -95,6 +98,9 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   // Bumped on each send, so the log scrolls down to what you sent even if you'd scrolled up.
   const [sentCount, setSentCount] = useState(0);
   const sessionWork = useSessionWork(space.id);
+  const speech = useSpeechAvailable();
+  /** While conversation mode is open: the newest item the chat had when it opened. */
+  const [talking, setTalking] = useState<{ mark: string }>();
   // Sent, until the stream says a turn started (one too quick to show as running still moves
   // lastPromptAt) or the state moved (the turn the message waited behind ended).
   const state = session?.state;
@@ -198,6 +204,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         remote={(space.host ?? LOCAL_HOST) !== LOCAL_HOST}
         attachments={attachments}
         disabled={down}
+        // Not before the chat is here, or all of it would pass for new and be read out.
+        onTalk={speech && (!url || session) ? () => setTalking({ mark: readFrom(items) }) : undefined}
         onSent={() => void onChange()}
         onSending={setSending}
         onSend={(...args: Parameters<typeof sent.send>) => {
@@ -210,6 +218,19 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
       </Composer>
+      {talking && (
+        <ConversationMode
+          space={space}
+          session={session}
+          items={items}
+          mark={talking.mark}
+          queued={queue.length + sent.pending.filter((m) => m.status === "sending").length}
+          down={down}
+          blocked={space.children.map(spaceOf).filter(isBlocked)}
+          onSent={() => void onChange()}
+          onClose={() => setTalking(undefined)}
+        />
+      )}
     </div>
   );
 }

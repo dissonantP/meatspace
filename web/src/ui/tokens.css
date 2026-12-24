@@ -198,6 +198,7 @@
   --fs: calc(0.9375 * var(--u));
   /* The one title size (a space, a dialog, Admin, a doc), only a little above body and told apart by weight. */
   --fs-l: calc(1.0625 * var(--u));
+  --fs-talk: calc(var(--u) * 2.25);
   /* Phones zoom into a field whose text is under 16px. */
   --fs-input: max(var(--fs), 16px);
   /* The least width the composer's text keeps before the buttons drop to a row under it. */

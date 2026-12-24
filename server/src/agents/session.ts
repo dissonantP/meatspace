@@ -62,8 +62,6 @@ export class LiveSession {
   autonomousTask?: string;
   /** Whether the turn in `autonomousTask` has shown any work (an update that isn't about the task itself). */
   autonomousWorked = false;
-  /** The UserPromptSubmit hook fired for a turn Claude Code started by itself, which hasn't stopped (its Stop hook) yet. */
-  hookTurn = false;
   /** The running turn: where its items begin, whether the user is owed its reply, and whether it asked anything. */
   private turn = { from: 0, answersUser: false, asked: false };
   private openMessage?: { role: MessageRole; index: number; messageId?: string | null };
@@ -105,6 +103,17 @@ export class LiveSession {
   /** The slash commands the agent last reported. */
   get commands(): acp.AvailableCommand[] {
     return this.commandsEntry.commands;
+  }
+
+  private inHookTurn = false;
+  /** A turn Claude Code started by itself is under way (its UserPromptSubmit hook said so); shown as `ownTurn`. */
+  get hookTurn() {
+    return this.inHookTurn;
+  }
+  set hookTurn(on: boolean) {
+    if (on === this.inHookTurn) return;
+    this.inHookTurn = on;
+    this.setSession({ ...this.session, ownTurn: on || undefined });
   }
 
   /** Sets the session as shown; `waiting` always follows whether a request waits on an answer. */

@@ -1067,7 +1067,7 @@ export class AgentManager {
     this.clearLimitCutOff(id);
     const { live, runtime } = this.loaded(id);
     this.touch(id);
-    if (live.session.state !== "running") {
+    if (live.session.state !== "running" && !live.hookTurn) {
       // Stop is also how the user clears a wait on background work that will never report back.
       this.clearBackground(live, id);
       return;
@@ -1082,6 +1082,7 @@ export class AgentManager {
       this.opts.record(id, { type: "background_task", taskId: turn, state: "stopped" });
       this.endAutonomousTurn(id, live, "cancelled");
     }
+    live.hookTurn = false;
     this.clearBackground(live, id);
   }
 

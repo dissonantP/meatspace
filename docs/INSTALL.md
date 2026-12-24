@@ -112,6 +112,16 @@ then restart (`systemctl --user restart meatspace`, `launchctl kickstart -k gui/
 
 Don't use `./deploy.sh`: it's the author's Pi script and commits and pushes to the repo. On a Linux service, run `./install.sh apply build` and `./install.sh apply service` with the same variables exported.
 
+## Conversation mode (optional)
+
+Talking to an agent and hearing its replies (the headphones button by the message box) needs speech recognition on the machine that runs Meatspace:
+
+```sh
+scripts/install-speech.sh
+```
+
+It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame.
+
 ## Other hosts (optional)
 
 Agents can run on other machines you can reach over SSH (or any command that gives a shell on them). On each one, install Node and Claude Code and log in to `claude` there. The server runs the host's command here and talks to Claude's adapter over its stdio, so nothing else is installed on the host and nothing listens there.

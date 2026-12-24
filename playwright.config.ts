@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { cleanEnv } from "./scripts/clean-env";
+import { fakeSpeech } from "./server/src/speech/testing";
 import { defaultHcSocket } from "./server/src/terminals/herdr-core/client";
 import { hasHc } from "./server/src/terminals/testing/core";
 
@@ -43,6 +44,8 @@ export const FAKE_HOST = "fake";
  */
 export const FAKE_FOLDER = join(tmpdir(), `meatspace-e2e-spaces-${port}`);
 mkdirSync(FAKE_FOLDER, { recursive: true });
+/** Speech recognition that "hears" what a test writes to said.txt there (e2e/conversation.e2e.ts). */
+export const SPEECH = fakeSpeech(join(tmpdir(), `meatspace-e2e-speech-${port}`));
 /** A fake host of the project's own, for an agent to crash on (e2e/whats-new.e2e.ts). */
 export const crashHost = (project: string) => `crash-${project}`;
 const fakeAgent = `mkdir -p ${config}/fake-agent && exec ${import.meta.dirname}/node_modules/.bin/tsx ${import.meta.dirname}/server/src/agents/testing/fake-agent.ts ${config}/fake-agent`;
@@ -117,6 +120,7 @@ export default defineConfig({
           SHELL: "/bin/sh",
           MEATSPACE_ADDR: `127.0.0.1:${port}`,
           MEATSPACE_PROJECTS: projectsFixture,
+          MEATSPACE_SPEECH_DIR: SPEECH,
           // Offline hosts are tried again every 3 seconds.
           MEATSPACE_E2E_SETTINGS: JSON.stringify({
             checkEveryMinutes: 0.05,

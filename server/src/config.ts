@@ -22,6 +22,8 @@ export type Config = {
   claudeDir: string;
   /** herdr-core's client socket, which holds the terminals. */
   hcSocket: string;
+  /** Where scripts/install-speech.sh put speech recognition, if it was run. */
+  speechDir: string;
   /** When set, the only peer address served (the reverse proxy); others are dropped. */
   allowedSource?: string;
 };
@@ -30,7 +32,7 @@ export type Config = {
 const setting = (env: NodeJS.ProcessEnv, name: string) => env[`MEATSPACE_${name}`] ?? env[`MEATSTICK_${name}`];
 
 /** The settings that are this server's own, under either prefix; `MEATSPACE=1` and the like aren't among them. */
-const OWN_SETTINGS = ["ADDR", "CONFIG", "PROJECTS", "CLAUDE_DIR", "HC_SOCKET", "ALLOWED_SOURCE"];
+const OWN_SETTINGS = ["ADDR", "CONFIG", "PROJECTS", "CLAUDE_DIR", "HC_SOCKET", "ALLOWED_SOURCE", "SPEECH_DIR"];
 
 /**
  * Takes this server's settings out of its environment once they're read, so the sessions, terminals
@@ -59,6 +61,7 @@ export function loadConfig(env = process.env): Config {
     webDist: resolve(import.meta.dirname, "../../web/dist"),
     claudeDir: resolve(setting(env, "CLAUDE_DIR") ?? join(homedir(), ".claude")),
     hcSocket: setting(env, "HC_SOCKET") ?? defaultHcSocket(env, process.getuid?.() ?? 0),
+    speechDir: resolve(setting(env, "SPEECH_DIR") ?? join(homedir(), ".local/share/meatspace/speech")),
     ...(setting(env, "ALLOWED_SOURCE") ? { allowedSource: setting(env, "ALLOWED_SOURCE") } : {}),
   };
 }

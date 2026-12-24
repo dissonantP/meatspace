@@ -99,6 +99,8 @@ export const AgentSession = z.object({
   /** When it was last sent a prompt, so the App can open the agent doing the work. */
   lastPromptAt: z.iso.datetime().optional(),
   state: SessionState,
+  /** A turn Claude Code started by itself is under way, which `state` doesn't always show. */
+  ownTurn: z.boolean().optional(),
   /** How many background tasks (a Monitor, a command run in the background) it has running: it waits on them while idle. */
   background: z.number().int().optional(),
   /** What those background tasks are, for the chat to list. */

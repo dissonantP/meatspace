@@ -41,6 +41,8 @@ type Props = {
   onSending: (sending: boolean) => void;
   /** Shows the message in the chat at once and posts it; rejects if the post fails. */
   onSend: (message: string, post: () => Promise<Response>) => Promise<void>;
+  /** Opens conversation mode, where speech recognition is installed. */
+  onTalk?: () => void;
   /** What shows above the box: what waits for the agent. */
   children?: ReactNode;
 };
@@ -64,6 +66,7 @@ export function Composer({
   onSent,
   onSending,
   onSend,
+  onTalk,
   children,
 }: Props) {
   // The unsent text is kept per space, so it survives switching away, closing the tab or a restart.
@@ -169,6 +172,15 @@ export function Composer({
               disabled={disabled}
               onClick={() => fileInput.current?.click()}
             />
+            {onTalk && (
+              <IconButton
+                name="talk"
+                label="Conversation mode"
+                className="ghost"
+                disabled={disabled}
+                onClick={onTalk}
+              />
+            )}
             <input
               ref={fileInput}
               type="file"

@@ -52,6 +52,8 @@ import type { SpacesRoot } from "./spaces/root";
 import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
 import { scriptRoutes } from "./spaces/script-routes";
 import type { SpaceStore } from "./spaces/store";
+import { speechRoutes } from "./speech/routes";
+import type { Transcriber } from "./speech/transcriber";
 import { type System, systemRoutes } from "./system/routes";
 import { spaceMovesApproved, taskRoutes } from "./tasks/routes";
 import type { Tasks } from "./tasks/tasks";
@@ -105,6 +107,7 @@ export function createApp({
   usage,
   spaceUsage,
   system,
+  speech,
   webDist,
   prewarmDocs,
 }: {
@@ -161,6 +164,8 @@ export function createApp({
   spaceUsage?: SpaceUsage;
   /** The task manager's readings; left out by tests that don't use them. */
   system?: System;
+  /** Speech to text for conversation mode; left out by tests that don't use it. */
+  speech?: Transcriber;
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
@@ -250,6 +255,7 @@ export function createApp({
     .route("/api/tasks", tasks ? taskRoutes(tasks, approve) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
+    .route("/api/speech", speech ? speechRoutes(speech) : new Hono())
     .route(
       "/api/notifications",
       notifications ? notificationRoutes(notifications, (id) => agents.get(id)?.spaceId) : new Hono(),

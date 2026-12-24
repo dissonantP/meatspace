@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
@@ -44,6 +44,7 @@ import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
 import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
 import { SpaceStore } from "./spaces/store";
+import { Transcriber } from "./speech/transcriber";
 import { LoadMonitor } from "./system/load";
 import { meatspaceOwners } from "./system/owners";
 import { Tasks } from "./tasks/tasks";
@@ -295,6 +296,8 @@ const app = createApp({
         spaceName: (id) => (spaces.has(id) ? spaces.get(id).name : undefined),
       }),
   },
+  // Right from both server/src and server/dist, like webDist.
+  speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   onLogout: endSockets,
   setupToken,
   cliReady: () => logins.ready(),

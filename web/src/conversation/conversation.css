@@ -1,0 +1,128 @@
+/* Over the whole screen, or the whole frame when embedded. */
+.ms-talk {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.ms-talk[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.ms-talk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4);
+  border-bottom: var(--bw) solid var(--line);
+}
+
+.ms-talk-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.ms-talk-head .icon {
+  width: calc(var(--row-h) * 2);
+  height: calc(var(--row-h) * 2);
+}
+
+/* Everything between the header and the other actions is the one button, to hit without looking. */
+.ms-talk .ms-talk-main {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--sp-4) * 2);
+  margin: var(--sp-4);
+  padding: calc(var(--sp-4) * 2);
+  white-space: normal;
+}
+
+.ms-talk-main[data-phase="listening"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+
+.ms-talk .ms-talk-main[data-phase="failed"],
+.ms-talk .ms-talk-main[data-phase="interrupted"],
+.ms-talk .ms-talk-main[data-lost] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.ms-talk-main .i {
+  width: calc(var(--row-h) * 3);
+  height: calc(var(--row-h) * 3);
+  flex: none;
+}
+
+.ms-talk-state {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  font-size: var(--fs-l);
+}
+
+/* Read at a glance, from a phone's mount: the one size past the three (DESIGN.md). */
+.ms-talk-now {
+  font-size: var(--fs-talk);
+  font-weight: 600;
+}
+
+/* A long question or reply scrolls rather than being cut off. */
+.ms-talk-words {
+  min-height: 0;
+  overflow-y: auto;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.ms-talk-actions {
+  display: flex;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+.ms-talk .ms-talk-actions button {
+  flex: 1;
+  height: calc(var(--row-h) * 2.5);
+  white-space: normal;
+}
+
+/* Set apart, so it isn't hit for Repeat. */
+.ms-talk .ms-talk-actions .ms-talk-stop {
+  margin-left: calc(var(--sp-5) * 2);
+}
+
+/* A phone on its side. */
+@media (max-height: 500px) {
+  .ms-talk .ms-talk-main {
+    gap: var(--sp-2);
+    padding: var(--sp-4);
+  }
+
+  .ms-talk-main .i {
+    width: var(--row-h);
+    height: var(--row-h);
+  }
+
+  .ms-talk .ms-talk-actions button {
+    height: calc(var(--row-h) * 1.5);
+  }
+}
