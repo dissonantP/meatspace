@@ -103,8 +103,11 @@
   gap: var(--sp-3);
   border-bottom: var(--bw) solid var(--hair);
 }
-.ms-workflows-head h2 {
+.ms-workflows .ms-workflows-head h2 {
   margin: 0;
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+  color: var(--fg);
 }
 
 /* A schedule's row ends in Run now and its menu. */

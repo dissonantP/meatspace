@@ -57,6 +57,10 @@
   padding: 0;
   color: var(--muted);
 }
+/* The text after a leading icon column starts where a row's does, so a table lines up with the rows around it. */
+.ms-table :is(th, td).ms-tcol-slot + :is(th, td):not(.ms-tcol-slot) {
+  padding-left: var(--chip-pad);
+}
 /* Cell content sits in the middle; an empty icon slot on the baseline would make its row taller. */
 .ms-table td > * {
   vertical-align: middle;

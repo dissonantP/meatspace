@@ -19,7 +19,7 @@ const parseUsed = (body: unknown) => SpaceWorkflows.parse(body);
 /** How often the space's list is read again, so what its agent or a schedule uses shows. */
 const POLL_MS = 3000;
 
-const NONE_USED = "This space doesn't use any workflows yet. Running or scheduling one here adds it.";
+const NONE_USED = "This space doesn't use any workflows yet. Run or schedule one from All workflows to add it.";
 
 /**
  * A space's Workflows tab: the workflows the space uses (or, from "All workflows", every one), each
@@ -111,7 +111,7 @@ export function WorkflowsTab({
           New workflow
         </Row>
         {!all.open && !!flows?.length && (
-          <Row icons={<Icon name="layers" />} muted onOpen={all.enter}>
+          <Row icons={<Icon name="right" />} muted onOpen={all.enter}>
             All workflows
           </Row>
         )}
