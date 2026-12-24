@@ -645,7 +645,12 @@ export class AgentManager {
     try {
       const after = await runtime.setModel(id, value);
       // The new model may offer other thinking levels (or none).
-      live.setSession({ ...live.session, model: after.model ?? { ...model, current: value }, effort: after.effort });
+      // In a fast turn the new model is still on low: the session's own level is what's put back, if it has it.
+      const own = this.live.get(id)?.lowered ? live.session.effort?.current : undefined;
+      const effort = after.effort?.options.some((o) => o.value === own)
+        ? { ...after.effort, current: own as string }
+        : after.effort;
+      live.setSession({ ...live.session, model: after.model ?? { ...model, current: value }, effort });
     } catch (e) {
       throw new SessionOptionError(`setting model ${value} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -769,7 +774,16 @@ export class AgentManager {
       skipBriefing = false,
       continues = false,
       sentByUser,
-    }: { fromUser?: boolean; update?: boolean; skipBriefing?: boolean; continues?: boolean; sentByUser?: boolean } = {},
+      fast = false,
+    }: {
+      fromUser?: boolean;
+      update?: boolean;
+      skipBriefing?: boolean;
+      continues?: boolean;
+      sentByUser?: boolean;
+      /** Runs this turn at low effort; see `atLowEffort`. */
+      fast?: boolean;
+    } = {},
   ) {
     const update = news ?? fromUser;
     this.refuseCrashedSpaceAgent(id);
@@ -826,7 +840,43 @@ export class AgentManager {
     loaded.live.addUserMessage(prompt, false, answersUser);
     this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }) });
     briefing?.accept();
-    this.runTurn(id, loaded, prompt, fromUser, update);
+    this.runTurn(id, loaded, prompt, fromUser, update, fast);
+  }
+
+  /**
+   * Runs `turn`, at low effort if it's `fast`, then puts the session's own effort back. Only the running
+   * session is told: nothing records or shows the low level, so a restart or a reload comes back on the
+   * session's own. If putting it back fails, the next turn tries again first.
+   */
+  private async atLowEffort(id: string, loaded: Loaded, fast: boolean, turn: () => Promise<acp.StopReason>) {
+    const { live, runtime } = loaded;
+    const { effort } = live.session;
+    loaded.stopped = false;
+    const lower = fast && effort?.current !== "low" && !!effort?.options.some((o) => o.value === "low");
+    if (lower) {
+      loaded.lowered = true;
+      await runtime.setEffort(id, "low").catch((e: Error) => live.addError(`fast mode didn't take: ${e.message}`));
+    } else await this.restoreEffort(id, loaded);
+    try {
+      // Stopped before the prompt went, when the agent had no turn yet to stop.
+      return loaded.stopped ? "cancelled" : await turn();
+    } finally {
+      if (lower) await this.restoreEffort(id, loaded);
+    }
+  }
+
+  private async restoreEffort(id: string, loaded: Loaded) {
+    if (!loaded.lowered) return;
+    const { live, runtime } = loaded;
+    const own = live.session.effort?.current;
+    try {
+      if (own) await runtime.setEffort(id, own);
+      loaded.lowered = false;
+    } catch (e) {
+      // A dead process takes the low level with it.
+      if (live.session.state === "running")
+        live.addError(`setting the thinking level back failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /**
@@ -849,18 +899,21 @@ export class AgentManager {
   /** Runs a turn with `prompt`, already shown and recorded as the user's message. */
   private runTurn(
     id: string,
-    { live, runtime }: Loaded,
+    loaded: Loaded,
     prompt: acp.ContentBlock[],
     fromUser: boolean,
     update: boolean,
+    fast = false,
   ) {
+    const { live, runtime } = loaded;
     this.touch(id);
     const lastPromptAt = new Date(this.now()).toISOString();
     this.opts.registry.update(id, { lastPromptAt, limit: undefined });
     live.setSession({ ...live.session, lastPromptAt, state: "running", error: undefined });
     this.emit({ type: "turn_start", id });
     this.prompting.add(id);
-    const turn = runtime.prompt(id, prompt);
+    const run = () => runtime.prompt(id, prompt);
+    const turn = fast || loaded.lowered ? this.atLowEffort(id, loaded, fast, run) : run();
     const settle = () => this.prompting.delete(id);
     turn.then(settle, settle);
     turn.then(
@@ -1065,7 +1118,8 @@ export class AgentManager {
   async cancel(id: string) {
     // Stopped by the user: not to be resumed, even if the limit cut it off.
     this.clearLimitCutOff(id);
-    const { live, runtime } = this.loaded(id);
+    const loaded = this.loaded(id);
+    const { live, runtime } = loaded;
     this.touch(id);
     if (live.session.state !== "running" && !live.hookTurn) {
       // Stop is also how the user clears a wait on background work that will never report back.
@@ -1073,6 +1127,7 @@ export class AgentManager {
       return;
     }
     live.cancelPending();
+    loaded.stopped = true;
     await runtime.cancel(id);
     // A turn Claude Code started by itself may never end (the adapter reports no end for a cancel of it, or
     // lost it in a restart), and nothing else would end it: a stop is its end.
@@ -1582,7 +1637,9 @@ export class AgentManager {
     // Likewise the model, e.g. a /model inside the agent; recorded so a reload keeps it.
     if (update.sessionUpdate === "config_option_update" && live.session.model) {
       const model = modelOf(update.configOptions);
-      const effort = effortOf(update.configOptions);
+      // While a fast turn has it low, what the agent reports isn't the session's own.
+      const lowered = this.live.get(sessionId)?.lowered;
+      const effort = lowered ? live.session.effort : effortOf(update.configOptions);
       if (model) {
         live.setSession({ ...live.session, model, effort });
         this.opts.registry.update(sessionId, { model: model.current, ...(effort && { effort: effort.current }) });
@@ -1806,7 +1863,16 @@ export class AgentManager {
 type LoginRetry = NonNullable<NonNullable<SessionRecord["loginWait"]>["retry"]>;
 const textOf = (prompt: acp.ContentBlock[]) => prompt.map((b) => (b.type === "text" ? b.text : "")).join("");
 
-type Loaded = { live: LiveSession; runtime: Runtime; tools?: ServedTools | undefined; host: string };
+type Loaded = {
+  live: LiveSession;
+  runtime: Runtime;
+  tools?: ServedTools | undefined;
+  host: string;
+  /** The agent is on low effort for a fast turn, not on the session's own. */
+  lowered?: boolean;
+  /** Stop was pressed since a turn that lowers or restores it began. */
+  stopped?: boolean;
+};
 
 /**
  * The API's view of a record: the role's id and version, not its settings. The recorded mode, model

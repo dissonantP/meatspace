@@ -3,12 +3,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import type { SessionView } from "../sessionStream";
 import type { Space } from "../spaces/spaces";
-import { Glyph, IconButton } from "../ui/Icon";
+import { Glyph } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import type { Seen, View } from "./controller";
 import { newsOf } from "./news";
 import { speakable } from "./speakable";
+import { useTalkSettings } from "./talkSettings";
+import { timesOf } from "./timing";
 import { useConversation } from "./useConversation";
+import { VoicePanel } from "./VoicePanel";
 import "./conversation.css";
 
 type Props = {
@@ -33,13 +36,25 @@ type Props = {
  * Back or Close leaves.
  */
 export function ConversationMode({ space, session, items, mark, queued, down, blocked, onSent, onClose }: Props) {
-  const seen = useSeen({ space, session, items, mark, queued, down, blocked });
-  const { view, lost, conversation } = useConversation(space.id, seen, async (text) => {
-    await spaceAgentApi(space.id).prompt(text);
-    onSent();
-  });
+  const talk = useTalkSettings(session);
+  const { fast } = talk;
+  const seen = { ...useSeen({ space, session, items, mark, queued, down, blocked }), fast };
+  const { view, lost, conversation, tryVoice, park } = useConversation(
+    space.id,
+    seen,
+    async (text) => {
+      await spaceAgentApi(space.id).prompt(text, { fast });
+      onSent();
+    },
+    talk,
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
+  const [settingUp, setSettingUp] = useState(false);
+  const setUp = (on: boolean) => {
+    setSettingUp(on);
+    park(on);
+  };
   const stop = useStopAgent(space.id, (text) => conversation.current?.notice(text));
   const working = (seen.busy && !view?.asking) || seen.background;
   const label = view ? labelOf(view, lost) : { state: "", hint: "" };
@@ -47,43 +62,91 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
   return (
     <dialog ref={dialog} className="ms-talk" aria-label={`Conversation with ${space.name}`} onClose={onClose}>
       <header className="ms-talk-head">
+        <button
+          type="button"
+          className="ghost ms-talk-setup"
+          aria-expanded={settingUp}
+          onClick={() => setUp(!settingUp)}
+        >
+          Voice
+        </button>
         <span className="ms-talk-name">{space.name}</span>
-        <IconButton name="x" label="Leave conversation mode" className="ghost" onClick={onClose} />
+        <button type="button" className="ms-talk-close" aria-label="Leave conversation mode" onClick={onClose}>
+          <Glyph name="x" />
+          Close
+        </button>
       </header>
-      <button
-        type="button"
-        className="ms-talk-main"
-        data-phase={view?.phase ?? "waiting"}
-        data-lost={lost || undefined}
-        onClick={() => conversation.current?.tap()}
-      >
-        <Glyph name={view ? glyphOf(view, lost) : "mic"} />
-        <span className="ms-talk-state" role="status">
-          <span className="ms-talk-now">{label.state}</span>
-          <span>{label.hint}</span>
-        </span>
-        <span className="ms-talk-words">{view && wordsOf(view)}</span>
-      </button>
-      <footer className="ms-talk-actions">
-        <button
-          type="button"
-          disabled={!view || (view.phase === "waiting" && view.paused)}
-          onClick={() => conversation.current?.cancel()}
-        >
-          {view?.phase === "speaking" ? "Stop reading" : "Discard"}
-        </button>
-        <button
-          type="button"
-          disabled={!view?.replied || (view.phase !== "waiting" && view.phase !== "speaking")}
-          onClick={() => conversation.current?.repeat()}
-        >
-          Repeat
-        </button>
-        <button type="button" className="danger ms-talk-stop" disabled={!working} onClick={stop.tap}>
-          {stop.armed ? "Tap again to stop" : "Stop agent"}
-        </button>
-      </footer>
+      {settingUp ? (
+        <VoicePanel
+          voice={talk.voice}
+          onPick={(voice) => {
+            talk.pickVoice(voice);
+            tryVoice(voice);
+          }}
+          onDone={() => setUp(false)}
+          times={view?.times ? timesOf(view.times) : "No exchange timed yet."}
+        />
+      ) : (
+        <>
+          <button
+            type="button"
+            className="ms-talk-main"
+            data-phase={view?.phase ?? "waiting"}
+            data-lost={lost || undefined}
+            data-cut={(view?.phase === "speaking" && !view.tap) || undefined}
+            onClick={() => conversation.current?.tap()}
+          >
+            <Glyph name={view ? glyphOf(view, lost) : "mic"} />
+            <span className="ms-talk-state" role="status">
+              <span className="ms-talk-now">{label.state}</span>
+              <span>{label.hint}</span>
+            </span>
+            <span className="ms-talk-words">{view && wordsOf(view)}</span>
+          </button>
+          <TalkSettings {...talk} />
+          <footer className="ms-talk-actions ms-talk-foot">
+            <button
+              type="button"
+              disabled={!view || view.phase === "speaking" || (view.phase === "waiting" && view.paused)}
+              onClick={() => conversation.current?.cancel()}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              disabled={!view?.replied || (view.phase !== "waiting" && view.phase !== "speaking")}
+              onClick={() => conversation.current?.repeat()}
+            >
+              Repeat
+            </button>
+            <button type="button" className="danger ms-talk-stop" disabled={!working} onClick={stop.tap}>
+              {stop.armed ? "Tap again to stop" : "Stop agent"}
+            </button>
+          </footer>
+        </>
+      )}
     </dialog>
+  );
+}
+
+/** The fast toggle and the reading speed, both remembered. */
+function TalkSettings({ fast, canFast, toggleFast, rate, slower, faster }: ReturnType<typeof useTalkSettings>) {
+  return (
+    <div className="ms-talk-actions ms-talk-settings">
+      <button type="button" className="ms-talk-fast" aria-pressed={fast} disabled={!canFast} onClick={toggleFast}>
+        <Glyph name="fast" />
+        {canFast ? `Fast ${fast ? "on" : "off"}` : "No fast mode"}
+      </button>
+      <button type="button" aria-label="Read slower" disabled={!slower} onClick={slower}>
+        <Glyph name="minus" />
+      </button>
+      <span className="ms-talk-rate" role="status" aria-label="Reading speed">
+        {rate}×
+      </span>
+      <button type="button" aria-label="Read faster" disabled={!faster} onClick={faster}>
+        <Glyph name="plus" />
+      </button>
+    </div>
   );
 }
 
@@ -118,8 +181,9 @@ function wordsOf({ phase, ask, saying, heard }: View): string | undefined {
   return phase !== "listening" && heard ? `Last sent: ${heard}` : undefined;
 }
 
-function glyphOf({ phase, held, busy, background, asking }: View, lost: boolean): IconName {
-  if (phase === "speaking") return "stop";
+function glyphOf(view: View, lost: boolean): IconName {
+  const { phase, held, busy, background, asking } = view;
+  if (phase === "speaking") return view.tap ? (view.tap === "locked" ? "clock" : "stop") : "mic";
   if (phase === "failed" || phase === "interrupted" || held || lost) return "alert";
   if (phase === "transcribing" || (phase === "waiting" && (background || (busy && !asking)))) return "clock";
   return "mic";
@@ -131,7 +195,9 @@ export function labelOf(view: View, lost: boolean): { state: string; hint: strin
   const as = (state: string, hint = "") => ({ state, hint });
   switch (phase) {
     case "speaking":
-      return as("Reading", "Tap to skip and talk");
+      if (view.tap === "locked") return as("Listen", "A permission is read to the end, then you answer");
+      if (view.tap === "skip") return as("Reading", "Tap to skip");
+      return as("Tap to talk", "Stops the reading");
     case "starting":
       return as("Wait", "Opening the microphone");
     case "listening":
@@ -156,6 +222,9 @@ export function labelOf(view: View, lost: boolean): { state: string; hint: strin
 function useSeen({ space, session, items, mark, queued, down, blocked }: Omit<Props, "onSent" | "onClose">): Seen {
   const news = useMemo(() => newsOf(items, session, mark), [items, session, mark]);
   const { loginRequired, offlineHost } = space;
+  const writing = items.findLast(
+    ({ item, history }) => !history && item.kind === "message" && item.role === "agent",
+  )?.at;
   const troubles = [
     down && { id: `down ${space.crash?.at}`, text: "The agent has crashed. Restart it in the chat." },
     session?.error && !down && { id: `error ${session.error}`, text: `Error. ${speakable(session.error)}` },
@@ -171,6 +240,9 @@ function useSeen({ space, session, items, mark, queued, down, blocked }: Omit<Pr
       (space.state === "working" && session?.state !== "idle"),
     background: !!session?.background,
     turn: session?.lastPromptAt,
+    writing,
+    model: session?.model?.current,
+    effort: session?.effort?.current,
     request: session?.waiting?.request,
     stuck: down || !!loginRequired || !!offlineHost,
     news,

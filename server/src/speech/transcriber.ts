@@ -16,6 +16,7 @@ export class Transcriber {
   private next = 0;
   private readonly waiting = new Map<number, { done: (text: string) => void; failed: (e: Error) => void }>();
   private idle?: NodeJS.Timeout;
+  private ready = false;
 
   constructor(
     /** Where scripts/install-speech.sh put the engine and model. */
@@ -29,6 +30,11 @@ export class Transcriber {
       existsSync(join(this.dir, "node_modules", "sherpa-onnx-node")) &&
       existsSync(join(this.dir, "model", "tokens.txt"))
     );
+  }
+
+  /** Whether the model is in memory, so a recording needn't wait for it. */
+  loaded() {
+    return !!this.worker && this.ready;
   }
 
   /** Loads the model ahead of the first recording, which takes some seconds. */
@@ -83,11 +89,13 @@ export class Transcriber {
       stdio: ["ignore", "inherit", "inherit", "ipc"],
     });
     this.worker = worker;
+    this.ready = false;
     // Behind everything else on the machine.
     try {
       if (worker.pid) setPriority(worker.pid, 10);
     } catch {}
-    worker.on("message", ({ id, text, error }: Reply) => {
+    worker.on("message", ({ ready, id, text, error }: Reply) => {
+      if (ready && this.worker === worker) this.ready = true;
       if (id === undefined) return;
       if (error === undefined) this.waiting.get(id)?.done(text ?? "");
       else this.waiting.get(id)?.failed(new Error(error));

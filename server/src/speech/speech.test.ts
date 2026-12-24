@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Hono } from "hono";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { speechRoutes } from "./routes";
 import { fakeSpeech } from "./testing";
+import { TimingLog } from "./timings";
 import { Transcriber } from "./transcriber";
 
 const dir = mkdtempSync(join(tmpdir(), "speech-"));
@@ -21,6 +22,34 @@ describe("speech to text", () => {
   it("turns a recording into text in its worker, long ones in pieces", async () => {
     expect(await transcriber.transcribe(pcm(2))).toBe("heard 2s");
     expect((await transcriber.transcribe(pcm(60))).match(/heard/g)?.length).toBe(3);
+  });
+
+  it("writes a line per exchange, and none with words in it", async () => {
+    const file = join(dir, "timings.jsonl");
+    const app = new Hono().route("/", speechRoutes(transcriber, new TimingLog(file)));
+    const post = (body: object) => app.request("/timings", { method: "POST", body: JSON.stringify(body) });
+    const line = { space: "s", replies: 1, requests: [], end: "mic", mic: 900 };
+    expect((await post(line)).status).toBe(204);
+    expect((await post({ ...line, heard: "words" })).ok).toBe(false);
+    const [written, ...more] = readFileSync(file, "utf8").trim().split("\n");
+    expect(more).toEqual([]);
+    expect(JSON.parse(written ?? "")).toMatchObject({ ...line, at: expect.any(String) });
+  });
+
+  it("doesn't fail over a line it can't write", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await new TimingLog(dir).add({ space: "s", replies: 0, requests: [], end: "closed" });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("says how long recognizing took, and whether the model had to load", async () => {
+    const fresh = new Transcriber(join(dir, "speech"), worker);
+    const app = new Hono().route("/", speechRoutes(fresh));
+    const post = async () => (await app.request("/transcribe", { method: "POST", body: pcm(1) })).json();
+    expect(await post()).toMatchObject({ text: "heard 1s", ms: expect.any(Number), loading: true });
+    expect(await post()).toMatchObject({ loading: false });
+    fresh.stop();
   });
 
   it("isn't available where it wasn't installed", () => {
@@ -40,6 +69,7 @@ describe("speech to text", () => {
       ["/", "GET"],
       ["/warm", "POST"],
       ["/transcribe", "POST"],
+      ["/timings", "POST"],
     ]) {
       expect((await app.request(path as string, { method })).status).toBe(403);
     }

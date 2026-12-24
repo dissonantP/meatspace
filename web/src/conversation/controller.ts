@@ -1,17 +1,20 @@
-import type { QuestionAnswer, WaitingRequest } from "@meatspace/shared";
+import type { ExchangeTiming, QuestionAnswer, WaitingRequest } from "@meatspace/shared";
 import type { Recording } from "./recorder";
 import { FIRST, hear, prompt, type Step } from "./requests";
 import type { Spoken } from "./speech";
+import { type Timed, Timing } from "./timing";
 
 /** What conversation mode needs of the browser and the server. */
 export type Io = {
-  say: (text: string) => Promise<Spoken>;
+  say: (text: string, started?: () => void) => Promise<Spoken>;
   hush: () => void;
   chime: () => void;
   record: (lost: () => void) => Promise<Recording>;
   /** Why `record` failed, in words. */
   microphoneProblem: (e: unknown) => string;
-  transcribe: (pcm: Int16Array) => Promise<string>;
+  transcribe: (pcm: Int16Array) => Promise<{ text: string } & Timed["recognize"]>;
+  /** Keeps an exchange's times. */
+  timed: (timing: Omit<ExchangeTiming, "space">) => void;
   send: (text: string) => Promise<void>;
   answerPermission: (requestId: string, optionId: string) => Promise<unknown>;
   answerQuestion: (requestId: string, answer: QuestionAnswer) => Promise<unknown>;
@@ -25,6 +28,12 @@ export type Seen = {
   background: boolean;
   /** Changes when a turn starts. */
   turn?: string;
+  /** Changes when the agent starts writing a message. */
+  writing?: string;
+  model?: string;
+  effort?: string;
+  /** The next message goes at low effort. */
+  fast?: boolean;
   /** The permission or question the agent waits on. */
   request?: WaitingRequest;
   /** Why the microphone shouldn't open by itself: the agent can't take a message. */
@@ -47,6 +56,8 @@ export type View = {
   heard?: string;
   /** What's being read. */
   saying?: string;
+  /** A tap while reading won't open the microphone: it does nothing (`locked`) or goes to a request (`skip`). */
+  tap?: "locked" | "skip";
   /** Why it failed. */
   problem?: string;
   background: boolean;
@@ -56,6 +67,8 @@ export type View = {
   ask?: string;
   /** There's a reply to read again. */
   replied: boolean;
+  /** The last exchange's times. */
+  times?: Omit<ExchangeTiming, "space">;
 };
 
 /** How long everything must have been over before the microphone opens: turns can follow each other. */
@@ -77,7 +90,7 @@ export class Conversation {
   /** The reading waits for a tap: something else took the audio. */
   private held = false;
   /** What's to be read; `ask` marks a request's prompt. */
-  private queue: { text: string; ask?: string }[] = [];
+  private queue: { text: string; ask?: string; reply?: boolean }[] = [];
   /** The request whose prompt has been read to the end: only that one can be answered. */
   private told?: string;
   /** What you'd recorded when a request cut in, for the next message. */
@@ -85,6 +98,10 @@ export class Conversation {
   /** An answer or message is on its way to the server, past cancelling. */
   private posting = false;
   private away = false;
+  /** Set aside while its settings are open. */
+  private parked = false;
+  /** What's being read, to take up again. */
+  private current?: { text: string; ask?: string; reply?: boolean };
   private saidBackground = false;
   private troubled = new Set<string>();
   private side: Promise<unknown> = Promise.resolve();
@@ -110,11 +127,15 @@ export class Conversation {
   /** Bumped by whatever makes the work under way stale. */
   private op = 0;
   private closed = false;
+  private readonly timing: Timing;
+  private shown?: string;
 
   constructor(
     private readonly io: Io,
     private readonly changed: (view: View) => void,
-  ) {}
+  ) {
+    this.timing = new Timing((line) => io.timed(line));
+  }
 
   view(): View {
     const request = this.open();
@@ -124,13 +145,23 @@ export class Conversation {
       held: this.held,
       heard: this.heard,
       saying: this.saying,
+      tap: this.tapWhileReading(),
       problem: this.problem,
       background: this.seen.background,
       busy: this.seen.busy || !!this.awaiting,
       asking: !!request,
       ask: request && prompt(request, this.step),
       replied: !!this.lastReply,
+      times: this.timing.last,
     };
+  }
+
+  /** As `skip` goes about it: a request is read first, and a permission to its end. */
+  private tapWhileReading(): View["tap"] {
+    const asking = this.open();
+    if (this.phase !== "speaking" || !asking || this.told === asking.requestId) return undefined;
+    if (this.saying !== prompt(asking, this.step)) return "skip";
+    return asking.kind === "permission" ? "locked" : undefined;
   }
 
   observe(seen: Seen) {
@@ -138,22 +169,24 @@ export class Conversation {
     const newTurn = seen.turn !== this.seen.turn;
     this.seen = seen;
     if (this.awaiting && (seen.busy || seen.turn !== this.awaiting.turn)) this.started();
-    const fresh: string[] = [];
+    this.timing.observe(seen, this.open());
+    const fresh: { text: string; reply?: boolean }[] = [];
     for (const item of seen.news) {
       if (this.read.has(item.id)) continue;
       this.read.add(item.id);
-      fresh.push(item.text);
+      fresh.push({ text: item.text, reply: item.reply });
       if (item.reply) {
         this.lastReply = item.text;
         this.started();
+        this.timing.reply();
       }
     }
     const troubles = seen.troubles ?? [];
-    fresh.push(...troubles.filter((t) => !this.troubled.has(t.id)).map((t) => t.text));
+    fresh.push(...troubles.filter((t) => !this.troubled.has(t.id)).map(({ text }) => ({ text })));
     this.troubled = new Set(troubles.map((t) => t.id));
     // Ahead of a request's prompt, which is the last thing said before the microphone opens.
     const asks = this.queue.findIndex((q) => q.ask);
-    this.queue.splice(asks < 0 ? this.queue.length : asks, 0, ...fresh.map((text) => ({ text })));
+    this.queue.splice(asks < 0 ? this.queue.length : asks, 0, ...fresh);
     // What the agent does next is heard of, whatever was cancelled before.
     if (newTurn) {
       this.paused = false;
@@ -188,6 +221,7 @@ export class Conversation {
 
   /** Reads news without leaving a failed or interrupted message. */
   private aside() {
+    if (this.parked) return;
     const round = this.round;
     for (const { text } of this.queue.filter((q) => !q.ask))
       this.side = this.side.then(() => (round === this.round ? this.io.say(text) : undefined));
@@ -224,6 +258,22 @@ export class Conversation {
     }
   }
 
+  /** Nothing is read and the microphone stays shut while parked; what's cut off is read again after. */
+  park(on: boolean) {
+    this.parked = on;
+    if (!on) return this.pump();
+    this.wait(false);
+    // Whatever is being said, aside or not.
+    this.quiet();
+    if (this.phase === "listening") return void this.interrupt();
+    if (this.phase === "speaking") {
+      this.stopReading();
+      if (this.current) this.queue.unshift(this.current);
+    } else if (this.phase !== "starting") return;
+    else this.op++;
+    this.set("waiting");
+  }
+
   /** The big button. */
   tap() {
     if (this.closed) return;
@@ -233,7 +283,7 @@ export class Conversation {
       case "failed":
         return this.retry?.();
       case "interrupted":
-        return void this.listen();
+        return void this.listen(true);
       case "speaking":
         return this.skip();
       case "waiting":
@@ -241,7 +291,7 @@ export class Conversation {
           this.held = false;
           return this.pump();
         }
-        return void this.listen();
+        return void this.listen(true);
       default:
     }
   }
@@ -263,7 +313,7 @@ export class Conversation {
     }
     this.stopReading();
     this.queue = [];
-    void this.listen();
+    void this.listen(true);
   }
 
   /** Throws away what you're saying, or what just failed; the microphone then waits for a tap. */
@@ -274,6 +324,7 @@ export class Conversation {
     }
     this.stopReading();
     this.drop();
+    this.timing.unsent();
     this.draft = [];
     this.queue = [{ text: "Cancelled." }];
     this.paused = true;
@@ -298,12 +349,13 @@ export class Conversation {
     const op = ++this.op;
     this.set("interrupted");
     await this.keep();
-    if (op === this.op) void this.io.say("Recording interrupted. Tap to go on talking.");
+    if (op === this.op && !this.parked) void this.io.say("Recording interrupted. Tap to go on talking.");
   }
 
   close() {
     this.stopReading();
     this.drop();
+    this.timing.end("closed");
     clearTimeout(this.late);
     this.closed = true;
   }
@@ -328,7 +380,13 @@ export class Conversation {
 
   private set(phase: Phase) {
     this.phase = phase;
-    if (!this.closed) this.changed(this.view());
+    if (this.closed) return;
+    // Only what differs is passed on: a redraw brings the chat round to `observe` again, without end.
+    const view = this.view();
+    const shown = JSON.stringify(view);
+    if (shown === this.shown) return;
+    this.shown = shown;
+    this.changed(view);
   }
 
   private open(): WaitingRequest | undefined {
@@ -364,7 +422,7 @@ export class Conversation {
   }
 
   private pump() {
-    if (this.phase !== "waiting" || this.held) {
+    if (this.phase !== "waiting" || this.held || this.parked) {
       this.wait(false);
       return this.set(this.phase);
     }
@@ -394,23 +452,26 @@ export class Conversation {
       );
   }
 
-  private async speak({ text, ask }: { text: string; ask?: string }) {
+  private async speak({ text, ask, reply }: { text: string; ask?: string; reply?: boolean }) {
     const op = ++this.op;
     this.saying = text;
+    this.current = { text, ask, reply };
     this.set("speaking");
-    const how = await this.io.say(text);
+    const started = () => this.timing.mark("reading");
+    const how = await (reply ? this.io.say(text, started) : this.io.say(text));
     if (op !== this.op) return;
     this.saying = undefined;
     if (how === "interrupted") {
-      this.queue.unshift({ text, ask });
+      this.queue.unshift({ text, ask, reply });
       this.held = true;
     } else if (ask) this.told = ask;
     this.phase = "waiting";
     this.pump();
   }
 
-  private async listen() {
-    if (this.closed || this.away || this.phase === "starting" || this.phase === "listening") return;
+  /** `tapped`: you opened it, rather than the countdown. */
+  private async listen(tapped = false) {
+    if (this.closed || this.away || this.parked || this.phase === "starting" || this.phase === "listening") return;
     this.wait(false);
     const request = this.open();
     // Not answerable until you've heard it.
@@ -441,6 +502,7 @@ export class Conversation {
       if (op !== this.op) return void recording.stop().catch(() => {});
       this.recording = recording;
       this.io.chime();
+      if (!request) this.timing.micOpen(tapped);
       this.set("listening");
     } catch (e) {
       if (op !== this.op) return;
@@ -466,12 +528,16 @@ export class Conversation {
 
   private async finish() {
     const op = ++this.op;
+    // An answer is part of the exchange under way, not a new one.
+    if (!this.answering) this.timing.begin(this.seen);
     this.set("transcribing");
     const kept = await this.keep();
     if (op !== this.op) return;
+    if (!this.answering) this.timing.mark("decoded");
     if (!kept) return this.again("The recording was lost. Say it again.");
     const pcm = join(this.parts);
     this.parts = [];
+    if (!this.answering) this.timing.speech(pcm.length);
     if (pcm.length < SHORTEST) return this.again("I didn't hear anything.");
     await this.recognize(pcm);
   }
@@ -481,7 +547,9 @@ export class Conversation {
     this.set("transcribing");
     let said: string;
     try {
-      said = (await this.io.transcribe(pcm)).trim();
+      const { text, ms, loading } = await this.io.transcribe(pcm);
+      if (op === this.op && !this.answering) this.timing.recognized({ ms, loading });
+      said = text.trim();
     } catch {
       if (op === this.op)
         this.fail("I couldn't turn that into text. Tap to try again.", () => void this.recognize(pcm));
@@ -496,6 +564,7 @@ export class Conversation {
       if (request?.requestId !== this.answering) return this.again("That was already answered.");
       return this.answer(request, said);
     }
+    this.timing.posting(this.seen);
     await this.send(said);
   }
 
@@ -521,7 +590,10 @@ export class Conversation {
 
   private send(text: string) {
     return this.post(
-      () => this.io.send(text),
+      async () => {
+        await this.io.send(text);
+        this.timing.mark("sent");
+      },
       "Your message wasn't sent. Tap to try again.",
       () => {
         this.phase = "waiting";
@@ -549,6 +621,7 @@ export class Conversation {
 
   /** Back to waiting, saying `text` first. */
   private again(text: string) {
+    this.timing.unsent();
     this.answering = undefined;
     const request = this.open();
     // Only what ends with a request's prompt counts as having read it.
@@ -563,11 +636,12 @@ export class Conversation {
     this.retry = () => {
       this.problem = undefined;
       this.retry = undefined;
+      this.timing.retried();
       this.quiet();
       retry();
     };
     this.set("failed");
-    void this.io.say(problem);
+    if (!this.parked) void this.io.say(problem);
   }
 }
 

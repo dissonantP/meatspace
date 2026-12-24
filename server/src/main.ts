@@ -44,6 +44,7 @@ import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
 import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
 import { SpaceStore } from "./spaces/store";
+import { TimingLog } from "./speech/timings";
 import { Transcriber } from "./speech/transcriber";
 import { LoadMonitor } from "./system/load";
 import { meatspaceOwners } from "./system/owners";
@@ -298,6 +299,7 @@ const app = createApp({
   },
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
+  speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
   onLogout: endSockets,
   setupToken,
   cliReady: () => logins.ready(),

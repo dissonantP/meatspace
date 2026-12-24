@@ -164,7 +164,7 @@ export class SpaceAgents {
   async prompt(
     spaceId: string,
     text: string,
-    { skipBriefing = false, steer = false } = {},
+    { skipBriefing = false, steer = false, fast = false } = {},
   ): Promise<InboxEntry | undefined> {
     if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
     this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
@@ -172,7 +172,12 @@ export class SpaceAgents {
     try {
       const session = await this.start(spaceId);
       const send = (to: string) =>
-        this.opts.chain.fromUser(to, preamble ? `${preamble}\n\n${text}` : text, { queue: true, skipBriefing, steer });
+        this.opts.chain.fromUser(to, preamble ? `${preamble}\n\n${text}` : text, {
+          queue: true,
+          skipBriefing,
+          steer,
+          fast,
+        });
       // An agent with no transcript to load is replaced by a new conversation (see the constructor): the message goes there.
       return await send(session.id).catch(async (e) => {
         if (!isSessionGone(e)) throw e;

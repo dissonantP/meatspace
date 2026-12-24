@@ -1238,3 +1238,36 @@ test("ending an agent stops it and forgets it", async () => {
   const again = makeServer(server.dirs);
   expect(await again.call("/sessions").then((r) => r.json())).toEqual([]);
 });
+
+test("a fast message's turn runs at low effort, and the session's own is put back and never recorded (task 428)", async () => {
+  const dirs = { config: tmp(), transcripts: tmp(), projects: tmp() };
+  writeFileSync(join(dirs.transcripts, "effort"), "");
+  const server = makeServer(dirs);
+  const { id } = await createSession(server);
+  const { view, until } = await watch(server, id);
+  const said = () => view.items.flatMap(({ item }) => (item.kind === "message" ? [JSON.stringify(item.content)] : []));
+  const ask = async (fast: boolean, replies: number) => {
+    await server.agents.prompt(id, "effort", { fromUser: true, fast });
+    await until((v) => v.session?.state === "idle" && said().filter((t) => t.includes("effort ")).length === replies);
+    return said().at(-1);
+  };
+  expect(await ask(true, 1)).toContain("effort low");
+  expect(server.agents.get(id)?.effort?.current).toBe("high");
+  expect(await ask(false, 2)).toContain("effort high");
+});
+
+test("a model switch during a fast turn doesn't leave the session on low effort (task 428)", async () => {
+  const dirs = { config: tmp(), transcripts: tmp(), projects: tmp() };
+  writeFileSync(join(dirs.transcripts, "effort"), "");
+  const server = makeServer(dirs);
+  const { id } = await createSession(server);
+  const { view, until } = await watch(server, id);
+  await server.agents.prompt(id, "wait", { fromUser: true, fast: true });
+  await server.agents.setModel(id, "opus");
+  expect(server.agents.get(id)?.effort?.current).toBe("high");
+  await server.agents.cancel(id);
+  await vi.waitFor(() => expect(server.agents.get(id)?.state).toBe("idle"));
+  await server.agents.prompt(id, "effort", { fromUser: true });
+  await until((v) => v.items.some(({ item }) => JSON.stringify(item).includes("effort high")));
+  expect(view.session?.effort?.current).toBe("high");
+});

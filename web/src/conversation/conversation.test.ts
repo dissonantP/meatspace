@@ -1,4 +1,4 @@
-import type { WaitingRequest } from "@meatspace/shared";
+import { ExchangeTiming, type WaitingRequest } from "@meatspace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Conversation, type Io, SETTLE_MS, type Seen, type View } from "./controller";
 import { newsOf } from "./news";
@@ -125,7 +125,8 @@ describe("turns", () => {
       hush: vi.fn(),
       chime: vi.fn(),
       record: vi.fn().mockResolvedValue({ stop: () => Promise.resolve(new Int16Array(16_000)) }),
-      transcribe: vi.fn().mockResolvedValue("hello there"),
+      transcribe: vi.fn().mockResolvedValue({ text: "hello there", ms: 500, loading: false }),
+      timed: vi.fn(),
       send: vi.fn().mockResolvedValue(undefined),
       microphoneProblem: vi.fn().mockReturnValue("The microphone is blocked by this page's server."),
       answerPermission: vi.fn().mockResolvedValue(undefined),
@@ -141,7 +142,7 @@ describe("turns", () => {
   it("opens the microphone only once the turn is really over, reading each reply as it comes", async () => {
     c.observe({ ...seen, busy: true, news: [{ id: "1", text: "First part.", reply: true }] });
     await settle();
-    expect(io.say).toHaveBeenCalledWith("First part.");
+    expect(io.say).toHaveBeenCalledWith("First part.", expect.any(Function));
     expect(io.record).not.toHaveBeenCalled();
     c.observe({ ...seen, background: true });
     await settle();
@@ -170,6 +171,127 @@ describe("turns", () => {
     expect(io.record).toHaveBeenCalledTimes(1);
   });
 
+  describe("timings", () => {
+    const line = () => io.timed.mock.calls.at(-1)?.[0];
+    const reply = (id: string) => ({ id, text: "A reply.", reply: true });
+    const say = async () => {
+      c.observe({ ...seen, model: "opus", effort: "high", turn: "1" });
+      await settle();
+      c.tap();
+      await tick();
+    };
+
+    it("times an exchange from the tap until the microphone opens again, without the words", async () => {
+      io.say.mockImplementation((_: string, started?: () => void) => {
+        started?.();
+        return Promise.resolve("done");
+      });
+      await say();
+      await vi.advanceTimersByTimeAsync(100);
+      c.observe({ ...seen, busy: true, turn: "2" });
+      await vi.advanceTimersByTimeAsync(100);
+      c.observe({ ...seen, busy: true, turn: "2", writing: "w" });
+      await vi.advanceTimersByTimeAsync(100);
+      c.observe({ ...seen, busy: true, turn: "2", writing: "w", request: permission });
+      await vi.advanceTimersByTimeAsync(100);
+      c.observe({ ...seen, busy: true, turn: "2", writing: "w", news: [reply("a")] });
+      await vi.advanceTimersByTimeAsync(100);
+      c.observe({ ...seen, turn: "2", writing: "w", news: [reply("a"), reply("b")] });
+      await settle();
+      expect(ExchangeTiming.parse({ space: "s", ...line() })).toMatchObject({
+        model: "opus",
+        effort: "high",
+        speech: 1,
+        recognize: { ms: 500, loading: false },
+        sent: 0,
+        firstText: 200,
+        turnEnd: 500,
+        reading: 400,
+        mic: 500 + SETTLE_MS,
+        replies: 2,
+        requests: [{ kind: "permission", asked: 300, answered: 400 }],
+        end: "mic",
+      });
+      expect(JSON.stringify(io.timed.mock.calls)).not.toContain("hello");
+      expect(io.timed).toHaveBeenCalledTimes(1);
+    });
+
+    it("records an exchange that doesn't finish", async () => {
+      await say();
+      c.close();
+      expect(line()).toMatchObject({ sent: 0, end: "closed" });
+      expect(line()).not.toHaveProperty("turnEnd");
+    });
+
+    it("leaves the microphone's time out when you opened it yourself", async () => {
+      await say();
+      c.observe({ ...seen, turn: "2" });
+      c.tap();
+      await tick();
+      expect(line()).toMatchObject({ turnEnd: 0, end: "tap" });
+      expect(line()).not.toHaveProperty("mic");
+    });
+
+    it("drops a message that failed to send and was discarded", async () => {
+      io.send.mockRejectedValueOnce(new Error("no"));
+      await say();
+      c.cancel();
+      expect(line()).toMatchObject({ end: "dropped" });
+    });
+
+    it("records one dropped before it was sent", async () => {
+      io.transcribe.mockResolvedValueOnce({ text: "" });
+      await say();
+      expect(line()).toMatchObject({ end: "dropped" });
+    });
+  });
+
+  it("doesn't offer talking while a tap wouldn't open the microphone", async () => {
+    io.say.mockReturnValue(new Promise(() => {}));
+    c.observe({ ...seen, busy: true, request: permission });
+    await tick();
+    expect(views.at(-1)?.tap).toBe("locked");
+  });
+
+  it("reads nothing and opens no microphone while parked, then reads what was cut off", async () => {
+    io.say.mockReturnValueOnce(new Promise(() => {}));
+    c.observe({ ...seen, news: [{ id: "1", text: "Long.", reply: true }] });
+    c.park(true);
+    await settle();
+    expect(io.hush).toHaveBeenCalled();
+    expect(io.say).toHaveBeenCalledTimes(1);
+    expect(io.record).not.toHaveBeenCalled();
+    c.park(false);
+    await tick();
+    expect(io.say).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(phase()).toBe("listening");
+  });
+
+  it("says nothing more once parked, not even what was being read aside", async () => {
+    io.send.mockRejectedValueOnce(new Error("no"));
+    c.observe(seen);
+    await settle();
+    c.tap();
+    await tick();
+    io.say.mockReturnValueOnce(new Promise(() => {}));
+    const news = [
+      { id: "1", text: "One.", reply: true },
+      { id: "2", text: "Two.", reply: true },
+    ];
+    c.observe({ ...seen, news });
+    c.park(true);
+    await tick();
+    expect(io.say).not.toHaveBeenCalledWith("Two.");
+  });
+
+  it("doesn't redraw for what changes nothing", () => {
+    c.observe(seen);
+    const drawn = views.length;
+    c.observe({ ...seen });
+    expect(views).toHaveLength(drawn);
+  });
+
   it("keeps a message that wasn't sent, to try again", async () => {
     io.send.mockRejectedValueOnce(new Error("no"));
     c.observe(seen);
@@ -193,7 +315,7 @@ describe("turns", () => {
   });
 
   it("reads a permission and leaves it waiting until the answer is clear", async () => {
-    io.transcribe.mockResolvedValueOnce("yeah sure").mockResolvedValueOnce("approve permission");
+    io.transcribe.mockResolvedValueOnce({ text: "yeah sure" }).mockResolvedValueOnce({ text: "approve permission" });
     c.observe({ ...seen, busy: true, request: permission });
     await settle();
     expect(phase()).toBe("listening");

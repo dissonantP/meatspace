@@ -53,6 +53,8 @@ export const InboxEntry = z.object({
   owed: z.boolean().optional(),
   /** For the user's own message: it goes without the briefing that would be on top of it. */
   skipBriefing: z.boolean().optional(),
+  /** For the user's own message: its turn runs at low effort (see PromptRequest). */
+  fast: z.boolean().optional(),
 });
 export type InboxEntry = z.infer<typeof InboxEntry>;
 

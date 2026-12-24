@@ -6,6 +6,7 @@ export * from "./activity";
 export * from "./agents";
 export * from "./auth";
 export * from "./briefing";
+export * from "./conversation";
 export * from "./docs";
 export * from "./flows";
 export * from "./health";

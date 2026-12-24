@@ -45,6 +45,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Mic,
+  Minus,
   Palette,
   PanelLeft,
   Paperclip,
@@ -73,6 +74,7 @@ import {
   VolumeX,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 
 /** The App's icons by the wireframe's names, so swapping a glyph happens here only. */
@@ -143,6 +145,8 @@ export const ICONS = {
   summary: TextAlignStart,
   talk: Headphones,
   mic: Mic,
+  minus: Minus,
+  fast: Zap,
   tag: Tag,
   term: Terminal,
   think: Brain,

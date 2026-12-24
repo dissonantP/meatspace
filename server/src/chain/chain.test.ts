@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { HOME_SPACE_ID } from "@meatspace/shared";
@@ -470,4 +472,16 @@ test("Send now on a message that's no longer waiting is refused", async () => {
   const { top } = await s.spaceTeam();
   const res = await s.call(`/spaces/${top.id}/agent/queue/nope/send-now`, { method: "POST" });
   expect(res.status).toBe(404);
+});
+
+test("a fast message that waits for the agent still runs at low effort when delivered (task 428)", async () => {
+  const s = makeServer();
+  writeFileSync(join(s.dirs.transcripts, "effort"), "");
+  const { worker } = await s.spaceTeam();
+  const running = s.ask(worker, "wait");
+  await until(() => s.state(worker) === "running");
+  await s.chain.fromUser(worker, "effort", { queue: true, fast: true });
+  await s.agents.cancel(worker);
+  await running;
+  await until(() => s.agents.lastMessage(worker)?.includes("effort low"), "the fast turn");
 });

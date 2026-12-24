@@ -21,7 +21,7 @@ import { idParam, withBody } from "../http";
 import { SpaceAgentError, type SpaceAgents } from "./agent";
 import { SpaceNotFoundError } from "./store";
 
-const SpacePrompt = PromptRequest.pick({ text: true, skipBriefing: true, steer: true });
+const SpacePrompt = PromptRequest.pick({ text: true, skipBriefing: true, steer: true, fast: true });
 
 /**
  * A space's agent under /api/spaces/:id/agent: the session (null until it has one), its `work` (workflow runs and subagents), a new
@@ -51,14 +51,14 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
       .get("/:id/agent/briefing", (c) => c.json(spaceAgents.pendingBriefing(space(c)) ?? null))
       .post("/:id/agent/new-conversation", async (c) => c.json(await spaceAgents.newConversation(space(c))))
       .post("/:id/agent/prompt", withBody(SpacePrompt), async (c) => {
-        const { text, skipBriefing, steer } = c.var.body;
+        const { text, skipBriefing, steer, fast } = c.var.body;
         // An agent can't start another space's agent in a different mode than its own: how freely agents run is the user's call.
         const caller = c.get("agentSession");
         if (caller && !spaceAgents.mayStart(space(c), callerMode(agents.get(caller))))
           throw new HTTPException(403, {
             message: "only the user can start an agent in a different permission mode than yours",
           });
-        const waiting = await spaceAgents.prompt(space(c), text, { skipBriefing, steer });
+        const waiting = await spaceAgents.prompt(space(c), text, { skipBriefing, steer, fast });
         return waiting ? c.json(waiting, 202) : c.body(null, 202);
       })
       .post("/:id/attachments", bodyLimit({ maxSize: 40 * 1024 * 1024 }), withBody(AttachRequest), async (c) =>

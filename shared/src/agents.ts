@@ -267,6 +267,12 @@ export const PromptRequest = z.object({
   skipBriefing: z.boolean().optional(),
   /** Sends it into the turn that's running now, as steering, instead of queuing it; a normal prompt if the agent is idle. */
   steer: z.boolean().optional(),
+  /**
+   * For a space's agent: this message's turn runs at low effort, and the session's own effort is put back
+   * after it. What's said in conversation mode goes this way when its fast toggle is on. Steering goes
+   * at whatever the running turn is on.
+   */
+  fast: z.boolean().optional(),
 });
 export type PromptRequest = z.infer<typeof PromptRequest>;
 

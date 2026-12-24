@@ -35,6 +35,7 @@
  *
  * Like Claude, session/new and session/load list the tools of the session's `acp` MCP server
  * before they return, and fail if that fails.
+ * - `effort`: says the thinking level the turn runs at (see `<dir>/effort` below).
  * - anything else: echoes the prompt back in two chunks.
  *
  * Only the prompt's last line is matched against these, so a command can follow a header (as in
@@ -117,6 +118,20 @@ const offeredModels = (): string[] => {
   const file = join(dir, "models.json");
   return existsSync(file) ? [...models, ...JSON.parse(readFileSync(file, "utf8"))] : models;
 };
+/** Offered once `<dir>/effort` exists; each session's level, which starts at `high`. */
+const efforts = new Map<string, string>();
+const effortOption = (sessionId: string): acp.SessionConfigOption[] =>
+  existsSync(join(dir, "effort"))
+    ? [
+        {
+          id: "effort",
+          name: "Effort",
+          type: "select",
+          currentValue: efforts.get(sessionId) ?? "high",
+          options: ["low", "medium", "high"].map((value) => ({ value, name: value })),
+        },
+      ]
+    : [];
 const modelOption = (model: string): acp.SessionConfigOption[] => [
   {
     id: "model",
@@ -195,15 +210,19 @@ acp
     servers.set(sessionId, params.mcpServers);
     await listTools(client, sessionId);
     sendCommands(client, sessionId);
-    return { sessionId, modes, configOptions: modelOption("default") };
+    return { sessionId, modes, configOptions: [...modelOption("default"), ...effortOption(sessionId)] };
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
     const setup = setups.get(params.sessionId);
     if (!setup) throw acp.RequestError.resourceNotFound(params.sessionId);
+    if (params.configId === "effort") {
+      efforts.set(params.sessionId, String(params.value));
+      return { configOptions: [...modelOption(setup.model), ...effortOption(params.sessionId)] };
+    }
     if (params.configId !== "model" || typeof params.value !== "string" || !offeredModels().includes(params.value))
       throw acp.RequestError.invalidParams(undefined, `no ${params.configId} option ${String(params.value)}`);
     setup.model = params.value;
-    return { configOptions: modelOption(setup.model) };
+    return { configOptions: [...modelOption(setup.model), ...effortOption(params.sessionId)] };
   })
   .onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
     refuseIfLoggedOut();
@@ -214,7 +233,7 @@ acp
     for (const update of load(params.sessionId))
       await client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update });
     sendCommands(client, params.sessionId);
-    return { modes, configOptions: modelOption("default") };
+    return { modes, configOptions: [...modelOption("default"), ...effortOption(params.sessionId)] };
   })
   .onRequest(acp.methods.agent.session.setMode, ({ params }) => {
     if (params.modeId === "broken") throw acp.RequestError.internalError(undefined, "broken mode");
@@ -262,6 +281,11 @@ acp
     record({ sessionUpdate: "user_message_chunk", messageId: randomUUID(), content: { type: "text", text: prompt } });
 
     if (text === "crash") process.exit(1);
+    // The level this turn runs at.
+    if (text === "effort") {
+      await say(`effort ${efforts.get(sessionId) ?? "high"}`);
+      return { stopReason: "end_turn" };
+    }
     // A reply flagged as not worth showing, its token split across chunks.
     if (text === "quiet") {
       await say("<nothing");

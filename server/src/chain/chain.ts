@@ -87,7 +87,7 @@ export class Chain {
   async fromUser(
     to: string,
     text: string,
-    { queue = false, skipBriefing = false, steer = false } = {},
+    { queue = false, skipBriefing = false, steer = false, fast = false } = {},
   ): Promise<InboxEntry | undefined> {
     try {
       // Into the running turn; if none is (it ended meanwhile), it goes as a prompt.
@@ -97,10 +97,17 @@ export class Chain {
         (await this.opts.agents.steer(to, text, { fromUser: true }))
       )
         return;
-      await this.opts.agents.prompt(to, text, { fromUser: true, skipBriefing });
+      await this.opts.agents.prompt(to, text, { fromUser: true, skipBriefing, fast });
     } catch (e) {
       if (!(e instanceof HostError || (queue && e instanceof ConflictError))) throw e;
-      return this.send({ to, from: null, kind: "user", text, ...(skipBriefing && { skipBriefing }) });
+      return this.send({
+        to,
+        from: null,
+        kind: "user",
+        text,
+        ...(skipBriefing && { skipBriefing }),
+        ...(fast && { fast }),
+      });
     }
   }
 
@@ -121,6 +128,7 @@ export class Chain {
     showInWhatsNew?: boolean;
     byUser?: boolean;
     skipBriefing?: boolean;
+    fast?: boolean;
     /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
     steer?: boolean;
   }): InboxEntry {
@@ -348,6 +356,7 @@ export class Chain {
           sentByUser: entry.kind === "user" || entry.byUser === true,
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
+          fast: entry.fast,
         });
       this.unreachable.delete(to);
       this.setFailure(to);

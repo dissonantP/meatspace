@@ -28,15 +28,63 @@
 
 .ms-talk-name {
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
-.ms-talk-head .icon {
-  width: calc(var(--row-h) * 2);
+.ms-talk .ms-talk-setup {
   height: calc(var(--row-h) * 2);
+  color: var(--muted);
+}
+
+.ms-talk-times {
+  margin: 0;
+  color: var(--muted);
+}
+
+.ms-talk-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+}
+
+.ms-talk-voices {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ms-talk .ms-talk-panel button {
+  flex: none;
+  height: auto;
+  min-height: calc(var(--row-h) * 2);
+  white-space: normal;
+}
+
+.ms-talk .ms-talk-voices button[aria-pressed="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+  font-weight: 600;
+}
+
+.ms-talk .ms-talk-close {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: calc(var(--row-h) * 2);
+  margin: var(--sp-2) 0;
+  padding: 0 calc(var(--sp-4) * 2);
+  font-size: var(--fs-l);
 }
 
 /* Everything between the header and the other actions is the one button, to hit without looking. */
@@ -52,6 +100,11 @@
   margin: var(--sp-4);
   padding: calc(var(--sp-4) * 2);
   white-space: normal;
+}
+
+/* While reading, the button stands out as the thing to tap to cut in. */
+.ms-talk .ms-talk-main[data-cut] {
+  border: calc(var(--bw) * 4) solid var(--accent);
 }
 
 .ms-talk-main[data-phase="listening"] {
@@ -105,14 +158,65 @@
   white-space: normal;
 }
 
+.ms-talk .ms-talk-actions .ms-talk-fast {
+  flex: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  /* Set apart, so reaching for the speed doesn't switch it. */
+  margin-right: calc(var(--sp-5) * 2);
+}
+
+.ms-talk .ms-talk-fast[aria-pressed="true"] {
+  background: var(--hl);
+  color: var(--hl-fg);
+}
+
+.ms-talk-rate {
+  align-self: center;
+  min-width: calc(var(--row-h) * 2);
+  text-align: center;
+  font-size: var(--fs-l);
+}
+
 /* Set apart, so it isn't hit for Repeat. */
 .ms-talk .ms-talk-actions .ms-talk-stop {
   margin-left: calc(var(--sp-5) * 2);
 }
 
-/* A phone on its side. */
+/* A phone on its side: the button beside everything else, so its words keep their room. */
 @media (max-height: 500px) {
+  .ms-talk[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  .ms-talk-head {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+
+  .ms-talk-panel {
+    grid-area: 2 / 1 / 5 / 3;
+  }
+
+  .ms-talk-settings {
+    grid-area: 3 / 2;
+  }
+
+  .ms-talk-foot {
+    grid-area: 4 / 2;
+  }
+
+  .ms-talk .ms-talk-setup,
+  .ms-talk .ms-talk-close {
+    height: calc(var(--row-h) * 1.5);
+    margin: var(--sp-1) 0;
+  }
+
   .ms-talk .ms-talk-main {
+    grid-area: 2 / 1 / 5 / 2;
     gap: var(--sp-2);
     padding: var(--sp-4);
   }
