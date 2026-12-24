@@ -46,18 +46,18 @@
 }
 /* On the selection fill the ring's disc is that fill, not a dark patch, and the mark is a darker shade of its own color
    (a mix toward the selection's text color) so it holds at least 3:1 against that light fill. */
-:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st[data-state="working"]::before {
+:is(.ms-row.selected, .ms-pin[aria-current="page"]) .ms-st[data-state="working"]::before {
   background: var(--hl);
 }
-:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st:is([data-state="working"], [data-state="restarting"]) {
+:is(.ms-row.selected, .ms-pin[aria-current="page"]) .ms-st:is([data-state="working"], [data-state="restarting"]) {
   /* Nearly the selection's text color, with a trace of the working hue: a solid dark arc on a clearly darker track. */
   color: color-mix(in srgb, var(--st-working) 10%, var(--hl-fg));
 }
-:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st[data-state="working"]::before {
+:is(.ms-row.selected, .ms-pin[aria-current="page"]) .ms-st[data-state="working"]::before {
   border-color: color-mix(in srgb, currentColor 45%, transparent);
   border-top-color: currentColor;
 }
-:is(.ms-row.selected, .ms-dock-item[aria-current="page"]) .ms-st:is([data-state="blocked"], [data-state="crashed"]) {
+:is(.ms-row.selected, .ms-pin[aria-current="page"]) .ms-st:is([data-state="blocked"], [data-state="crashed"]) {
   color: color-mix(in srgb, var(--st-blocked) 30%, var(--hl-fg));
 }
 @media (prefers-reduced-motion: no-preference) {

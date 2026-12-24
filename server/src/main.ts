@@ -41,6 +41,7 @@ import { loadSettings } from "./settings";
 import { AllowedFolders } from "./spaces/allowed-folders";
 import { newSpaceSettings, SpaceDefaultsSetting } from "./spaces/defaults";
 import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
+import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
 import { SpaceStore } from "./spaces/store";
 import { LoadMonitor } from "./system/load";
@@ -97,6 +98,7 @@ const skillOverrides = new SkillOverridesSetting(config.configDir);
 const inbox = new InboxStore(dataDir);
 const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
+const pins = new PinsSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");
 mkdirSync(summarizerDir, { recursive: true, mode: 0o700 });
@@ -267,6 +269,7 @@ const app = createApp({
   allowedFolders,
   skillOverrides,
   resumeAfterLimit,
+  pins,
   activity,
   instructions,
   terminals,

@@ -31,6 +31,7 @@ import { RoleStore } from "../../roles/store";
 import { type Clock, Scheduler } from "../../schedule/scheduler";
 import { newSpaceSettings, SpaceDefaultsSetting } from "../../spaces/defaults";
 import { SpaceFolders } from "../../spaces/folders";
+import { PinsSetting } from "../../spaces/pins";
 import { SpaceStore } from "../../spaces/store";
 import { Tasks } from "../../tasks/tasks";
 import { FakeTerminalBackend } from "../../terminals/testing/fake";
@@ -184,6 +185,7 @@ export function makeServer(
     spaceAgents,
     hosts: new HostAdmin(dirs.config, agents, (host) => spaces.hosts().has(host)),
     activity,
+    pins: new PinsSetting(dirs.config),
     subscriptions,
     spaceSummaries,
     descriptions,

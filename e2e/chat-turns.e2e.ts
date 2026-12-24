@@ -23,7 +23,7 @@ test("each turn is boxed, and tool rows are shorter than other rows", async ({ p
   await page.goto(`/s/${id}`);
   await expect(chat(page).locator(".ms-chat-turn")).toHaveCount(3);
   const tool = await chat(page).locator(".ms-tool .ms-row").first().boundingBox();
-  const row = await page.locator(".ms-dock .ms-row, .ms-tabs").first().boundingBox();
+  const row = await page.locator(".ms-tabs").first().boundingBox();
   expect(tool?.height).toBeLessThan(row?.height ?? 0);
   for (const [name, size] of [
     ["desktop", { width: 1280, height: 800 }],

@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FAKE_HOST, projectsFixture } from "../playwright.config";
+import { pin, unpinAll } from "./pins";
 
 // QA for tasks 180 (layout on very wide screens) and 183 (Rename and Settings only in the space's ⋯).
 // Runs on the laptop project at 1440x900, 2560x1080 and 3440x1440, and on the phone project at 390x844.
+
+test.afterEach(({ page }) => unpinAll(page));
 
 test.skip(!!process.env.MEATSPACE_E2E_URL, "makes fixture folders on the server's own machine");
 
@@ -142,14 +145,15 @@ for (const project of Object.keys(SIZES))
         await page.screenshot({ path: info.outputPath("chat.png") });
       });
 
-      test("New space follows the dock; navigator mode labels fit", async ({ page }, info) => {
+      test("New space follows the pins; navigator mode labels fit", async ({ page }, info) => {
+        await pin(page, "home");
         await page.goto("/s/home");
-        const dock = page.locator(".ms-dock");
-        await expect(dock.getByRole("button", { name: "Close Home" })).toBeVisible();
-        // Once the dock has laid out its spaces: New space right after the last.
+        const pins = page.locator(".ms-pins");
+        await expect(pins.getByRole("button", { name: "Home, Chat", exact: true })).toBeVisible();
+        // Once the strip has laid out its pins: New space right after the last.
         const gap = async () => {
           const plus = await box(page.getByRole("button", { name: "New space", exact: true }).first());
-          const d = await box(dock);
+          const d = await box(pins);
           return plus.x - (d.x + d.width);
         };
         await expect
@@ -282,8 +286,6 @@ test.describe("183 the space's ⋯ menu", () => {
     expect(await nameOf(page, id)).toBe(renamed);
     await page.reload();
     await expect(page.getByRole("heading", { name: renamed })).toBeVisible();
-    // The dock tab shows it too.
-    await expect(page.locator(".ms-dock")).toContainText(info.project.name === "phone" ? renamed.slice(0, 2) : renamed);
 
     // Cancel and Escape leave the name alone.
     await (await openMenu(more(page, renamed))).getByRole("menuitem", { name: "Rename" }).click();

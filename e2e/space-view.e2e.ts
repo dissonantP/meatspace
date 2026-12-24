@@ -41,7 +41,6 @@ async function openSubspace(page: Page, name: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
 });
 
 test("a space three levels deep: its breadcrumb, title, tabs and subspaces", async ({ page, viewport }) => {

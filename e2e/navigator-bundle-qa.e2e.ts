@@ -75,7 +75,6 @@ test.describe("088 navigator rows (Folders)", () => {
     await page.goto("/");
     await page.evaluate(() => {
       localStorage.removeItem("meatspace.navigatorWidth");
-      localStorage.removeItem("meatspace.dock");
     });
   });
 

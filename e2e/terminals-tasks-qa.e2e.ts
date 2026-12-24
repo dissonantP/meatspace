@@ -33,7 +33,6 @@ const onFake = () => ({
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
 });
 
 // ---- 139: Terminals tab ----

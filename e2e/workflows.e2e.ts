@@ -136,9 +136,7 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
 
   const discard = page.getByRole("dialog", { name: "Discard changes?" });
   const back = page.getByRole("button", { name: "Back", exact: true });
-  const closeSpace = page.getByRole("navigation", { name: "Open spaces" }).getByRole("button", { name: /^Close / });
   const leaves = [() => back.click(), () => page.goBack().then(() => {})];
-  if (await closeSpace.first().isVisible()) leaves.push(() => closeSpace.last().click());
   for (const leave of leaves) {
     await leave();
     await expect(discard).toBeVisible();

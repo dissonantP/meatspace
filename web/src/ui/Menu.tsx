@@ -52,6 +52,7 @@ export function Menu({
   disabled,
   chip,
   compact,
+  heading,
 }: {
   /** The button's tooltip and the menu's accessible name. */
   label: string;
@@ -66,6 +67,8 @@ export function Menu({
   chip?: string;
   /** Shows a chip as just its icon, like a plain menu button; the choice is still in its name. */
   compact?: boolean;
+  /** Heads the menu, when the button doesn't say what it's for (a chip's is headed by `label`). */
+  heading?: string;
 }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -128,7 +131,7 @@ export function Menu({
         }}
         onKeyDown={(e) => (e.key === "Tab" ? e.currentTarget.hidePopover() : moveFocus(e))}
       >
-        {chip !== undefined && <div className="ms-menu-title">{label}</div>}
+        {(heading || chip !== undefined) && <div className="ms-menu-title">{heading ?? label}</div>}
         {items.map((item) => (
           <button
             key={item.label}

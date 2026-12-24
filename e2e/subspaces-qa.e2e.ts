@@ -21,7 +21,6 @@ async function parentOf(page: Page, name: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
 });
 
 test("each child's dot shows its own state", async ({ page }) => {

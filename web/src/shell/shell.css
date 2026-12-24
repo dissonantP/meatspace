@@ -1,4 +1,4 @@
-/* The App's shell: the top bar with the dock, over the body. Only tokens. */
+/* The App's shell: the top bar with the pins, over the body. Only tokens. */
 .ms-shell {
   display: flex;
   flex-direction: column;
@@ -43,9 +43,8 @@
   background: var(--accent);
 }
 
-/* The dock scrolls sideways when its spaces don't fit; the page never does. New space follows its
-   last space. */
-.ms-dock {
+/* The pins scroll sideways when they don't fit; the page never does. New space follows the last. */
+.ms-pins {
   display: flex;
   flex: 0 1 auto;
   min-width: 0;
@@ -53,21 +52,21 @@
   scrollbar-width: none;
   border-left: var(--bw) solid var(--border);
 }
-/* The dock clips its overflow, so focus rings sit inside its items. */
-.ms-dock :focus-visible {
+/* The strip clips its overflow, so focus rings sit inside its items. */
+.ms-pins :focus-visible {
   outline-offset: calc(-1 * var(--bw-mark));
 }
-.ms-dock-name {
-  max-width: var(--dock-name-max);
+.ms-pin-name {
+  max-width: var(--pin-name-max);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ms-dock-item {
+.ms-pin {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  /* One tab always fits the dock whole, its name ellipsized. */
+  /* One pin always fits the strip whole, its name ellipsized. */
   max-width: 100%;
   height: 100%;
   border-radius: var(--radius);
@@ -75,34 +74,30 @@
   font-size: var(--fs);
   font-weight: var(--fw);
 }
-/* The preview tab is italic until it is pinned. */
-.ms-dock-item.preview .ms-dock-name {
-  font-style: italic;
-}
-.ms-dock-item {
+.ms-pin {
   border-right: var(--bw) solid var(--border);
 }
-/* A colored space's tab has a thin edge along the top (not a dot, so it never reads as state). */
-.ms-dock-item.colored {
+/* A colored space's pin has a thin edge along the top (not a dot, so it never reads as state). */
+.ms-pin.colored {
   box-shadow: inset 0 var(--bw-mark) var(--sc);
 }
-/* The open tab is the inverted selection fill. */
-.ms-dock-item[aria-current="page"] {
+/* The open pin is the inverted selection fill. */
+.ms-pin[aria-current="page"] {
   color: var(--hl-fg);
   background: var(--hl);
   font-weight: var(--fw-bold);
 }
 @media (hover: hover) {
-  .ms-dock-item:not([aria-current="page"]):hover {
+  .ms-pin:not([aria-current="page"]):hover {
     color: var(--fg);
     background: var(--panel);
   }
 }
-/* The tab's menu button is only the anchor for its right-click menu: invisible, over the whole tab. */
-.ms-dock-item {
+/* The pin's menu button is only the anchor for its right-click menu: invisible, over the whole pin. */
+.ms-pin {
   position: relative;
 }
-.ms-dock-item .ms-dock-more {
+.ms-pin .ms-pin-more {
   position: absolute;
   inset: 0;
   width: auto;
@@ -110,7 +105,7 @@
   opacity: 0;
   pointer-events: none;
 }
-.ms-dock-open {
+.ms-pin-open {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -121,7 +116,7 @@
   background: transparent;
   color: inherit;
 }
-.ms-dock-item .icon {
+.ms-pin .icon {
   color: inherit;
 }
 
@@ -132,7 +127,7 @@
   min-width: 0;
 }
 
-/* What's new's count on the sidebar toggle, at its corner, so it shows with the navigator closed; room for it before the dock. */
+/* What's new's count on the sidebar toggle, at its corner, so it shows with the navigator closed; room for it before the pins. */
 .ms-nav-toggle {
   position: relative;
   margin-right: var(--sp-3);
@@ -147,6 +142,31 @@
   top: calc(-1 * var(--sp-1));
   right: calc(-1 * var(--sp-2));
   pointer-events: none;
+}
+
+/* A phone fits few pins: tighter ones, shorter names and narrower buttons beside them. */
+@media (max-width: 500px) {
+  .ms-topbar {
+    gap: 0;
+  }
+  .ms-topbar > .icon {
+    width: var(--icon-narrow);
+  }
+  .ms-pin .ms-pin-open {
+    gap: var(--sp-2);
+    padding: 0 var(--sp-2);
+  }
+  .ms-pin .ms-pin-name {
+    max-width: calc(var(--pin-name-max) / 2);
+    font-size: var(--fs-s);
+  }
+  /* With pins to fit, search is left to the sidebar, and the toggle keeps only its count's room. */
+  .ms-topbar:has(.ms-pins) .ms-nav-search {
+    display: none;
+  }
+  .ms-topbar .ms-nav-toggle {
+    margin-right: var(--sp-2);
+  }
 }
 
 /* The Admin gear while Admin is showing. */

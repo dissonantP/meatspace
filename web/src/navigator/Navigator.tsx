@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { Dock } from "../shell/dock";
+import type { Pin } from "../shell/pins";
 import type { Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
 import { Segmented } from "../ui/Segmented";
@@ -12,20 +12,20 @@ import type { NavigatorState } from "./useNavigator";
 
 export type NavigatorProps = {
   data: Spaces;
-  /** The pinned (docked) spaces, listed in Pinned mode; a double click on a row pins it. */
-  dock: Pick<Dock, "ids" | "close" | "pin">;
   /** The open space, marked in the list. */
   open?: string;
+  /** The space and tab showing, marked in Pinned mode. */
+  openPin?: Pin;
   nav: Pick<NavigatorState, "mode" | "setMode" | "openSpace" | "searchInput" | "expansion" | "filter" | "setFilter">;
   actions: Pick<SpaceActions, "menuFor">;
 };
 
 /**
  * The mode toggle over the search and the mode's list. Folders mode is the whole tree as an outline, narrowed by the
- * filter bar; Pinned mode lists the dock's spaces as rows, each with an unpin button. Typing in the search shows the
+ * filter bar; Pinned mode lists the pins as rows, each with an unpin button. Typing in the search shows the
  * spaces that match instead.
  */
-export function Navigator({ data, dock, open, nav, actions }: NavigatorProps) {
+export function Navigator({ data, open, openPin, nav, actions }: NavigatorProps) {
   const listId = useId();
   const search = useSpaceSearch(data.spaces ?? [], nav.openSpace);
   if (!data.spaces)
@@ -54,7 +54,7 @@ export function Navigator({ data, dock, open, nav, actions }: NavigatorProps) {
           <SearchResults search={search} listId={listId} />
         </div>
       ) : nav.mode === "pinned" ? (
-        <PinnedList data={data} dock={dock} open={open} openSpace={nav.openSpace} menuFor={actions.menuFor} />
+        <PinnedList data={data} open={openPin} openSpace={nav.openSpace} menuFor={actions.menuFor} />
       ) : (
         <FolderTree
           data={data}
@@ -63,7 +63,6 @@ export function Navigator({ data, dock, open, nav, actions }: NavigatorProps) {
           expansion={nav.expansion}
           filter={nav.filter}
           openSpace={nav.openSpace}
-          pin={(s) => dock.pin(s.id)}
           menuFor={actions.menuFor}
         />
       )}

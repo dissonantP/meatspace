@@ -7,7 +7,7 @@ import { DiscardChanges } from "../flows/DiscardChanges";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
-import { DOCK_DRAG, isDockDrag } from "../shell/dockDrag";
+import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
 import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
@@ -19,27 +19,17 @@ import { usePhone } from "../ui/phone";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
-import { type Tab, Tabs, tabId } from "../ui/Tabs";
+import { Tabs, tabId } from "../ui/Tabs";
 import { useAtLeast } from "../ui/useAtLeast";
 import { useDragWidth } from "../ui/useDragWidth";
 import { OpenFileContext } from "./openFile";
+import { PinButton } from "./PinButton";
 import { Subspaces } from "./Subspaces";
 import { useSide } from "./side";
 import { Terminals } from "./Terminals";
+import { TABS, type TabName, tabOf } from "./tabs";
 import "../ui/crumbs.css";
 import "./space.css";
-
-/** The space's tabs, in the order the strip shows them. */
-const TABS = [
-  { value: "chat", label: "Chat" },
-  { value: "files", label: "Files" },
-  { value: "site", label: "Site" },
-  { value: "terminals", label: "Terminals" },
-  { value: "tasks", label: "Workflows" },
-  { value: "subspaces", label: "Subspaces" },
-  { value: "summary", label: "Summary" },
-] as const satisfies Tab<string>[];
-type TabName = (typeof TABS)[number]["value"];
 
 /** What the pane beside the chat shows for the open space itself: any tab but the chat. */
 const OWN_SIDE_TABS = TABS.filter((t) => t.value !== "chat");
@@ -72,13 +62,9 @@ type Props = {
   onWorkflowList: () => void;
   /** Opens the new-space form with this parent. */
   onNewSpace: (parent: string) => void;
-  /** The user commits to a space (sends it a message): pins it if it was only previewed. */
-  onCommit?: (id: string) => void;
   /** The space's ⋯ menu, next to its title. */
   menuFor: (space: Space) => MenuItem[];
 };
-
-const tabOf = (name?: string): TabName => TABS.find((t) => t.value === name)?.value ?? TABS[0].value;
 
 /** The open space, or the state pattern for why there isn't one, where the space would be. */
 export function OpenSpace({ open, ...props }: Props & { open?: string }) {
@@ -181,6 +167,8 @@ function SpaceView(props: Props & { space: Space }) {
             </h1>
             <OfflineChip host={space.offlineHost} />
             <Menu label="More" items={menuFor(space)} />
+            {/* In the title row, which has room to spare: the tab row hasn't on a phone. */}
+            <PinButton space={space} tab={tab} />
           </div>
           <div className="ms-space-tabrow">
             <Tabs
@@ -207,6 +195,7 @@ function SpaceView(props: Props & { space: Space }) {
                   onChange={side.setTab}
                   panel={sidePanel}
                 />
+                <PinButton space={paneSpace} tab={paneTab} />
                 <PanePicker spaces={spaces} current={paneSpace} onPick={pickPaneSpace} />
                 {other && (
                   <button type="button" className="ms-pane-follow" onClick={() => followSpace(undefined, () => {})}>
@@ -260,7 +249,7 @@ function SpaceView(props: Props & { space: Space }) {
               aria-label="Beside the chat"
               data-dropping={dropping || undefined}
               onDragOver={(e) => {
-                if (!isDockDrag(e.dataTransfer.types)) return;
+                if (!isPinDrag(e.dataTransfer.types)) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = "copy";
                 setDropping(true);
@@ -268,7 +257,7 @@ function SpaceView(props: Props & { space: Space }) {
               onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setDropping(false)}
               onDrop={(e) => {
                 setDropping(false);
-                const id = e.dataTransfer.getData(DOCK_DRAG);
+                const id = e.dataTransfer.getData(PIN_DRAG);
                 if (!id) return;
                 e.preventDefault();
                 pickPaneSpace(id);
@@ -365,21 +354,11 @@ function TabBody({
   terminal,
   onTerminal,
   onNewSpace,
-  onCommit,
   onEditWorkflow,
 }: BodyProps) {
   switch (tab) {
     case "chat":
-      return (
-        <Chat
-          key={space.id}
-          space={space}
-          onChange={spaces.refresh}
-          spaceOf={spaces.space}
-          routeTo={routeTo}
-          onSent={() => onCommit?.(space.id)}
-        />
-      );
+      return <Chat key={space.id} space={space} onChange={spaces.refresh} spaceOf={spaces.space} routeTo={routeTo} />;
     case "subspaces":
       return (
         <Subspaces space={space} subspaces={spaces.childrenOf(space.id)} routeTo={routeTo} onNewSpace={onNewSpace} />

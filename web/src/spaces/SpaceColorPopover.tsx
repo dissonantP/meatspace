@@ -19,7 +19,7 @@ export function SpaceColorPopover({
   onClose,
 }: {
   space: Space;
-  /** What it opens beside: the row's ⋯, or the dock's or title's. */
+  /** What it opens beside: the row's ⋯, or the title's. */
   anchor: HTMLElement | null;
   onSaved: () => void;
   onClose: () => void;

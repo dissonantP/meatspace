@@ -8,3 +8,5 @@ for (const key of keys) {
   const value = localStorage.getItem(key);
   if (value !== null && localStorage.getItem(next) === null) localStorage.setItem(next, value);
 }
+// The old dock's tabs, which the server's pins replaced.
+localStorage.removeItem("meatspace.dock");

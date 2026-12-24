@@ -14,7 +14,7 @@ function load(): Record<string, string> {
 
 /**
  * Each space's last tab, kept per browser. A link to a tab opens it and is remembered; a link to a space
- * with no tab (the sidebar, search, the dock) goes back to the tab it was last on.
+ * with no tab (the sidebar, search) goes back to the tab it was last on.
  */
 export function useSpaceTabs(route: Route) {
   const space = route.view === "space" ? route.space : undefined;

@@ -179,11 +179,10 @@ export function guardLeave(ask: Guard["ask"], keeps?: Guard["keeps"]) {
 /**
  * Goes to a route: a new history entry, or with `replace` the current one (for a correction, such as
  * the agent a space picked for you, that Back shouldn't stop at). The hash (Debug's) is dropped.
- * `onArrive` runs once there, which a guard can put off or cancel.
  */
-export function navigate(r: Route, options: { replace?: boolean; onArrive?: () => void } = {}) {
+export function navigate(r: Route, options: { replace?: boolean } = {}) {
   const path = href(r);
-  if (path === here() && !location.hash) return options.onArrive?.();
+  if (path === here() && !location.hash) return;
   const guard = blocking(r);
   if (guard) return guard.ask(() => navigate(r, options));
   // A step (see useBackStep) stays through other tabs, for the pane that keeps showing it; going to the Workflows
@@ -194,7 +193,6 @@ export function navigate(r: Route, options: { replace?: boolean; onArrive?: () =
   else history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", path);
   shown = here();
   notify();
-  options.onArrive?.();
 }
 
 const subscribe = (on: () => void) => {

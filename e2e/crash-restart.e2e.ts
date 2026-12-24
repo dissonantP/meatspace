@@ -1,12 +1,15 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { crashHost, FAKE_FOLDER, hostUp, restartHost } from "../playwright.config";
+import { pinRow, unpinAll } from "./pins";
 
 // The crash host is one playwright.config.ts gives the server it starts.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake hosts of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
+
+test.afterEach(({ page }) => unpinAll(page));
 
 test("a crashed agent: the chat ends with its exit code and time and Restart, the composer is off and the space shows crashed; Restart restarts it with its history", async ({
   page,
@@ -27,12 +30,11 @@ test("a crashed agent: the chat ends with its exit code and time and Restart, th
   await expect(card).toHaveText(/^Claude Code exited\s· code\s1\s· \d{1,2}:\d{2}.*Restart$/);
   await expect(box(page)).toBeDisabled();
   await expect(chat(page).getByRole("button", { name: "Attach files" })).toBeDisabled();
+  await page.getByRole("button", { name: "Pin Chat tab" }).click();
   const view = page.getByRole("region", { name, exact: true });
   await expect(view.getByRole("heading", { name }).getByRole("img", { name: "crashed" })).toBeVisible();
   if (info.project.name !== "phone")
-    await expect(
-      page.getByRole("navigation", { name: "Open spaces" }).getByRole("img", { name: "crashed" }).first(),
-    ).toBeVisible();
+    await expect(pinRow(page).getByRole("img", { name: "crashed" }).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("crashed.png") });
 
   // It stays crashed across a reload, until it's restarted.
@@ -86,7 +88,7 @@ async function say(page: Page, text: string, reply: string | RegExp) {
   await expect(replies(page).last()).toHaveText(reply, { timeout: 15_000 });
 }
 
-test("an adapter killed from outside: the card has the signal and time, the dock and navigator show crashed; Restart brings back the chat, mode and model", async ({
+test("an adapter killed from outside: the card has the signal and time, the navigator shows crashed; Restart brings back the chat, mode and model", async ({
   page,
 }, info) => {
   const { name } = await openSpace(page, crashHost(info.project.name));
@@ -110,12 +112,11 @@ test("an adapter killed from outside: the card has the signal and time, the dock
   await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
   // The chips are gone or off.
   await expect(chat(page).locator(".ms-composer-bar button:enabled")).toHaveCount(0);
+  await page.getByRole("button", { name: "Pin Chat tab" }).click();
   const view = page.getByRole("region", { name, exact: true });
   await expect(view.getByRole("heading", { name }).getByRole("img", { name: "crashed" })).toBeVisible();
   if (info.project.name !== "phone") {
-    await expect(
-      page.getByRole("navigation", { name: "Open spaces" }).getByRole("img", { name: "crashed" }).first(),
-    ).toBeVisible();
+    await expect(pinRow(page).getByRole("img", { name: "crashed" }).first()).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath("killed.png") });
 

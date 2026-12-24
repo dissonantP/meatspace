@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pin, pinRow, unpinAll } from "./pins";
 
 const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
 const sidebarToggle = (page: Page) => page.getByRole("button", { name: /^Toggle spaces sidebar/ });
@@ -32,6 +33,8 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => localStorage.removeItem("meatspace.navigatorExpanded"));
 });
+
+test.afterEach(({ page }) => unpinAll(page));
 
 test("QA: the mode is remembered when the App is opened again at its plain address", async ({ page }) => {
   await page.goto("/");
@@ -133,20 +136,13 @@ test("QA: corrupt saved expansion doesn't break the tree", async ({ page }) => {
   }
 });
 
-test("QA: opening a space from the dock, after collapsing its branch, expands the tree down to it", async ({
-  page,
-}) => {
+test("QA: opening a space from a pin, after collapsing its branch, expands the tree down to it", async ({ page }) => {
   const { names, ids } = await chain(page, 4);
   const [one, , , four] = names as [string, string, string, string];
   await page.goto(`/s/${ids[3]}?mode=folders`);
   await showNavigator(page);
   await expect(row(page, four)).toHaveClass(/selected/);
-  // Pin it, so opening Home leaves its tab.
-  await page
-    .getByRole("navigation", { name: "Open spaces" })
-    .locator(".ms-dock-item", { hasText: four })
-    .locator(".ms-dock-open")
-    .dblclick();
+  await pin(page, ids[3] as string);
   // Open Home, then collapse the branch.
   await opener(page, "Home").click();
   await showNavigator(page);
@@ -154,10 +150,8 @@ test("QA: opening a space from the dock, after collapsing its branch, expands th
     .getByRole("button", { name: `Collapse ${one}` })
     .click();
   await expect(row(page, four)).toHaveCount(0);
-  await page
-    .getByRole("navigation", { name: "Open spaces" })
-    .locator(".ms-dock-item", { hasText: four })
-    .locator(".ms-dock-open")
+  await pinRow(page)
+    .getByRole("button", { name: `${four}, Chat`, exact: true })
     .click();
   await expect(page.getByRole("heading", { name: four })).toBeVisible();
   await expect(page).toHaveURL(/mode=folders/);

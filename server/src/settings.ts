@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HostId, LOCAL_HOST, PromptId, RoleId, SkillOverrides, SpaceDefaults, SpaceId } from "@meatspace/shared";
+import { HostId, LOCAL_HOST, Pin, PromptId, RoleId, SkillOverrides, SpaceDefaults, SpaceId } from "@meatspace/shared";
 import { z } from "zod";
 import { RemoteHostSettings } from "./agents/hosts";
 import { DEFAULT_MODE } from "./agents/modes";
@@ -13,6 +13,8 @@ export const Settings = z.object({
   sleepAfterMinutes: z.number().positive().default(30),
   /** Resume agents whose turn the usage limit cut off, once it resets (Admin › App settings). */
   resumeAfterLimit: z.boolean().default(false),
+  /** The spaces' tabs pinned to the row at the top, in its order (see spaces/pins.ts). */
+  pins: z.array(Pin).default([]),
   /** How often the sleep check runs (it also tries inbox deliveries to unreachable hosts again, and the hosts spaces are on); at most what setInterval can take (2^31 - 1 ms, about 24 days). */
   checkEveryMinutes: z
     .number()

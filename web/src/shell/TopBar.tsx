@@ -1,28 +1,33 @@
 import type { Spaces } from "../spaces/spaces";
 import { Count } from "../ui/Count";
 import { IconButton } from "../ui/Icon";
-import { Dock } from "./Dock";
-import type { Dock as DockState } from "./dock";
+import { PinRow } from "./PinRow";
+import { type Pin, type ShownPin, usePins } from "./pins";
 
-/** The Admin gear, the sidebar toggle with What's new's count, the search icon while the sidebar is closed, the dock, then New space. */
+/** The Admin gear, the sidebar toggle with What's new's count, the search icon while the sidebar is closed, the pins, then New space. */
 export function TopBar({
   nav,
-  dock,
   spaces,
   onNewSpace,
   admin,
   onAdmin,
+  openPin,
+  onOpenPin,
 }: {
   /** The navigator: whether it's showing, and its toggle. */
   nav: { open: boolean; toggle: () => void; jumpToSearch?: () => void };
-  dock: DockState;
   spaces: Spaces;
   onNewSpace: () => void;
   /** Whether Admin is showing; the gear opens and closes it. */
   admin: boolean;
   onAdmin: () => void;
+  /** The space and tab showing. */
+  openPin?: Pin;
+  onOpenPin: (pinned: ShownPin) => void;
 }) {
   const waiting = spaces.whatsNew.length;
+  const pinned = usePins().shown(spaces);
+  const pins = pinned.length > 0 && <PinRow pinned={pinned} spaces={spaces} open={openPin} onOpen={onOpenPin} />;
   return (
     <header className="ms-topbar">
       <IconButton
@@ -45,7 +50,7 @@ export function TopBar({
       {!nav.open && nav.jumpToSearch && (
         <IconButton name="search" label="Search spaces" className="ghost ms-nav-search" onClick={nav.jumpToSearch} />
       )}
-      <Dock dock={dock} spaces={spaces} />
+      {pins}
       <IconButton name="plus" label="New space" className="ghost" onClick={onNewSpace} />
     </header>
   );

@@ -14,13 +14,13 @@
   display: none;
 }
 /* The side with tabs out of view fades out. */
-.ms-tabs[data-hidden="end"] {
+:is(.ms-tabs, .ms-pins)[data-hidden="end"] {
   mask-image: linear-gradient(to right, var(--fg) calc(100% - var(--tabs-fade)), transparent);
 }
-.ms-tabs[data-hidden="start"] {
+:is(.ms-tabs, .ms-pins)[data-hidden="start"] {
   mask-image: linear-gradient(to left, var(--fg) calc(100% - var(--tabs-fade)), transparent);
 }
-.ms-tabs[data-hidden="both"] {
+:is(.ms-tabs, .ms-pins)[data-hidden="both"] {
   mask-image: linear-gradient(
     to right,
     transparent,

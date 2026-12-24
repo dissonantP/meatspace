@@ -59,7 +59,6 @@ export function FolderTree({
   expansion: { expanded, setOpen },
   filter,
   openSpace,
-  pin,
   menuFor,
 }: {
   data: Spaces;
@@ -68,7 +67,6 @@ export function FolderTree({
   expansion: Expansion;
   filter: NavFilter;
   openSpace: (s: Space) => void;
-  pin?: (s: Space) => void;
   menuFor: SpaceActions["menuFor"];
 }) {
   const [dragged, setDragged] = useState<Space>();
@@ -223,11 +221,10 @@ export function FolderTree({
           lines={r.lines}
           open={selected}
           openSpace={openSpace}
-          pin={pin}
           menuFor={menuFor}
           dnd={dndFor(r.space, r.hasChildren, isOpen(r))}
           refresh={filter.activity ? data.refresh : undefined}
-          caret={
+          afterName={
             r.hasChildren &&
             !filtering && (
               <IconButton

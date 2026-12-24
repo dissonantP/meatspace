@@ -230,3 +230,15 @@ export type SpaceDeletion = z.infer<typeof SpaceDeletion>;
 /** What a delete answers: the folders Meatspace made that stayed (a worktree with unmerged work), each with why. */
 export const SpaceDeleted = z.object({ kept: z.array(z.object({ path: z.string(), reason: z.string() })) });
 export type SpaceDeleted = z.infer<typeof SpaceDeleted>;
+
+/** A space's tabs, as its URL names them. */
+export const SpaceTab = z.enum(["chat", "files", "site", "terminals", "tasks", "subspaces", "summary"]);
+export type SpaceTab = z.infer<typeof SpaceTab>;
+
+/** A space's tab pinned to the row at the top. */
+export const Pin = z.object({ space: SpaceId, tab: SpaceTab });
+export type Pin = z.infer<typeof Pin>;
+
+/** The pins, in the row's order. */
+export const Pins = z.object({ pins: z.array(Pin) });
+export type Pins = z.infer<typeof Pins>;

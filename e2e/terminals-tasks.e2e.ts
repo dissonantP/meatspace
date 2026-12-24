@@ -36,7 +36,6 @@ async function run(page: Page, line: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
 });
 
 test.describe("terminals", () => {

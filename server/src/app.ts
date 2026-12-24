@@ -47,6 +47,7 @@ import { spaceAgentRoutes } from "./spaces/agent-routes";
 import type { AllowedFolders } from "./spaces/allowed-folders";
 import type { SpaceDefaultsSetting } from "./spaces/defaults";
 import type { SpaceFolders } from "./spaces/folders";
+import { type PinsSetting, pinRoutes } from "./spaces/pins";
 import type { SpacesRoot } from "./spaces/root";
 import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
 import { scriptRoutes } from "./spaces/script-routes";
@@ -87,6 +88,7 @@ export function createApp({
   allowedFolders,
   skillOverrides,
   resumeAfterLimit,
+  pins,
   activity,
   instructions,
   terminals,
@@ -131,6 +133,8 @@ export function createApp({
   skillOverrides?: SkillOverridesSetting;
   /** Left out by tests that don't use it. */
   resumeAfterLimit?: ResumeAfterLimitSetting;
+  /** Left out by tests that don't use it. */
+  pins?: PinsSetting;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -235,6 +239,7 @@ export function createApp({
     .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
+    .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
     .route(
       "/api/agent-clis",

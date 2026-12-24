@@ -2,16 +2,18 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST, hostUp } from "../playwright.config";
+import { pin, pinRow, unpinAll } from "./pins";
 
 // Its host runs the fake agent of the server playwright.config.ts starts.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
-const dock = (page: Page) => page.getByRole("navigation", { name: "Open spaces" });
 const toggle = (page: Page) => page.getByRole("button", { name: "Toggle spaces sidebar" });
 const phone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 700;
 
-test("a space whose host is offline shows it in its header, chat, navigator row and dock tab, until the host is back", async ({
+test.afterEach(({ page }) => unpinAll(page));
+
+test("a space whose host is offline shows it in its header, chat, navigator row and pin, until the host is back", async ({
   page,
 }, info) => {
   // A host of its own each time: one whose agent process has started stays up, wherever the flag is.
@@ -41,8 +43,8 @@ test("a space whose host is offline shows it in its header, chat, navigator row 
   const prompt = await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text: "hello" } });
   expect(prompt.status()).toBe(502);
 
+  await pin(page, id);
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
   await page.goto(`/s/${id}`);
 
   const header = page.getByRole("region", { name, exact: true }).getByRole("heading", { name });
@@ -53,7 +55,7 @@ test("a space whose host is offline shows it in its header, chat, navigator row 
   // The space opens on its chat, which says so too.
   const note = page.getByRole("tabpanel", { name: "Chat" }).getByRole("status");
   await expect(note).toHaveText(`${host} is offline`);
-  const tab = dock(page).locator(".ms-dock-item", { hasText: name });
+  const tab = pinRow(page).locator(".ms-pin", { hasText: name });
   await expect(tab.getByRole("img", { name: `${host} offline` })).toBeVisible();
 
   if (phone(page)) await toggle(page).click();

@@ -61,12 +61,9 @@ export function Chat(props: ChatProps) {
   );
 }
 
-type ChatProps = { space: Space; onChange: () => Promise<void>; onSent?: () => void } & Pick<
-  QueueProps,
-  "spaceOf" | "routeTo"
->;
+type ChatProps = { space: Space; onChange: () => Promise<void> } & Pick<QueueProps, "spaceOf" | "routeTo">;
 
-function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
+function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -205,7 +202,6 @@ function ChatTab({ space, onChange, onSent, spaceOf, routeTo }: ChatProps) {
         onSending={setSending}
         onSend={(...args: Parameters<typeof sent.send>) => {
           setSentCount((n) => n + 1);
-          onSent?.();
           return sent.send(...args);
         }}
       >

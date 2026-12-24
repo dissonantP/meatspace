@@ -31,9 +31,8 @@ export function SpaceRow({
   space: s,
   open,
   openSpace,
-  pin,
   menuFor,
-  caret,
+  afterName,
   lines,
   trailing,
   refresh,
@@ -45,11 +44,9 @@ export function SpaceRow({
   /** The open space's id, whose row is selected. */
   open?: string;
   openSpace: (s: Space) => void;
-  /** A double click pins the space. */
-  pin?: (s: Space) => void;
   menuFor: SpaceActions["menuFor"];
-  /** The expand caret, right after the name. */
-  caret?: ReactNode;
+  /** Right after the name: the expand caret, or a pin's tab. */
+  afterName?: ReactNode;
   /** The tree's connector lines to the left of the row. */
   lines?: Line[];
   /** Extra controls after the offline mark. */
@@ -65,10 +62,9 @@ export function SpaceRow({
       selected={s.id === open}
       color={s.color}
       onOpen={() => openSpace(s)}
-      onDoubleOpen={pin && (() => pin(s))}
       actions={
         <>
-          {caret}
+          {afterName}
           <OfflineMark host={s.offlineHost} />
           {trailing}
           {s.newUpdates && refresh && (

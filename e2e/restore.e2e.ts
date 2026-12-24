@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pin, pinRow, unpinAll } from "./pins";
 
 /** Creates a space through the API and returns its id. */
 async function newSpace(page: Page, title: string, parentId: string | null = null) {
@@ -20,14 +21,12 @@ async function tree(page: Page) {
 
 const heading = (page: Page, name: string) =>
   page.getByRole("region", { name, exact: true }).getByRole("heading", { name });
-const dock = (page: Page) => page.getByRole("navigation", { name: "Open spaces" });
 const navigator = (page: Page) => page.getByRole("complementary", { name: "Navigator" });
 const navRow = (page: Page, name: string) => navigator(page).locator(".ms-row", { hasText: name });
 
-test("reload, the bare address and Back keep the open space, its tab, the navigator and the dock", async ({
-  page,
-  viewport,
-}) => {
+test.afterEach(({ page }) => unpinAll(page));
+
+test("reload, the bare address and Back keep the open space, its tab, the navigator", async ({ page, viewport }) => {
   const phone = (viewport?.width ?? 0) <= 700;
   const { n, ids } = await tree(page);
 
@@ -51,8 +50,6 @@ test("reload, the bare address and Back keep the open space, its tab, the naviga
 
   const same = async (page: Page) => {
     await expect(page).toHaveURL(place);
-    await expect(dock(page).getByRole("button", { name: `Close ${n.one}` })).toBeVisible();
-    await expect(dock(page).getByRole("button", { name: `Close ${n.two}` })).toBeVisible();
     if (!phone) {
       await expect(heading(page, n.one)).toBeVisible();
       await expect(navRow(page, n.kid)).toBeVisible();
@@ -124,20 +121,19 @@ test("with no space open, reload and the bare address bring back the navigator w
   await fresh.close();
 });
 
-test("Back after switching spaces in the dock returns the space before, and Forward the next", async ({
+test("Back after switching spaces by a pin returns the space before, and Forward the next", async ({
   page,
   viewport,
 }) => {
   const phone = (viewport?.width ?? 0) <= 700;
   const { n, ids } = await tree(page);
-  await page.goto(`/s/${ids.two}`);
-  await expect(heading(page, n.two)).toBeVisible();
-  // Pinned, so it is still in the dock after the reload.
-  await dock(page).locator(".ms-dock-item", { hasText: n.two }).locator(".ms-dock-open").dblclick();
+  await pin(page, ids.two);
   await page.goto(`/s/${ids.one}/subspaces`);
   await expect(heading(page, n.one)).toBeVisible();
 
-  await dock(page).locator(".ms-dock-item", { hasText: n.two }).locator(".ms-dock-open").click();
+  await pinRow(page)
+    .getByRole("button", { name: `${n.two}, Chat`, exact: true })
+    .click();
   await expect(heading(page, n.two)).toBeVisible();
   await page.goBack();
   await expect(heading(page, n.one)).toBeVisible();
@@ -161,7 +157,6 @@ test("with nothing to come back to, the App opens Home", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/s\/home$/);
   await expect(heading(page, "Home")).toBeVisible();
-  await expect(dock(page).getByRole("button", { name: "Close Home" })).toBeVisible();
   // Home opens on its first tab (task 157's QA flow; Chat once it's the first tab).
   await expect(page.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
 

@@ -15,7 +15,6 @@ const form = (page: Page) => page.getByRole("dialog", { name: "New space" });
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => localStorage.removeItem("meatspace.dock"));
 });
 
 test("the rail joins the space to its children, each with its count right after its name", async ({ page }) => {

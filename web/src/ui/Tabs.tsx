@@ -8,9 +8,9 @@ export type Tab<T extends string> = { value: T; label: string };
 export const tabId = (panel: string, value: string) => `${panel}-${value}`;
 
 /** Where a scrolled strip still has tabs out of view. */
-type Hidden = "none" | "end" | "start" | "both";
+export type Hidden = "none" | "end" | "start" | "both";
 
-function hiddenSides(el: HTMLElement): Hidden {
+export function hiddenSides(el: HTMLElement): Hidden {
   const before = el.scrollLeft > 0;
   // Rounding leaves a fraction of a pixel at the end.
   const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;

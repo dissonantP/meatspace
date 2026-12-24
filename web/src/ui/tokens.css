@@ -60,7 +60,7 @@
   --st-idle: #8d8b82;
   --st-blocked: #ff5a3c;
   --st-new: #8db3a0;
-  /* Scheme: space colors, a space's own tint in the sidebar and dock */
+  /* Scheme: space colors, a space's own tint in the sidebar and pins */
   --sc-red: #e5645c;
   --sc-amber: #e0b040;
   --sc-green: #6cc47e;
@@ -83,7 +83,7 @@
   /* Phones zoom into a field whose text is under 16px. */
 
   /* Sizes: every row is --row-h tall; every icon slot is a --row-h square holding an --icon glyph. */
-  /* A band is one row tall, border included: the dock, the mode strip, the search, the space's title row and its
+  /* A band is one row tall, border included: the top bar, the mode strip, the search, the space's title row and its
      tab strip, so the navigator's bands line up with the space view's across the divider. */
   /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */
   /* Above and below a row's text when it wraps, so its first line sits where a one-line row's would. */
@@ -91,8 +91,10 @@
   /* A switch's track; its knob fills the height less --sp-1 around it. */
   /* The App fills the window. */
   --app-h: 100dvh;
-  /* A dock tab's name ellipsizes past this. */
-  --dock-name-max: calc(12 * var(--u));
+  /* A pin's name ellipsizes past this. */
+  --pin-name-max: calc(12 * var(--u));
+  /* The top bar's buttons on a phone, narrowed to leave the pins room. */
+  --icon-narrow: calc(var(--row-h) * 0.8);
   --meter-w: calc(4 * var(--u));
   /* A news pop-up's width. */
   --toast-w: calc(22 * var(--u));
@@ -202,7 +204,7 @@
   --composer-text-min-w: calc(8 * var(--u));
   --control-h: calc(1.75 * var(--u));
   --row-h: calc(1.75 * var(--u));
-  /* A band is one row tall, border included: the dock, the mode strip, the search, the space's title row and its
+  /* A band is one row tall, border included: the top bar, the mode strip, the search, the space's title row and its
      tab strip, so the navigator's bands line up with the space view's across the divider. */
   --band-h: var(--row-h);
   /* Each level down a tree is indented half an icon slot (a picker's tree, ui/tree.css, a whole one). */

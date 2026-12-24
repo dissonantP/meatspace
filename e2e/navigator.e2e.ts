@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pinRow, unpinAll } from "./pins";
 
 /** Creates a space through the API and returns its id. */
 async function newSpace(page: Page, title: string, parentId: string | null = null) {
@@ -36,9 +37,10 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
     localStorage.removeItem("meatspace.navigatorWidth");
-    localStorage.removeItem("meatspace.dock");
   });
 });
+
+test.afterEach(({ page }) => unpinAll(page));
 
 test.describe("on a wider screen", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) <= 700, "on a phone the navigator takes the whole screen");
@@ -77,27 +79,33 @@ test.describe("on a wider screen", () => {
     await expect(row(page, n.design)).toHaveCount(0);
   });
 
-  test("the navigator expands to a space opened elsewhere: on reload, and from the dock", async ({ page }) => {
+  test("the navigator expands to a space opened elsewhere: on reload, and from a pin", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
     await expand(page, n.parent);
     await expand(page, n.design);
-    // Double clicks pin them, so both are in the dock after the reload.
-    await row(page, n.design).getByRole("button", { name: n.design, exact: true }).dblclick();
-    await row(page, n.mocks).getByRole("button", { name: n.mocks }).dblclick();
+    // Pinned, to open them from the top bar.
+    for (const name of [n.design, n.mocks]) {
+      await row(page, name).getByRole("button", { name, exact: true }).click();
+      await page.getByRole("button", { name: "Pin Chat tab" }).click();
+    }
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
     await page.reload();
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
-    // Collapse the top, then open Mocks from the dock: its ancestors expand again.
+    // Collapse the top, then open Mocks from its pin: its ancestors expand again.
     await row(page, n.parent)
       .getByRole("button", { name: `Collapse ${n.parent}` })
       .click();
     await expect(row(page, n.mocks)).toHaveCount(0);
-    await page.locator(".ms-dock-open", { hasText: n.design }).click();
+    await pinRow(page)
+      .getByRole("button", { name: `${n.design}, Chat`, exact: true })
+      .click();
     await expect(row(page, n.design)).toHaveClass(/selected/);
-    await page.locator(".ms-dock-open", { hasText: n.mocks }).click();
+    await pinRow(page)
+      .getByRole("button", { name: `${n.mocks}, Chat`, exact: true })
+      .click();
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
   });
 

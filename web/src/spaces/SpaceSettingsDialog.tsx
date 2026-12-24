@@ -26,7 +26,7 @@ import {
 
 type Props = {
   spaceId: string;
-  /** After each save, so the navigator, dock and breadcrumb show it. */
+  /** After each save, so the navigator, pins and breadcrumb show it. */
   onSaved: () => void;
   onClose: () => void;
 };

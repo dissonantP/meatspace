@@ -168,7 +168,7 @@ test.describe("114 Space settings dialog", () => {
     await expect(page.getByRole("dialog", { name })).toBeVisible();
   });
 
-  test("rename: the dock, navigator and a child's breadcrumb update, and it survives a reload; an empty name isn't saved", async ({
+  test("rename: the navigator and a child's breadcrumb update, and it survives a reload; an empty name isn't saved", async ({
     page,
   }, info) => {
     const name = unique("Rename");
@@ -190,8 +190,6 @@ test.describe("114 Space settings dialog", () => {
     expect((await spaceOf(page, id)).name).toBe(renamed);
     await after.getByRole("button", { name: "Close" }).click();
     await expect(view(page, renamed).getByRole("heading", { name: renamed })).toBeVisible();
-    const dock = page.getByRole("navigation", { name: "Open spaces" });
-    if (await dock.isVisible()) await expect(dock).toContainText(renamed);
     await showNavigator(page);
     await expect(navigator(page).getByRole("button", { name: renamed, exact: true })).toBeVisible();
 

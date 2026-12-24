@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { projectsFixture } from "../playwright.config";
+import { pin, unpinAll } from "./pins";
 
 // The pane beside the chat on a wide screen (191): which tab it shows is picked in its own strip and
 // kept, and its edge drags to resize it.
@@ -32,6 +33,8 @@ test.beforeEach(async ({ page }) => {
     localStorage.removeItem("meatspace.sideSpace");
   });
 });
+
+test.afterEach(({ page }) => unpinAll(page));
 
 test("a wide screen shows Summary beside the chat; another tab picked there is kept; only beside the chat", async ({
   page,
@@ -117,13 +120,12 @@ test("a laptop, a tablet and a phone have no pane beside the chat", async ({ pag
   await expect(side(page)).toHaveCount(0);
 });
 
-test("the text box ending the pane's tab row puts the whole pane on another space, and a dock tab dropped on the pane does the same", async ({
+test("the text box ending the pane's tab row puts the whole pane on another space, and a pin dropped on the pane does the same", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "wide", "Only a wide screen has the room.");
   const [a, b] = [await newSpace(page), await newSpace(page)];
-  await page.goto(`/s/${b.id}`);
-  await page.locator(".ms-dock-open", { hasText: b.name }).dblclick();
+  await pin(page, b.id);
   await page.goto(`/s/${a.id}`);
   const strip = page.getByRole("tablist", { name: "Beside the chat" });
   // No "Space" tab; the box shows the space the pane is on.
@@ -154,10 +156,10 @@ test("the text box ending the pane's tab row puts the whole pane on another spac
   await box.fill(a.name);
   await page.getByRole("option", { name: new RegExp(a.name) }).click();
   await expect(box).toHaveValue(a.name);
-  // Dragging a dock tab onto the pane does the same.
+  // Dragging a pin onto the pane does the same.
   await page
-    .getByRole("navigation", { name: "Open spaces" })
-    .locator(".ms-dock-open", { hasText: b.name })
+    .getByRole("navigation", { name: "Pinned" })
+    .getByRole("button", { name: `${b.name}, Chat`, exact: true })
     .dragTo(side(page));
   await expect(box).toHaveValue(b.name);
   await expect(strip.getByRole("tab", { name: "Chat" })).toBeVisible();

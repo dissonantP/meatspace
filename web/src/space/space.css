@@ -16,7 +16,7 @@
   padding: 0;
   background: var(--bg);
 }
-/* A colored space has a thin edge along the top, like its dock tab; never a fill behind its name. */
+/* A colored space has a thin edge along the top, like its pins; never a fill behind its name. */
 .ms-space-head.colored {
   box-shadow: inset 0 var(--bw-mark) var(--sc);
 }
@@ -74,12 +74,21 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.ms-space-tabrow > .ms-chat-options-button {
+.ms-space-tabrow > .ms-chat-options-button,
+.ms-space-side-tabs > .ms-pin-button {
   flex: none;
   height: var(--band-h);
   border-bottom: var(--bw) solid var(--border);
   border-left: var(--bw) solid var(--border);
   border-radius: 0;
+}
+
+/* The pin is filled in while the tab showing is pinned. */
+.ms-space-head .ms-pin-button[aria-pressed="false"] {
+  color: var(--muted);
+}
+.ms-space-head .ms-pin-button[aria-pressed="true"] svg {
+  fill: currentColor;
 }
 
 /* Lays out at the room the pane beside the chat needs, for SpaceView to measure; never seen. */
@@ -252,7 +261,7 @@
   background: var(--panel);
   border: var(--bw) solid var(--border);
 }
-/* A space dragged from the dock over the pane. */
+/* A pin dragged over the pane. */
 .ms-space-side[data-dropping] {
   outline: var(--bw) solid var(--accent);
   outline-offset: calc(-1 * var(--bw));

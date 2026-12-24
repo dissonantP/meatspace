@@ -340,3 +340,16 @@
     display: none;
   }
 }
+
+/* Which tab a pin is of, after its space's name. */
+.ms-nav-pin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-row.selected .ms-nav-pin-tab {
+  color: inherit;
+}
