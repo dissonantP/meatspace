@@ -105,6 +105,9 @@
 .ms-space {
   --side-span: clamp(var(--side-min-w), var(--side-w, calc(100% - var(--chat-col-w))), calc(100% - var(--space-min-w)));
 }
+.ms-space-side[hidden] {
+  display: none;
+}
 .ms-space-side {
   position: relative;
   display: flex;
@@ -141,7 +144,7 @@
 }
 /* The chat, Files, the terminals and the site scroll by themselves, edge to edge. Clipped, not hidden, so
    a phone can't scroll the box to show the field you type in (see .ms-shell). */
-.ms-space-body:is([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"]) {
+.ms-space-body:is([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"], [data-editor]) {
   display: flex;
   flex-direction: column;
   overflow: clip;

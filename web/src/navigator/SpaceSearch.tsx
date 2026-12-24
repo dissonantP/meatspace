@@ -32,6 +32,8 @@ export function useSpaceSearch(all: readonly Space[], onOpen: (s: Space) => void
       e.preventDefault();
       if (n) setPicked((active + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
     } else if (e.key === "Enter") {
+      // Opening can raise a dialog, which this same press would then answer.
+      e.preventDefault();
       const m = matches[active];
       if (m) open(m.space);
     } else if (e.key === "Escape") {

@@ -1,41 +1,31 @@
-import type { FlowSummary } from "@meatspace/shared";
 import { useState } from "react";
-import { errorText, postJson } from "../api";
 import { useFlows } from "../flows/api";
 import { NewFlowDialog } from "../flows/FlowDialogs";
-import { navigate } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type OpenTask, TasksTable } from "./TasksTable";
-
-const edit = (id: string) => navigate({ view: "admin", section: "workflows", item: id });
+import { useRunWorkflow } from "./useRunWorkflow";
 
 /**
  * A space's Workflows tab: the workflows, each to run now in the space's chat, schedule or edit, then
- * the space's schedules.
+ * the space's schedules. `onEdit` opens a workflow's editor in this pane.
  */
-export function WorkflowsTab({ spaces, spaceId }: { spaces: Spaces; spaceId: string }) {
+export function WorkflowsTab({
+  spaces,
+  spaceId,
+  onEdit,
+}: {
+  spaces: Spaces;
+  spaceId: string;
+  onEdit: (id: string) => void;
+}) {
   const { list: flows, error, refresh } = useFlows();
   const dialog = useState<OpenTask>();
   const [, openTask] = dialog;
   const [creating, setCreating] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string>();
-
-  const run = async (flow: FlowSummary) => {
-    setRunning(true);
-    setRunError(undefined);
-    try {
-      await postJson(`/api/spaces/${encodeURIComponent(spaceId)}/workflows/${encodeURIComponent(flow.id)}/run`, {});
-      // Where it runs.
-      navigate({ view: "space", space: spaceId, tab: "chat" });
-    } catch (e) {
-      setRunError(errorText(e));
-    }
-    setRunning(false);
-  };
+  const { run, running, runError } = useRunWorkflow(spaceId);
 
   return (
     <div className="ms-workflows">
@@ -49,7 +39,7 @@ export function WorkflowsTab({ spaces, spaceId }: { spaces: Spaces; spaceId: str
             <Row
               key={f.id}
               icons={<Icon name="layers" />}
-              onOpen={() => edit(f.id)}
+              onOpen={() => onEdit(f.id)}
               actions={
                 <>
                   <IconButton
@@ -57,7 +47,7 @@ export function WorkflowsTab({ spaces, spaceId }: { spaces: Spaces; spaceId: str
                     label={`Run ${f.name} now`}
                     className="ghost"
                     disabled={running}
-                    onClick={() => void run(f)}
+                    onClick={() => void run(f.id)}
                   />
                   <IconButton
                     name="clock"
@@ -81,7 +71,7 @@ export function WorkflowsTab({ spaces, spaceId }: { spaces: Spaces; spaceId: str
         <h2>Scheduled</h2>
         <TasksTable spaces={spaces} spaceId={spaceId} dialog={dialog} />
       </section>
-      {creating && <NewFlowDialog onCreated={edit} onClose={() => setCreating(false)} />}
+      {creating && <NewFlowDialog onCreated={onEdit} onClose={() => setCreating(false)} />}
     </div>
   );
 }

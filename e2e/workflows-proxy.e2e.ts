@@ -81,7 +81,16 @@ test("the editor works behind a login proxy, asking for nothing after its page",
     // The editor fits the flow to the screen shortly after loading it.
     await page.waitForTimeout(1500);
     await page.screenshot({ path: info.outputPath("editor-behind-proxy.png") });
-    expect(frameRequests).toEqual([`${proxy.url}/flow-editor/`, `${proxy.url}/flow-editor/`]);
+
+    // The same editor in a space's Workflows tab.
+    const created = await page.request.post("/api/spaces", { data: { name: unique() } });
+    const space = (await created.json()).id;
+    await page.goto(`${proxy.url}/s/${space}/tasks/${name}`);
+    await expect(nodes).toHaveCount(3, { timeout: 30_000 });
+    await expect(page.getByRole("status")).toBeHidden();
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: info.outputPath("editor-pane-behind-proxy.png") });
+    expect(frameRequests).toEqual(Array(3).fill(`${proxy.url}/flow-editor/`));
     expect(errors).toEqual([]);
   } finally {
     proxy.close();

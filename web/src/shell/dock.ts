@@ -56,19 +56,26 @@ export function useDock(route: Route, spaces: Spaces, routeTo: (id?: string) => 
   }, []);
   const close = useCallback(
     (id: string) => {
-      if (id === open) navigate(routeTo(nextAfterClose(tabs, id)), { replace: true });
-      setIds(ids.filter((x) => x !== id));
-      setPreview((p) => (p === id ? undefined : p));
+      const drop = () => {
+        setIds((d) => d.filter((x) => x !== id));
+        setPreview((p) => (p === id ? undefined : p));
+      };
+      // The tab goes once you're off its space, which unsaved work there can stop.
+      if (id === open) navigate(routeTo(nextAfterClose(tabs, id)), { replace: true, onArrive: drop });
+      else drop();
     },
-    [ids, tabs, open, routeTo],
+    [tabs, open, routeTo],
   );
   /** Closes every tab but `id`, which opens if it wasn't. */
   const closeOthers = useCallback(
     (id: string) => {
-      if (id !== open) navigate(routeTo(id), { replace: true });
-      const pinned = ids.includes(id);
-      setIds(pinned ? [id] : []);
-      setPreview(pinned ? undefined : id);
+      const keepOne = () => {
+        const pinned = ids.includes(id);
+        setIds(pinned ? [id] : []);
+        setPreview(pinned ? undefined : id);
+      };
+      if (id !== open) navigate(routeTo(id), { replace: true, onArrive: keepOne });
+      else keepOne();
     },
     [ids, open, routeTo],
   );

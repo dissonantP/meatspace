@@ -3,6 +3,7 @@ import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
 import { Files } from "../files/Files";
+import { DiscardChanges } from "../flows/DiscardChanges";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
@@ -11,6 +12,7 @@ import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
 import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
+import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { usePhone } from "../ui/phone";
@@ -63,6 +65,11 @@ type Props = {
   /** The terminal open in the Terminals tab, as the URL says. */
   terminal?: string;
   onTerminal: (id: string | undefined, replace?: boolean) => void;
+  /** The workflow open in the Workflows tab's editor, as the URL says. */
+  workflow?: string;
+  onWorkflow: (id: string) => void;
+  /** From the editor back to the tab's list. */
+  onWorkflowList: () => void;
   /** Opens the new-space form with this parent. */
   onNewSpace: (parent: string) => void;
   /** The user commits to a space (sends it a message): pins it if it was only previewed. */
@@ -115,10 +122,21 @@ function SpaceView(props: Props & { space: Space }) {
   const paneSpace = other ?? space;
   const paneTabs = other ? TABS : OWN_SIDE_TABS;
   const paneTab = paneTabs.find((t) => t.value === side.tab)?.value ?? (other ? "chat" : "summary");
-  const pickPaneSpace = (id: string) => {
-    side.setSpace(id === space.id ? undefined : id);
-    if (id !== space.id) side.setTab("chat");
+  const editor = useKeptEditor(space.id, tab, props.workflow);
+  const sideEditor = useSideEditor(paneSpace);
+  const followSpace = (id: string | undefined, then: () => void) => {
+    const apply = () => {
+      side.setSpace(id === space.id ? undefined : id);
+      then();
+    };
+    // Another space in the pane closes its editor.
+    if ((id ?? space.id) === paneSpace.id) apply();
+    else sideEditor.ask(apply);
   };
+  const pickPaneSpace = (id: string) =>
+    followSpace(id, () => {
+      if (id !== space.id) side.setTab("chat");
+    });
   // Where the pane's Files tab is, for the space it was last pointed at (any other space's starts anew).
   const [sideFiles, setSideFiles] = useState<{ space: string; place: FilesPlace }>();
   const paneFiles = sideFiles?.space === paneSpace.id ? sideFiles.place : FILES_START;
@@ -130,14 +148,16 @@ function SpaceView(props: Props & { space: Space }) {
         ? { view: "docs", doc: path.slice(0, -3) }
         : { view: "all", file: path };
     if (!beside) return props.onFiles(place);
-    side.setSpace(target === space.id ? undefined : target);
-    side.setTab("files");
-    setSideFiles({ space: target, place });
+    followSpace(target, () => {
+      side.setTab("files");
+      setSideFiles({ space: target, place });
+    });
   };
   const [dropping, setDropping] = useState(false);
   const [siteOf, setSiteOf] = useState<string>();
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
   const siteSeen = tab === "site" || siteOf === space.id;
+  const editing = tab === "tasks" && !!editor;
   return (
     <OpenFileContext.Provider value={openFile}>
       <section
@@ -163,7 +183,14 @@ function SpaceView(props: Props & { space: Space }) {
             <Menu label="More" items={menuFor(space)} />
           </div>
           <div className="ms-space-tabrow">
-            <Tabs label="Space" tabs={phone ? PHONE_TABS : TABS} value={tab} onChange={onTab} panel={panel} />
+            <Tabs
+              label="Space"
+              tabs={phone ? PHONE_TABS : TABS}
+              value={tab}
+              // The Workflows tab comes back to its open editor.
+              onChange={(t) => (t === "tasks" && editor ? props.onWorkflow(editor) : onTab(t))}
+              panel={panel}
+            />
             {tab === "chat" && <ChatOptions />}
             <PanePicker
               spaces={spaces}
@@ -182,7 +209,7 @@ function SpaceView(props: Props & { space: Space }) {
                 />
                 <PanePicker spaces={spaces} current={paneSpace} onPick={pickPaneSpace} />
                 {other && (
-                  <button type="button" className="ms-pane-follow" onClick={() => side.setSpace(undefined)}>
+                  <button type="button" className="ms-pane-follow" onClick={() => followSpace(undefined, () => {})}>
                     Follow {space.name}
                   </button>
                 )}
@@ -191,15 +218,42 @@ function SpaceView(props: Props & { space: Space }) {
           </div>
         </header>
         <div className="ms-space-split">
-          <div className="ms-space-body" data-tab={tab} role="tabpanel" id={panel} aria-labelledby={tabId(panel, tab)}>
-            {tab !== "site" && <TabBody {...props} tab={tab} files={files} />}
+          <div
+            className="ms-space-body"
+            data-tab={tab}
+            data-editor={editing || undefined}
+            role="tabpanel"
+            id={panel}
+            aria-labelledby={tabId(panel, tab)}
+          >
+            {tab !== "site" && !editing && (
+              <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} />
+            )}
+            {/* Once open, the editor stays mounted (hidden) behind the other tabs, with its unsaved changes. */}
+            {editor && (
+              <PaneEditor
+                key={`${space.id}:${editor}`}
+                spaces={spaces}
+                spaceId={space.id}
+                id={editor}
+                hidden={!editing}
+                keeps={(to) =>
+                  to.view === "space" &&
+                  !to.embed &&
+                  to.space === space.id &&
+                  (to.tab !== "tasks" || to.workflow === editor)
+                }
+                onBack={props.onWorkflowList}
+              />
+            )}
             {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
             {siteSeen && (
               <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} hidden={tab !== "site"} />
             )}
           </div>
-          {beside && (
+          {(beside || sideEditor.open) && (
             <section
+              hidden={!beside}
               ref={pane}
               className="ms-space-side"
               aria-label="Beside the chat"
@@ -221,6 +275,12 @@ function SpaceView(props: Props & { space: Space }) {
             >
               <hr className="ms-grab ms-side-grab" aria-label="Resize the pane beside the chat" {...grab} />
               <Side
+                hidden={!beside}
+                editor={sideEditor}
+                // Pinned to a space, the pane stays on it wherever the main pane goes.
+                keeps={(to) =>
+                  to.view === "space" && !to.embed && (side.space === paneSpace.id || to.space === paneSpace.id)
+                }
                 key={paneSpace.id}
                 {...props}
                 space={paneSpace}
@@ -232,12 +292,66 @@ function SpaceView(props: Props & { space: Space }) {
             </section>
           )}
         </div>
+        {sideEditor.asking && (
+          <DiscardChanges
+            what="The workflow beside the chat has changes that aren't saved."
+            onDiscard={sideEditor.asking.proceed}
+            onClose={sideEditor.cancel}
+          />
+        )}
       </section>
     </OpenFileContext.Provider>
   );
 }
 
-type BodyProps = Omit<Props, "tab" | "files"> & { space: Space; tab: TabName; files: FilesPlace };
+/**
+ * The main pane's editor: the workflow the URL names, kept while its space's other tabs show (their
+ * URLs don't name it).
+ */
+function useKeptEditor(space: string, tab: TabName, workflow?: string) {
+  const [kept, setKept] = useState<{ space: string; id: string }>();
+  const onTab = tab === "tasks";
+  const id = onTab ? workflow : kept?.space === space ? kept.id : undefined;
+  if (kept?.id !== id || (id && kept?.space !== space)) setKept(id ? { space, id } : undefined);
+  return id;
+}
+
+/**
+ * The editor in the pane beside the chat, which the URL doesn't name. `ask` runs what would close it,
+ * after asking if it has unsaved changes.
+ */
+function useSideEditor(pane: Space) {
+  const [kept, setKept] = useState<{ space: string; id: string }>();
+  const [dirty, setDirty] = useState(false);
+  const [asking, setAsking] = useState<{ proceed: () => void }>();
+  if (kept && kept.space !== pane.id) setKept(undefined);
+  const ask = (then: () => void) => {
+    if (!dirty) return then();
+    setAsking({
+      proceed: () => {
+        setAsking(undefined);
+        setDirty(false);
+        then();
+      },
+    });
+  };
+  return {
+    open: kept?.space === pane.id ? kept.id : undefined,
+    edit: (id: string) => setKept({ space: pane.id, id }),
+    close: () => ask(() => setKept(undefined)),
+    onDirty: setDirty,
+    ask,
+    asking,
+    cancel: () => setAsking(undefined),
+  };
+}
+
+type BodyProps = Omit<Props, "tab" | "files" | "workflow" | "onWorkflow" | "onWorkflowList"> & {
+  space: Space;
+  tab: TabName;
+  files: FilesPlace;
+  onEditWorkflow: (id: string) => void;
+};
 
 /** What a tab shows. */
 function TabBody({
@@ -251,6 +365,7 @@ function TabBody({
   onTerminal,
   onNewSpace,
   onCommit,
+  onEditWorkflow,
 }: BodyProps) {
   switch (tab) {
     case "chat":
@@ -273,7 +388,7 @@ function TabBody({
     case "terminals":
       return <Terminals key={space.id} space={space} open={terminal} onOpen={onTerminal} />;
     case "tasks":
-      return <WorkflowsTab key={space.id} spaces={spaces} spaceId={space.id} />;
+      return <WorkflowsTab key={space.id} spaces={spaces} spaceId={space.id} onEdit={onEditWorkflow} />;
     case "site":
       return <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} />;
     case "files":
@@ -302,18 +417,55 @@ function Side({
   panel,
   files,
   onFiles,
+  hidden,
+  editor,
+  keeps,
   ...props
-}: Props & { space: Space; sideTab: TabName; panel: string; files: FilesPlace; onFiles: (place: FilesPlace) => void }) {
+}: Props & {
+  space: Space;
+  sideTab: TabName;
+  panel: string;
+  files: FilesPlace;
+  onFiles: (place: FilesPlace) => void;
+  /** The pane is out of sight, kept only for its editor. */
+  hidden: boolean;
+  editor: ReturnType<typeof useSideEditor>;
+  keeps: (to: Route) => boolean;
+}) {
   const [terminal, setTerminal] = useState<string>();
+  const editing = sideTab === "tasks" && !!editor.open;
   return (
     <div
       className="ms-space-body"
       data-tab={sideTab}
+      data-editor={editing || undefined}
       role="tabpanel"
       id={panel}
       aria-labelledby={tabId(panel, sideTab)}
     >
-      <TabBody {...props} tab={sideTab} files={files} onFiles={onFiles} terminal={terminal} onTerminal={setTerminal} />
+      {!hidden && !editing && (
+        <TabBody
+          {...props}
+          tab={sideTab}
+          files={files}
+          onFiles={onFiles}
+          terminal={terminal}
+          onTerminal={setTerminal}
+          onEditWorkflow={editor.edit}
+        />
+      )}
+      {editor.open && (
+        <PaneEditor
+          key={editor.open}
+          spaces={props.spaces}
+          spaceId={props.space.id}
+          id={editor.open}
+          hidden={hidden || !editing}
+          keeps={keeps}
+          onBack={editor.close}
+          onDirty={editor.onDirty}
+        />
+      )}
     </div>
   );
 }

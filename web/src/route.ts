@@ -51,6 +51,8 @@ export type Route =
       files?: FilesPlace;
       /** The terminal open in the Terminals tab, after `terminals` in the URL. */
       terminal?: string;
+      /** The workflow open in the Workflows tab's editor, after `tasks` in the URL. */
+      workflow?: string;
       nav?: NavPlace;
       /** `?embed=1`: just the space's chat, for a frame (see Embed). */
       embed?: true;
@@ -89,6 +91,7 @@ export function parse(path: string): Route {
       const at = { view: "space" as const, space: dec(space), ...(nav ? { nav } : {}) };
       if (tab === "files") return { ...at, tab, ...(more.length ? { files: filesOf(more) } : {}) };
       if (tab === "terminals" && more.length === 1) return { ...at, tab, terminal: dec(more[0] ?? "") };
+      if (tab === "tasks" && more.length === 1) return { ...at, tab, workflow: dec(more[0] ?? "") };
       return tab && !more.length ? { ...at, tab: dec(tab) } : at;
     }
     case "admin":
@@ -101,20 +104,21 @@ export function parse(path: string): Route {
   return nav ? { view: "home", nav } : { view: "home" };
 }
 
+/** What the open tab has open, as the path after it. */
+function withinTab(r: Extract<Route, { view: "space" }>) {
+  if (r.tab === "files") return r.files ? filesPath(r.files) : "";
+  const item = r.tab === "terminals" ? r.terminal : r.tab === "tasks" ? r.workflow : undefined;
+  return item ? `/${enc(item)}` : "";
+}
+
 /** The path for a route. */
 export function href(r: Route): string {
   switch (r.view) {
     case "home":
       return `/${navQuery(r.nav)}`;
     case "space": {
-      const files =
-        r.tab === "files" && r.files
-          ? filesPath(r.files)
-          : r.tab === "terminals" && r.terminal
-            ? `/${enc(r.terminal)}`
-            : "";
       if (r.embed) return `/s/${enc(r.space)}?embed=1`;
-      return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${files}` : ""}${navQuery(r.nav)}`;
+      return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav)}`;
     }
     case "admin":
       return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
@@ -141,7 +145,7 @@ const notify = () => {
  * What the App keeps in each history entry: how many App entries are behind it, so Back can stay
  * inside the App, and whether it's the place the App came back to as it opened.
  */
-type EntryState = { depth?: number; restored?: boolean };
+type EntryState = { depth?: number; restored?: boolean; from?: string };
 const entry = () => (history.state as EntryState | null) ?? {};
 const depth = () => entry().depth ?? 0;
 
@@ -153,32 +157,40 @@ export function restoreTo(path: string) {
   history.replaceState({ restored: true } satisfies EntryState, "", path);
 }
 
-/** A view with unsaved work, at `path`: leaving it asks first. */
-let guard: { path: string; ask: (proceed: () => void) => void } | undefined;
+/** A view with unsaved work: whether a route keeps it, and how to ask before one that doesn't. */
+type Guard = { keeps: (to: Route) => boolean; ask: (proceed: () => void) => void };
+const guards = new Set<Guard>();
+const blocking = (to: Route) => [...guards].find((g) => !g.keeps(to));
+/** The address on screen: where Back or Forward is put back to when a guard holds. */
+let shown = "";
 
 /**
- * Holds the App on the current view: `navigate`, Back and Forward call `ask` instead of going, with
- * what goes there after all. Returns the function that lets go, to call before that.
+ * Guards unsaved work: `navigate`, Back and Forward call `ask` instead of going anywhere `keeps`
+ * says no to (by default anywhere but here), with what goes there after all. Returns the function
+ * that lets go, to call before that.
  */
-export function guardLeave(ask: (proceed: () => void) => void) {
-  const mine = { path: here(), ask };
-  guard = mine;
-  return () => {
-    if (guard === mine) guard = undefined;
-  };
+export function guardLeave(ask: Guard["ask"], keeps?: Guard["keeps"]) {
+  const held = here();
+  const guard = { ask, keeps: keeps ?? ((to: Route) => href(to) === held) };
+  guards.add(guard);
+  return () => void guards.delete(guard);
 }
 
 /**
  * Goes to a route: a new history entry, or with `replace` the current one (for a correction, such as
  * the agent a space picked for you, that Back shouldn't stop at). The hash (Debug's) is dropped.
+ * `onArrive` runs once there, which a guard can put off or cancel.
  */
-export function navigate(r: Route, { replace = false } = {}) {
+export function navigate(r: Route, options: { replace?: boolean; onArrive?: () => void } = {}) {
   const path = href(r);
-  if (path === here() && !location.hash) return;
-  if (guard && path !== guard.path) return guard.ask(() => navigate(r, { replace }));
-  if (replace) history.replaceState({ depth: depth() }, "", path);
-  else history.pushState({ depth: depth() + 1 }, "", path);
+  if (path === here() && !location.hash) return options.onArrive?.();
+  const guard = blocking(r);
+  if (guard) return guard.ask(() => navigate(r, options));
+  if (options.replace) history.replaceState({ depth: depth(), from: entry().from }, "", path);
+  else history.pushState({ depth: depth() + 1, from: here() } satisfies EntryState, "", path);
+  shown = here();
   notify();
+  options.onArrive?.();
 }
 
 /** Back to where you came from in the App, or to `fallback` when this page was opened directly. */
@@ -187,19 +199,28 @@ export function goBack(fallback: Route) {
   else navigate(fallback, { replace: true });
 }
 
+/** To `to`: by Back if that's where you came here from, else as a new step. */
+export function backTo(to: Route) {
+  if (entry().from === href(to)) history.back();
+  else navigate(to);
+}
+
 /** The current route, following Back, Forward and `navigate`. */
 export function useRoute(): Route {
   const [path, setPath] = useState(here);
   useEffect(() => {
+    shown = here();
     const on = () => {
-      if (guard && here() !== guard.path) {
+      const guard = here() === shown ? undefined : blocking(parse(here()));
+      if (guard) {
         // Back or Forward left already: return to the guarded view, and ask. From the entry put
         // back, Back goes where that did.
-        history.pushState({ depth: depth() + 1 }, "", guard.path);
+        history.pushState({ depth: depth() + 1, from: here() } satisfies EntryState, "", shown);
         guard.ask(() => history.back());
         return;
       }
-      setPath(here());
+      shown = here();
+      setPath(shown);
     };
     listeners.add(on);
     window.addEventListener("popstate", on);

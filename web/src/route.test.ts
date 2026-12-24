@@ -38,6 +38,12 @@ describe("routes", () => {
       expect(parse(href(files(f)))).toEqual(files(f));
     expect(parse("/s/s/files")).toEqual({ view: "space", space: "s", tab: "files" });
   });
+  it("put the open workflow after tasks", () => {
+    const r: Route = { view: "space", space: "s", tab: "tasks", workflow: "a b" };
+    expect(href(r)).toBe("/s/s/tasks/a%20b");
+    expect(parse(href(r))).toEqual(r);
+    expect(href({ ...r, tab: "chat" })).toBe("/s/s/chat");
+  });
   it("put the navigator's mode in the query", () => {
     expect(href({ view: "space", space: "s", tab: "subspaces", nav: { mode: "pinned" } })).toBe(
       "/s/s/subspaces?mode=pinned",

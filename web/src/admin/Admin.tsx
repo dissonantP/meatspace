@@ -31,7 +31,8 @@ export function Admin({
   // On a phone opening a section is a step Back returns from; beside the list it just switches.
   const open = (to: string) => navigate({ view: "admin", section: to }, { replace: !phone });
   const toList: Route = { view: "admin" };
-  if (item && given?.id === "workflows") return <FlowEditor id={item} />;
+  if (item && given?.id === "workflows")
+    return <FlowEditor key={item} id={item} onBack={() => goBack({ view: "admin", section: "workflows" })} />;
   return (
     <div className="ms-admin" data-show={given ? "section" : "list"}>
       <nav className="ms-admin-list" aria-label="Admin sections">

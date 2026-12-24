@@ -6,7 +6,7 @@ import { Admin } from "../admin/Admin";
 import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
 import { useNavigator } from "../navigator/useNavigator";
-import { goBack, navigate, type Route } from "../route";
+import { backTo, goBack, navigate, type Route } from "../route";
 import { ShortcutsOverlay } from "../shortcuts/ShortcutsOverlay";
 import { OpenSpace } from "../space/SpaceView";
 import { useLookingAt, useReview, useSpaces, useWatching, withSeen } from "../spaces/spaces";
@@ -73,6 +73,9 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
               onTerminal={(terminal, replace) =>
                 route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
               }
+              workflow={route.view === "space" ? route.workflow : undefined}
+              onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
+              onWorkflowList={() => route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })}
               onNewSpace={actions.newSpace}
               onCommit={dock.pin}
             />
