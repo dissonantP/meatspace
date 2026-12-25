@@ -10,9 +10,25 @@ import { fingerprint, type Identity, signText, verifyText } from "./keys";
 //   client -> server   { nonce }
 //   server -> client   { nonce, key, signature }
 //   client -> server   { key, signature, protocol, code? }     a code: pair me
-//   server -> client   { name } or { refused }
+//   server -> client   { name, update? } or { refused }     update: only GET /status is asked of you until you're updated
+//
+// Some things never change, so that any client that was ever paired can connect, say how it is, and be updated
+// (frozen.test.ts is such a client):
+//
+// - MACHINES_PATH, and HTTP/2 over the WebSocket there, on which the server asks.
+// - This handshake, with the texts that are signed, and pairing codes: `<secret>.<fingerprint>`. A refusal may be a new one.
+// - GET /status: what's in ClientStatus, any of which may be missing.
+// - GET /machines/release: { release }, a whole number.
+// - GET /machines/install.sh: a script for sh starting with #!/bin/sh, run with `<server> --update` or, to only fetch it,
+//   `<server> --update --get-only`.
+//
+// All the rest is versioned by PROTOCOL.
 
-/** The version of what goes over the connection. It changes only when an older other side couldn't work with it. */
+/**
+ * The version of what's asked over the connection. It goes up only when a client that wasn't updated couldn't do its
+ * work any more, or not as safely: a session parameter that restricts an agent is one, as an older client drops what it
+ * doesn't know (client/agent-rules.ts).
+ */
 export const PROTOCOL = 1;
 
 /** How long each side gives the whole handshake. */
@@ -24,19 +40,22 @@ const Hello = z.object({ nonce: Nonce });
 const Server = z.object({ nonce: Nonce, key: Text, signature: Text });
 const Client = z.object({ key: Text, signature: Text, protocol: z.number().int(), code: Text.optional() });
 const Refusal = z.enum(["unknown", "code", "protocol", "signature"]);
-const Verdict = z.union([z.object({ name: Text }), z.object({ refused: Refusal })]);
+const Verdict = z.union([z.object({ name: Text, update: z.boolean().optional() }), z.object({ refused: Text })]);
 
 /** Why a server refuses a client: it isn't a paired one, its code is wrong or used, or one of the two is too old. */
 export type Refusal = z.infer<typeof Refusal>;
 export class RefusedError extends Error {
-  constructor(readonly reason: Refusal) {
+  constructor(readonly reason: string) {
+    const known: Record<Refusal, string> = {
+      unknown: "the server doesn't know this machine: it was removed there, or never paired",
+      code: "the pairing code is wrong, used or expired",
+      protocol: "this client and the server are too far apart in version: update the client",
+      signature: "the server refused this machine's signature",
+    };
     super(
-      {
-        unknown: "the server doesn't know this machine: it was removed there, or never paired",
-        code: "the pairing code is wrong, used or expired",
-        protocol: "this client and the server are too far apart in version: update the client",
-        signature: "the server refused this machine's signature",
-      }[reason],
+      Refusal.safeParse(reason).success
+        ? known[reason as Refusal]
+        : `the server refused this machine: ${JSON.stringify(reason)}`,
     );
   }
 }
@@ -88,18 +107,16 @@ async function inTime<T>(ws: WebSocket, handshake: Promise<T>): Promise<T> {
 const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
 const newNonce = () => randomBytes(24).toString("base64url");
 
-/** What the server decides about a client that has proved it holds `key`: the machine's name, or why not. */
-export type Admit = (client: {
-  key: string;
-  protocol: number;
-  code?: string | undefined;
-}) => { name: string } | Refusal;
+export type Admitted = { name: string; update?: boolean };
 
-/** The server's side; the machine's name, or undefined if it was refused (and told so). */
-export const acceptClient = (ws: WebSocket, identity: Identity, admit: Admit): Promise<string | undefined> =>
+/** What the server decides about a client that has proved it holds `key`: the machine's name, or why not. */
+export type Admit = (client: { key: string; protocol: number; code?: string | undefined }) => Admitted | Refusal;
+
+/** The server's side; what `admit` said of the client, or undefined if it was refused (and told so). */
+export const acceptClient = (ws: WebSocket, identity: Identity, admit: Admit) =>
   inTime(ws, accept(ws, identity, admit));
 
-async function accept(ws: WebSocket, identity: Identity, admit: Admit): Promise<string | undefined> {
+async function accept(ws: WebSocket, identity: Identity, admit: Admit): Promise<Admitted | undefined> {
   const theirs = (await next(ws, Hello)).nonce;
   const ours = newNonce();
   const answer = next(ws, Client);
@@ -113,7 +130,7 @@ async function accept(ws: WebSocket, identity: Identity, admit: Admit): Promise<
     return undefined;
   }
   send(ws, verdict);
-  return verdict.name;
+  return verdict;
 }
 
 /** How a client knows the server: by its key, or by the fingerprint a pairing code carries. */
@@ -143,5 +160,5 @@ async function greet(ws: WebSocket, identity: Identity, server: KnownServer, cod
   });
   const answer = await verdict;
   if ("refused" in answer) throw new RefusedError(answer.refused);
-  return { name: answer.name, serverKey: key };
+  return { name: answer.name, serverKey: key, mustUpdate: answer.update ?? false };
 }

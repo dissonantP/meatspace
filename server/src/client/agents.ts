@@ -8,6 +8,7 @@ import { withQuery } from "../http";
 import { type AgentState, type Started, TAKEN_HEADER } from "../machines/agents-api";
 import { MOST_UNACKED, Unacked } from "../machines/unacked";
 import { CheckedInput, type InputRules, TooLongError } from "./agent-input";
+import { AgentSessions } from "./agent-sessions";
 
 /** One agent process here, which outlives the connection it's talked to over. */
 class RunningAgent {
@@ -15,6 +16,7 @@ class RunningAgent {
   private readonly output = new Unacked();
   private readonly process: AgentProcess;
   private readonly input: CheckedInput;
+  private readonly sessions = new AgentSessions();
   private exit: AgentState["exit"];
   private lastError = "";
   /** Sends output to the server while it's connected, and ends that answer. */
@@ -30,8 +32,11 @@ class RunningAgent {
     const { stdin, stdout, stderr } = this.process;
     // A write to a process that has just gone; its exit says so.
     stdin.on("error", () => undefined);
-    this.input = new CheckedInput(rules, stdin, (answer) => this.give(answer));
-    stdout.on("data", (chunk: Buffer) => this.give(chunk));
+    this.input = new CheckedInput(rules, stdin, (answer) => this.give(answer), this.sessions);
+    stdout.on("data", (chunk: Buffer) => {
+      this.sessions.said(chunk);
+      this.give(chunk);
+    });
     stderr.on("data", (chunk: Buffer) => {
       process.stderr.write(chunk);
       this.lastError = (this.lastError + chunk).split("\n").slice(-2).join("\n");
@@ -113,6 +118,10 @@ class RunningAgent {
     }
   }
 
+  get openSessions() {
+    return this.exit ? 0 : this.sessions.count;
+  }
+
   state(): AgentState {
     return { sent: this.output.end, ...(this.exit && { exit: this.exit }) };
   }
@@ -145,6 +154,11 @@ export class Agents {
 
   get(id: string) {
     return this.running.get(id);
+  }
+
+  /** How many sessions are open here. One that sleeps isn't. */
+  get openSessions() {
+    return [...this.running.values()].reduce((n, agent) => n + agent.openSessions, 0);
   }
 
   stop(id: string) {

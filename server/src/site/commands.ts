@@ -129,6 +129,8 @@ const latest = new Map<string, Run>();
 const running = new Set<Run>();
 process.on("exit", stopCommands);
 
+export const commandsRunning = () => running.size;
+
 /** Ends every command running here, and forgets what they said. */
 export function stopCommands() {
   for (const run of running) run.stop();

@@ -45,7 +45,7 @@ export function RewriteDialog({ onClose }: { onClose: () => void }) {
   ) : !estimate ? (
     <LoadingState />
   ) : (
-    <dl className="ms-estimate">
+    <dl className="ms-facts">
       <dt>Model</dt>
       <dd>{MODELS[estimate.model] ?? estimate.model}</dd>
       <dt>Sessions</dt>

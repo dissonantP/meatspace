@@ -7,13 +7,13 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { afterEach, expect, test, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { configFile, forgetServer, saveClientConfig } from "../client/config";
+import { type ClientConfig, configFile, forgetServer, loadClientConfig, saveClientConfig } from "../client/config";
 import { connect, connectUrl, pair, serveOnce } from "../client/connect";
 import { isRunning } from "../client/lock";
 import { run } from "../client/run";
-import { clientText, greetServer, PROTOCOL, WrongServerError } from "./handshake";
+import { acceptClient, clientText, greetServer, PROTOCOL, WrongServerError } from "./handshake";
 import { identityOf, loadIdentity, newKey, signText, verifyText } from "./keys";
-import { DisconnectedError } from "./link";
+import { answer, DisconnectedError, Link } from "./link";
 import { Machines } from "./machines";
 import { MACHINES_PATH } from "./path";
 
@@ -29,13 +29,15 @@ async function host({
   now,
   dir = temp(),
   port = 0,
+  release,
 }: {
   inUse?: (n: string) => boolean;
   now?: () => number;
   dir?: string;
   port?: number;
+  release?: number;
 } = {}) {
-  const machines = new Machines(dir, inUse, now);
+  const machines = new Machines(dir, inUse, now, release);
   const server = createServer((_, res) => res.end());
   machines.listen(server);
   server.listen(port, "127.0.0.1");
@@ -50,7 +52,14 @@ async function host({
   return { machines, dir, url: `http://127.0.0.1:${at.port}`, port: at.port, stop };
 }
 
-const status = { platform: "test", folders: ["/work"], terminals: false };
+const status = {
+  release: 1,
+  platform: "test",
+  folders: ["/work"],
+  terminals: false,
+  loosestMode: "auto",
+  autoUpdate: false,
+};
 const answers = () =>
   new Hono()
     .get("/status", (c) => c.json(status))
@@ -72,7 +81,8 @@ async function connected(h: Awaited<ReturnType<typeof host>>, name = "box", app 
 test("a machine pairs with a code, connects, and answers the server", async () => {
   const h = await host();
   await connected(h);
-  expect(h.machines.list()).toMatchObject([{ name: "box", paired: true, connected: true, ...status }]);
+  const { release: _, ...shown } = status;
+  expect(h.machines.list()).toMatchObject([{ name: "box", paired: true, connected: true, ...shown }]);
   const big = "x".repeat(3_000_000);
   const res = await h.machines.fetch("box", "/echo", {
     method: "POST",
@@ -151,12 +161,19 @@ test("a client that isn't paired is refused, and so is one that was removed, at 
 });
 
 test("a machine spaces are on keeps its name when its client is removed, and can be paired again", async () => {
-  const h = await host({ inUse: () => true });
+  let inUse = true;
+  const h = await host({ inUse: () => inUse });
   await connected(h);
   h.machines.remove("box");
   expect(h.machines.list()).toMatchObject([{ name: "box", paired: false, connected: false }]);
   await connected(h);
   expect(h.machines.list()).toMatchObject([{ name: "box", paired: true, connected: true }]);
+  // Without a client the name goes too, once no space needs it.
+  h.machines.remove("box");
+  expect(() => h.machines.remove("box")).toThrow("there are still spaces on box");
+  inUse = false;
+  h.machines.remove("box");
+  expect(h.machines.list()).toEqual([]);
 });
 
 test("another machine's name can't be taken with one's own key, and a new pairing replaces the old client", async () => {
@@ -200,22 +217,66 @@ test("a signature is good for one connection, and must be the key's own", async 
   expect(serverKey).toBe(loadIdentity(join(h.dir, "machines-key.pem")).publicKey);
 });
 
-test("a client of another version is told so, and shown as needing an update", async () => {
+test("a client too old for the server stays connected, to say how it is and nothing more", async () => {
   const h = await host();
   const { me, serverKey } = await connected(h);
   h.machines.disconnect("box");
   const ws = new WebSocket(`ws://127.0.0.1:${h.port}${MACHINES_PATH}`, { allowSynchronousEvents: false });
+  cleanups.push(() => ws.terminate());
   await once(ws, "open");
   ws.send(JSON.stringify({ nonce: "b".repeat(32) }));
   const { nonce } = JSON.parse(String((await once(ws, "message"))[0]));
   const signature = signText(me, clientText(serverKey, "b".repeat(32), nonce));
-  ws.send(JSON.stringify({ key: me.publicKey, signature, protocol: PROTOCOL + 1 }));
-  expect(JSON.parse(String((await once(ws, "message"))[0]))).toEqual({ refused: "protocol" });
-  expect(h.machines.list()).toMatchObject([{ connected: false, needsUpdate: true }]);
+  ws.send(JSON.stringify({ key: me.publicKey, signature, protocol: PROTOCOL - 1 }));
+  expect(JSON.parse(String((await once(ws, "message"))[0]))).toEqual({ name: "box", update: true });
+  const asked: string[] = [];
+  const old = new Hono().use(async (c, next) => {
+    asked.push(c.req.path);
+    await next();
+  });
+  // As little as a client of long ago may say.
+  old.get("/status", (c) => c.json({ platform: "old" }));
+  void answer(ws, old.fetch, () => undefined);
+  await vi.waitFor(() => expect(h.machines.list()[0]).toMatchObject({ platform: "old", needsUpdate: true }));
+  expect(h.machines.list()[0]?.connected).toBe(false);
+  await expect(h.machines.fetch("box", "/agents/claude")).rejects.toBeInstanceOf(DisconnectedError);
+  expect(asked).toEqual(["/status"]);
   // Updated, it's used again.
   void serveOnce(h.url, me, serverKey, answers().fetch, () => undefined);
   await vi.waitFor(() => expect(h.machines.list()[0]).toMatchObject({ connected: true }));
   expect(h.machines.list()[0]?.needsUpdate).toBeUndefined();
+  // In place of the old one.
+  await vi.waitFor(() => expect(ws.readyState).toBe(ws.CLOSED));
+});
+
+test("a client that's told it's too old does nothing for the server but say how it is", async () => {
+  const [key, dir] = [identityOf(newKey()), temp()];
+  const http = createServer();
+  const wss = new WebSocketServer({ server: http, allowSynchronousEvents: false });
+  cleanups.push(
+    () => http.closeAllConnections(),
+    () => http.close(),
+  );
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const link = new Promise<Link>((resolve, reject) => {
+    wss.once("connection", (ws) => {
+      acceptClient(ws, key, () => ({ name: "box", update: true })).then(() => resolve(Link.over(ws)), reject);
+    });
+  });
+  const url = `http://127.0.0.1:${(http.address() as { port: number }).port}`;
+  const mine = { serverKey: key.publicKey, key: newKey(), name: "box" };
+  saveClientConfig(dir, { server: url, ...mine, folders: ["/"], terminals: true });
+  const states: unknown[] = [];
+  const stop = new AbortController();
+  const running = run(dir, { log: () => undefined, onState: (...state) => states.push(state), signal: stop.signal });
+  const server = await link;
+  expect((await server.fetch("/status")).status).toBe(200);
+  for (const path of ["/agents/claude?run=x", "/terminals", "/work/x", "//status", "/status/../agents/claude"])
+    expect((await server.fetch(path, { method: "POST" })).status, path).toBe(503);
+  expect(states).toEqual([[false, expect.stringContaining("meatspace-client update")]]);
+  stop.abort();
+  await running;
 });
 
 test("a web page can't open the connection, and rubbish on it is dropped", async () => {
@@ -244,6 +305,46 @@ test("the client comes back by itself after the server restarts, and stops when 
   await running;
   expect(states.at(-1)).toBe(false);
 }, 20_000);
+
+test("a setting only a newer client knows is kept, and a config that can't be used is said to be", () => {
+  const dir = temp();
+  const config = {
+    server: "https://m.example",
+    serverKey: "s",
+    key: "k",
+    name: "box",
+    folders: ["/"],
+    terminals: true,
+  };
+  writeFileSync(configFile(dir), JSON.stringify({ ...config, noNetwork: true }));
+  saveClientConfig(dir, { ...(loadClientConfig(dir) as ClientConfig), terminals: false });
+  expect(JSON.parse(readFileSync(configFile(dir), "utf8"))).toMatchObject({ noNetwork: true, terminals: false });
+  writeFileSync(configFile(dir), JSON.stringify({ ...config, loosestMode: "yolo" }));
+  expect(() => loadClientConfig(dir)).toThrow("can't be used");
+});
+
+test("a machine's Codex is known until its client says there's none", async () => {
+  const h = await host();
+  const codex = { askProfile: "meatspace_ask_0123456789abcdef", skills: [] };
+  await connected(
+    h,
+    "box",
+    answers().get("/codex", (c) => c.json(codex)),
+  );
+  await vi.waitFor(() => expect(h.machines.codex("box")).toEqual(codex));
+  let asked = false;
+  const cut = answers().get("/codex", () => {
+    asked = true;
+    return new Promise<Response>(() => undefined);
+  });
+  const { ended } = await connected(h, "box", cut);
+  await vi.waitFor(() => expect(asked).toBe(true));
+  h.machines.disconnect("box");
+  await ended;
+  expect(h.machines.codex("box")).toEqual(codex);
+  await connected(h);
+  await vi.waitFor(() => expect(h.machines.codex("box")).toBeUndefined());
+});
 
 test("only https, but for a server on the same machine", () => {
   expect(connectUrl("https://m.example/x?y")).toBe("wss://m.example/machines/connect");
@@ -488,4 +589,14 @@ test("only one client at a time runs with a pairing, and one that was killed lea
   stop.abort();
   await running;
   expect(await isRunning(dir)).toBe(false);
+});
+
+test("a machine with another release of the client than the server's can be updated", async () => {
+  const h = await host({ release: 2 });
+  const updateAvailable = () => h.machines.list().map((m) => m.updateAvailable);
+  const withRelease = (release: number) => new Hono().get("/status", (c) => c.json({ ...status, release }));
+  await connected(h, "box", withRelease(1));
+  expect(updateAvailable()).toEqual([true]);
+  await connected(h, "box", withRelease(2));
+  await vi.waitFor(() => expect(updateAvailable()).toEqual([undefined]));
 });

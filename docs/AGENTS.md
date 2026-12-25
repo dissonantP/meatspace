@@ -27,7 +27,11 @@ A space can run on [codex-acp](https://github.com/agentclientprotocol/codex-acp)
 
 ## Other hosts
 
-Agents can also run on other machines (`server/src/agents/hosts.ts`). There is no daemon: for each host in `hosts` of `<config>/settings.json`, the server runs that host's `command` here the first time a session there is created or opened, and the command must start the claude-agent-acp adapter on the host with its stdio as the command's own. ACP and the Meatspace tools (a short list: see [[docs/SECURITY|SECURITY]], "Across machines") travel over that stdio, and the adapter uses the host's own `claude` login and transcripts. For example:
+Agents can also run on other machines (`server/src/agents/hosts.ts`), in one of two ways.
+
+A machine with the Meatspace client ([[docs/INSTALL|INSTALL]], "Other machines") runs the agent CLIs' adapters itself, Claude's and Codex's, as pinned by the client and with that machine's logins. The server talks ACP to them over the client's connection. A session there is told its machine's own skills and instructions, starts in no looser a mode than the machine allows, and goes on through a dropped connection; when the client restarts, a turn that was running is cut off and the session loads again. What the client accepts is in [[docs/SECURITY|SECURITY]].
+
+Over SSH nothing runs there but the agent: for each host in `hosts` of `<config>/settings.json`, the server runs that host's `command` here the first time a session there is created or opened, and the command must start the claude-agent-acp adapter on the host with its stdio as the command's own. ACP and the Meatspace tools (a short list: see [[docs/SECURITY|SECURITY]], "Across machines") travel over that stdio, and the adapter uses the host's own `claude` login and transcripts. For example:
 
 ```json
 {
@@ -64,6 +68,7 @@ Agents can also run on other machines (`server/src/agents/hosts.ts`). There is n
 - A host's `prefix` runs any other command there (`sprite exec -s my-sprite` for a Sprite), for features that reach its files, such as the folder browser; a host without one refuses them. Each operation is one call of `<prefix...> sh` with a fixed script on stdin and the paths in it quoted, so nothing is parsed by a shell on the way; there's no helper on the host. The advice above (never prompt, set timeouts) goes for it too.
 - The folder browser: `GET /api/agents/hosts/:host/folders` gives the host's `roots`; with `?path=` (absolute), that folder's real `path`, the real `root` it's in and its subfolders' real paths in name order, hidden ones and symlinks left out. A path that isn't a folder at or under a root (through `..` or a symlink too) gets 400, without saying which; an unknown host 404; a host that can't be reached 502.
 - Each host's adapter reaches only the sessions on that host.
+- A host is online while either CLI's adapter runs there. Meatspace reaches it with the CLI new spaces there start on, else the other.
 - Agent CLIs (`server/src/agents/clis.ts`): `GET /api/agent-clis` runs each supported CLI's own version and login-status commands on this machine and says whether it's ready, not logged in or not found.
 
 

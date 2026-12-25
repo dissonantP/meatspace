@@ -3,6 +3,9 @@ import { api, postJson, putJson } from "../api";
 import { useList } from "../useList";
 import { joinWords, splitWords } from "./shellWords";
 
+/** What a host's folders are called, wherever they show. */
+export const FOLDERS = "Folders its spaces may use";
+
 const hostUrl = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
 const parseHosts = (body: unknown) => HostInfo.array().parse(body);
@@ -29,7 +32,8 @@ export const checkHost = async (name: string) =>
  */
 export type HostDraft = { command: string; prefix: string; roots: string };
 
-const lines = (text: string) =>
+/** The lines of a field with one thing on each. */
+export const lines = (text: string) =>
   text
     .split("\n")
     .map((l) => l.trim())

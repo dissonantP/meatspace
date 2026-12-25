@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { LoosestMode } from "@meatspace/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { HostAdmin } from "../agents/host-admin";
@@ -72,14 +73,14 @@ async function startServer(dir = temp(), port = 0, ssh: () => Record<string, Rem
 type Server = Awaited<ReturnType<typeof startServer>>;
 
 /** The other machine: its folder for work, its agent's transcripts, and its client. */
-async function machine(server: Server) {
+async function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions") {
   const dirs = { config: temp(), work: temp(), agent: temp() };
   const paired = await pair(server.url, server.machines.newCode("box").code);
-  saveClientConfig(dirs.config, { server: server.url, ...paired, folders: [dirs.work], terminals: false });
+  saveClientConfig(dirs.config, { server: server.url, ...paired, folders: [dirs.work], terminals: false, loosestMode });
   const starters = (): AgentStarters => ({
     claude: {
       command: () => fakeAgentCommand(dirs.agent),
-      rules: { session: ClaudeSession, folders: () => [dirs.work] },
+      rules: { session: ClaudeSession, folders: () => [dirs.work], loosestMode: () => loosestMode },
     },
   });
   const start = () => {
@@ -170,6 +171,19 @@ test("the server restarting ends the agents of its earlier run, and the session 
   await again.chat(id, "back");
 });
 
+test("a session isn't offered a looser mode than its machine allows, starts in one it does, and can't be put in one", async () => {
+  const server = await startServer();
+  const box = await machine(server, "default");
+  box.start();
+  await server.up();
+  const { id } = await server.agents.create(box.work, { host: "box", mode: "bypassPermissions" });
+  const modes = () => server.agents.get(id)?.modes;
+  expect(modes()?.currentModeId).toBe("default");
+  expect(modes()?.availableModes.map((m) => m.id)).not.toContain("bypassPermissions");
+  await expect(server.agents.setMode(id, "bypassPermissions")).rejects.toThrow();
+  expect(modes()?.currentModeId).toBe("default");
+});
+
 test("a file attached to a message is saved on the machine", async () => {
   const server = await startServer();
   const box = await machine(server);
@@ -198,7 +212,10 @@ test("a host set up over SSH goes over to its client while it's paired, sessions
   const dir = temp();
   saveClientConfig(dir, { server: server.url, ...paired, folders: [work], terminals: false });
   const starters = (): AgentStarters => ({
-    claude: { command: () => fakeAgentCommand(agent), rules: { session: ClaudeSession, folders: () => [work] } },
+    claude: {
+      command: () => fakeAgentCommand(agent),
+      rules: { session: ClaudeSession, folders: () => [work], loosestMode: () => "auto" },
+    },
   });
   const stop = new AbortController();
   const running = run(dir, { log: () => undefined, signal: stop.signal, starters });

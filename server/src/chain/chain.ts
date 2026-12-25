@@ -231,15 +231,21 @@ export class Chain {
 
   /**
    * Tries again the deliveries that failed because their host couldn't be reached, by trying each
-   * such host once: reaching it fires `host_up`, which delivers. And the ones refused as busy: the
+   * such host once for each CLI waited for: its process starting fires `host_up`, which delivers. And the ones refused as busy: the
    * turn that was waited for may have died without an end. Other failures aren't retried.
    */
   async retry(): Promise<void> {
     for (const to of this.opts.inbox.recipients()) if (!this.failures.has(to)) void this.deliver(to);
-    const hosts = new Set([...this.unreachable].map((to) => this.hostOf(to)));
+    const waiting = new Map(
+      [...this.unreachable].map((to) => {
+        const session = this.opts.agents.get(to);
+        const on = { host: this.hostOf(to), cli: session && (session.cli ?? "claude") };
+        return [`${on.host}/${on.cli}`, on];
+      }),
+    );
     await Promise.all(
-      [...hosts].map((host) =>
-        this.opts.agents.reach(host).catch((e) => {
+      [...waiting.values()].map(({ host, cli }) =>
+        this.opts.agents.reach(host, cli).catch((e) => {
           if (!(e instanceof HostError)) console.error(`inbox retry on host ${host}:`, e);
         }),
       ),

@@ -59,7 +59,8 @@ export const terminalRoutes = (
     })
     .get("/", withQuery(z.object({ space: z.string().optional() })), async (c) => {
       const { space } = c.var.query;
-      return c.json(await backend.list(space));
+      // An agent has no business on another machine, nor in having it asked.
+      return c.json(await backend.list(space, { hereOnly: !!c.get("agentSession") }));
     })
     .post("/", withBody(CreateTerminalRequest, {}), async (c) => {
       const { spaceId, name, cwd } = c.var.body;

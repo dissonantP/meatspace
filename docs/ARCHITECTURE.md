@@ -14,6 +14,18 @@ The web UI has two tabs: App, the real UI (being rebuilt on spaces), and Debug, 
 
 Tests use Vitest; lint and formatting use Biome. Both are configured once at the root.
 
+## Other machines
+
+A space can live on another machine, which is reached in one of two ways: over SSH (agents, files and terminals only), or by the Meatspace client running there, which is the way being built on.
+
+- The client (`server/src/client/`, bundled to one file of its own) is the server's code running on the machine: the same modules for folders, files, repos, Sites and agent CLIs. It connects out to `/machines/connect` and keeps that WebSocket open; the server speaks HTTP/2 over it, always asking, never asked (`server/src/machines/`).
+- The rest of the server doesn't know where a space is. `Host` (`agents/hosts.ts`) gives each host's work with folders and files, its agent processes and its terminals; behind it is this machine, SSH or a client.
+- An agent process on a machine outlives a dropped connection: both streams are kept until the other side has them, and taken up again. It ends with the client, or when another run of the server starts one.
+- Sites there are served through the client at an address of their own, which keeps their pages from acting as the user.
+- Every machine is assumed hacked by the server, and the server by the client: what each allows the other is in [[docs/SECURITY|SECURITY]], "The Meatspace client".
+- Versions: the handshake and `/status` never change; `PROTOCOL` (`machines/handshake.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
+- `npm run build` packs the client for machines to get from `/machines/` (`scripts/pack-client.ts`); `deploy/client/install.sh` installs it there.
+
 ## Instructions
 
 `/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.

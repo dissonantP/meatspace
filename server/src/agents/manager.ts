@@ -99,6 +99,8 @@ export type AgentManagerOptions = {
   command: AgentCommand;
   /** Codex on this machine: its adapter and how to speak to it (see ./cli). Left out, no session runs on it. */
   codex?: { cli: AgentCli; command: AgentCommand };
+  /** The CLI new spaces on a host start on, which is the one tried first to reach it; Claude if left out. */
+  defaultCli?: (host: string) => AgentCliId;
   /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
   context?: {
     /** The news and workflow instructions that go with `prompt`. */
@@ -179,10 +181,12 @@ export type AgentEvent =
 export class AgentManager {
   /** Each agent process while it's starting or running, by runtimeKey. */
   private readonly runtimes = new Map<string, Promise<Runtime>>();
-  /** Why each host's agent process last failed to start, until one starts there. */
-  private readonly hostErrors = new Map<string, string>();
-  /** The hosts whose agent process has started and not exited since. */
-  private readonly hostsUp = new Set<string>();
+  /** Why each agent process last failed to start, until it does start, by runtimeKey. */
+  private readonly startErrors = new Map<string, string>();
+  /** The agent processes that have started and not exited since, by runtimeKey. */
+  private readonly up = new Set<string>();
+  /** Why each host whose client isn't connected can't be reached, which goes for every CLI there. */
+  private readonly clientGone = new Map<string, string>();
   /** Stops each agent process that is still starting, by the same key as `runtimes`. */
   private readonly starts = new Map<string, AbortController>();
   private readonly hosts: Map<string, Host>;
@@ -229,7 +233,7 @@ export class AgentManager {
   /** Each host, local first: its allowed folders, whether its agent process is up, and why it last failed to start. */
   hostInfo(): HostInfo[] {
     return this.hostNames().map((name) => {
-      const error = this.hostErrors.get(name);
+      const error = this.hostError(name);
       const { roots, command, prefix, machine } = this.host(name);
       return {
         name,
@@ -238,7 +242,7 @@ export class AgentManager {
         ...(name !== LOCAL_HOST && command && { command: [command.command, ...command.args] }),
         ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
-        connected: this.hostsUp.has(name),
+        connected: this.isUp(name),
         ...(error ? { error } : {}),
       };
     });
@@ -277,9 +281,10 @@ export class AgentManager {
    * loaded again when they're used, and a turn that was cut off is resumed.
    */
   private stopRuntime(host: string, lost = false) {
-    this.hostErrors.delete(host);
-    for (const cli of Object.keys(AGENT_CLIS) as AgentCliId[]) {
+    this.clientGone.delete(host);
+    for (const cli of CLIS) {
       const key = runtimeKey(host, cli);
+      this.startErrors.delete(key);
       this.starts.get(key)?.abort();
       const running = this.runtimes.get(key);
       if (!running) continue;
@@ -390,9 +395,34 @@ export class AgentManager {
     if (this.opts.registry.get(id)?.loginWait) throw new LoginRequiredError("the agent CLI isn't logged in");
   }
 
-  /** The host's agent process couldn't be started the last time it was tried, and hasn't been since. */
+  /**
+   * The host can't be reached: its client isn't connected, or no agent process is up there and one failed to
+   * start the last time it was tried.
+   */
   offline(host: string): boolean {
-    return this.hostErrors.has(host);
+    return this.hostError(host) !== undefined;
+  }
+
+  /** An agent process of either CLI is up on the host, and can be reached. */
+  private isUp(host: string): boolean {
+    return !this.clientGone.has(host) && CLIS.some((cli) => this.up.has(runtimeKey(host, cli)));
+  }
+
+  private hostError(host: string): string | undefined {
+    if (this.clientGone.has(host)) return this.clientGone.get(host);
+    if (this.isUp(host)) return undefined;
+    return CLIS.map((cli) => this.startErrors.get(runtimeKey(host, cli))).find((e) => e !== undefined);
+  }
+
+  private hasRuntime(host: string): boolean {
+    return CLIS.some((cli) => this.runtimes.has(runtimeKey(host, cli)));
+  }
+
+  /** Whether the CLI can be started on the host at all. */
+  private runsOn(host: string, cli: AgentCliId): boolean {
+    const { command, machine } = this.host(host);
+    if (cli === "codex" && host !== LOCAL_HOST) return !!machine?.codex;
+    return !!machine || !!(cli === "claude" ? command : this.opts.codex?.command);
   }
 
   /**
@@ -401,9 +431,9 @@ export class AgentManager {
    * tried again once it's offline: its agent process starts when it's first needed.
    */
   async checkHosts(inUse: Iterable<string> = []): Promise<void> {
-    const untried = [...inUse].filter((h) => h !== LOCAL_HOST && !this.runtimes.has(h));
+    const untried = [...inUse].filter((h) => h !== LOCAL_HOST && !this.hasRuntime(h));
     await Promise.all(
-      [...new Set([...this.hostErrors.keys(), ...untried])].map((host) =>
+      [...new Set([...this.hostNames().filter((h) => this.offline(h)), ...untried])].map((host) =>
         this.reach(host).catch((e) => {
           if (!(e instanceof HostError)) console.error(`checking host ${host}:`, e);
         }),
@@ -467,9 +497,32 @@ export class AgentManager {
     return this.opts.roots[0];
   }
 
-  /** Starts the host's agent process if it isn't running; fails (HostError) if the host can't be reached. */
-  async reach(host: string): Promise<void> {
-    await this.ensureRuntime(host);
+  /**
+   * Starts an agent process on the host if none is running: the CLI new spaces there start on, else the other.
+   * With `cli`, that one's: what waits for a session is only delivered once its own CLI runs.
+   * Fails (HostError) if the host can't be reached.
+   */
+  async reach(host: string, cli?: AgentCliId): Promise<void> {
+    if (cli) {
+      await this.ensureRuntime(host, cli);
+      return;
+    }
+    const running = CLIS.find((cli) => this.runtimes.has(runtimeKey(host, cli)));
+    if (running) {
+      await this.ensureRuntime(host, running);
+      return;
+    }
+    const chosen = this.opts.defaultCli?.(host) ?? "claude";
+    const first = this.runsOn(host, chosen) ? chosen : "claude";
+    try {
+      await this.ensureRuntime(host, first);
+    } catch (e) {
+      const other = CLIS.find((cli) => cli !== first && this.runsOn(host, cli));
+      if (!other || !(e instanceof HostError)) throw e;
+      await this.ensureRuntime(host, other).catch(() => {
+        throw e;
+      });
+    }
   }
 
   /** Fails (NotFoundError) unless `name` is one of the hosts agents can run on. */
@@ -713,7 +766,7 @@ export class AgentManager {
    * back to SAFE_MODE and the chat says why. Agents without modes are left as they are.
    */
   private async startIn(live: LiveSession, runtime: Runtime, asked: string) {
-    const mode = this.cliFor(live.session.cli ?? "claude").startMode(asked);
+    const mode = this.cliOn(live.session.host ?? LOCAL_HOST, live.session.cli ?? "claude").startMode(asked);
     const current = () => live.session.modes?.currentModeId;
     if (current() === undefined) return;
     if (current() === mode) {
@@ -922,6 +975,13 @@ export class AgentManager {
     if (!loaded) return;
     const taken = await loaded.runtime.steer(id, [contextBlock(text)]).catch(() => false);
     if (!taken) loaded.context = [loaded.context, text].filter(Boolean).join("\n\n");
+  }
+
+  /** The CLI as it's spoken to on that host. */
+  private cliOn(host: string, id: AgentCliId): AgentCli {
+    const { machine } = this.host(host);
+    const cli = (id === "codex" && machine?.codex) || this.cliFor(id);
+    return machine?.limited?.(cli) ?? cli;
   }
 
   /** How sessions of `cli` are spoken to. */
@@ -1439,7 +1499,7 @@ export class AgentManager {
     for (const start of this.starts.values()) start.abort();
     const starting = [...this.runtimes.values()];
     this.runtimes.clear();
-    this.hostsUp.clear();
+    this.up.clear();
     for (const { runtime } of this.live.values()) runtime.kill();
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
   }
@@ -1672,27 +1732,23 @@ export class AgentManager {
     const { machine } = this.host(host);
     if (!machine) return;
     if (!machine.connected()) {
-      this.hostErrors.set(host, `${host}'s client isn't connected`);
-      this.hostsUp.delete(host);
+      this.clientGone.set(host, `${host}'s client isn't connected`);
       return;
     }
-    if (this.hostsUp.has(host)) return;
-    const running = (Object.keys(AGENT_CLIS) as AgentCliId[]).flatMap(
-      (cli) => this.runtimes.get(runtimeKey(host, cli)) ?? [],
-    );
+    if (this.isUp(host)) return;
+    const running = CLIS.flatMap((cli) => this.runtimes.get(runtimeKey(host, cli)) ?? []);
     // One that ended meanwhile has crashed by then, or lost its sessions (see onExit).
     for (const runtime of running) await (await runtime.catch(() => undefined))?.settled();
-    if (!this.runtimes.has(host)) return this.reach(host);
     // It may have gone again meanwhile.
     if (!this.hosts.get(host)?.machine?.connected()) return;
-    this.hostErrors.delete(host);
-    this.hostsUp.add(host);
+    this.clientGone.delete(host);
+    if (!this.hasRuntime(host)) return this.reach(host);
     this.emit({ type: "host_up", host });
   }
 
   /**
    * The host's agent process for `cli`, started if it isn't running. A start that fails is tried again next
-   * time. Whether a host is offline is told by its Claude process, which every host has.
+   * time.
    */
   private ensureRuntime(host: string, cli: AgentCliId = "claude"): Promise<Runtime> {
     // A machine that connects now, say, would have its sessions loaded only to be killed.
@@ -1700,14 +1756,14 @@ export class AgentManager {
     try {
       this.refuseDisconnected(host);
     } catch (e) {
-      this.hostErrors.set(host, (e as Error).message);
+      this.clientGone.set(host, (e as Error).message);
       return Promise.reject(e);
     }
     const key = runtimeKey(host, cli);
     const running = this.runtimes.get(key);
     if (running) return running;
     const spawn = this.spawnerOf(host, cli);
-    const driver = (cli === "codex" && this.host(host).machine?.codex) || this.cliFor(cli);
+    const driver = this.cliOn(host, cli);
     const start = new AbortController();
     this.starts.set(key, start);
     const started: Promise<Runtime> = Runtime.start(
@@ -1742,17 +1798,15 @@ export class AgentManager {
             runtime.kill();
             throw new HostError(`host ${host} was removed`);
           }
-          if (cli === "claude") {
-            this.hostErrors.delete(host);
-            this.hostsUp.add(host);
-          }
+          this.startErrors.delete(key);
+          this.up.add(key);
           this.emit({ type: "host_up", host });
           return runtime;
         },
         (e: Error) => {
           if (this.runtimes.get(key) === started) this.runtimes.delete(key);
           // Unless the host was removed meanwhile.
-          if (cli === "claude" && this.hosts.has(host)) this.hostErrors.set(host, e.message);
+          if (this.hosts.has(host)) this.startErrors.set(key, e.message);
           throw new HostError(`couldn't start the agent on host ${host}: ${e.message}`);
         },
       );
@@ -2001,7 +2055,7 @@ export class AgentManager {
     const key = runtimeKey(host, cli);
     if (this.runtimes.get(key) !== runtime) return;
     this.runtimes.delete(key);
-    if (cli === "claude") this.hostsUp.delete(host);
+    this.up.delete(key);
     const crash = { at: new Date(this.now()).toISOString() };
     const crashed: AgentEvent[] = [];
     for (const [id, { live, tools, host: on, cli: ran }] of this.live) {
@@ -2053,6 +2107,8 @@ const textOf = (prompt: acp.ContentBlock[]) =>
   prompt.map((b) => (b.type === "text" && !b.text.startsWith(CONTEXT_MARK) ? b.text : "")).join("");
 
 const contextBlock = (text: string): acp.ContentBlock => ({ type: "text", text: `${CONTEXT_MARK}${text}` });
+
+const CLIS = Object.keys(AGENT_CLIS) as AgentCliId[];
 
 const cliOf = (record: { cli?: AgentCliId | undefined }): AgentCliId => record.cli ?? "claude";
 

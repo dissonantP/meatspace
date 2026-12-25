@@ -24,7 +24,7 @@ export class StaleFlowError extends Error {}
 /**
  * The user's flows, one JSON file each in `<data>/flows`. A flow's id is its file's name and never
  * changes; its name is what people call it, and no two share one. Files that don't parse are left
- * out. One an agent saved is marked `byAgent` until the user saves it (see `runnableWorkflow`). Each check-then-write is synchronous, so two requests can't interleave inside one.
+ * out. One an agent saved is marked `byAgent` until the user saves it (see `SessionFlows`). Each check-then-write is synchronous, so two requests can't interleave inside one.
  */
 export class FlowStore {
   private readonly dir: string;

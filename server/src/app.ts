@@ -36,6 +36,7 @@ import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
+import { clientDownloads } from "./machines/downloads";
 import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
 import type { Notifications } from "./notify";
@@ -289,7 +290,9 @@ export function createApp({
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
     .route("/site", siteServing?.pages ?? new Hono())
     // Those on other machines, at addresses that are given out behind the login.
-    .route("/site-view", siteServing?.views ?? new Hono());
+    .route("/site-view", siteServing?.views ?? new Hono())
+    // What another machine installs before it's paired.
+    .route("/machines", clientDownloads());
   // The workflow editor's page, which its sandboxed frame loads.
   if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
@@ -302,7 +305,7 @@ export function createApp({
 
 function servesSites(sites: Sites, auth: Auth, agents: SpaceAgents) {
   const addresses = new SiteAddresses(() => auth.secret);
-  const send = (id: string, text: string) => agents.prompt(id, text);
+  const send = (id: string, text: string, host: string) => agents.promptFromSite(id, text, host);
   return { pages: siteRoutes(sites, addresses, send), views: siteViewRoutes(sites, addresses, send) };
 }
 

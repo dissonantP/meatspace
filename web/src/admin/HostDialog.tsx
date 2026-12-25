@@ -1,26 +1,26 @@
-import { type HostCheck, HostId, type HostInfo, type HostSettings, LOCAL_HOST } from "@meatspace/shared";
-import { useState } from "react";
+import { HostId, type HostInfo, type HostSettings, LOCAL_HOST } from "@meatspace/shared";
+import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { useAutosavedFile } from "../ui/autosave";
 import { DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
-import { TextArea, TextField } from "../ui/Field";
+import { RadioOptions, TextArea } from "../ui/Field";
 import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { CliRow } from "./CliRow";
-import { HostStatus, hostStatusText } from "./HostStatus";
+import { CheckPanel } from "./CheckPanel";
 import {
-  checkHost,
+  FOLDERS,
   fromHostDraft,
   getHost,
   type HostDraft,
+  lines,
   newHostDraft,
   saveHost,
   toHostDraft,
   withPrefix,
 } from "./hosts";
+import { AddMachine, HostName, MachineDialog } from "./MachineDialog";
 import { splitWords } from "./shellWords";
 
 type Props = {
@@ -30,14 +30,29 @@ type Props = {
   onClose: () => void;
 };
 
-/** A host's dialog: Add host creates one; another host saves as you edit it; this machine shows its folders. */
+/**
+ * A host's dialog: Add host connects or creates one; one reached by a command saves as you edit it; this machine and one
+ * with the Meatspace client show theirs.
+ */
 export function HostDialog({ host, onDelete, onClose }: Props) {
+  // An SSH host moving over to the client, or a machine being paired again: its folders so far.
+  const [connecting, setConnecting] = useState<readonly string[]>();
   if (!host) return <NewHost onClose={onClose} />;
+  if (connecting) return <AddMachine name={host.name} roots={connecting} onClose={onClose} />;
+  if (host.client)
+    return (
+      <MachineDialog
+        host={host}
+        onConnect={() => setConnecting(host.roots)}
+        onDelete={() => onDelete(host)}
+        onClose={onClose}
+      />
+    );
   if (host.name === LOCAL_HOST)
     return (
       <Dialog title={host.name} onClose={onClose}>
         <fieldset className="ms-field ms-host-roots">
-          <legend>Roots</legend>
+          <legend>{FOLDERS}</legend>
           {host.roots.map((r) => (
             <div key={r}>
               <Icon name="dir" />
@@ -48,11 +63,32 @@ export function HostDialog({ host, onDelete, onClose }: Props) {
         <CheckPanel host={host} />
       </Dialog>
     );
-  return <EditHost host={host} onDelete={onDelete} onClose={onClose} />;
+  return <EditHost host={host} onConnect={setConnecting} onDelete={onDelete} onClose={onClose} />;
 }
 
+const WAYS = [
+  { value: "client", label: "Meatspace client" },
+  { value: "command", label: "SSH or another command" },
+];
+
 function NewHost({ onClose }: { onClose: () => void }) {
+  const [way, setWay] = useState("client");
   const [name, setName] = useState("");
+  const ways = <RadioOptions label="Connected by" options={WAYS} value={way} onChange={setWay} />;
+  return way === "client" ? (
+    <AddMachine name={name} onName={setName} onClose={onClose}>
+      {ways}
+    </AddMachine>
+  ) : (
+    <NewCommandHost name={name} onName={setName} onClose={onClose}>
+      {ways}
+    </NewCommandHost>
+  );
+}
+
+type NewProps = { name: string; onName: (name: string) => void; children: ReactNode; onClose: () => void };
+
+function NewCommandHost({ name, onName, children, onClose }: NewProps) {
   const [draft, setDraft] = useState(newHostDraft);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
@@ -78,20 +114,15 @@ function NewHost({ onClose }: { onClose: () => void }) {
       onPrimary={() => void create()}
       onClose={onClose}
     >
-      <TextField
-        label="Name"
-        required
-        invalid={badName}
-        value={name}
-        onChange={(e) => setName(e.target.value.trim())}
-      />
+      {children}
+      <HostName value={name} onChange={onName} />
       <HostFields draft={draft} onChange={setDraft} />
       {error && <ErrorState message={error} />}
     </Dialog>
   );
 }
 
-function EditHost({ host, onDelete, onClose }: Required<Props>) {
+function EditHost({ host, onConnect, onDelete, onClose }: Required<Props> & { onConnect: (roots: string[]) => void }) {
   const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: () => getHost(host.name),
     // Only a valid draft is saved.
@@ -109,6 +140,12 @@ function EditHost({ host, onDelete, onClose }: Required<Props>) {
       footer={
         <>
           <DeleteButton onClick={remove} />
+          <button
+            type="button"
+            onClick={() => void flush().finally(() => onConnect(draft ? lines(draft.roots) : host.roots))}
+          >
+            Move to client
+          </button>
           {draft && <SaveStatus state={state} />}
         </>
       }
@@ -147,50 +184,7 @@ function HostFields({ draft, onChange }: { draft: HostDraft; onChange: (d: HostD
     <>
       {field("prefix", "Command prefix")}
       {field("command", "Command", true)}
-      {field("roots", "Roots", true)}
+      {field("roots", `${FOLDERS}, one per line`, true)}
     </>
-  );
-}
-
-/**
- * The host's status, with Check: it starts the host's agent if it isn't running and finds its
- * agent CLIs, which it lists once it has run.
- */
-function CheckPanel({ host, beforeCheck }: { host: HostInfo; beforeCheck?: () => Promise<void> }) {
-  const [checked, setChecked] = useState<HostCheck>();
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string>();
-  const shown = checked?.host ?? host;
-  const check = async () => {
-    setChecking(true);
-    setError(undefined);
-    try {
-      await beforeCheck?.();
-      setChecked(await checkHost(host.name));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setChecking(false);
-    }
-  };
-  return (
-    <div className="ms-host-check">
-      <Row
-        icons={<HostStatus host={shown} />}
-        actions={
-          <button type="button" disabled={checking} onClick={() => void check()}>
-            {checking ? "Checking…" : "Check"}
-          </button>
-        }
-      >
-        {hostStatusText(shown)}
-      </Row>
-      {shown.error && <ErrorState message={shown.error} />}
-      {checked?.clis.map((cli) => (
-        <CliRow key={cli.id} cli={cli} />
-      ))}
-      {checked?.clisError && <ErrorState message={checked.clisError} />}
-      {error && <ErrorState message={error} />}
-    </div>
   );
 }

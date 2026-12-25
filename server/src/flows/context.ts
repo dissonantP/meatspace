@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { type AgentCliId, commandOf, type FlowSummary } from "@meatspace/shared";
 import type { RoleStore } from "../roles/store";
 import { CLAUDE_SESSION, flowPrompt } from "./prompt";
-import type { FlowStore } from "./store";
+import type { SessionFlows } from "./session";
 
 /**
- * What a session on this machine is told about the user's workflows, so they work like skills: the
+ * What a session is told about the user's workflows, so they work like skills: the
  * names and descriptions of those it may start by itself, told again only when that list changes,
  * a workflow's instructions when its `/name` is typed, and after a compaction which one it was on.
  */
@@ -46,7 +46,7 @@ const CHANGED = "The list of the user's workflows changed; this one replaces the
 const NONE = "There are no workflows to start by yourself any more: the earlier list no longer applies.";
 
 /** The list, if it isn't the one this session was last told. */
-export function workflowNews(flows: FlowStore, told: Told, cli: AgentCliId = "claude"): string | undefined {
+export function workflowNews(flows: SessionFlows, told: Told, cli: AgentCliId = "claude"): string | undefined {
   const listed = flows.list().filter((f) => f.autoStart !== false);
   const text = listed.length ? listing(listed, cli) : "";
   const hash = text && createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -58,7 +58,7 @@ export function workflowNews(flows: FlowStore, told: Told, cli: AgentCliId = "cl
 }
 
 /** Notes the workflow whose instructions `prompt` carries, if it's a run of one. */
-export function noteRun(flows: FlowStore, prompt: string, following: Following) {
+export function noteRun(flows: SessionFlows, prompt: string, following: Following) {
   const name = prompt.match(/^# Workflow: ([a-z0-9_-]+)$/m)?.[1];
   const flow = flows.list().find((f) => f.name === name);
   if (flow) following.set({ id: flow.id });
@@ -66,7 +66,7 @@ export function noteRun(flows: FlowStore, prompt: string, following: Following) 
 
 /** The instructions of a workflow a session asked for, by name or id. */
 export function fetchWorkflow(
-  flows: FlowStore,
+  flows: SessionFlows,
   roles: RoleStore,
   workflow: string,
   following: Following,
@@ -79,7 +79,7 @@ export function fetchWorkflow(
 
 /** What a session is told after a compaction about the workflow it may be in the middle of. */
 export function workflowReminder(
-  flows: FlowStore,
+  flows: SessionFlows,
   following: Following,
   cli: AgentCliId = "claude",
 ): string | undefined {
@@ -98,7 +98,7 @@ export function workflowReminder(
  * session's with that name wins.
  */
 export function workflowCommand(
-  flows: FlowStore,
+  flows: SessionFlows,
   roles: RoleStore,
   prompt: string,
   commands: readonly { name: string }[],

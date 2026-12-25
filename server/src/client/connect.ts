@@ -70,9 +70,10 @@ export async function serveOnce(
   identity: Identity,
   serverKey: string,
   fetch: (req: Request) => Response | Promise<Response>,
-  onConnected: () => void,
+  /** `mustUpdate`: the server only asks how this machine is, as its client is too old. */
+  onConnected: (mustUpdate: boolean) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const { ws } = await connect(server, identity, { key: serverKey }, { signal });
-  await answer(ws, fetch, onConnected);
+  const { ws, mustUpdate } = await connect(server, identity, { key: serverKey }, { signal });
+  await answer(ws, fetch, () => onConnected(mustUpdate));
 }

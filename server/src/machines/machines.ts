@@ -4,22 +4,25 @@ import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
+import { isDeepStrictEqual } from "node:util";
 import {
   ClientStatus,
-  type CodexInfo,
+  CodexInfo,
   HostId,
   LOCAL_HOST,
+  type LoosestMode,
   type MachineInfo,
   type PairingCode,
 } from "@meatspace/shared";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
+import { RELEASE } from "../client/release";
 import { writeJsonFile } from "../json-file";
 import { closeNow, upgradePath } from "../net/web-sockets";
 import { PairingCodes } from "./codes";
 import { type Admit, acceptClient, PROTOCOL } from "./handshake";
 import { fingerprint, type Identity, loadIdentity } from "./keys";
-import { type AnswerLimits, DisconnectedError, Link, type LinkRequest } from "./link";
+import { AnswerError, type AnswerLimits, DisconnectedError, Link, type LinkRequest } from "./link";
 import { MACHINES_PATH, MAX_MESSAGE_BYTES } from "./path";
 
 /**
@@ -28,12 +31,25 @@ import { MACHINES_PATH, MAX_MESSAGE_BYTES } from "./path";
  */
 const MAX_UNKNOWN = 100;
 
+/** What a client says, read a field at a time: one it says in another way, being older or newer, is only not known. */
+const claim = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const said = ClientStatus.shape;
+const Claims = z.object({
+  platform: claim(said.platform),
+  release: claim(said.release),
+  folders: claim(said.folders),
+  terminals: claim(said.terminals),
+  loosestMode: claim(said.loosestMode),
+  autoUpdate: claim(said.autoUpdate),
+});
+
 /** What's kept of a machine: its client's public key while it's paired, and what the client last said. */
 const Machine = z.object({
   key: z.string().optional(),
   pairedAt: z.string().optional(),
   lastSeen: z.string().optional(),
-  ...ClientStatus.partial().shape,
+  ...Claims.shape,
+  codex: claim(CodexInfo),
 });
 type Machine = z.infer<typeof Machine>;
 const MachinesFile = z.record(HostId, Machine);
@@ -53,7 +69,8 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
   private readonly identity: Identity;
   private known: Record<string, Machine>;
   private readonly links = new Map<string, Link>();
-  private readonly outdated = new Set<string>();
+  /** Those whose client is too old to be used: they're only asked how they are. */
+  private readonly outdated = new Map<string, Link | undefined>();
   /** This run of the server, for a client to tell its agents from those an earlier run left behind. */
   readonly run = randomUUID();
   private readonly codes: PairingCodes;
@@ -63,6 +80,8 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
     /** Whether any space is on the machine, which keeps its name when its client is removed. */
     private readonly inUse: (name: string) => boolean = () => false,
     private readonly now: () => number = Date.now,
+    /** The release of the client this server gives out. */
+    private readonly release = RELEASE,
   ) {
     super();
     this.codes = new PairingCodes(now);
@@ -73,14 +92,20 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
 
   list(): MachineInfo[] {
     return Object.entries(this.known)
-      .map(([name, { key, codex: _, ...machine }]) => ({
+      .map(([name, { key, codex: _, release, ...machine }]) => ({
         name,
         paired: key !== undefined,
         connected: this.links.has(name),
         ...(this.outdated.has(name) && { needsUpdate: true }),
+        ...(release !== undefined && release !== this.release && { updateAvailable: true }),
         ...machine,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The loosest permission mode the machine allows, as its client last said. */
+  loosestMode(name: string): LoosestMode {
+    return this.known[name]?.loosestMode ?? "bypassPermissions";
   }
 
   /** Codex on the machine, as its client last said. */
@@ -106,6 +131,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
   /** Cuts the machine off for good: its key and code stop working at once. Its name stays while spaces are on it. */
   remove(name: string) {
     if (!this.has(name)) throw new NoMachineError(`no machine ${name}`);
+    if (!this.known[name]?.key && this.inUse(name)) throw new MachineNameError(`there are still spaces on ${name}`);
     // Its connection first: that ends even if the rest fails.
     this.codes.dropFor(name);
     this.cutOff(name);
@@ -115,7 +141,6 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
         const { [name]: _, ...others } = this.known;
         this.save(others);
       }
-      this.outdated.delete(name);
     } finally {
       this.emit("change", name);
     }
@@ -130,7 +155,8 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
     const link = this.links.get(name);
     this.links.delete(name);
     link?.close();
-    return link !== undefined;
+    this.outdated.get(name)?.close();
+    return this.outdated.delete(name) || link !== undefined;
   }
 
   /** Ends every connection, once what was asked on it is sent. */
@@ -197,7 +223,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
   /** `met`: called once it's known who's there. */
   private async accept(ws: WebSocket, met: () => void) {
     // One that doesn't get through the handshake is nobody's: dropped, and not worth a word.
-    const name = await acceptClient(ws, this.identity, (client) => {
+    const client = await acceptClient(ws, this.identity, (client) => {
       try {
         return this.admit(client);
       } catch (e) {
@@ -205,14 +231,15 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
         throw e;
       }
     }).catch(() => undefined);
-    if (name === undefined) return closeNow(ws);
+    if (!client) return closeNow(ws);
+    const { name, update } = client;
     met();
     try {
       const { key } = this.known[name] ?? {};
       const link = await Link.over(ws);
       // Removed, or paired anew, meanwhile.
       if (ws.readyState !== ws.OPEN || !key || this.known[name]?.key !== key) return ws.terminate();
-      await this.use(name, link);
+      await (update ? this.keep(name, link) : this.use(name, link));
     } catch (e) {
       // One that went away at once, as a client that only pairs does, is no trouble.
       if (!(e instanceof DisconnectedError)) console.error(`machine ${name}:`, e);
@@ -224,11 +251,10 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
     const name = code === undefined ? this.nameOf(key) : this.codes.nameFor(code);
     if (name === undefined) return code === undefined ? "unknown" : "code";
     if (protocol !== PROTOCOL) {
-      if (code === undefined) {
-        this.outdated.add(name);
-        this.emit("change", name);
-      }
-      return "protocol";
+      if (code !== undefined) return "protocol";
+      this.disconnect(name);
+      this.outdated.set(name, undefined);
+      return { name, update: true };
     }
     if (code !== undefined) {
       // One key is one machine: a client paired again under another name leaves the old one.
@@ -239,6 +265,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
       // The client that had the name is cut off now, not when the new one connects.
       this.disconnect(name);
     }
+    this.outdated.get(name)?.close();
     this.outdated.delete(name);
     return { name };
   };
@@ -253,10 +280,11 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
     this.links.get(name)?.close();
     this.links.set(name, link);
     try {
-      const status = await link.ask("/status", ClientStatus);
+      const status = await link.ask("/status", Claims);
       if (this.links.get(name) === link) {
         this.update(name, { ...status, lastSeen: new Date(this.now()).toISOString() });
         this.emit("change", name);
+        await this.askCodex(name, link);
         await link.closed;
       }
     } finally {
@@ -266,6 +294,39 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
         this.update(name, { lastSeen: new Date(this.now()).toISOString() });
         this.emit("change", name);
       }
+    }
+  }
+
+  /** Asks for the machine's Codex. What's known of it stays if the connection goes first; a client that has none says so. */
+  private async askCodex(name: string, link: Link) {
+    let codex: CodexInfo | undefined;
+    try {
+      codex = await link.ask("/codex", CodexInfo);
+    } catch (e) {
+      if (!(e instanceof AnswerError)) return;
+    }
+    if (this.links.get(name) !== link || isDeepStrictEqual(codex, this.known[name]?.codex)) return;
+    this.update(name, { codex });
+    this.emit("change", name);
+  }
+
+  /** Keeps the connection of a machine whose client is too old for more than saying how it is. */
+  private async keep(name: string, link: Link) {
+    // An updated one came meanwhile.
+    if (!this.outdated.has(name)) return link.close();
+    this.outdated.get(name)?.close();
+    this.outdated.set(name, link);
+    try {
+      const status = await link.ask("/status", Claims);
+      if (this.outdated.get(name) === link) this.update(name, status);
+      await link.closed;
+    } finally {
+      link.close();
+      if (this.outdated.get(name) === link) {
+        this.update(name, { lastSeen: new Date(this.now()).toISOString() });
+        this.outdated.set(name, undefined);
+      }
+      this.emit("change", name);
     }
   }
 

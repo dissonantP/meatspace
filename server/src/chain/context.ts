@@ -1,5 +1,7 @@
 import type { AgentManager } from "../agents/manager";
+import { isRemote } from "../agents/off-machine";
 import { noteRun, workflowCommand, workflowNews, workflowReminder } from "../flows/context";
+import { SessionFlows } from "../flows/session";
 import type { FlowStore } from "../flows/store";
 import type { RoleStore } from "../roles/store";
 
@@ -30,26 +32,31 @@ export function sessionContext({ agents, roles, flows }: ContextOptions) {
   };
   const cliOf = (id: string) => agents.get(id)?.cli ?? "claude";
   const flowSession = (id: string) => ({ cli: cliOf(id), mode: agents.get(id)?.modes?.currentModeId });
+  /** The workflows the session may be given; all that follows reads them through this. */
+  const seenBy = (id: string, all: FlowStore) => new SessionFlows(all, isRemote(agents.get(id)));
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
   return {
     followed,
     flowSession,
+    seenBy,
     prompt(id: string, prompt: string): string | undefined {
       if (!flows) return undefined;
       const following = followed(id);
-      noteRun(flows, prompt, following);
+      const seen = seenBy(id, flows);
+      noteRun(seen, prompt, following);
       return join([
-        workflowNews(flows, agents.workflowsTold(id), cliOf(id)),
-        workflowCommand(flows, roles, prompt, agents.commands(id), following, flowSession(id)),
+        workflowNews(seen, agents.workflowsTold(id), cliOf(id)),
+        workflowCommand(seen, roles, prompt, agents.commands(id), following, flowSession(id)),
       ]);
     },
     compacted(id: string): string | undefined {
       if (!flows) return undefined;
       const told = agents.workflowsTold(id);
       told.set(undefined);
+      const seen = seenBy(id, flows);
       return join([
-        workflowNews(flows, told, cliOf(id)),
-        workflowReminder(flows, agents.workflowFollowed(id), cliOf(id)),
+        workflowNews(seen, told, cliOf(id)),
+        workflowReminder(seen, agents.workflowFollowed(id), cliOf(id)),
       ]);
     },
   };

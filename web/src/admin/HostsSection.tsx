@@ -7,10 +7,15 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { HostDialog } from "./HostDialog";
 import { HostStatus } from "./HostStatus";
 import { deleteHost, useHosts } from "./hosts";
+import { removeMachine } from "./machines";
 import { Panel } from "./Panel";
 
 /** What's open over the list: a host's dialog (or Add host's), or the question before removing one. */
 type Open = { edit: HostInfo | "new" } | { remove: HostInfo };
+
+/** What deleting a machine with the client doesn't do. */
+const CLIENT_STAYS =
+  "Its spaces stay, but go offline (or back to SSH, if it was added that way before). The client stays installed there until you run meatspace-client uninstall.";
 
 /** Admin › Hosts: this machine, then the other hosts agents can run on, with Add host. */
 export function HostsSection() {
@@ -50,8 +55,9 @@ export function HostsSection() {
       {open && "remove" in open && (
         <ConfirmDelete
           name={open.remove.name}
+          {...(open.remove.client && { what: CLIENT_STAYS })}
           onDelete={async () => {
-            await deleteHost(open.remove.name);
+            await (open.remove.client ? removeMachine : deleteHost)(open.remove.name);
             close();
           }}
           onClose={close}

@@ -240,9 +240,10 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         "The user's workflows in Meatspace (not Claude Code's Workflow tool). With `workflow`, its name or id, returns the instructions for following it: follow them. Without, lists them; one with `autoStart: false` is for when the user asks.",
         { workflow: z.string().optional() },
         ({ workflow }) => {
-          if (!workflow) return flows.list().map(({ version: _, ...flow }) => flow);
           const context = sessionContext({ agents, roles, flows });
-          return fetchWorkflow(flows, roles, workflow, context.followed(self()), context.flowSession(self()));
+          const seen = context.seenBy(self(), flows);
+          if (!workflow) return seen.list().map(({ version: _, ...flow }) => flow);
+          return fetchWorkflow(seen, roles, workflow, context.followed(self()), context.flowSession(self()));
         },
       );
     tool(

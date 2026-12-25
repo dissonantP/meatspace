@@ -29,7 +29,7 @@ const paired = await pair(url, machines.newCode("box").code);
 saveClientConfig(dir, { server: url, ...paired, folders: [dir], terminals: false });
 const flood = 'setInterval(() => process.stdout.write("x".repeat(200_000) + "\\n"), 5); process.stdin.resume();';
 const command = () => ({ command: process.execPath, args: ["-e", flood] });
-const rules = { session: z.unknown(), folders: () => [dir] };
+const rules = { session: z.unknown(), folders: () => [dir], loosestMode: () => "auto" as const };
 void run(dir, { log: () => undefined, starters: () => ({ claude: { command, rules } }) });
 // Its silence is how the test knows it's stuck.
 setInterval(() => process.send?.("alive"), 100);

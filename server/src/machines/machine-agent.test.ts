@@ -50,7 +50,12 @@ async function setup(script: string, prepare?: (params: Record<string, unknown>)
   const starters = (): AgentStarters => ({
     claude: {
       command: () => ({ command: process.execPath, args: [file] }),
-      rules: { session: z.looseObject({ cwd: z.string() }), folders: () => [dir], ...(prepare && { prepare }) },
+      rules: {
+        session: z.looseObject({ cwd: z.string() }),
+        folders: () => [dir],
+        loosestMode: () => "auto",
+        ...(prepare && { prepare }),
+      },
     },
   });
   const stop = new AbortController();

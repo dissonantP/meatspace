@@ -51,7 +51,7 @@ const textOf = (node: ReactNode): string =>
         : "";
 
 /** A code block with a button that copies its text. */
-function CodeBlock({ children, ...props }: ComponentProps<"pre">) {
+export function CodeBlock({ children, ...props }: ComponentProps<"pre">) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;

@@ -9,6 +9,7 @@ import type { RoleStore } from "../roles/store";
 import { SpaceAgentError, type SpaceAgents } from "../spaces/agent";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
 import { CLAUDE_SESSION, type FlowSession, flowPrompt } from "./prompt";
+import { SessionFlows } from "./session";
 import { FlowNotFoundError, type FlowStore, FlowUnreviewedError } from "./store";
 
 /** The CLI and mode a space's agent runs with, which its workflows' instructions are written for. */
@@ -37,18 +38,12 @@ export const runnableWorkflow =
   (id, spaceId) => {
     let definition: ReturnType<FlowStore["get"]>["definition"];
     try {
-      definition = flows.get(id).definition;
+      definition = new SessionFlows(flows, remote(spaceId)).get(id).definition;
     } catch (e) {
       if (!(e instanceof FlowNotFoundError)) throw e;
       throw new FlowNotFoundError(`the workflow ${id} has been deleted or no longer validates`);
     }
-    if (definition.byAgent && remote(spaceId))
-      throw new FlowUnreviewedError(
-        `an agent last changed the workflow ${definition.name}: open it and save it to run it on another machine`,
-      );
-    // Another machine gets no description: an agent's can outlast the user's save, which the editor makes without one.
-    const shown = remote(spaceId) ? { ...definition, description: undefined } : definition;
-    return { name: definition.name, prompt: flowPrompt(shown, roles, sessionOf(spaceId)) };
+    return { name: definition.name, prompt: flowPrompt(definition, roles, sessionOf(spaceId)) };
   };
 
 /** The workflows the space uses: the recorded ones and its schedules', leaving out any that are gone. */

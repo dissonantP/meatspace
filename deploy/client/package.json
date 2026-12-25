@@ -1,0 +1,12 @@
+{
+  "name": "meatspace-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The agent CLIs the Meatspace client runs, pinned as the server's are (server/package.json)",
+  "license": "MIT",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/codex-acp": "2.18.0"
+  }
+}

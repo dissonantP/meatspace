@@ -46,6 +46,8 @@ export type Machine = {
   spawn(cli: AgentCliId): AgentProcess;
   /** How Codex there is spoken to, if it has it. */
   codex?: AgentCli | undefined;
+  /** `cli` as the machine lets it be used there. */
+  limited?(cli: AgentCli): AgentCli;
   /** Everything Meatspace does there besides. */
   work: HostWork;
   /** Saves a file attached to a message to the space there, and returns its full path. */

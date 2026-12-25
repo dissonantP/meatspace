@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { AgentCli } from "../agents/cli/cli";
 import { codexCli } from "../agents/cli/codex";
 import { clientMachine } from "../agents/cli/codex-machine";
+import { limitedTo } from "../agents/cli/loosest";
 import { type Machine, machineHost, type RemoteHostSettings, remoteHost } from "../agents/hosts";
 import { type AgentManager, ConflictError, NotFoundError } from "../agents/manager";
 import { MachineAgent } from "./machine-agent";
@@ -11,6 +12,7 @@ import { machineWork } from "./work";
 /** The machine as the agents use it. */
 const machineOf = (machines: Machines, name: string, codex: AgentCli | undefined): Machine => ({
   codex,
+  limited: (cli) => limitedTo(cli, () => machines.loosestMode(name)),
   work: machineWork(machines, name),
   connected: () => machines.connected(name),
   spawn: (cli) => new MachineAgent(machines, name, cli),

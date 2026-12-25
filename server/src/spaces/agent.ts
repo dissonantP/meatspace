@@ -15,7 +15,7 @@ import {
   type WorkflowAgent,
 } from "@meatspace/shared";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
-import { isRemote } from "../agents/off-machine";
+import { isRemote, RateLimit } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { SpaceStore } from "./store";
 import type { SpaceUpdates } from "./updates";
@@ -47,6 +47,21 @@ export type SpaceAgentsOptions = {
 
 const isAgentCli = (id: string): id is AgentCliId => Object.hasOwn(AGENT_CLIS, id);
 
+type PromptOptions = {
+  skipBriefing?: boolean;
+  steer?: boolean;
+  fast?: boolean;
+  /** The machine its agent has to be on. */
+  onlyOn?: string;
+};
+
+/** Fails unless the space's agent is on `host`: it stays where it started when the space moves. */
+function mustBeOn(host: string, agent: AgentSession) {
+  const { host: on = LOCAL_HOST } = agent;
+  if (on !== host)
+    throw new ConflictError(`this space's agent is still on ${on}, not on ${host}: start a new conversation first`);
+}
+
 /**
  * Each space's one agent session. Prompting a space that has none starts it from the space's
  * settings (folder, host, role, agent CLI, permission mode, model); a prompt sent while it works
@@ -60,6 +75,8 @@ export class SpaceAgents {
 
   /** Sessions whose agent asked to be restarted once its turn ends. */
   private readonly restartAfterTurn = new Set<string>();
+
+  private readonly fromSites = new RateLimit();
 
   constructor(private readonly opts: SpaceAgentsOptions) {
     // A session whose transcript was never written (a restart came before its first turn) can't ever be loaded: its
@@ -170,13 +187,14 @@ export class SpaceAgents {
   async prompt(
     spaceId: string,
     text: string,
-    { skipBriefing = false, steer = false, fast = false } = {},
+    { skipBriefing = false, steer = false, fast = false, onlyOn }: PromptOptions = {},
   ): Promise<InboxEntry | undefined> {
     if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
     this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
     const preamble = this.takePreamble(spaceId);
     try {
       const session = await this.start(spaceId);
+      if (onlyOn !== undefined) mustBeOn(onlyOn, session);
       const send = (to: string) =>
         this.opts.chain.fromUser(to, preamble ? `${preamble}\n\n${text}` : text, {
           queue: true,
@@ -199,6 +217,16 @@ export class SpaceAgents {
       if (left) this.taking.set(spaceId, left);
       else this.taking.delete(spaceId);
     }
+  }
+
+  /**
+   * What a Site's handler tells its space's agent, as the user's own message: they clicked. A Site on another machine is
+   * that machine's word, so it reaches only an agent there, and only so often.
+   */
+  async promptFromSite(spaceId: string, text: string, host: string) {
+    if (host !== LOCAL_HOST && !this.fromSites.allow(host))
+      throw new ConflictError(`the Sites on ${host} have sent too many messages: try again in a few minutes`);
+    return this.prompt(spaceId, text, { onlyOn: host });
   }
 
   /** A message from the script `sender` to the space's agent's inbox, like an agent's message_agent (see post). */
@@ -380,6 +408,8 @@ export class SpaceAgents {
    */
   async attach(spaceId: string, { name, data }: AttachRequest): Promise<Attachment> {
     const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    const agent = this.of(spaceId);
+    if (agent) mustBeOn(host, agent);
     return { path: await this.opts.agents.attach(host, spaceId, () => this.opts.attachmentsDir(spaceId), name, data) };
   }
 

@@ -31,14 +31,14 @@ function IsolatedSite({ space, hidden }: { space: Space; hidden?: boolean | unde
   return (
     <div className="ms-site" hidden={hidden}>
       <div className="ms-site-bar">
+        <IconButton name="home" label="Home" className="ghost" onClick={() => setOpened(opened + 1)} />
         <Permalink url={url} />
         <IconButton
           name="external"
-          label="Open full screen"
+          label="Open the first page full screen"
           className="ghost"
           onClick={() => window.open(url, "_blank", "noopener")}
         />
-        <IconButton name="reset" label="Reload" className="ghost" onClick={() => setOpened(opened + 1)} />
       </div>
       <iframe key={`${space.siteFolder} ${opened}`} className="ms-site-frame" src={url} title={`${space.name} site`} />
     </div>

@@ -220,6 +220,37 @@ test("an agent elsewhere manages nothing here and hears nothing of it; moving it
   await refused(peer, "app_api", { method: "GET", path: "/api/spaces" });
 });
 
+test("a Site's message goes to an agent on the Site's own machine only, and so do attachments", async () => {
+  const { s, task, far, peer } = await setup();
+  const attach = () =>
+    s.call(`/spaces/${far.id}/attachments`, { method: "POST", body: { name: "a.txt", data: "aGk=" } });
+  await s.spaceAgents.promptFromSite(far.id, "clicked", "box");
+  await until(() => s.agents.lastMessage(peer)?.includes("clicked"), "delivered on its own machine");
+  await s.idle(peer);
+
+  // The space's Site is this machine's now, and its agent still the other's.
+  mkdirSync(join(s.dirs.projects, "moved"));
+  const settings = { host: "local", folder: { kind: "existing", path: join(s.dirs.projects, "moved") } };
+  expect((await s.call(`/spaces/${far.id}`, { method: "PATCH", body: { settings } })).status).toBe(200);
+  await expect(s.spaceAgents.promptFromSite(far.id, "from here", "local")).rejects.toThrow("agent is still on box");
+  expect((await attach()).status).toBe(409);
+
+  // The other way round: a page over there can't speak to the agent here.
+  const toBox = { host: "box", folder: { kind: "existing", path: far.settings.folder?.path } };
+  const moved = await s.call(`/spaces/${task.id}`, { method: "PATCH", body: { settings: toBox } });
+  expect(moved.status, await moved.clone().text()).toBe(200);
+  await expect(s.spaceAgents.promptFromSite(task.id, "from there", "box")).rejects.toThrow("agent is still on local");
+});
+
+test("the Sites on another machine can say only so much", async () => {
+  const { s, far, peer } = await setup();
+  const allow = vi.spyOn(RateLimit.prototype, "allow").mockReturnValue(false);
+  await expect(s.spaceAgents.promptFromSite(far.id, "again", "box")).rejects.toThrow("too many messages");
+  expect(allow).toHaveBeenCalledWith("box");
+  allow.mockRestore();
+  expect(s.state(peer)).toBe("idle");
+});
+
 test("another machine can't choose a session id that names something here", async () => {
   const { s, bare, worker, boxDir } = await setup();
   for (const id of ["../../escape", "task-1", worker]) {

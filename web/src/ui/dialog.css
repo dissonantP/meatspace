@@ -54,6 +54,7 @@
 .ms-dialog footer {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-3);
   padding-top: var(--sp-4);
   border-top: var(--bw) solid var(--border);

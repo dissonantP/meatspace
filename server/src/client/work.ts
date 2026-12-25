@@ -29,8 +29,8 @@ const gitEnv = [
 /** What some file systems leave out of a name, so `.git` with one in it is `.git` to them. */
 const IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
 
-/** What git, the agent CLIs and a Site's pages have programs run from. A worktree Claude made is a folder like any other. */
-const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json"];
+/** What git, the agent CLIs, a Site's pages and this client have programs run from. A worktree Claude made is a folder like any other. */
+const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json", "meatspace-client"];
 
 /** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs, and a Site's commands. */
 function notSettings(path: string) {

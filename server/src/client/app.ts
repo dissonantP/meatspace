@@ -1,6 +1,6 @@
 import { arch, homedir, platform, release } from "node:os";
 import { join } from "node:path";
-import type { ClientStatus } from "@meatspace/shared";
+import type { ClientStatus, CodexInfo } from "@meatspace/shared";
 import { Hono } from "hono";
 import { codexAdapterCommand } from "../agents/cli/codex";
 import { type CodexSetup, codexInfo, thisMachine } from "../agents/cli/codex-machine";
@@ -9,6 +9,7 @@ import { ClaudeSession, CodexSession } from "./agent-rules";
 import { type AgentStarters, type Agents, agentRoutes } from "./agents";
 import { attachmentRoutes, attachmentsFolder } from "./attachments";
 import type { ClientConfig } from "./config";
+import { RELEASE } from "./release";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
 
@@ -17,12 +18,15 @@ export const clientApp = (config: ClientConfig, agents: Agents, terminals: Termi
   new Hono()
     .get("/status", (c) =>
       c.json({
+        release: RELEASE,
         platform: `${platform()} ${release()} ${arch()}`,
         folders: config.folders,
         terminals: config.terminals,
-        codex: codexInfo(claudeFolder()),
+        loosestMode: config.loosestMode,
+        autoUpdate: config.autoUpdate,
       } satisfies ClientStatus),
     )
+    .get("/codex", (c) => c.json(codexInfo(claudeFolder()) satisfies CodexInfo))
     .route("/agents", agentRoutes(agents))
     .route("/terminals", terminalRoutes(terminals, config))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
@@ -33,18 +37,23 @@ const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".cl
 
 const codexHome = (dir: string) => join(dir, "codex-home");
 
+const limits = (config: () => ClientConfig) => ({
+  folders: () => config().folders,
+  loosestMode: () => config().loosestMode,
+});
+
 /** The agent CLIs this client can run, each with its own pinned adapter and this machine's own login. `dir` is the client's own folder. */
 export const agentStarters = (config: () => ClientConfig, dir: string): AgentStarters => ({
   claude: {
     command: claudeAdapterCommand,
-    rules: { session: ClaudeSession, folders: () => config().folders, prepare: withAttachments },
+    rules: { ...limits(config), session: ClaudeSession, prepare: withAttachments },
   },
   codex: {
     command: () =>
       codexAdapterCommand({ dir: codexHome(dir), claudeDir: claudeFolder(), attachments: attachmentsFolder() }),
     rules: {
+      ...limits(config),
       session: CodexSession,
-      folders: () => config().folders,
       prepare: ({ _meta, ...params }) => {
         const { meatspace } = _meta as { meatspace: CodexSetup };
         const here = thisMachine({ claudeDir: claudeFolder(), home: codexHome(dir), dir: join(dir, "codex") });

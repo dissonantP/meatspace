@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
 import { isRemote, spaceIsRemote } from "../agents/off-machine";
 import type { Subscriptions } from "../chain/subscriptions";
+import { isElsewhere } from "../machines/terminals";
 import type { SpaceStore } from "../spaces/store";
 import type { Tasks } from "../tasks/tasks";
 import type { TerminalBackend } from "../terminals/backend";
@@ -81,8 +82,10 @@ async function staysHere(c: Context, deps: Deps): Promise<boolean> {
       return id ? !remoteSession(id) : !isRemote(await body());
     }
     case "terminals": {
-      if (read) return true;
       const [id] = path;
+      // Before anything looks it up, which would ask the machine.
+      if (id && isElsewhere(id)) return false;
+      if (read) return true;
       if (!id) return !remoteSpace(((await body()) as { spaceId?: unknown }).spaceId);
       const terminal = await deps.terminals.get(id);
       return !terminal || !(terminal.remote || remoteSpace(terminal.spaceId));
@@ -128,6 +131,6 @@ async function reachesElsewhere(id: string, { spaces, agents, terminals }: Deps)
   const under = spaces.subtree(id);
   if ([...under].some((s) => spaceIsRemote(spaces, agents, s))) return true;
   // Without herdr-core there are no terminals to end.
-  const open = await terminals.list().catch(() => []);
+  const open = await terminals.list(undefined, { hereOnly: true }).catch(() => []);
   return open.some((t) => t.remote && under.has(t.spaceId));
 }

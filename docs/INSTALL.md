@@ -122,20 +122,50 @@ scripts/install-speech.sh
 
 It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame.
 
-## Other hosts (optional)
+## Other machines (optional)
 
-Agents can run on other machines you can reach over SSH (or any command that gives a shell on them). On each one, install Node and Claude Code and log in to `claude` there. The server runs the host's command here and talks to Claude's adapter over its stdio, so nothing else is installed on the host and nothing listens there.
+Spaces can live on other machines too: their agents, files, terminals and Sites. Each one runs the Meatspace client, which connects out to your Meatspace and stays connected, so nothing listens on that machine and Meatspace needs no login there.
 
-In the app, open Admin › Hosts and add a host with:
+First, that machine has to reach your Meatspace over https (`tailscale serve` above does that). If a login proxy sits in front, let these two paths through without its login, as each has a check of its own ([Security](SECURITY.md#the-meatspace-client)):
 
-- a `command` that starts the adapter on the host, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost claude-agent-acp`. `claude-agent-acp` has to be on the host's `PATH`: install it there with `npm i -g @agentclientprotocol/claude-agent-acp`.
-- a `prefix` that runs other commands there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost`. It's used for the folder browser and terminals.
-- `roots`: the folders on that host sessions may work in.
+- `/machines/`: the client's download and its connection, a WebSocket.
+- `/site-view/`: the Sites of spaces on those machines.
+
+Then, on Linux or a Mac:
+
+1. In Admin › Hosts, choose Add host. Give the machine a name and the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
+2. Run the command it shows on that machine, as yourself and not as root. It needs `curl` and `tar`, and about 1 GB of disk: it brings its own Node, Claude Code and Codex, and uses your own ones if they're on your `PATH`.
+3. Paste the code when it asks. The page says Connected once it is.
+4. Log in to Claude or Codex there: run `claude` or `codex` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
+
+It runs as a service of your account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in.
+
+On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
+
+- `meatspace-client status`: whether it's connected, and what it allows.
+- `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
+- `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
+- `meatspace-client update`: gets the client your Meatspace has now. Admin › Hosts says when there's another one. Running agents end, and their sessions go on when they're next used.
+- `meatspace-client auto-update on`: updates by itself while no agent or terminal runs there, or once it's too old for your Meatspace to use. Off at first, because it lets your Meatspace supply what runs on that machine.
+- `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
+
+Its log is `journalctl --user -u meatspace-client`, or `~/Library/Logs/meatspace-client.log` on a Mac.
+
+### Over SSH instead
+
+A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host, connected by SSH or another command, with:
+
+- a command that starts the adapter there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost claude-agent-acp`.
+- a prefix that runs other commands there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost`. It's used for the folder browser and terminals.
+- roots: the folders there sessions may work in.
 
 Use key-based SSH, since the command must never prompt. Then use the host's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
+
+To move such a machine to the client, open it in Admin › Hosts and choose Move to client. It keeps its name, so its spaces and their sessions stay. Deleting the client later gives SSH back.
 
 ## Troubleshooting
 
 - **The page loads but every request is dropped:** `MEATSPACE_ALLOWED_SOURCE` is set to an address your browser doesn't connect from.
 - **First run says an agent CLI isn't ready:** `claude --version` and `claude auth status` must work in the environment the server runs in; under a service that has a smaller `PATH` than your shell.
 - **Terminals tab is empty or errors:** herdr-core isn't running or its socket isn't where the server looks (`MEATSPACE_HC_SOCKET`).
+- **`meatspace-client` can't get the client, or doesn't connect:** `curl -I https://<your Meatspace>/machines/install.sh` on that machine has to answer 200. A redirect to a login page means the proxy doesn't let `/machines/` through.

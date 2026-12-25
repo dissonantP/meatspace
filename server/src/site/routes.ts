@@ -3,6 +3,7 @@ import { type Context, type ErrorHandler, Hono } from "hono";
 import { cors } from "hono/cors";
 import { getMimeType } from "hono/utils/mime";
 import { HostError } from "../agents/host-exec";
+import { ConflictError } from "../agents/manager";
 import { FolderError } from "../agents/registry";
 import { idParam, withBody } from "../http";
 import type { SpaceAgents } from "../spaces/agent";
@@ -35,13 +36,14 @@ export const siteApiRoutes = (sites: Sites, stateOf: SpaceAgents["stateOf"]) =>
       return space ? c.json({ ...space, ...stateOf(space.id) } satisfies SpaceWithState) : c.body(null, 204);
     });
 
-type Send = (spaceId: string, text: string) => Promise<unknown>;
+/** `host`: the machine the site is on. */
+type Send = (spaceId: string, text: string, host: string) => Promise<unknown>;
 
 const errors: ErrorHandler = (e, c) => {
   if (e instanceof URIError) return c.text("bad path", 400);
   if (e instanceof SpaceNotFoundError || e instanceof DocNotFoundError || e instanceof FolderError)
     return c.text(e.message, 404);
-  if (e instanceof CommandBusyError) return c.text(e.message, 409);
+  if (e instanceof CommandBusyError || e instanceof ConflictError) return c.text(e.message, 409);
   if (e instanceof HostError) return c.text(e.message, 503);
   console.error("site:", e);
   return c.text(e instanceof Error ? e.message : String(e), 500);
@@ -127,7 +129,11 @@ type Served = {
  * Answers a request to the site served at `base`: each page from the site folder, a folder's index.html for the
  * folder, and requests under `handlers/` by that handler, or under `commands/` by that command (see runner.ts).
  */
-async function serve(c: Context, { files, site, runner }: ReturnType<Sites["find"]>, { id, base, own, send }: Served) {
+async function serve(
+  c: Context,
+  { files, site, runner, host }: ReturnType<Sites["find"]>,
+  { id, base, own, send }: Served,
+) {
   const path = c.req.path
     .slice(base.length)
     .split("/")
@@ -138,7 +144,7 @@ async function serve(c: Context, { files, site, runner }: ReturnType<Sites["find
   );
   if (kind && name !== undefined) {
     if (!own) return c.text(`${kind} run only from the site's own pages`, 403);
-    if (kind === HANDLERS) return runner.handler(name, await atPermalink(c, id, base), (text) => send(id, text));
+    if (kind === HANDLERS) return runner.handler(name, await atPermalink(c, id, base), (text) => send(id, text, host));
     if (c.req.method !== "POST" && c.req.method !== "GET") return c.text("POST runs a command, GET follows it", 405);
     const input = c.req.method === "POST" && new Uint8Array(await c.req.arrayBuffer());
     const output = await (input ? runner.command(name, input) : runner.latestRun(name));

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
-import { LOCAL_HOST } from "@meatspace/shared";
+import { type AgentCliId, LOCAL_HOST } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-tasks";
@@ -166,6 +166,9 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     resumeAfterLimit: () => resumeAfterLimit.get(),
     roots: localRoots(),
     command: claudeAdapterCommand(),
+    defaultCli: (host) =>
+      (newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []).agentCli ??
+        "claude") as AgentCliId,
     codex: {
       cli: codexCli(
         thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),

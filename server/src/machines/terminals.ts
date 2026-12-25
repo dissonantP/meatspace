@@ -17,6 +17,9 @@ function parts(id: string): { machine: string; there: string } | undefined {
   return z.uuid().safeParse(there).success ? { machine: id.slice(0, at), there } : undefined;
 }
 
+/** Whether the terminal is held by another machine's client, going by its id alone. */
+export const isElsewhere = (id: string) => parts(id) !== undefined;
+
 /** How long a machine may take to list its terminals: the user waits for all of them. */
 const LIST: AnswerLimits = { bytes: 256 * 1024, ms: 3000 };
 
@@ -48,7 +51,8 @@ export class TerminalsEverywhere implements TerminalBackend {
     return this.terminalOf(machine.name, { ...started, spaceId });
   }
 
-  async list(spaceId?: string): Promise<Terminal[]> {
+  async list(spaceId?: string, { hereOnly = false } = {}): Promise<Terminal[]> {
+    if (hereOnly) return this.here.list(spaceId);
     const all = this.machines.list().flatMap((m) => (m.connected && m.terminals ? [m.name] : []));
     const names = spaceId === undefined ? all : all.filter((name) => name === this.hostOf(spaceId));
     // One that's going away, say, has none to show.

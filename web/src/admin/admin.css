@@ -160,6 +160,10 @@
   color: var(--muted);
 }
 
+.ms-dialog-text code {
+  font: var(--fs-s) var(--mono);
+}
+
 /* This machine's roots in its host dialog: a labelled list, no box; a long path wraps. */
 .ms-host-roots {
   margin: 0;
@@ -173,6 +177,17 @@
 .ms-host-roots > div > code {
   padding-top: var(--sp-2);
   font: var(--fs) var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* A command or code to take to another machine: all of it shows, clear of its copy button. */
+.ms-copy-label {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-md.ms-copy pre {
+  padding-right: var(--row-h);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -232,16 +247,16 @@
 }
 
 /* Rewrite summaries' estimate: each name beside its number. */
-.ms-estimate {
+.ms-facts {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--sp-2) var(--sp-5);
   margin: 0;
 }
-.ms-estimate dt {
+.ms-facts dt {
   color: var(--muted);
 }
-.ms-estimate dd {
+.ms-facts dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }

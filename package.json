@@ -11,6 +11,7 @@
     "dev": "concurrently -k -n server,web \"tsx watch server/src/main.ts\" \"vite web\"",
     "build": "vite build web && npm run build -w server",
     "start": "node --enable-source-maps server/dist/main.js",
+    "release-client": "tsx scripts/release-client.ts",
     "set-password": "tsx server/src/auth/set-password.ts",
     "check": "npm run check:static && base=$(git merge-base HEAD origin/main) && vitest run --changed $base --passWithNoTests",
     "check:static": "biome check . && node scripts/token-lint.ts && tsc -b",

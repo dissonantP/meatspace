@@ -52,6 +52,9 @@ export const MODES: Record<string, string> = {
   plan: "Plan",
 };
 
+const BYPASS = "bypassPermissions";
+export const modeName = (mode: string) => (mode === BYPASS ? "Bypass permissions" : (START_MODES[mode] ?? mode));
+
 /** The permission modes a space's agent can start in; the server's own default is `auto`. */
 export const START_MODES = Object.fromEntries(Object.entries(MODES).map(([v, label]) => [v || "auto", label]));
 
@@ -71,7 +74,7 @@ export const optionsWith = (choices: Record<string, string>, value: string): Opt
     Object.entries(choices).map(([v, label]) => ({ value: v, label })),
     value,
     // The one mode a session can be put in that isn't one to start in.
-    value === "bypassPermissions" ? { label: "Bypass permissions" } : undefined,
+    value === BYPASS ? { label: modeName(BYPASS) } : undefined,
   );
 
 /** Claude Code's tools in groups a person can pick from. */

@@ -1,0 +1,69 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { z } from "zod";
+import { claudeCli } from "../agents/cli/claude";
+import type { SessionSetup } from "../agents/cli/cli";
+import { codexCli } from "../agents/cli/codex";
+import { clientMachine } from "../agents/cli/codex-machine";
+import { PROTOCOL } from "../machines/handshake";
+import { METHODS } from "./agent-input";
+import { RELEASE } from "./release";
+import { type ReleaseRecord, recordFile, releaseRecord } from "./release-record";
+
+const read = (release: number) => JSON.parse(readFileSync(recordFile(release), "utf8")) as ReleaseRecord;
+const releases = readdirSync(new URL("./releases", import.meta.url)).map((name) => Number.parseInt(name, 10));
+
+/** What an earlier release has otherwise, or not at all, and works well enough with: nothing that restricts an agent. */
+const DISPENSABLE: string[] = [];
+
+const plain = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+
+/** Whatever the server sends to another machine to start a session, built by its own code */
+function sent() {
+  const role = { id: "r", name: "R", description: "", prompt: "p", tools: ["Read"], model: "opus" };
+  const setup: Required<SessionSetup> = {
+    cwd: "/w",
+    role,
+    tools: {} as never,
+    skillOverrides: { off: "off" },
+    windowSize: 200_000,
+    // Only for sessions on the server's own machine.
+    readable: [],
+  };
+  const codex = codexCli(clientMachine({ askProfile: "meatspace_ask_0123456789abcdef", skills: [] }), () => "Here.");
+  const asSent = (params: object) => JSON.parse(JSON.stringify({ cwd: "/w", mcpServers: [], ...params }));
+  return {
+    claude: [claudeCli.sessionParams({ cwd: "/w" }), claudeCli.sessionParams(setup)].map(asSent),
+    codex: [codex.sessionParams({ cwd: "/w" }), codex.sessionParams(setup)].map(asSent),
+  };
+}
+
+test("a change to what the client takes from the server is a new release", () => {
+  expect(plain(releaseRecord()), "run: npm run release-client").toEqual(read(RELEASE));
+  expect(Math.max(...releases)).toBe(RELEASE);
+});
+
+test("the clients out there take what this server sends, with nothing lost that restricts an agent", () => {
+  const same = releases.map(read).filter((r) => r.protocol === PROTOCOL);
+  expect(same.length).toBeGreaterThan(0);
+  const { exchanged: now } = releaseRecord();
+  for (const { release, methods, sessions, exchanged } of same) {
+    const advice = (what: string) =>
+      `release ${release} doesn't take ${what}: raise PROTOCOL, or if agents there do without it safely, add it to DISPENSABLE`;
+    for (const method of METHODS)
+      expect(methods.includes(method) || DISPENSABLE.includes(method), advice(method)).toBe(true);
+    // Simply the same: whether two that differ still fit each other is for a person to say.
+    for (const name of new Set([...Object.keys(now), ...Object.keys(exchanged)]))
+      if (!DISPENSABLE.includes(name)) expect(plain(now[name]), advice(name)).toEqual(exchanged[name]);
+    for (const [cli, schema] of Object.entries(sessions))
+      for (const params of sent()[cli as keyof typeof sessions]) {
+        // As JSON Schema it takes nothing it doesn't know, so what the client would drop shows here.
+        const issues = z.fromJSONSchema(schema as never).safeParse(params).error?.issues ?? [];
+        for (const issue of issues) {
+          const at = (key?: string) => [cli, ...issue.path, ...(key ? [key] : [])].join(".");
+          const lost = issue.code === "unrecognized_keys" ? issue.keys.map(at) : [at()];
+          for (const what of lost) expect(DISPENSABLE, advice(what)).toContain(what);
+        }
+      }
+  }
+});

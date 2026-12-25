@@ -2,9 +2,10 @@ import { unwatchFile, watchFile } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { RefusedError } from "../machines/handshake";
 import { identityOf } from "../machines/keys";
-import { stopCommands } from "../site/commands";
+import { commandsRunning, stopCommands } from "../site/commands";
 import { Agents } from "./agents";
 import { agentStarters, clientApp } from "./app";
+import { lookForUpdates } from "./auto-update";
 import { type ClientConfig, configFile, loadClientConfig } from "./config";
 import { serveOnce } from "./connect";
 import { takeLock } from "./lock";
@@ -15,6 +16,7 @@ const LONGEST_WAIT_MS = 30_000;
 const LOOK_AT_CONFIG_MS = 1000;
 /** How long a new pairing may take to be written here, after the server has stopped knowing the old key. */
 const PAIRED_ANEW_MS = 3000;
+const TOO_OLD = "this client is too old for the server: run meatspace-client update";
 
 export type RunOptions = {
   log?: (line: string) => void;
@@ -47,6 +49,15 @@ export async function run(
   };
   const unlock = await takeLock(dir);
   process.on("exit", stopAll);
+  const over = new AbortController();
+  // While it's too old the server uses nothing here, nor can it end what it left open.
+  let tooOld = false;
+  const idle = () => tooOld || !(agents.openSessions || terminals.count || commandsRunning());
+  const tell = (connected: boolean, error?: string) => {
+    tooOld = error === TOO_OLD;
+    onState(connected, error);
+  };
+  lookForUpdates({ config: () => current, idle, log }, AbortSignal.any([over.signal, ...(signal ? [signal] : [])]));
   try {
     for (;;) {
       const changed = new AbortController();
@@ -55,15 +66,15 @@ export async function run(
           if (!isDeepStrictEqual(loadClientConfig(dir), current)) changed.abort();
         } catch (e) {
           // Edited by hand, or halfway through that: what was set before still holds.
-          log(`${configFile(dir)} can't be used, so nothing in it has changed yet: ${(e as Error).message}`);
+          log(`nothing it says has changed yet: ${(e as Error).message}`);
         }
       };
       watchFile(configFile(dir), { interval: LOOK_AT_CONFIG_MS }, look);
       const stop = AbortSignal.any([changed.signal, ...(signal ? [signal] : [])]);
       try {
-        const removed = await stayConnected(current, clientApp(current, agents, terminals).fetch, {
+        const removed = await stayConnected(current, clientApp(current, agents, terminals), {
           log,
-          onState,
+          onState: tell,
           signal: stop,
         });
         if (removed || signal?.aborted) return;
@@ -74,9 +85,12 @@ export async function run(
       if (!config) return log("this machine was unpaired");
       if (config.key !== current.key) stopAll();
       if (!config.terminals) terminals.stopAll();
+      // Sessions there are may be in a mode it no longer allows; they load again in one it does.
+      if (config.loosestMode !== current.loosestMode) agents.stopAll();
       current = config;
     }
   } finally {
+    over.abort();
     stopAll();
     process.off("exit", stopAll);
     unlock();
@@ -86,7 +100,7 @@ export async function run(
 /** Connects, and connects again a little later each time, up to half a minute, until `signal` aborts; true if the machine was removed. */
 async function stayConnected(
   config: ClientConfig,
-  fetch: (req: Request) => Response | Promise<Response>,
+  app: ReturnType<typeof clientApp>,
   { log, onState, signal }: Required<Omit<RunOptions, "starters">>,
 ): Promise<boolean> {
   const identity = identityOf(config.key);
@@ -95,12 +109,16 @@ async function stayConnected(
   while (!signal.aborted) {
     let problem = "the connection ended";
     let since = Number.POSITIVE_INFINITY;
-    const onConnected = () => {
+    let mustUpdate = false;
+    const onConnected = (old: boolean) => {
       since = Date.now();
       said = "";
-      log(`connected to ${config.server} as ${config.name}`);
-      onState(true);
+      mustUpdate = old;
+      log(`connected to ${config.server} as ${config.name}${old ? `, but ${TOO_OLD}` : ""}`);
+      onState(!old, old ? TOO_OLD : undefined);
     };
+    const fetch = (req: Request) =>
+      mustUpdate && new URL(req.url).pathname !== "/status" ? new Response(TOO_OLD, { status: 503 }) : app.fetch(req);
     try {
       await serveOnce(config.server, identity, config.serverKey, fetch, onConnected, signal);
     } catch (e) {
