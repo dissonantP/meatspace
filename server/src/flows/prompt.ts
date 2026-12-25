@@ -17,9 +17,9 @@ const rules = (
 - Keep each step's output and pass it to the steps after it: put it in their prompts (a subagent sees only what you give it) and use it in branch conditions.
 - At an ask step, use ${CLI_WORKFLOWS[cli].ask}, and put the output it's about into the question, so the user can answer without looking anywhere else. Wait for the answer, then follow that option's arrow.
 - Start each sub-agent step as its "Who runs each sub-agent step" entry below says.
-- ${CLI_WORKFLOWS[cli].subagents} Never end your turn to wait for a subagent or background work.
-- End your turn only at End, or when the workflow has to wait for the user in ordinary chat (e.g. an interview, one question per turn). When they answer, carry on from that step.
-- A scheduled task's run is the exception to that: it counts as done once your turn ends, so end it only at End, and put every question for the user to them with ${CLI_WORKFLOWS[cli].ask}, even where a step says to ask in chat.`;
+- End your turn only at End or where these rules say. When the workflow has to wait for the user in ordinary chat (e.g. an interview, one question per turn), end it, and carry on from that step when they answer.
+- ${CLI_WORKFLOWS[cli].longWork}
+- A scheduled task's run is the exception: it counts as done once your turn ends. So end it only at End: ${CLI_WORKFLOWS[cli].foreground}, and put every question for the user to them with ${CLI_WORKFLOWS[cli].ask}, even where a step says to ask in chat.`;
 
 /** Who a flow's instructions are written for. */
 export type FlowSession = { cli: AgentCliId; mode?: string | undefined };

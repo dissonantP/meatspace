@@ -293,3 +293,16 @@ test("Codex is told of its own question and subagent tools, and no Claude names"
   expect(flowPrompt(reads, roles, { cli: "codex", mode: "auto" })).not.toContain("> You read.");
   expect(flowPrompt(reads, roles, { cli: "codex", mode: "default" })).toContain("> You read.");
 });
+
+test("long work leaves the chat free, except in a scheduled run or where nothing would bring the session back", async () => {
+  const { create, roles } = await makeServer();
+  const { definition } = await create("x");
+  const claude = flowPrompt(definition, roles);
+  expect(claude).toContain("run_in_background: true");
+  expect(claude).toMatch(/scheduled task's run is the exception.*run_in_background: false/);
+  // Codex starts no turn of its own when a subagent or command finishes.
+  const codex = flowPrompt(definition, roles, { cli: "codex", mode: "auto" });
+  expect(codex).toContain("wait_agent");
+  expect(codex).toMatch(/scheduled task's run is the exception.*keep the turn open/);
+  for (const prompt of [claude, codex]) expect(prompt).not.toContain("Never end your turn");
+});

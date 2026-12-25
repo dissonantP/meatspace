@@ -30,7 +30,7 @@ export type ChainOptions = {
  * - A brief or message from a session's manager leaves it owing the manager a report (kept in
  *   the inbox, so it survives a restart) until it reports, or messages its manager. A session that
  *   ends a turn still owing, with no sub-agent of its own still owing it (it may have delegated and
- *   be waiting), gets an automatic report to its manager. So does any turn that fails or crashes
+ *   be waiting) and no background work of its own running, gets an automatic report to its manager. So does any turn that fails or crashes
  *   without a report, and an owed turn cut off by a restart.
  */
 export class Chain {
@@ -288,7 +288,7 @@ export class Chain {
         if (!this.reported.has(e.id)) {
           // A failed turn is often how a crash shows first: the connection closes before the process exits.
           const failed = e.stopReason.startsWith("error: ");
-          if (failed || (this.opts.inbox.owing(e.id) && !this.delegating(e.id))) {
+          if (failed || (this.opts.inbox.owing(e.id) && !this.inBackground(e.id) && !this.delegating(e.id))) {
             this.close(e.id);
           }
         }
@@ -296,7 +296,9 @@ export class Chain {
       }
       case "crashed": {
         this.briefManagers(e.id);
-        if (e.running && !this.reported.has(e.id)) this.close(e.id);
+        // An idle one that still owes was waiting on its background work, which went with it.
+        const lost = e.running || (this.opts.inbox.owing(e.id) && !this.delegating(e.id));
+        if (lost && !this.reported.has(e.id)) this.close(e.id);
         return void this.deliver(e.id);
       }
       case "ready":
@@ -327,6 +329,11 @@ export class Chain {
       seen.add(up);
       this.opts.agents.refreshBriefing(up);
     }
+  }
+
+  /** Whether background work of the session's own is still running, whose end will wake it. */
+  private inBackground(id: string) {
+    return !!this.opts.agents.get(id)?.background;
   }
 
   /** Whether a session `id` manages still owes it a report: it delegated and is waiting. */

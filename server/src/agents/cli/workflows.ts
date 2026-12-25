@@ -10,8 +10,10 @@ export type CliWorkflows = {
   provider: "claude-code" | "codex";
   /** The tool it asks the user with. */
   ask: string;
-  /** How it waits for a subagent. */
-  subagents: string;
+  /** What it does with a step that takes long (a subagent, a slow command), so the chat isn't held. */
+  longWork: string;
+  /** How it keeps such a step in the turn instead, as a scheduled run must. */
+  foreground: string;
   /** Whether it takes the models and tools a flow names, which are Claude's. */
   flowNames: boolean;
   /** The export's instructions, in its tool names. */
@@ -33,7 +35,10 @@ export const quoted = (text: string) =>
 const claude: CliWorkflows = {
   provider: "claude-code",
   ask: "the AskUserQuestion tool",
-  subagents: "Run each subagent in the foreground (run_in_background: false) and wait for its result before going on.",
+  longWork:
+    "So the chat isn't held, also end your turn during long work: start every subagent, and any slow command, with run_in_background: true, briefly say which step is running and what later steps need from earlier ones, and end your turn. You're told when it finishes: take its result and carry on from that step, whatever was talked about meanwhile. Short commands and other quick steps stay in the turn.",
+  foreground:
+    "keep the turn open until its subagents and commands finish (subagents with run_in_background: false; wait in the turn on a command too long for the foreground)",
   flowNames: true,
   steps: (instructions) => instructions,
   stepRunner: (builtInType, name) =>
@@ -48,9 +53,11 @@ const CODEX_ASK_MODES = ["default", "acceptEdits", "plan"];
 const codex: CliWorkflows = {
   provider: "codex",
   ask: "the request_user_input tool",
-  // Codex spawns no subagent unless it's asked for one.
-  subagents:
-    "Running this workflow is the user asking for its subagents. After spawn_agent, wait with wait_agent for the result before going on.",
+  // Codex spawns no subagent unless it's asked for one. And nothing starts a turn of its own when a subagent or a
+  // command finishes (Codex 0.180: a subagent's notice has `trigger_turn: false`), so it has to wait in the turn.
+  longWork:
+    "Running this workflow is the user asking for its subagents. Nothing wakes you when a subagent or command finishes after your turn has ended, so stay in the turn until it has: wait for a subagent with wait_agent, and for a command to exit, before going on.",
+  foreground: "keep the turn open until its subagents and commands finish",
   flowNames: false,
   // The export's legend calls the question tool by a name Codex doesn't have.
   steps: (instructions) =>

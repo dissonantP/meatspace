@@ -138,6 +138,31 @@ test("an owed turn lost to a restart is settled, without a notice to the manager
   expect((await after.inboxOf(worker))[0]?.owed).toBeUndefined();
 }, 30_000);
 
+test("a worker waiting on background work still owes its report, until a turn ends with none left", async () => {
+  const s = makeServer();
+  const { task, lead: manager, worker } = await s.spaceTeam();
+  await s.result(manager, "message_agent", { spaceId: task.id, text: "monitor" });
+  await until(async () => (await s.inboxOf(worker))[0]?.deliveredAt, "the brief");
+  await s.idle(worker);
+  await settle();
+  expect((await s.inboxOf(worker))[0]?.owed).toBe(true);
+
+  await s.result(manager, "message_agent", { spaceId: task.id, text: "monitor ends" });
+  await until(async () => !(await s.inboxOf(worker)).some((e) => e.text === "monitor" && e.owed), "settled");
+}, 30_000);
+
+test("an idle worker's debt is settled when a crash takes its background work", async () => {
+  const s = makeServer();
+  const { task, lead: manager, worker } = await s.spaceTeam();
+  await s.result(manager, "message_agent", { spaceId: task.id, text: "monitor" });
+  await until(async () => (await s.inboxOf(worker))[0]?.deliveredAt, "the brief");
+  await s.idle(worker);
+
+  // The manager's prompt takes down the agent process they share.
+  void s.ask(manager, "crash");
+  await until(async () => !(await s.inboxOf(worker))[0]?.owed, "settled");
+}, 30_000);
+
 test("a message to your manager counts as reporting", async () => {
   const s = makeServer();
   const { top, task, lead: manager, worker } = await s.spaceTeam();

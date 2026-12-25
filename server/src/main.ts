@@ -229,9 +229,10 @@ const lost = lostTurns(
   agents.list().map((s) => s.id),
   (id) => activity.events(id),
 );
-chain.start(new Set(lost));
 // Each is told what it lost: its cut-off turn, and the background work a restart killed (the log gets a mark, so it's said once).
 const resumes = new Map<string, string>();
+// Those on other machines that had background work: what's left of it is asked of them later.
+const waitingElsewhere: string[] = [];
 // Another host's transcripts are there: a file here by a session id its agent chose would be someone else's.
 const localTranscript = (id: string) => readTranscript(join(config.claudeDir, "projects"), id);
 /** What the session is told of what a restart took from it, once: undefined if that's nothing. */
@@ -244,13 +245,18 @@ function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended }: LostWor
   return resumePrompt(cutOff, tasks);
 }
 for (const { id, host } of agents.list()) {
-  if (isRemote({ host })) continue;
   const events = activity.events(id);
+  if (isRemote({ host })) {
+    if (lostTasks(events).length) waitingElsewhere.push(id);
+    continue;
+  }
   const open = lostTasks(events).map((t) => t.taskId);
   const work = lostWork(events, endedAmong(open, open.length ? localTranscript(id) : ""));
   const text = lostBy(id, lost.includes(id), work);
   if (text) resumes.set(id, text);
 }
+// Those going on, with a cut-off turn or lost work to hear of, still owe what they owed.
+chain.start(new Set([...lost, ...resumes.keys(), ...waitingElsewhere]));
 const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
