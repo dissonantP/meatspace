@@ -1,4 +1,4 @@
-import { Pin, SpaceTab } from "@meatspace/shared";
+import { movePin, Pin, SpaceTab } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withBody } from "../http";
@@ -21,15 +21,9 @@ export class PinsSetting {
   }
 }
 
-const Swap = z.object({ a: Pin, b: Pin });
+const Move = z.object({ pin: Pin, over: Pin });
 
 const same = (a: Pin, b: Pin) => a.space === b.space && a.tab === b.tab;
-
-/** `pins` with the two trading places; as it was if either isn't in it. */
-function swapped(pins: Pin[], a: Pin, b: Pin) {
-  const has = (pin: Pin) => pins.some((p) => same(p, pin));
-  return has(a) && has(b) ? pins.map((p) => (same(p, a) ? b : same(p, b) ? a : p)) : pins;
-}
 
 /** /api/settings/pins: one pin per change, so a device with an old list can't undo another's. */
 export function pinRoutes(setting: PinsSetting, exists: (space: string) => boolean) {
@@ -51,7 +45,7 @@ export function pinRoutes(setting: PinsSetting, exists: (space: string) => boole
       const pin = { space: c.req.param("space"), tab: tab.data };
       return c.json(reply(setting.change(exists, (pins) => without(pins, pin))));
     })
-    .post("/swap", withBody(Swap), (c) =>
-      c.json(reply(setting.change(exists, (pins) => swapped(pins, c.var.body.a, c.var.body.b)))),
+    .post("/move", withBody(Move), (c) =>
+      c.json(reply(setting.change(exists, (pins) => movePin(pins, c.var.body.pin, c.var.body.over)))),
     );
 }

@@ -1,4 +1,14 @@
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { tabInfo } from "../space/tabs";
 import { OfflineMark } from "../spaces/HostOffline";
 import type { Spaces } from "../spaces/spaces";
@@ -10,8 +20,9 @@ import { StateIndicator } from "../ui/State";
 import { wheelSideways } from "../ui/sideways";
 import { type Hidden, hiddenSides } from "../ui/Tabs";
 import { useTouchDrag } from "../ui/touchDrag";
-import { PIN_DRAG } from "./pinDrag";
+import { isPinDrag, PIN_DRAG } from "./pinDrag";
 import { type Pin, pinLabel, type ShownPin, samePin, usePins } from "./pins";
+import { usePinDrag } from "./usePinDrag";
 
 const keyOf = (pin: Pin) => `${pin.space}/${pin.tab}`;
 
@@ -47,9 +58,41 @@ function useStrip(open: string | undefined, count: number) {
   return { ref: bar, "data-hidden": hidden, onScroll: measure, onWheel: wheelSideways };
 }
 
+/** Arrow keys that, with Alt and Shift, move the focused pin along. */
+const STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };
+
+/** The pins' order, changed by dragging or from the keyboard. */
+function useReorder(pinned: ShownPin[], bar: RefObject<HTMLElement | null>) {
+  const pins = usePins();
+  const keys = pinned.map((p) => keyOf(p.pin));
+  const move = (key: string, over: string) => {
+    const [a, b] = [key, over].map((k) => pinned[keys.indexOf(k)]?.pin);
+    if (a && b) pins.move(a, b);
+  };
+  const dragging = usePinDrag(bar, keys, move);
+  /** The pin moved from the keyboard, which keeps the focus its element can lose by moving. */
+  const focus = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    if (focus.current === undefined) return;
+    bar.current?.querySelectorAll<HTMLElement>(".ms-pin-open")[focus.current]?.focus();
+    focus.current = undefined;
+  });
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const step = e.altKey && e.shiftKey ? STEPS[e.key] : undefined;
+    if (!step) return;
+    e.preventDefault();
+    const [key, over] = [keys[i], keys[i + step]];
+    if (!key || !over) return;
+    focus.current = i + step;
+    move(key, over);
+  };
+  return { dragging, onKey };
+}
+
 /**
- * The pinned tabs: a click opens the space on that tab; a right click or long press unpins it or moves it along;
- * dragged onto the pane beside the chat, its space shows there. Each shows its space's state when it isn't idle.
+ * The pinned tabs: a click opens the space on that tab; a right click or long press opens its menu. Dragged along
+ * the strip (by touch, held first) they reorder, as Alt+Shift+arrows do; dragged with a mouse onto the pane beside
+ * the chat, its space shows there. Each shows its space's state when it isn't idle.
  */
 export function PinRow({
   pinned,
@@ -65,33 +108,43 @@ export function PinRow({
 }) {
   const pins = usePins();
   const strip = useStrip(open && keyOf(open), pinned.length);
-  const menuOf = ({ pin }: ShownPin, i: number): MenuItem[] => {
-    const move = (label: string, icon: "back" | "forward", other?: ShownPin): MenuItem[] =>
-      other ? [{ label, icon, onSelect: () => pins.swap(pin, other.pin) }] : [];
-    return [
-      ...move("Move left", "back", pinned[i - 1]),
-      ...move("Move right", "forward", pinned[i + 1]),
-      { label: "Unpin", icon: "x", onSelect: () => pins.remove(pin) },
-    ];
-  };
+  const { dragging, onKey } = useReorder(pinned, strip.ref);
+  const { drag } = dragging;
   return (
-    <nav className="ms-pins" aria-label="Pinned" {...strip}>
+    <nav
+      className="ms-pins"
+      aria-label="Pinned"
+      {...strip}
+      data-dragging={drag && (drag.touch ? "touch" : "mouse")}
+      onDragOver={(e) => {
+        if (!isPinDrag(e.dataTransfer.types) || !dragging.over(e.clientX)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+      }}
+      onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || dragging.leave()}
+      onDrop={(e) => {
+        if (!isPinDrag(e.dataTransfer.types)) return;
+        e.preventDefault();
+        dragging.drop(e.clientX);
+      }}
+    >
       {pinned.map((shown, i) => (
         <PinItem
           key={keyOf(shown.pin)}
           shown={shown}
           shownName={pinLabel(shown, pinned, spaces)}
           current={!!open && samePin(shown.pin, open)}
-          items={menuOf(shown, i)}
+          items={[{ label: "Unpin", icon: "x", onSelect: () => pins.remove(shown.pin) }]}
           onOpen={onOpen}
+          dragging={dragging}
+          lifted={drag?.from === i}
+          shift={drag ? dragging.shift(i) : 0}
+          onKeyDown={(e) => onKey(e, i)}
         />
       ))}
     </nav>
   );
 }
-
-/** A hold opens the menu as it does on a sidebar row; a pin isn't reordered by dragging, so the drag does nothing. */
-const HOLD_ONLY = { onPick() {}, onOver() {}, onDrop() {}, onCancel() {} };
 
 function PinItem({
   shown,
@@ -99,16 +152,41 @@ function PinItem({
   current,
   items,
   onOpen,
+  dragging,
+  lifted,
+  shift,
+  onKeyDown,
 }: {
   shown: ShownPin;
   shownName: string;
   current: boolean;
   items: MenuItem[];
   onOpen: (pinned: ShownPin) => void;
+  dragging: ReturnType<typeof usePinDrag>;
+  lifted: boolean;
+  shift: number;
+  onKeyDown: (e: KeyboardEvent) => void;
 }) {
   const { pin, space } = shown;
   const button = useRef<HTMLButtonElement>(null);
-  const touching = useTouchDrag(button, HOLD_ONLY);
+  const touching = useTouchDrag(button, {
+    onPick: ({ x }) => dragging.pick(keyOf(pin), x, true),
+    onOver: (_, { x }) => dragging.over(x),
+    onDrop: (_, { x }) => dragging.drop(x),
+    onCancel: dragging.end,
+  });
+  const dragStart = (e: DragEvent) => {
+    // A finger on it is the hold's; the browser's own drag would cancel it.
+    if (touching.current) return e.preventDefault();
+    e.dataTransfer.setData(PIN_DRAG, space.id);
+    // Copied into the pane beside the chat, or moved along the strip.
+    e.dataTransfer.effectAllowed = "copyMove";
+    // The whole pin, whose fill (the open one's) is what keeps its text readable.
+    const pinned = e.currentTarget.parentElement as HTMLElement;
+    const { left, top } = pinned.getBoundingClientRect();
+    e.dataTransfer.setDragImage(pinned, e.clientX - left, e.clientY - top);
+    dragging.pick(keyOf(pin), e.clientX, false);
+  };
   const { label, icon } = tabInfo(pin.tab);
   const name = `${shownName}, ${label}`;
   const state = space.needsYou ? "needs you" : space.state !== "idle" ? space.state : undefined;
@@ -116,8 +194,8 @@ function PinItem({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the pin's menu, which is reachable by keyboard through its button
     <div
-      className={space.color ? "ms-pin colored" : "ms-pin"}
-      style={spaceColorStyle(space.color)}
+      className={["ms-pin", space.color && "colored", lifted && "lifted"].filter(Boolean).join(" ")}
+      style={{ ...spaceColorStyle(space.color), transform: shift ? `translateX(${shift}px)` : undefined }}
       aria-current={current ? "page" : undefined}
       onContextMenu={openMenu}
     >
@@ -127,17 +205,12 @@ function PinItem({
         className="ms-pin-open"
         title={name}
         aria-label={[name, state, offline].filter(Boolean).join(", ")}
+        aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
         onClick={() => onOpen(shown)}
+        onKeyDown={onKeyDown}
         draggable
-        onDragStart={(e) => {
-          // A finger on it is the hold's; the browser's own drag would cancel it.
-          if (touching.current) {
-            e.preventDefault();
-            return;
-          }
-          e.dataTransfer.setData(PIN_DRAG, space.id);
-          e.dataTransfer.effectAllowed = "copy";
-        }}
+        onDragStart={dragStart}
+        onDragEnd={dragging.end}
       >
         <Glyph name={icon} />
         {space.needsYou ? <NeedsYouMark /> : space.state !== "idle" && <StateIndicator state={space.state} dot />}

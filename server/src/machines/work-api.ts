@@ -9,9 +9,11 @@ import {
 } from "@meatspace/shared";
 import { z } from "zod";
 import { FolderError } from "../agents/registry";
+import { CommandBusyError } from "../site/commands";
 import { DocExistsError, DocNotFoundError, StaleDocError } from "../spaces/docs";
 import { NotTextError } from "../spaces/files";
 import { TerminalRequestError } from "../terminals/backend";
+import { AnswerError } from "./link";
 
 // What the server asks a client for besides agents (../hosts/work.ts), each a `POST` with its arguments as a JSON array:
 //
@@ -34,7 +36,7 @@ const Path = z.string().startsWith("/");
 const Worktree = z.object({ repo: Path, path: Path, branch: z.string() });
 
 /** A failure as it's sent, by a name for the ones a caller tells apart. */
-const Failure = z.object({ error: z.string(), kind: z.string().optional() });
+export const Failure = z.object({ error: z.string(), kind: z.string().optional() });
 export type Failure = z.infer<typeof Failure>;
 
 const KINDS: Record<string, new (message: string) => Error> = {
@@ -44,6 +46,7 @@ const KINDS: Record<string, new (message: string) => Error> = {
   stale: StaleDocError,
   "not-text": NotTextError,
   terminal: TerminalRequestError,
+  busy: CommandBusyError,
 };
 
 export function failureOf(e: unknown): Failure {
@@ -55,6 +58,18 @@ export function failureOf(e: unknown): Failure {
 /** The error a failure was, or a plain one: the machine was reached, so it isn't a HostError. */
 export const errorOf = ({ error, kind }: Failure): Error =>
   new ((kind !== undefined && Object.hasOwn(KINDS, kind) && KINDS[kind]) || Error)(error);
+
+/** `run`, failing as it would here for a failure the client gave a name. */
+export async function asHere<T>(run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (e) {
+    // An older client that doesn't know the request says so with a 404, which stays the host's own failure.
+    if (e instanceof AnswerError && e.status !== 404)
+      throw errorOf({ error: e.message, ...(e.kind && { kind: e.kind }) });
+    throw e;
+  }
+}
 
 /** One of many asked for at once: what it is, or why there's none. */
 export type Outcome<T> = { ok: T } | Failure;

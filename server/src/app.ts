@@ -42,7 +42,8 @@ import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
 import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
-import { siteApiRoutes, siteRoutes } from "./site/routes";
+import { SiteAddresses } from "./site/address";
+import { siteApiRoutes, siteRoutes, siteViewRoutes } from "./site/routes";
 import { Sites } from "./site/sites";
 import type { SpaceAgents } from "./spaces/agent";
 import { spaceAgentRoutes } from "./spaces/agent-routes";
@@ -181,6 +182,7 @@ export function createApp({
 }) {
   const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
+  const siteServing = sites && spaceAgents && servesSites(sites, auth, spaceAgents);
   const approve = askOnPermissionCard(agents);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
   const app = new Hono()
@@ -285,7 +287,9 @@ export function createApp({
     // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.
     .use("/site/*", fromBrowser(csrf()))
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
-    .route("/site", sites && spaceAgents ? siteRoutes(sites, (id, text) => spaceAgents.prompt(id, text)) : new Hono());
+    .route("/site", siteServing?.pages ?? new Hono())
+    // Those on other machines, at addresses that are given out behind the login.
+    .route("/site-view", siteServing?.views ?? new Hono());
   // The workflow editor's page, which its sandboxed frame loads.
   if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
@@ -294,6 +298,12 @@ export function createApp({
     app.get("*", serveStatic({ root: webDist, path: "index.html" }));
   }
   return app;
+}
+
+function servesSites(sites: Sites, auth: Auth, agents: SpaceAgents) {
+  const addresses = new SiteAddresses(() => auth.secret);
+  const send = (id: string, text: string) => agents.prompt(id, text);
+  return { pages: siteRoutes(sites, addresses, send), views: siteViewRoutes(sites, addresses, send) };
 }
 
 /** The UI's index.html, which shows the login page, as a 401; without the UI, just the 401. */

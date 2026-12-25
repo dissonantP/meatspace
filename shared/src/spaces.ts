@@ -205,6 +205,9 @@ export type CreateSiteRequest = z.infer<typeof CreateSiteRequest>;
 /** Where a space's site is served: its permalink, with the page's path after it. */
 export const sitePath = (spaceId: string, page = "") => `/site/${spaceId}/${page}`;
 
+/** Where the pages of a site on another machine are served, apart from everything else; its permalink leads there. */
+export const siteViewPath = (spaceId: string, token: string, page = "") => `/site-view/${spaceId}/${token}/${page}`;
+
 export const WriteSpaceDocRequest = z.object({ text: z.string() });
 export type WriteSpaceDocRequest = z.infer<typeof WriteSpaceDocRequest>;
 
@@ -242,3 +245,17 @@ export type Pin = z.infer<typeof Pin>;
 /** The pins, in the row's order. */
 export const Pins = z.object({ pins: z.array(Pin) });
 export type Pins = z.infer<typeof Pins>;
+
+/**
+ * `pins` with `pin` moved to where `over` is, those between closing up; as it was if either isn't in it. Pins
+ * that don't show in the row keep their order among the rest.
+ */
+export function movePin(pins: Pin[], pin: Pin, over: Pin): Pin[] {
+  const at = ({ space, tab }: Pin) => pins.findIndex((p) => p.space === space && p.tab === tab);
+  const [from, to] = [at(pin), at(over)];
+  const moved = pins[from];
+  if (!moved || to < 0) return pins;
+  const next = pins.toSpliced(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}

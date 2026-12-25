@@ -78,17 +78,27 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
     );
     expect(dragged).toBe(false);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(page.getByRole("menuitem", { name: "Move left" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/s/${first.id}/site`));
     await shot("long-press");
     await page.keyboard.press("Escape");
   }
 
   await other.click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Move left" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
   await shot("menu");
-  await page.getByRole("menuitem", { name: "Move left" }).click();
+  await page.keyboard.press("Escape");
+
+  // Reordered from the keyboard, keeping the focus, and by dragging along the strip.
+  await other.press("Alt+Shift+ArrowLeft");
   await expect(opens.nth(1)).toHaveAccessibleName("Garden, Site");
+  await expect(other).toBeFocused();
+  if (!phone) {
+    await other.dragTo(site, { targetPosition: { x: 2, y: 5 } });
+    await expect(opens.first()).toHaveAccessibleName("Garden, Site");
+    await page.reload();
+    await expect(opens.first()).toHaveAccessibleName("Garden, Site");
+  }
 
   // The sidebar's Pinned mode lists the same pins.
   if (phone) await toggle.click();

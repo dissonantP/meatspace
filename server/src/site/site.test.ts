@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { commandWork } from "../hosts/work";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
+import { SiteAddresses } from "./address";
 import { siteRoutes } from "./routes";
 import { Sites } from "./sites";
 
@@ -29,7 +30,7 @@ async function makeSite() {
   const sent: string[] = [];
   const app = new Hono().route(
     "/site",
-    siteRoutes(sites, async (id, text) => {
+    siteRoutes(sites, new SiteAddresses(() => "secret"), async (id, text) => {
       sent.push(`${id}: ${text}`);
     }),
   );
@@ -179,6 +180,24 @@ describe("a site", () => {
     });
   });
 
+  test("a POST runs a listed command and streams its output, a GET follows it, only from the site's own pages", async () => {
+    const { get, folder } = await makeSite();
+    const list = { up: { run: ["sh", "-c", "tr a-z A-Z; while [ ! -e go ]; do sleep 0.02; done"] } };
+    writeFileSync(join(folder, "site/commands.json"), JSON.stringify(list));
+    const post = (name: string, headers = {}) => get(`commands/${name}`, { method: "POST", body: "hi", headers });
+    expect((await post("up", { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await get("commands/up")).status).toBe(404);
+    const res = await post("up");
+    expect([res.status, res.headers.get("content-type")]).toEqual([200, "application/x-ndjson"]);
+    expect((await post("up")).status).toBe(409);
+    writeFileSync(join(folder, "go"), "");
+    const output = '{"stdout":"HI"}\n{"exit":0}\n';
+    expect(await res.text()).toBe(output);
+    expect(await (await get("commands/up")).text()).toBe(output);
+    expect((await post("rm")).status).toBe(404);
+    expect((await get("commands/up", { method: "DELETE" })).status).toBe(405);
+  });
+
   test("a handler doesn't run from another site's page", async () => {
     const { get, handler } = await makeSite();
     handler("ok", `export default () => "ran";`);
@@ -195,14 +214,14 @@ test("the site folder can be pointed elsewhere only once the space has a site", 
   expect(() => folders.checked(bare.id, { settings: { siteFolder: "web" } })).toThrow("no site yet");
 });
 
-test("a space on another machine has no site: not created, adopted or served, and the setting stays", async () => {
+test("a space on a machine reached over SSH has no site: not created, adopted or served, and the setting stays", async () => {
   const { store, sites, space, get, handler, sent, folders } = await makeSite();
   handler("deploy", `export default async ({ agent }) => { await agent.send("run this"); };`);
   const folder = folders.ensure(space.id);
   store.change(space.id, { settings: { host: "far", folder: { kind: "existing", path: folder } } });
   for (const path of ["", "handlers/deploy"]) expect((await get(path, { method: "GET" })).status).toBe(404);
   expect(sent).toEqual([]);
-  await expect(sites.create(space.id, "other")).rejects.toThrow("sites are off");
+  await expect(sites.create(space.id, "other")).rejects.toThrow("need the Meatspace client");
   expect(store.get(space.id).settings.siteFolder).toBe("site");
   store.change(space.id, { settings: { siteFolder: null as never } });
   expect(await sites.adopt(space.id)).toBeUndefined();

@@ -8,3 +8,4 @@ node_modules.old/
 /e2e/.auth.json
 /test-results/
 /playwright-report/
+/site-chat/

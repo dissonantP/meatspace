@@ -21,7 +21,22 @@ export const SITE_HOWTO =
   "{ request, files, agent }: request is a web Request; files.read(path), files.write(path, text) and files.list(dir) work on files in " +
   "your space's folder (paths from it); agent.send(text) puts a message in your queue, and the handler doesn't wait for your reply. " +
   "It returns a Response, something to send as JSON, or nothing. Each request runs in a fresh process that can read only the site " +
-  "folder: no other files, network, processes or environment.";
+  "folder: no other files, network, processes or environment. " +
+  "For anything that needs those, list a command in commands.json in the site folder: " +
+  '{"build": {"run": ["scripts/build.sh", "--fast"], "timeoutSeconds": 600}}. ' +
+  "A POST from a page to <permalink>commands/build runs it in your space's folder, as you would (no shell reads `run`), with the request's " +
+  'body on its stdin and never on its command line. The answer streams a line of JSON for each piece of output, {"stdout": "…"} or ' +
+  '{"stderr": "…"}, and ends with {"exit": 0} (null with "signal", "timedOut" or "error" if it was ended or couldn\'t start). It goes on if ' +
+  "the page closes; a GET gives the latest run's output, its last 1 MB. What it leaves in the background is ended with it. While it runs another POST gets a 409, unless it has " +
+  '"overlap": true.';
+
+/** What's different for a site on another machine, whose pages have an origin of their own (see address.ts). */
+export const ISOLATED_SITE_HOWTO =
+  " This machine isn't Meatspace's own, so the site's pages are kept apart: they have no cookies or localStorage (using it throws), can't " +
+  "call Meatspace's API or embed its chat, and the permalink leads to a longer address that changes. So link and fetch within the site by " +
+  "relative paths, never the permalink's, and keep what a page must remember in a file, through a handler. A link to anything else needs " +
+  'target="_blank". A handler sees only the request\'s content type, accept headers and user agent, and can send 20 messages at most; ' +
+  "of its answer's headers only the usual ones get through (content type and disposition, caching, location), not your own.";
 
 const CALLS: unknown[] = ["read", "write", "list", "send"] satisfies (keyof HandlerSpace)[];
 
@@ -35,8 +50,22 @@ type ToHandler =
   | { type: "result"; id: number; value?: unknown; error?: string };
 type FromHandler =
   | { type: "call"; id: number; name: keyof HandlerSpace; args: string[] }
-  | { type: "done"; status: number; headers: [string, string][]; body: Uint8Array }
+  | { type: "done"; status: number; headers: [string, string][]; body: Uint8Array<ArrayBuffer> }
   | { type: "failed"; error: string };
+
+/** About the connection to whoever asked rather than the answer, and set anew for it. */
+const NOT_THE_HANDLERS = ["connection", "keep-alive", "transfer-encoding", "upgrade", "content-length"];
+
+/** What a handler answered, as a response. It can't set the app's cookies. */
+export function answerOf({
+  status,
+  headers,
+  body,
+}: Pick<Extract<FromHandler, { type: "done" }>, "status" | "headers" | "body">) {
+  const res = new Response(body.length ? body : null, { status, headers });
+  for (const name of ["set-cookie", ...NOT_THE_HANDLERS]) res.headers.delete(name);
+  return res;
+}
 
 /** The handlers' processes still running, which end with the server: one stuck in a loop never sees it go. */
 const running = new Set<ChildProcess>();
@@ -76,10 +105,7 @@ export async function runHandler(site: string, file: string, request: Request, s
       child.on("message", (m: FromHandler) => {
         try {
           if (m.type === "done") {
-            const res = new Response(m.body.length ? m.body : null, m);
-            // Nor can it set the app's cookies.
-            res.headers.delete("set-cookie");
-            resolve(res);
+            resolve(answerOf(m));
           } else if (m.type === "failed") reject(new Error(String(m.error)));
           else if (m.type === "call" && CALLS.includes(m.name))
             Promise.resolve()

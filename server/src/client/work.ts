@@ -11,6 +11,7 @@ import { checkVersionOf, followed } from "../spaces/docs";
 import { fileIn } from "../spaces/files";
 import { localFiles, type SpaceFiles } from "../spaces/space-files";
 import { versionOf } from "../version";
+import { siteWorkRoutes } from "./site";
 
 // The server may be hacked, or talked into something, so nothing here takes its word for a path.
 
@@ -28,10 +29,10 @@ const gitEnv = [
 /** What some file systems leave out of a name, so `.git` with one in it is `.git` to them. */
 const IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
 
-/** What git and the agent CLIs read their settings, hooks and tools from. A worktree Claude made is a folder like any other. */
-const SETTINGS = [".git", ".claude", ".codex", ".mcp.json"];
+/** What git, the agent CLIs and a Site's pages have programs run from. A worktree Claude made is a folder like any other. */
+const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json"];
 
-/** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs. */
+/** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs, and a Site's commands. */
 function notSettings(path: string) {
   const parts = path.split("/").map((part) => part.replace(IGNORED, "").toLowerCase());
   const own = parts.findIndex(
@@ -168,7 +169,7 @@ export function workHere(folders: readonly string[], attachments: string) {
     deleteBranch: async (tree) => here.deleteBranch({ ...tree, repo: repoAt(tree.repo) }),
     clis: async () => here.clis(),
   };
-  return { work, files };
+  return { work, files, allowed };
 }
 
 async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
@@ -183,7 +184,7 @@ const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.liter
 
 /** The requests in ../machines/work-api.ts. */
 export function workRoutes(folders: readonly string[], attachments: string) {
-  const { work, files } = workHere(folders, attachments);
+  const { work, files, allowed } = workHere(folders, attachments);
   /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
   async function answer(
     c: Context,
@@ -207,6 +208,7 @@ export function workRoutes(folders: readonly string[], attachments: string) {
       const { root, path, follow } = c.var.query;
       return files(root).fileResponse(path, c.req.method, {}, follow !== undefined);
     })
+    .route("/site", siteWorkRoutes(allowed, files))
     .post("/files/:call", (c) => {
       const name = c.req.param("call");
       const call = named(FILES, name);

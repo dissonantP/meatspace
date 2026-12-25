@@ -93,7 +93,7 @@ const ourModeId = (codex: string, askMode: string) =>
   codex === askMode ? "default" : (MODES.find((m) => m.codex === codex)?.id ?? codex);
 
 /** Codex can't take tools away, so a role with a tool list gets the mode that asks. */
-export const isRestricted = (role: SessionRole | undefined) => !!role?.tools;
+const isRestricted = (role: SessionRole | undefined) => !!role?.tools;
 
 function modes(state: acp.SessionModeState | undefined, role: SessionRole | undefined, askMode: string) {
   if (!state) return undefined;

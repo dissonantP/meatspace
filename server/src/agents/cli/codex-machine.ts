@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { type CodexInfo, SkillOverrides, type SkillSummary } from "@meatspace/shared";
 import { z } from "zod";
 import { InstructionsStore } from "../../instructions/store";
-import { ASK_PROFILE, distrust } from "./codex-home";
+import { syncAgents } from "./codex-agents";
+import { ASK_PROFILE, distrust, refuseHomeInReach } from "./codex-home";
 import { linkedSkills, linkSkills } from "./codex-skills";
 
 /** What a Codex session is told and given, before the machine it runs on adds its own. */
@@ -36,16 +37,20 @@ type Folders = {
 export const thisMachine = ({ claudeDir, home, dir }: Folders): CodexMachine => ({
   askProfile: ASK_PROFILE,
   session: (cwd, { instructions, role, skillOverrides }) => {
+    refuseHomeInReach(home, cwd);
     distrust(home, cwd);
     const file = join(claudeDir, "CLAUDE.md");
     const own = existsSync(file) ? readFileSync(file, "utf8") : "";
     const style = new InstructionsStore(claudeDir).activeStyleText();
-    const text = [instructions, own, style, role].filter(Boolean).join("\n\n");
+    const agents = syncAgents(claudeDir, home);
+    const text = [instructions, own, style, agents, role].filter(Boolean).join("\n\n");
     // A folder of links for each set of switches, so one space's don't turn another's skills back on.
     const set = createHash("sha256")
       .update(JSON.stringify(Object.entries(skillOverrides).sort()))
       .digest("hex");
     const linked = linkSkills(join(claudeDir, "skills"), join(dir, set.slice(0, 8)), skillOverrides);
+    // codex-acp would trust an added folder too, and Auto can write in it (but not in its .agents).
+    if (linked) distrust(home, linked.dir);
     return {
       // The attachments aren't passed: Codex reads anywhere as it is, and would let an added folder be written.
       params: {

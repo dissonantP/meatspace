@@ -1,27 +1,15 @@
-import { FolderError } from "../agents/registry";
 import type { HostWork } from "../hosts/work";
 import type { SpaceFiles } from "../spaces/space-files";
-import { AnswerError, type AnswerLimits, DisconnectedError, readAnswer } from "./link";
+import { type AnswerLimits, DisconnectedError, readAnswer } from "./link";
 import type { Machines } from "./machines";
-import { type Api, errorOf, FILES, type Outcome, WORK } from "./work-api";
+import { machineSite } from "./site";
+import { type Api, asHere, errorOf, FILES, type Outcome, WORK } from "./work-api";
 
 /** A folder's docs or a file's text, and a worktree of a big repo. */
 const LIMITS: AnswerLimits = { bytes: 64 * 1024 * 1024, ms: 5 * 60_000 };
 
 /** The docs of every space there, which pages about other spaces wait for: a machine that takes longer is left out. */
 const DOCS: AnswerLimits = { ...LIMITS, ms: 5000 };
-
-/** `run`, failing as it would here for a failure the client gave a name. */
-export async function asHere<T>(run: Promise<T>): Promise<T> {
-  try {
-    return await run;
-  } catch (e) {
-    // An older client that doesn't know the request says so with a 404, which stays the host's own failure.
-    if (e instanceof AnswerError && e.status !== 404)
-      throw errorOf({ error: e.message, ...(e.kind && { kind: e.kind }) });
-    throw e;
-  }
-}
 
 /** `calls` as functions that ask the machine's client at `path`, with `first` before the arguments. */
 function asking<T extends typeof FILES | typeof WORK>(
@@ -65,9 +53,6 @@ export function machineWork(machines: Machines, name: string): HostWork {
       const all = { ...headers, "content-length": String(length), "x-content-type-options": "nosniff" };
       return new Response(res.body?.pipeThrough(exactly(length)) ?? null, { headers: all });
     },
-    async onThisMachine() {
-      throw new FolderError(`this page needs something run on ${name}, which its client can't do yet`);
-    },
   });
   const work: HostWork = {
     ...ask,
@@ -76,6 +61,7 @@ export function machineWork(machines: Machines, name: string): HostWork {
     readDocs: async (folders) => forEach(folders, await ask.readDocs(folders)),
     // The roots are the client's own to know.
     listFolders: (_, path) => ask.listFolders(path),
+    site: (root, site) => machineSite(machines, name, root, site),
     shell: async (cwd) => ({ cwd, machine: { name } }),
     login: (cli) => ({ cwd: "~", machine: { name, login: cli } }),
   };

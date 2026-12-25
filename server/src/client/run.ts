@@ -2,6 +2,7 @@ import { unwatchFile, watchFile } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { RefusedError } from "../machines/handshake";
 import { identityOf } from "../machines/keys";
+import { stopCommands } from "../site/commands";
 import { Agents } from "./agents";
 import { agentStarters, clientApp } from "./app";
 import { type ClientConfig, configFile, loadClientConfig } from "./config";
@@ -38,10 +39,11 @@ export async function run(
   // They go on through a change to the config, but belong to one pairing.
   const agents = new Agents(starters(() => current, dir));
   const terminals = new Terminals();
-  // However the client ends, its agents and terminals end with it.
+  // However the client ends, its agents, terminals and commands end with it.
   const stopAll = () => {
     agents.stopAll();
     terminals.stopAll();
+    stopCommands();
   };
   const unlock = await takeLock(dir);
   process.on("exit", stopAll);

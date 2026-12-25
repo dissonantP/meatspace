@@ -115,7 +115,31 @@
   opacity: 0;
   pointer-events: none;
 }
-/* A long press opens the pin's menu: no text selection or callout of the browser's own. */
+/* A pin being dragged is lifted over the others, which slide to make room for it. */
+.ms-pins[data-dragging] .ms-pin {
+  transition: transform 120ms;
+}
+.ms-pins[data-dragging] .ms-pin.lifted {
+  z-index: 1;
+  transition: none;
+  background: var(--raised);
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+.ms-pins[data-dragging] .ms-pin.lifted[aria-current="page"] {
+  background: var(--hl);
+  outline-color: var(--hl-fg);
+  outline-offset: calc(-2 * var(--bw-mark));
+}
+/* The dragged pin stays clear at the end of the strip, where it scrolls. */
+.ms-pins[data-dragging] {
+  mask-image: none;
+}
+/* With a mouse the browser's own image follows the cursor, and this is the gap it will land in. */
+.ms-pins[data-dragging="mouse"] .ms-pin.lifted {
+  opacity: 0.5;
+}
+/* A long press picks the pin up: no text selection or callout of the browser's own. */
 @media (pointer: coarse) {
   .ms-pin-open {
     -webkit-touch-callout: none;

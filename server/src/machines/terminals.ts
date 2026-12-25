@@ -4,7 +4,7 @@ import type { AttachOptions, SpawnOptions, TerminalBackend, TerminalStream } fro
 import { AnswerError, type AnswerLimits } from "./link";
 import type { Machines } from "./machines";
 import { MachineTerminal, type MachineTerminalChange, type MachineTerminalRequest } from "./terminals-api";
-import { asHere } from "./work";
+import { asHere } from "./work-api";
 
 const Nothing = z.undefined();
 

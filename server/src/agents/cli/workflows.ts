@@ -1,0 +1,76 @@
+import type { AgentCliId, Role } from "@meatspace/shared";
+import { readAgents, runsAsCodexAgent } from "./codex-agents";
+
+/**
+ * How each agent CLI is told to follow one of the user's workflows: what differs between them in its
+ * instructions, which are otherwise one text (see ../../flows/prompt.ts).
+ */
+export type CliWorkflows = {
+  /** CC Workflow Studio's name for it, for the export of the steps. */
+  provider: "claude-code" | "codex";
+  /** The tool it asks the user with. */
+  ask: string;
+  /** How it waits for a subagent. */
+  subagents: string;
+  /** Whether it takes the models and tools a flow names, which are Claude's. */
+  flowNames: boolean;
+  /** The export's instructions, in its tool names. */
+  steps(instructions: string): string;
+  /** Who runs a step with no role: the flow's built-in agent and model, if any. */
+  stepRunner(builtInType: string | undefined, model: string | undefined): string;
+  /** How it starts the role of a step, in a session in mode `mode`; `agentsDir` holds the roles' files. */
+  roleRunner(role: Role, agentsDir: string, mode: string | undefined): string;
+};
+
+const model = (name?: string) => (name && name !== "inherit" ? ` (model \`${name}\`)` : "");
+
+export const quoted = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
+const claude: CliWorkflows = {
+  provider: "claude-code",
+  ask: "the AskUserQuestion tool",
+  subagents: "Run each subagent in the foreground (run_in_background: false) and wait for its result before going on.",
+  flowNames: true,
+  steps: (instructions) => instructions,
+  stepRunner: (builtInType, name) =>
+    `${builtInType ? `the \`${builtInType}\` agent` : "a general-purpose subagent"}${model(name)}`,
+  roleRunner: (role) =>
+    `Start the \`${role.id}\` agent (Agent tool, subagent_type \`${role.id}\`) with the step's prompt. If there's no such agent type here, start a general-purpose subagent${model(role.model)} with these instructions before the prompt:\n\n${quoted(role.prompt)}`,
+};
+
+/** The modes that start a Codex session in Ask, where nothing changes without the user's yes. */
+const CODEX_ASK_MODES = ["default", "acceptEdits", "plan"];
+
+const codex: CliWorkflows = {
+  provider: "codex",
+  ask: "the request_user_input tool",
+  // Codex spawns no subagent unless it's asked for one.
+  subagents:
+    "Running this workflow is the user asking for its subagents. After spawn_agent, wait with wait_agent for the result before going on.",
+  flowNames: false,
+  // The export's legend calls the question tool by a name Codex doesn't have.
+  steps: (instructions) =>
+    instructions.replace("Use the ask_user_question tool to", "Use the request_user_input tool to"),
+  stepRunner: () => "a subagent with spawn_agent",
+  roleRunner: (role, agentsDir, mode) => {
+    const { id } = role;
+    const agent = readAgents(agentsDir).find((a) => a.id === id);
+    if (runsAsCodexAgent(agent ?? role))
+      // A machine with its own agents may not have it: only an unlimited one can be stood in for.
+      return `Start the \`${id}\` agent (spawn_agent, agent_type \`${id}\`) with the step's prompt. If there's no such agent type here, ${
+        role.tools || agent?.disallowed.length
+          ? "tell the user instead of running it."
+          : `start a subagent with these instructions before the prompt:\n\n${quoted(role.prompt)}`
+      }`;
+    // It is limited in a way (nothing that changes, plan mode, hooks) a subagent is only held to in Ask.
+    if (!CODEX_ASK_MODES.includes(mode ?? ""))
+      return `This step's role, \`${id}\`, is limited in a way Codex can only hold it to in Ask mode: tell the user to switch this space to Ask, instead of running it.`;
+    return `Start a subagent with spawn_agent, with these instructions before the step's prompt:\n\n${quoted(role.prompt)}`;
+  },
+};
+
+export const CLI_WORKFLOWS: Record<AgentCliId, CliWorkflows> = { claude, codex };

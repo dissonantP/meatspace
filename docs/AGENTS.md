@@ -2,7 +2,7 @@
 
 ## Agents
 
-Agents run over ACP (Agent Client Protocol). The server starts one shared [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) adapter process (a pinned npm dependency) the first time a session is created or opened, and the adapter runs one Claude process per session using the local `claude` login. `server/src/agents/runtime.ts` is the only code that spawns processes or speaks ACP.
+Agents run over ACP (Agent Client Protocol), on Claude Code or Codex (see "Codex" below; the rest of this section describes Claude's). For each CLI the server starts one shared adapter process (a pinned npm dependency) the first time a session of it is created or opened; [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) runs one Claude process per session using the local `claude` login. `server/src/agents/runtime.ts` is the only code that spawns processes or speaks ACP.
 
 - Sessions are listed in `<config>/data/sessions.json`; their history is Claude's own transcript, replayed with ACP `session/load` when a session is opened after a restart.
 - A session's working folder must be at or under `~/Desktop/Projects` (set `MEATSPACE_PROJECTS`).
@@ -15,6 +15,15 @@ Agents run over ACP (Agent Client Protocol). The server starts one shared [claud
 - Idle sessions are put to sleep to free memory: every `checkEveryMinutes` (default 5), a loaded session whose last input (prompt, answer, mode change, cancel, or its load) is at least `sleepAfterMinutes` old (default 30), with no turn running and nothing waiting on an answer, is closed in the adapter (ACP `session/close`), which stops its Claude process. Both settings are read at startup from `<config>/settings.json`. A sleeping session (state `asleep`, kept in `sessions.json` across restarts) is still shown as it was without waking it; `POST /api/agents/sessions/:id/sleep` puts an idle one to sleep now (409 while a turn runs or an answer is waiting), `POST /api/agents/sessions/:id/wake` loads it again from its transcript, and a prompt or slash command wakes it first. Watchers get a new epoch with the replayed history.
 - Agent processes are killed when the server exits; nothing restarts on its own.
 
+
+## Codex
+
+A space can run on [codex-acp](https://github.com/agentclientprotocol/codex-acp), which brings its own Codex and uses only the ChatGPT login. What differs between the two CLIs is behind `server/src/agents/cli/`.
+
+- Codex has a folder of Meatspace's own, `<config>/codex-home`, sharing only the login with `~/.codex` by a link. A session's folder is recorded as untrusted, so a repo's `.codex/config.toml` isn't loaded, and a folder that holds codex-home, or is in it, is refused.
+- A session is given the user's `~/.claude/CLAUDE.md`, active output style, skills and agents, and the role's prompt. What Claude's hooks bring (the workflow list, `/<name>` instructions, the reminder after a compaction) goes on the prompt itself.
+- Modes: Ask (Meatspace's own permission profile: read only in the space's folder, no network), Auto and Bypass permissions. Accept edits and Plan start in Ask, as does a role with a tool list.
+- The user's agents are written as Codex agent types. Codex can't give one its own sandbox, so a trusted `PreToolUse` hook holds a limited one to its own shell, edit, web and MCP tools. Hosted web search isn't held by it. The ones Codex can't hold aren't written.
 
 ## Other hosts
 

@@ -2,6 +2,8 @@ import type { AgentCliId, AgentCliStatus, DocTree, FolderListing } from "@meatsp
 import { detectClis } from "../agents/clis";
 import { listFolders } from "../agents/folder-list";
 import { type CommandPrefix, quote, runOnHost, sh } from "../agents/host-exec";
+import { FolderError } from "../agents/registry";
+import { type SiteRunner, siteRunner } from "../site/runner";
 import { slug } from "../slug";
 import * as git from "../spaces/git";
 import { docTreesOn, readDocsOn, remoteFiles } from "../spaces/remote-files";
@@ -47,6 +49,8 @@ export interface HostWork {
   removeWorktree(worktree: Worktree): Promise<void>;
   /** Deletes the branch of a worktree that has been removed. */
   deleteBranch(worktree: Worktree): Promise<void>;
+  /** What runs for the site in the folder `site` of the space whose folder is `root`. */
+  site(root: string, site: string): SiteRunner;
   /** The agent CLIs there. */
   clis(): Promise<AgentCliStatus[]>;
   /** How a terminal with a shell in `cwd` is started; TerminalRequestError if there's no such folder. */
@@ -82,6 +86,11 @@ export function commandWork(prefix: CommandPrefix): HostWork {
     unsafeWorktree: ({ repo, path, branch }) => git.unsafeWorktree(prefix, repo, path, branch),
     removeWorktree: ({ repo, path }) => git.removeWorktree(prefix, repo, path),
     deleteBranch: ({ repo, branch }) => git.deleteBranch(prefix, repo, branch),
+    site(root, site) {
+      if (prefix.length)
+        throw new FolderError("a site's code runs only here, or on a machine with the Meatspace client");
+      return siteRunner(work.files(root), root, site);
+    },
     clis: () => detectClis(prefix),
     async shell(cwd) {
       if ((await runOnHost(prefix, `test -d ${quote(cwd)}`)).code !== 0)

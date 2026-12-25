@@ -39,9 +39,10 @@
   color: var(--danger);
 }
 
-/* On a phone, upright or sideways, it's a sheet along the bottom of the screen, over the overlay. */
+/* On a phone, upright or sideways, it's a sheet along the bottom of the screen, over the overlay,
+   unless it was opened by a right click or long press: then it opens there. */
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
-  .ms-menu {
+  .ms-menu:not([data-point]) {
     --sheet: 1;
     inset: auto 0 0;
     width: 100%;
@@ -52,7 +53,7 @@
     border-width: var(--bw) 0 0;
     border-radius: 0;
   }
-  .ms-menu::backdrop {
+  .ms-menu:not([data-point])::backdrop {
     background: var(--overlay);
   }
 }

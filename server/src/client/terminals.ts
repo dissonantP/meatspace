@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { Hono } from "hono";
 import { quote } from "../agents/host-exec";
 import { resolveWorkingFolder } from "../agents/registry";
+import { follow } from "../follow";
 import { withBody } from "../http";
 import { type MachineTerminal, MachineTerminalChange, MachineTerminalRequest } from "../machines/terminals-api";
 import { failureOf } from "../machines/work-api";
@@ -13,8 +14,6 @@ import { Pty } from "./pty";
 
 /** Terminals open at once, at most. */
 const MOST = 32;
-/** What one viewer may be behind by; then it's let go, and comes back for what's on the screen. */
-const MOST_BEHIND = 8 * 1024 * 1024;
 
 type Held = Omit<MachineTerminal, "cols" | "rows"> & { pty: Pty };
 
@@ -50,38 +49,12 @@ const described = ({ pty, ...terminal }: Held): MachineTerminal => ({ ...termina
 
 /** What the terminal prints, from what's on its screen now until it ends; and what's typed into it, from `input`. */
 function io(pty: Pty, input: ReadableStream<Uint8Array> | null): Response {
-  let leave: () => void = () => undefined;
-  let left = false;
-  const body = new ReadableStream<Uint8Array>(
-    {
-      start(out) {
-        leave = pty.view((chunk) => {
-          if (left) return;
-          if ((out.desiredSize ?? 0) < -MOST_BEHIND) {
-            left = true;
-            out.error(new Error("too far behind"));
-            leave();
-          } else out.enqueue(chunk);
-        });
-        void pty.ended.then(() => {
-          if (!left) out.close();
-          left = true;
-          leave();
-        });
-      },
-      cancel() {
-        left = true;
-        leave();
-      },
-    },
-    new ByteLengthQueuingStrategy({ highWaterMark: 0 }),
-  );
   const type = async () => {
     for await (const chunk of input ?? []) await pty.write(chunk);
   };
   // The connection went, or whoever typed did.
   type().catch(() => undefined);
-  return new Response(body);
+  return new Response(follow((onData) => pty.view(onData), pty.ended));
 }
 
 /** The requests in ../machines/terminals-api.ts. */

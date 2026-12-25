@@ -18,6 +18,10 @@ Tests use Vitest; lint and formatting use Biome. Both are configured once at the
 
 `/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.
 
+## Workflows
+
+A workflow is one of the user's flowcharts, a JSON file in `<config>/data/flows`, edited in CC Workflow Studio's editor (`server/src/flows/`). There's no engine: a space's agent is given its instructions (`flows/prompt.ts`; what differs by CLI is in `agents/cli/workflows.ts`) and follows the chart itself, when it's run, typed as `/name`, scheduled, or fetched with the `get_workflow` tool. A session is told the list of those it may start by itself. Running one that an agent last saved, by hand or on a schedule, is refused on another machine until the user saves it. The API is `/api/flows`.
+
 ## Activity log
 
 Everything agents do is recorded as it happens in `<config>/data/log/<session id>.jsonl`, one JSON event per line: sessions created (with their role), loaded, put to sleep, woken and crashed, prompts, whole agent messages and thoughts (streamed chunks merged), turn ends, tool calls (status changes, with input and output cut short), permission requests and questions with their answers, permission mode changes (by us or by the agent), and errors. The event types are our own (`ActivityEvent` in `shared/src/activity.ts`), versioned, rather than raw ACP updates. History replayed on `session/load` isn't logged again. `server/src/activity/` is the only writer; the agent manager records through one function, and a failed write is reported on stderr rather than stopping the agent. Each event has a per-session `seq` and a log-wide `pos`, both in write order. Nothing is pruned yet.
@@ -34,4 +38,4 @@ Alerts go out when a space becomes blocked, crashes or gets new updates (`server
 
 ## Usage and the task manager
 
-The bar along the bottom shows the plan's 5-hour and weekly limits, read at most once a minute from the Claude CLI's own usage request (`server/src/usage/`, no tokens spent; the command is `usage.command` in `settings.json`). Its CPU and RAM readouts are this machine's (Linux `/proc`, `server/src/system/`) and open the task manager, which lists each space's agent and terminals, the server, and other programs by name.
+The bar along the bottom shows the plan's 5-hour and weekly limits, read at most once a minute from the Claude CLI's own usage request (`server/src/usage/`, no tokens spent; the command is `usage.command` in `settings.json`), or from Codex's when only it is ready. Its CPU and RAM readouts are this machine's (Linux `/proc`, `server/src/system/`) and open the task manager, which lists each space's agent and terminals, the server, and other programs by name.

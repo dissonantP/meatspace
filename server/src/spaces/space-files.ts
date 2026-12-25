@@ -13,7 +13,6 @@ import {
   readDoc,
   removeDoc,
   removeDocFolder,
-  walk,
   writeDoc,
 } from "./docs";
 import { fileKind, fileResponse, listFiles, makeFolder, readTextFile, writeTextFile } from "./files";
@@ -51,11 +50,6 @@ export interface SpaceFiles {
   makeFolder(path: string): Promise<void>;
   /** The texts of the docs `names`, in order (for following links across many docs at once). */
   readDocs(names: string[]): Promise<string[]>;
-  /**
-   * The folder `path` as a folder on this machine, for running what's in it here: itself for a space
-   * here, a copy of it otherwise. `done` lets it go (deleting a copy).
-   */
-  onThisMachine(path: string): Promise<{ path: string; done(): void }>;
 }
 
 /** The space's folder `root` on this machine. */
@@ -85,7 +79,6 @@ export const localFiles = (root: string): SpaceFiles => ({
         throw e;
       }
     }),
-  onThisMachine: async (path) => ({ path: walk(root, path.split("/"), path, false), done: () => undefined }),
 });
 
 /** The text file at `path` in a space's folder, with its version, as a doc is read. */

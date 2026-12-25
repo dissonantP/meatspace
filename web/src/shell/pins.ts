@@ -1,5 +1,5 @@
-import { type Pin, Pins } from "@meatspace/shared";
-import { createContext, useContext, useState } from "react";
+import { movePin, type Pin, Pins } from "@meatspace/shared";
+import { createContext, useContext, useRef, useState } from "react";
 import { api, errorText, postJson } from "../api";
 import { POLL_MS, type Space, type Spaces } from "../spaces/spaces";
 import { usePolled } from "../usePolled";
@@ -33,24 +33,32 @@ export function usePinList(onError: (e: unknown) => void) {
   /** Why the last change failed, until one works or it's dismissed. */
   const [error, setError] = useState<string>();
   const { value: pins = [], refresh } = usePolled(URL, parse, POLL_MS);
+  /** The order just dropped, shown until the server's list has it. */
+  const [moving, setMoving] = useState<Pin[]>();
+  const moves = useRef(0);
   const one = ({ space, tab }: Pin) => `${URL}/${encodeURIComponent(space)}/${tab}`;
   const change = (request: Promise<unknown>) =>
-    void request
+    request
       .then(() => setError(undefined))
       .catch((e) => {
         setError(errorText(e));
         onError(e);
       })
-      .finally(refresh);
+      .then(refresh);
+  const move = (pin: Pin, over: Pin) => {
+    moves.current++;
+    setMoving((m) => movePin(m ?? pins, pin, over));
+    void change(postJson(`${URL}/move`, { pin, over })).finally(() => --moves.current || setMoving(undefined));
+  };
   return {
     error,
     dismissError: () => setError(undefined),
     has: (pin: Pin) => pins.some((p) => samePin(p, pin)),
-    shown: (spaces: Pick<Spaces, "space">) => shownPins(pins, spaces),
-    add: (pin: Pin) => change(api(one(pin), { method: "PUT" })),
-    remove: (pin: Pin) => change(api(one(pin), { method: "DELETE" })),
-    /** Trades two pins' places: how one moves past its neighbour. */
-    swap: (a: Pin, b: Pin) => change(postJson(`${URL}/swap`, { a, b })),
+    shown: (spaces: Pick<Spaces, "space">) => shownPins(moving ?? pins, spaces),
+    add: (pin: Pin) => void change(api(one(pin), { method: "PUT" })),
+    remove: (pin: Pin) => void change(api(one(pin), { method: "DELETE" })),
+    /** Puts a pin where `over` is. */
+    move,
   };
 }
 export type PinsState = ReturnType<typeof usePinList>;
@@ -62,7 +70,7 @@ const NONE: PinsState = {
   shown: () => [],
   add: () => {},
   remove: () => {},
-  swap: () => {},
+  move: () => {},
 };
 export const PinsContext = createContext<PinsState>(NONE);
 export const usePins = () => useContext(PinsContext);

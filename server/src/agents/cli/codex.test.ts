@@ -67,7 +67,12 @@ test("a role with a tool list only asks before changes", () => {
 test("a session gets the instructions, the role and the skills that aren't off, and no attachment folder", () => {
   const { dir, cli } = setup();
   const role = { id: "r", name: "R", description: "", prompt: "Be the reviewer." };
-  const params = cli.sessionParams({ cwd: dir, role, skillOverrides: { off: "off" }, readable: ["/attachments"] });
+  const params = cli.sessionParams({
+    cwd: join(dir, "space"),
+    role,
+    skillOverrides: { off: "off" },
+    readable: ["/attachments"],
+  });
   expect(params.systemPrompt).toEqual({
     mode: "append",
     content: [{ type: "text", text: "In Meatspace.\n\nthe user's rules\n\nBe the reviewer." }],
@@ -182,10 +187,11 @@ test("on a machine with a client, the client makes the session's parameters, and
 
 test("a session's folder is recorded as untrusted, once, so its own Codex config isn't loaded", () => {
   const { dir, cli } = setup();
-  cli.sessionParams({ cwd: dir });
-  cli.sessionParams({ cwd: dir });
+  const space = join(dir, "space");
+  cli.sessionParams({ cwd: space });
+  cli.sessionParams({ cwd: space });
   const config = readFileSync(join(dir, "home", "config.toml"), "utf8");
-  expect(config.split(`[projects.${JSON.stringify(dir)}]\ntrust_level = "untrusted"`)).toHaveLength(2);
+  expect(config.split(`[projects.${JSON.stringify(space)}]\ntrust_level = "untrusted"`)).toHaveLength(2);
 });
 
 test("a session is given the user's active output style, and none for Claude Code's own", () => {

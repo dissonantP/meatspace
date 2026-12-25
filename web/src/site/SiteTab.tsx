@@ -1,4 +1,4 @@
-import { sitePath } from "@meatspace/shared";
+import { LOCAL_HOST, sitePath } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import type { Space } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
@@ -11,15 +11,51 @@ import "./site.css";
  * browser tab) and reload; or, without one, No site with Create site.
  */
 export function SiteTab({ space, onCreated, hidden }: { space: Space; onCreated: () => void; hidden?: boolean }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const { src, restore, remember } = useSiteState(space, frame, hidden);
-  const [canBack, setCanBack] = useState(false);
   if (!space.siteFolder)
     return (
       <div className="ms-site-none">
         <NoSite space={space} onCreated={onCreated} />
       </div>
     );
+  const Site = (space.host ?? LOCAL_HOST) === LOCAL_HOST ? OwnSite : IsolatedSite;
+  return <Site space={space} hidden={hidden} />;
+}
+
+/**
+ * A site on another machine. The browser keeps its pages apart from the App (site/address.ts in the server), so what
+ * page it's on can't be seen from here: there's no Back, and it opens at its index.
+ */
+function IsolatedSite({ space, hidden }: { space: Space; hidden?: boolean | undefined }) {
+  const [opened, setOpened] = useState(0);
+  const url = sitePath(space.id);
+  return (
+    <div className="ms-site" hidden={hidden}>
+      <div className="ms-site-bar">
+        <Permalink url={url} />
+        <IconButton
+          name="external"
+          label="Open full screen"
+          className="ghost"
+          onClick={() => window.open(url, "_blank", "noopener")}
+        />
+        <IconButton name="reset" label="Reload" className="ghost" onClick={() => setOpened(opened + 1)} />
+      </div>
+      <iframe key={`${space.siteFolder} ${opened}`} className="ms-site-frame" src={url} title={`${space.name} site`} />
+    </div>
+  );
+}
+
+const Permalink = ({ url }: { url: string }) => (
+  <a className="ms-site-permalink" href={url} target="_blank" rel="noopener">
+    {url}
+  </a>
+);
+
+/** A site on Meatspace's own machine. */
+function OwnSite({ space, hidden }: { space: Space; hidden?: boolean | undefined }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const { src, restore, remember } = useSiteState(space, frame, hidden);
+  const [canBack, setCanBack] = useState(false);
   const url = sitePath(space.id);
   return (
     <div className="ms-site" hidden={hidden}>
@@ -38,9 +74,7 @@ export function SiteTab({ space, onCreated, hidden }: { space: Space; onCreated:
           className="ghost"
           onClick={() => frame.current?.contentWindow?.location.assign(url)}
         />
-        <a className="ms-site-permalink" href={url} target="_blank" rel="noopener">
-          {url}
-        </a>
+        <Permalink url={url} />
         <IconButton
           name="external"
           label="Open full screen"

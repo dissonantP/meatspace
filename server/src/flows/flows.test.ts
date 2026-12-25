@@ -278,12 +278,13 @@ test("Codex is told of its own question and subagent tools, and no Claude names"
   };
   const codex = flowPrompt(flow, roles, { cli: "codex", mode: "auto" });
   expect(codex).toContain("request_user_input");
+  expect(codex).toContain("agent_type `cook`");
   expect(codex).toContain("> You cook.");
   expect(codex).not.toMatch(/AskUserQuestion tool|subagent_type|run_in_background|sonnet/);
   // The user's own words stay.
   expect(codex).toContain("say ask_user_question");
   expect(flowPrompt(flow, roles)).toContain("AskUserQuestion tool");
-  // Codex can't take a subagent's tools away, so a role that may not change things runs only in Ask.
+  // Codex can't hold a subagent to changing nothing, so a role that may not runs only in Ask.
   roles.create({ id: "reader", name: "Reader", description: "", prompt: "You read.", tools: ["Read"] });
   const reads: FlowDefinition = {
     ...flow,

@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DocName, type DocTree, type FileEntry, InnerFolder, isDocName } from "@meatspace/shared";
 import { type CommandPrefix, quote, runOnHostBytes } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
@@ -60,7 +56,7 @@ base64 -d > "$f" <<'EOF'`;
 
 /**
  * The space's folder `root` on the host `prefix` runs commands on. Each call is one script run there
- * with that host's `sh` and its usual tools (find, base64, tar), with no helper installed, so it's
+ * with that host's `sh` and its usual tools (find, base64), with no helper installed, so it's
  * slow but needs nothing set up. Paths are checked here, as on this machine, before they go into a
  * script as quoted words.
  */
@@ -200,16 +196,6 @@ elif [ -e "$f" ]; then echo other; fi); c=$?; [ "$c" -eq ${MISSING} ] || exit "$
         .slice(0, names.length)
         .map((line) => Buffer.from(line, "base64").toString());
     },
-    async onThisMachine(path) {
-      const archive = await run(`dir "$1"; tar -cf - -C "$f" .`, [inner(path)], path);
-      const copy = mkdtempSync(join(tmpdir(), "meatspace-remote-"));
-      const done = () => rmSync(copy, { recursive: true, force: true });
-      await untar(archive, copy).catch((e) => {
-        done();
-        throw e;
-      });
-      return { path: copy, done };
-    },
   };
 }
 
@@ -226,20 +212,6 @@ const defaultErrors = (path: string): Errors => ({
 function inner(path: string) {
   if (path !== "" && !InnerFolder.safeParse(path).success) throw new FolderError(`${path} isn't in the space's folder`);
   return path;
-}
-
-/** Unpacks the tar `archive` into the folder `into`. */
-function untar(archive: Buffer, into: string) {
-  return new Promise<void>((resolve, reject) => {
-    const tar = spawn("tar", ["-xf", "-", "-C", into], { stdio: ["pipe", "ignore", "pipe"] });
-    let err = "";
-    tar.stderr.on("data", (b: Buffer) => {
-      err += b;
-    });
-    tar.on("error", reject);
-    tar.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`tar: ${err.trim() || code}`))));
-    tar.stdin.end(archive);
-  });
 }
 
 const docFile = (name: string) => `${DocName.parse(name)}.md`;

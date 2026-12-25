@@ -11,7 +11,7 @@ import type { ToolsHandler } from "../agents/runtime";
 import { fetchWorkflow } from "../flows/context";
 import type { FlowStore } from "../flows/store";
 import type { RoleStore } from "../roles/store";
-import { SITE_HOWTO } from "../site/handlers";
+import { ISOLATED_SITE_HOWTO, SITE_HOWTO } from "../site/handlers";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceFolders } from "../spaces/folders";
 import type { SpaceStore } from "../spaces/store";
@@ -112,10 +112,12 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     }
   };
   /** The space's site, for its agent to build. */
-  const siteOf = ({ id, settings: { siteFolder, folder } }: Space) =>
-    siteFolder && folder?.path
-      ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks: SITE_HOWTO } }
+  const siteOf = ({ id, settings: { siteFolder, folder, host } }: Space) => {
+    const howItWorks = isRemote({ host }) ? SITE_HOWTO + ISOLATED_SITE_HOWTO : SITE_HOWTO;
+    return siteFolder && folder?.path
+      ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks } }
       : {};
+  };
   /** What inspecting shows of a space: its state, description, agent, docs and summary as last written (see branch_summary). */
   const describe = async ({ id, name, settings }: Space) => {
     const session = spaceAgents.of(id);

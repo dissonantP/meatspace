@@ -11,6 +11,7 @@ import {
 } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
 import { commandWork, type HostWork, type Worktree } from "../hosts/work";
+import type { SiteRunner } from "../site/runner";
 import { slug } from "../slug";
 import { localFiles, type SpaceFiles } from "./space-files";
 import { BadSpaceChangeError, type SpaceChange, type SpaceStore } from "./store";
@@ -166,6 +167,13 @@ export class SpaceFolders {
     const path = this.existing(space);
     if (path === undefined) return undefined;
     return this.workOn(host).files(path);
+  }
+
+  /** What runs for the space's site in the folder `site`, on its host; undefined if it has no folder yet. */
+  siteRunner(id: string, site: string): SiteRunner | undefined {
+    const space = this.spaces.get(id);
+    const path = this.existing(space);
+    return path === undefined ? undefined : this.workOn(space.settings.host ?? LOCAL_HOST).site(path, site);
   }
 
   /**

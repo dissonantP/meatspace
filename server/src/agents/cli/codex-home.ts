@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { guardConfig } from "./codex-agents";
 
 /** This machine's own secret, the same from one start to the next. */
 function machineSecret(): string {
@@ -58,6 +59,10 @@ export function codexHome(
       '"." = "read"',
       `[permissions.${ASK_PROFILE}.network]`,
       "enabled = false",
+      ...guardConfig(dir),
+      // Newer models aren't offered `agent_type` without this.
+      "[features.multi_agent_v2]",
+      "hide_spawn_agent_metadata = false",
       "",
     ].join("\n"),
   );
@@ -73,7 +78,22 @@ export function distrust(home: string, cwd: string) {
   const file = join(home, "config.toml");
   // A path of the folder that isn't there is refused by Codex itself.
   for (const folder of new Set([cwd, existsSync(cwd) ? realpathSync(cwd) : cwd])) {
-    const table = `[projects.${JSON.stringify(folder)}]`;
+    // TOML also wants DEL escaped, or nothing after it in the file is read.
+    const table = `[projects.${JSON.stringify(folder).replaceAll("\u007f", "\\u007f")}]`;
     if (!readFileSync(file, "utf8").includes(table)) appendFileSync(file, `${table}\ntrust_level = "untrusted"\n`);
   }
+}
+
+/**
+ * Refuses a session in a folder that holds Meatspace's Codex folder, or is in it: its shell could rewrite the
+ * config and the hook that hold Codex back.
+ */
+export function refuseHomeInReach(home: string, cwd: string) {
+  if (!existsSync(cwd)) return;
+  const [codex, folder] = [realpathSync(home), realpathSync(cwd)];
+  const inside = (path: string, parent: string) => !relative(parent, path).startsWith("..");
+  if (inside(codex, folder) || inside(folder, codex))
+    throw new Error(
+      `Codex can't run in ${cwd}, which holds Meatspace's Codex folder: give the space another folder, or run it on Claude`,
+    );
 }

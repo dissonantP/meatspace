@@ -4,7 +4,7 @@ import { makeServer, stopServers } from "../chain/testing/server";
 
 afterEach(stopServers);
 
-test("pins are kept in order: added once, traded, removed, and dropped with their space", async () => {
+test("pins are kept in order: added once, moved, removed, and dropped with their space", async () => {
   const s = makeServer();
   const make = async (name: string) =>
     Space.parse(await (await s.call("/spaces", { method: "POST", body: { name, parentId: HOME_SPACE_ID } })).json()).id;
@@ -19,7 +19,7 @@ test("pins are kept in order: added once, traded, removed, and dropped with thei
   expect(await pins()).toEqual([]);
   for (const { space, tab } of [chat, files, site, chat]) await pins(`${url}/${space}/${tab}`, { method: "PUT" });
   expect(await pins()).toEqual([chat, files, site]);
-  expect(await pins(`${url}/swap`, { method: "POST", body: { a: chat, b: site } })).toEqual([site, files, chat]);
+  expect(await pins(`${url}/move`, { method: "POST", body: { pin: site, over: chat } })).toEqual([site, chat, files]);
   expect(await pins(`${url}/${a}/files`, { method: "DELETE" })).toEqual([site, chat]);
   expect((await s.call(`${url}/nothing/chat`, { method: "PUT" })).status).toBe(404);
   expect((await s.call(`${url}/${a}/nothing`, { method: "PUT" })).status).toBe(404);
