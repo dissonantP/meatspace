@@ -1,0 +1,112 @@
+import type { SkillOverrides } from "@meatspace/shared";
+import { ASYNC_TASKS_CAPABILITY_META, turnChange } from "../async-tasks";
+import type { ServedTools, SessionRole } from "../runtime";
+import type { AgentCli } from "./cli";
+
+/** Idle compaction (the adapter's) only runs above this share of a session's context window. */
+export const IDLE_COMPACT_SHARE = 0.4;
+/** The window assumed for a session whose size isn't known yet (a new one): the 1M window. */
+export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
+
+/**
+ * `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` for a session with this window: the adapter reads it once, when the
+ * session starts, so a later model or window change takes effect at the next load. The adapter floors it at
+ * 100k, so a 200k window compacts from 100k (50%), not 80k.
+ */
+export const idleCompactMinTokens = (windowSize = DEFAULT_CONTEXT_WINDOW) =>
+  String(Math.round(windowSize * IDLE_COMPACT_SHARE));
+
+/**
+ * What the claude-agent-acp adapter is told about a session beyond ACP, as SDK options:
+ * - `MEATSPACE=1` in its environment, on any host, so instructions (a CLAUDE.md, skills) can tell
+ *   they run inside Meatspace and use its tools rather than a terminal multiplexer's. The adapter
+ *   adds it to its own environment. `MEATSTICK=1` goes with it, the name before the rename, which
+ *   existing instructions still test for.
+ * - its role, if any, as Claude Code's main-thread agent (the SDK's `agent` and `agents` options,
+ *   like `claude --agent`), which uses the role's prompt and tools.
+ * - `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`: 40% of the session's context window (`windowSize`, if known).
+ * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
+ *   and project's settings), so Meatspace's own config decides which skills a session sees.
+ * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
+ * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over (and a
+ *   StopFailure hook, which runs instead when the turn dies on an API error), and
+ *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
+ *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
+ *   with no prompt of ours to carry the briefing, and adds what the tool answers as context. It's also given the
+ *   prompt, which may be a workflow's `/name`. A SessionStart hook after a compaction calls `after_compaction`,
+ *   which tells the session again what it may have lost.
+ */
+export function sessionMeta(
+  role: SessionRole | undefined,
+  skillOverrides: SkillOverrides = {},
+  tools?: ServedTools,
+  windowSize?: number,
+  readable?: readonly string[],
+) {
+  const env = { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize) };
+  const hooks = tools
+    ? {
+        UserPromptSubmit: [
+          {
+            hooks: [
+              {
+                type: "mcp_tool",
+                server: "meatspace",
+                tool: "pending_briefing",
+                input: { prompt: "${prompt}" },
+                timeout: 120,
+              },
+            ],
+          },
+        ],
+        SessionStart: [
+          {
+            matcher: "compact",
+            hooks: [{ type: "mcp_tool", server: "meatspace", tool: "after_compaction", input: {} }],
+          },
+        ],
+        Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
+        StopFailure: [
+          { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: { error: "${error}" } }] },
+        ],
+      }
+    : undefined;
+  const dirs = readable?.length ? { additionalDirectories: [...readable] } : {};
+  const flags = { ...(Object.keys(skillOverrides).length ? { skillOverrides } : {}), ...(hooks ? { hooks } : {}) };
+  const settings = Object.keys(flags).length ? { settings: flags } : {};
+  if (!role) return { _meta: { claudeCode: { options: { env, ...dirs, ...settings } } } };
+  const definition = {
+    description: role.description || role.name,
+    prompt: role.prompt,
+    ...(role.tools ? { tools: role.tools } : {}),
+    ...(role.model ? { model: role.model } : {}),
+  };
+  return {
+    _meta: {
+      claudeCode: { options: { env, ...dirs, ...settings, agent: role.id, agents: { [role.id]: definition } } },
+    },
+  };
+}
+
+/** The claude-agent-acp adapter, whose names are the ones Meatspace uses: nothing is translated. */
+export const claudeCli: AgentCli = {
+  id: "claude",
+  // Form elicitations, so Claude keeps AskUserQuestion (the adapter drops it without them). asyncTasks,
+  // backgroundSubagents: Claude Code's own turns, started when background work finishes, are reported
+  // (see ../async-tasks.ts).
+  clientCapabilities: { elicitation: { form: {} }, _meta: ASYNC_TASKS_CAPABILITY_META },
+  // Its hooks bring a turn's context and tell of turns it starts itself.
+  needsContext: false,
+  sessionParams: ({ role, skillOverrides, tools, windowSize, readable }) =>
+    sessionMeta(role, skillOverrides, tools, windowSize, readable),
+  promptText: (text) => text,
+  roleModel: (role) => (role?.model === "inherit" ? undefined : role?.model),
+  effortId: "effort",
+  configOptions: (options) => options,
+  modes: (modes) => modes,
+  agentModeId: (modeId) => modeId,
+  permissionOptions: (options) => options,
+  startMode: (modeId) => modeId,
+  update: (notification) => notification,
+  turnChange,
+};

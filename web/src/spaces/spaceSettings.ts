@@ -1,7 +1,7 @@
 import {
+  DEFAULT_AGENT_CLI,
   InnerFolder,
   LOCAL_HOST,
-  RUNNABLE_AGENT_CLI,
   type SpaceColor,
   type SpaceFolder,
   SpaceWithState,
@@ -43,7 +43,7 @@ export type SettingsDraft = HearDraft & {
 export function toSettingsDraft({ name, settings: s, autoDescription }: SpaceWithState): SettingsDraft {
   return {
     name,
-    agentCli: s.agentCli ?? RUNNABLE_AGENT_CLI,
+    agentCli: s.agentCli ?? DEFAULT_AGENT_CLI,
     role: s.role ?? "",
     host: s.host ?? LOCAL_HOST,
     ...(s.folder && { folder: s.folder }),

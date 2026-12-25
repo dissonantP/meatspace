@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { type AgentCliId, type AgentCliStatus, isRunnableReady, LOCAL_HOST, type Terminal } from "@meatspace/shared";
+import { type AgentCliId, type AgentCliStatus, isReady, LOCAL_HOST, type Terminal } from "@meatspace/shared";
 import type { TerminalBackend } from "../terminals/backend";
 import { detectClis } from "./clis";
 import type { CommandPrefix } from "./host-exec";
@@ -8,7 +8,8 @@ import { type AgentManager, NotFoundError } from "./manager";
 /** Each agent CLI's own login command. */
 const LOGIN_COMMANDS: Record<AgentCliId, readonly string[]> = {
   claude: ["claude", "auth", "login"],
-  codex: ["codex", "login"],
+  // The device code flow: the machine has no browser to open.
+  codex: ["codex", "login", "--device-auth"],
 };
 
 /** How often a login terminal is looked at, to see whether it has ended. */
@@ -47,23 +48,29 @@ export class AgentLogins {
     return terminal;
   }
 
-  /** The agent CLIs on `host`; if the one Meatspace runs is ready, the sessions waiting for it there go on. */
-  async check(host = LOCAL_HOST): Promise<AgentCliStatus[]> {
+  /**
+   * The agent CLIs on `host`; the sessions waiting for one that's ready go on. Codex's own login status
+   * says logged in while its token is dead, so a `periodic` check doesn't take its word: its waiting turns
+   * run again after a login, or a check the user asks for.
+   */
+  async check(host = LOCAL_HOST, { periodic = false } = {}): Promise<AgentCliStatus[]> {
     const clis = await this.detect(this.prefix(host));
-    if (clis.some(isRunnableReady)) this.opts.agents.loginRestored(host);
+    for (const cli of clis.filter(isReady)) {
+      if (!periodic || cli.id !== "codex") this.opts.agents.loginRestored(host, cli.id);
+    }
     return clis;
   }
 
-  /** Whether the agent CLI Meatspace runs is ready on `host` (after a check, as `check` does). */
+  /** Whether an agent CLI is ready on `host` (after a check, as `check` does). */
   async ready(host = LOCAL_HOST): Promise<boolean> {
-    return (await this.check(host)).some(isRunnableReady);
+    return (await this.check(host)).some(isReady);
   }
 
   /** Checks every host that has sessions waiting for a login (the server's periodic check). */
   async checkWaiting(): Promise<void> {
     await Promise.all(
       [...this.opts.agents.hostsWaitingForLogin()].map((host) =>
-        this.check(host).catch((e) => console.error(`checking the login on ${host}:`, e)),
+        this.check(host, { periodic: true }).catch((e) => console.error(`checking the login on ${host}:`, e)),
       ),
     );
   }

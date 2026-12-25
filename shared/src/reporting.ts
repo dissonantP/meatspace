@@ -2,7 +2,10 @@ import { z } from "zod";
 
 /** The summarizer's settings in Admin › Reporting: its model, how long a run may take, and how many run at once. */
 export const SummarizerSettings = z.object({
+  /** Which agent CLI writes; left out, it stays as it is. */
+  cli: z.enum(["claude", "codex"]).optional(),
   model: z.string().min(1),
+  codexModel: z.string().min(1).optional(),
   /** At most what a timer can wait (2^31 - 1 ms, about 24 days). */
   timeoutSeconds: z
     .number()

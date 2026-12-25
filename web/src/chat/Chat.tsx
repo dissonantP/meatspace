@@ -103,6 +103,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const [talking, setTalking] = useState<{ mark: string }>();
   // Sent, until the stream says a turn started (one too quick to show as running still moves
   // lastPromptAt) or the state moved (the turn the message waited behind ended).
+  // What the first message takes along: a new space's preamble, or the summary after a change of agent CLI.
+  const firstContext = space.agentId ? session?.handover : space.preamble;
   const state = session?.state;
   const turn = session?.lastPromptAt;
   const wasAsleep = useRef(false);
@@ -167,10 +169,10 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
           {inLog.map((m) => (
             <PendingRow key={m.key} message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)} />
           ))}
-          {!space.agentId && space.preamble && (
+          {firstContext && (
             <div className="ms-chat-context">
               <div className="ms-chat-context-label">Context, sent with your first message</div>
-              {space.preamble}
+              {firstContext}
             </div>
           )}
           {url && !session && <LoadingState />}

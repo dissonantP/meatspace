@@ -9,16 +9,14 @@ import { CliRow } from "./CliRow";
 
 /**
  * This machine's agent CLIs, each with its status and Log in while it isn't logged in (a terminal
- * running its login, in Home), then Check again. `mark` and `muted` style each CLI's row.
+ * running its login, in Home), then Check again. `mark` marks a CLI's row.
  */
 export function AgentCliList({
   clis: { list: clis, error, refresh },
   mark,
-  muted,
 }: {
   clis: ReturnType<typeof useAgentClis>;
   mark?: (cli: AgentCliStatus) => ReactNode;
-  muted?: (cli: AgentCliStatus) => boolean;
 }) {
   const [checking, setChecking] = useState(false);
   const [loggingIn, setLoggingIn] = useState<string>();
@@ -38,7 +36,6 @@ export function AgentCliList({
             key={cli.id}
             cli={cli}
             mark={mark?.(cli)}
-            muted={muted?.(cli)}
             onLogIn={cli.status === "not-logged-in" ? () => setLoggingIn(cli.id) : undefined}
           />
         ))

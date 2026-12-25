@@ -22,6 +22,7 @@
  * - `leave plan`: switches the session's mode to `default` itself, like Claude leaving plan mode.
  * - `role`: reports, as JSON, the `_meta` its session was last created or loaded with, the
  *   model set through `session/set_config_option` and the mode set through `session/set_mode`.
+ * - `compacts`: reports a finished compaction.
  * - `crash`: exits at once.
  * - `quiet`: replies with a message flagged `<nothing-new/>`.
  * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read.
@@ -358,6 +359,13 @@ acp
           });
         }
       }, 50);
+      return { stopReason: "end_turn" };
+    }
+    // Like codex-acp after `/compact` (not part of the SDK's schema, so it's sent unchecked).
+    if (text === "compacts") {
+      const update = { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" };
+      await client.notify(acp.methods.client.session.update, { sessionId, update } as never);
+      await say("compacted");
       return { stopReason: "end_turn" };
     }
     if (text === "wait") {

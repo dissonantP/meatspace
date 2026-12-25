@@ -12,16 +12,17 @@ import {
   type McpServerRegistration,
 } from "@agentclientprotocol/sdk/unstable";
 import { effortOf, modelOf, type RoleFields, type SessionModel, type SkillOverrides } from "@meatspace/shared";
-import { ASYNC_TASK_METHOD, ASYNC_TASKS_CAPABILITY_META, routeAsyncTasks, sessionNotificationOf } from "./async-tasks";
+import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./async-tasks";
+import type { AgentCli } from "./cli/cli";
 
 /**
  * The one place that spawns agent processes and speaks ACP. A Runtime is one ACP agent process
- * (normally the shared claude-agent-acp adapter) hosting any number of sessions, with this
+ * (normally the shared adapter of one agent CLI, see ./cli) hosting any number of sessions, with this
  * server as its client.
  */
 
-/** How to start the agent process. */
-export type AgentCommand = { command: string; args: string[] };
+/** How to start the agent process; `env` replaces ours. */
+export type AgentCommand = { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 
 /**
  * An ACP error's message is often just "Internal error"; what actually failed travels in its data.
@@ -86,93 +87,8 @@ const gaveUp = (signal: AbortSignal) =>
     ),
   );
 
-/** Idle compaction (the adapter's) only runs above this share of a session's context window. */
-export const IDLE_COMPACT_SHARE = 0.4;
-/** The window assumed for a session whose size isn't known yet (a new one): the 1M window. */
-export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
-
-/**
- * `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` for a session with this window: the adapter reads it once, when the
- * session starts, so a later model or window change takes effect at the next load. The adapter floors it at
- * 100k, so a 200k window compacts from 100k (50%), not 80k.
- */
-export const idleCompactMinTokens = (windowSize = DEFAULT_CONTEXT_WINDOW) =>
-  String(Math.round(windowSize * IDLE_COMPACT_SHARE));
-
 /** A role a session runs as: its prompt, model and tools, as they were when the session started. */
 export type SessionRole = RoleFields & { id: string };
-
-/**
- * What the claude-agent-acp adapter is told about a session beyond ACP, as SDK options:
- * - `MEATSPACE=1` in its environment, on any host, so instructions (a CLAUDE.md, skills) can tell
- *   they run inside Meatspace and use its tools rather than a terminal multiplexer's. The adapter
- *   adds it to its own environment. `MEATSTICK=1` goes with it, the name before the rename, which
- *   existing instructions still test for.
- * - its role, if any, as Claude Code's main-thread agent (the SDK's `agent` and `agents` options,
- *   like `claude --agent`), which uses the role's prompt and tools.
- * - `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`: 40% of the session's context window (`windowSize`, if known).
- * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
- *   and project's settings), so Meatspace's own config decides which skills a session sees.
- * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
- * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over (and a
- *   StopFailure hook, which runs instead when the turn dies on an API error), and
- *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
- *   needs no network or token, on any host): it fires on every turn, including those Claude Code starts by itself
- *   with no prompt of ours to carry the briefing, and adds what the tool answers as context. It's also given the
- *   prompt, which may be a workflow's `/name`. A SessionStart hook after a compaction calls `after_compaction`,
- *   which tells the session again what it may have lost.
- */
-export function sessionMeta(
-  role: SessionRole | undefined,
-  skillOverrides: SkillOverrides = {},
-  tools?: ServedTools,
-  windowSize?: number,
-  readable?: readonly string[],
-) {
-  const env = { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize) };
-  const hooks = tools
-    ? {
-        UserPromptSubmit: [
-          {
-            hooks: [
-              {
-                type: "mcp_tool",
-                server: "meatspace",
-                tool: "pending_briefing",
-                input: { prompt: "${prompt}" },
-                timeout: 120,
-              },
-            ],
-          },
-        ],
-        SessionStart: [
-          {
-            matcher: "compact",
-            hooks: [{ type: "mcp_tool", server: "meatspace", tool: "after_compaction", input: {} }],
-          },
-        ],
-        Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
-        StopFailure: [
-          { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: { error: "${error}" } }] },
-        ],
-      }
-    : undefined;
-  const dirs = readable?.length ? { additionalDirectories: [...readable] } : {};
-  const flags = { ...(Object.keys(skillOverrides).length ? { skillOverrides } : {}), ...(hooks ? { hooks } : {}) };
-  const settings = Object.keys(flags).length ? { settings: flags } : {};
-  if (!role) return { _meta: { claudeCode: { options: { env, ...dirs, ...settings } } } };
-  const definition = {
-    description: role.description || role.name,
-    prompt: role.prompt,
-    ...(role.tools ? { tools: role.tools } : {}),
-    ...(role.model ? { model: role.model } : {}),
-  };
-  return {
-    _meta: {
-      claudeCode: { options: { env, ...dirs, ...settings, agent: role.id, agents: { [role.id]: definition } } },
-    },
-  };
-}
 
 /** One session's tools (see ../chain/tools.ts): handles their MCP requests, and closes them. */
 export type ToolsHandler = Pick<McpServerAdapter, "handler" | "close">;
@@ -193,6 +109,7 @@ export class Runtime {
     private readonly child: ChildProcess,
     private readonly agent: acp.ClientContext,
     private readonly mcp: McpOverAcpProvider,
+    private readonly cli: AgentCli,
   ) {}
 
   /**
@@ -200,9 +117,18 @@ export class Runtime {
    * something else (a shell, an ssh with no command) never answers: the start gives up after
    * START_TIMEOUT_MS, or when `signal` aborts (its host removed, the server closing).
    */
-  static async start(command: AgentCommand, handlers: RuntimeHandlers, signal?: AbortSignal): Promise<Runtime> {
+  static async start(
+    command: AgentCommand,
+    handlers: RuntimeHandlers,
+    cli: AgentCli,
+    signal?: AbortSignal,
+  ): Promise<Runtime> {
     // Its own process group, so kill() also takes down the Claude processes it starts.
-    const child = spawn(command.command, command.args, { stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const child = spawn(command.command, command.args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
+      env: command.env,
+    });
     const { stdin, stdout, stderr } = child;
     // Its stderr goes to ours; its last line says why a start failed (e.g. ssh's "Could not resolve hostname").
     let errText = "";
@@ -216,13 +142,18 @@ export class Runtime {
     stdin.on("error", () => undefined);
     const mcp = new McpOverAcpProvider();
 
+    const update = (notification: acp.SessionNotification) => {
+      const ours = cli.update(notification);
+      if (ours) handlers.update(ours);
+    };
+
     const app = acp
       .client({ name: "meatspace" })
-      .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
+      .onNotification(acp.methods.client.session.update, ({ params }) => update(params))
       // The async task updates, which the stream below sends this way (see ./async-tasks.ts).
-      .onNotification(ASYNC_TASK_METHOD, sessionNotificationOf, ({ params }) => handlers.update(params))
+      .onNotification(ASYNC_TASK_METHOD, sessionNotificationOf, ({ params }) => update(params))
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) =>
-        handlers.requestPermission(params, signal),
+        handlers.requestPermission({ ...params, options: cli.permissionOptions(params.options) }, signal),
       )
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) =>
         handlers.createElicitation(params, signal),
@@ -236,7 +167,7 @@ export class Runtime {
         new TransformStream({ transform: (m, out) => out.enqueue(routeAsyncTasks(m)) }),
       ),
     });
-    const runtime = new Runtime(child, connection.agent, mcp);
+    const runtime = new Runtime(child, connection.agent, mcp, cli);
 
     // The process is gone when it exits or when its connection closes, whichever comes first.
     // The connection's signal aborts before its pending requests fail, so the sessions are marked
@@ -268,15 +199,14 @@ export class Runtime {
         connection.agent.request(acp.methods.agent.initialize, {
           protocolVersion: acp.PROTOCOL_VERSION,
           // None of ACP's file-system or terminal capabilities: the agent uses its own tools.
-          // Form elicitations, so Claude keeps AskUserQuestion (the adapter drops it without them).
-          // asyncTasks, backgroundSubagents: Claude Code's own turns, started when background work finishes, are reported (see ./async-tasks.ts).
-          clientCapabilities: { elicitation: { form: {} }, _meta: ASYNC_TASKS_CAPABILITY_META },
+          clientCapabilities: cli.clientCapabilities,
           clientInfo: { name: "meatspace", version: "0" },
         }),
         exited.then((reason) => Promise.reject(new Error(reason))),
         gaveUp(AbortSignal.any([AbortSignal.timeout(START_TIMEOUT_MS), ...(signal ? [signal] : [])])),
       ]);
       if (!init.agentCapabilities?.loadSession) throw new Error("the agent can't load sessions");
+      await cli.check?.(connection.agent);
     } catch (e) {
       runtime.kill();
       // What it printed before it went says why better than the connection closing does.
@@ -325,13 +255,12 @@ export class Runtime {
       .request(acp.methods.agent.session.new, {
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools, windowSize, readable),
+        ...this.cli.sessionParams({ cwd, role, tools, skillOverrides, windowSize, readable }),
       })
       .catch(explainRequestError);
     try {
       const set = await this.applyModel(sessionId, role);
-      const model = set ? set.model : modelOf(configOptions);
-      return { sessionId, modes: modes ?? undefined, model, effort: set ? set.effort : effortOf(configOptions) };
+      return { sessionId, ...this.offered(modes, configOptions, role), ...set };
     } catch (e) {
       // Never registered, so don't leave it running in the shared process.
       await this.closeSession(sessionId).catch(() => undefined);
@@ -357,15 +286,25 @@ export class Runtime {
         sessionId,
         cwd,
         mcpServers: mcpServers(tools),
-        ...sessionMeta(role, skillOverrides, tools, windowSize, readable),
+        ...this.cli.sessionParams({ cwd, role, tools, skillOverrides, windowSize, readable }),
       })
       .catch(explainRequestError);
     const set = await this.applyModel(sessionId, role);
-    return {
-      modes: res.modes ?? undefined,
-      model: set ? set.model : modelOf(res.configOptions),
-      effort: set ? set.effort : effortOf(res.configOptions),
-    };
+    return { ...this.offered(res.modes, res.configOptions, role), ...set };
+  }
+
+  /** What a new or loaded session offers, under Meatspace's names. */
+  private offered(
+    modes: acp.SessionModeState | null | undefined,
+    configOptions: acp.SessionConfigOption[] | null | undefined,
+    role: SessionRole | undefined,
+  ) {
+    return { modes: this.cli.modes(modes ?? undefined, role), ...this.optionsOf(configOptions) };
+  }
+
+  private optionsOf(configOptions: acp.SessionConfigOption[] | null | undefined) {
+    const options = this.cli.configOptions(configOptions);
+    return { model: modelOf(options), effort: effortOf(options) };
   }
 
   /** Closes the session in the agent, which stops its Claude process; loadSession brings it back. */
@@ -374,7 +313,7 @@ export class Runtime {
   }
 
   async setMode(sessionId: string, modeId: string): Promise<void> {
-    await this.agent.request(acp.methods.agent.session.setMode, { sessionId, modeId });
+    await this.agent.request(acp.methods.agent.session.setMode, { sessionId, modeId: this.cli.agentModeId(modeId) });
   }
 
   /**
@@ -382,11 +321,12 @@ export class Runtime {
    * the user's settings.json model after starting the agent. Fails if the agent doesn't offer it.
    */
   private async applyModel(sessionId: string, role: SessionRole | undefined) {
-    if (!role?.model || role.model === "inherit") return undefined;
+    const model = this.cli.roleModel(role);
+    if (!model) return undefined;
     try {
-      return await this.setModel(sessionId, role.model);
+      return await this.setModel(sessionId, model);
     } catch (e) {
-      throw new RoleModelError(`role ${role.id}: can't use model ${role.model}: ${(e as Error).message}`);
+      throw new RoleModelError(`role ${role?.id}: can't use model ${model}: ${(e as Error).message}`);
     }
   }
 
@@ -400,21 +340,24 @@ export class Runtime {
       configId: "model",
       value,
     });
-    return { model: modelOf(res.configOptions), effort: effortOf(res.configOptions) };
+    return this.optionsOf(res.configOptions);
   }
 
   /** Switches the session's thinking level (its `effort` config option). */
   async setEffort(sessionId: string, value: string): Promise<SessionModel | undefined> {
     const res = await this.agent.request(acp.methods.agent.session.setConfigOption, {
       sessionId,
-      configId: "effort",
+      configId: this.cli.effortId,
       value,
     });
-    return effortOf(res.configOptions);
+    return this.optionsOf(res.configOptions).effort;
   }
 
   async prompt(sessionId: string, prompt: acp.ContentBlock[]): Promise<acp.StopReason> {
-    const res = await this.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt });
+    const res = await this.agent.request(acp.methods.agent.session.prompt, {
+      sessionId,
+      prompt: this.asTaken(sessionId, prompt),
+    });
     return res.stopReason;
   }
 
@@ -425,10 +368,14 @@ export class Runtime {
   async steer(sessionId: string, prompt: acp.ContentBlock[]): Promise<boolean> {
     const res = await this.agent.request<{ outcome: string }>("_session/steering", {
       sessionId,
-      prompt,
+      prompt: this.asTaken(sessionId, prompt),
       _meta: { steering: { idleBehavior: "promptRequired" } },
     });
     return res.outcome === "injected";
+  }
+
+  private asTaken(sessionId: string, prompt: acp.ContentBlock[]): acp.ContentBlock[] {
+    return prompt.map((b) => (b.type === "text" ? { ...b, text: this.cli.promptText(b.text, sessionId) } : b));
   }
 
   async cancel(sessionId: string): Promise<void> {

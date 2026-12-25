@@ -5,6 +5,9 @@ import { serve } from "@hono/node-server";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-tasks";
+import { codexAdapterCommand, codexCli } from "./agents/cli/codex";
+import { codexExec } from "./agents/cli/codex-exec";
+import { backgroundCli } from "./agents/clis";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
@@ -24,12 +27,15 @@ import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
+import { instructions as toolInstructions } from "./chain/tools";
 import { dropOwnSettings, loadConfig } from "./config";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow } from "./flows/run";
 import { FlowStore } from "./flows/store";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
+import { Machines } from "./machines/machines";
+import { MACHINES_PATH } from "./machines/path";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
@@ -52,6 +58,7 @@ import { Tasks } from "./tasks/tasks";
 import { HerdrCoreBackend } from "./terminals/herdr-core/backend";
 import { attachTerminalSockets } from "./terminals/socket";
 import { readClaudeUsage } from "./usage/claude-usage";
+import { readCodexUsage } from "./usage/codex-usage";
 import { cachedUsage } from "./usage/routes";
 import { SpaceUsage } from "./usage/space-usage";
 
@@ -113,7 +120,8 @@ const spaceFolders = new SpaceFolders(spaces, {
   checkHost: (host) => agents.checkHost(host),
   remote: (host) => agents.remoteFolders(host),
 });
-const summarizer = new SummarizerSetting(config.configDir);
+const summarizer = new SummarizerSetting(config.configDir, backgroundCli());
+const codexHomeDir = join(config.configDir, "codex-home");
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
 // Host scripts post messages with the token in the config folder.
@@ -131,9 +139,29 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     resumeAfterLimit: () => resumeAfterLimit.get(),
     roots: localRoots(),
     command: claudeAdapterCommand(),
+    codex: {
+      cli: codexCli({
+        claudeDir: config.claudeDir,
+        home: codexHomeDir,
+        dir: join(config.configDir, "codex"),
+        instructions: () => toolInstructions(settings.supportSpaceId),
+      }),
+      command: codexAdapterCommand({
+        dir: codexHomeDir,
+        claudeDir: config.claudeDir,
+        attachments: join(config.dataDir, "attachments"),
+      }),
+    },
     hosts: Object.fromEntries(Object.entries(settings.hosts).map(([name, host]) => [name, remoteHost(host)])),
     activity,
-    summarize: commandSummarizer(() => summarizer.all(), summarizerDir),
+    summarize: commandSummarizer(
+      () => summarizer.all(),
+      summarizerDir,
+      async (s) => {
+        const { cli, model } = await summarizer.current(s);
+        return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
+      },
+    ),
     prompts,
     inputChars: settings.summaries.contextTokens,
     scheduler,
@@ -232,7 +260,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 const limitResumer = new LimitResumer({
   agents,
   enabled: () => resumeAfterLimit.get(),
-  usage: () => readUsage(),
+  usage: (cli) => (cli === "codex" ? readCodex() : readUsage()),
   failed: (id, text, e) => {
     // Held for the turn's end, where resumeCutOff looks again at whether it's still wanted.
     if (e instanceof ConflictError) return deferLimitResume(id, text, e);
@@ -252,6 +280,12 @@ const endSockets = () => {
 auth.watch(endSockets);
 // Run in the summarizer's empty folder, so no project's settings are picked up.
 const readUsage = cachedUsage(() => readClaudeUsage(settings.usage.command, summarizerDir));
+// Other machines' clients, which connect here (see machines/machines.ts).
+const machines = new Machines(config.configDir, (name) => spaces.hosts().has(name));
+const readCodex = cachedUsage(() => readCodexUsage(codexHomeDir));
+// The bar shows one plan: Claude's, or Codex's where only that one is ready.
+const usageCli = backgroundCli();
+const readShownUsage = async () => ((await usageCli()) === "codex" ? readCodex() : readUsage());
 const app = createApp({
   ...config,
   prewarmDocs: true,
@@ -275,13 +309,14 @@ const app = createApp({
   activity,
   instructions,
   terminals,
+  machines,
   subscriptions,
   spaceSummaries,
   descriptions,
   reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
   tasks,
   notifications,
-  usage: readUsage,
+  usage: readShownUsage,
   spaceUsage: new SpaceUsage(join(config.claudeDir, "projects"), readUsage, (id) => {
     const ids = spaces.subtree(id);
     return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) && !isRemote(s) ? [s.id] : []));
@@ -322,6 +357,8 @@ const server = serve(
 );
 const terminalSockets = attachTerminalSockets(server, terminals, {
   loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret),
+  elsewhere: (path) => path === MACHINES_PATH,
 });
+machines.listen(server);
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents);

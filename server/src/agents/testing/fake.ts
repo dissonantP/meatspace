@@ -7,7 +7,7 @@ import { ActivityLog } from "../../activity/log";
 import { InboxStore } from "../../chain/inbox";
 import { InstructionsStore } from "../../instructions/store";
 import { RoleStore } from "../../roles/store";
-import { AgentManager } from "../manager";
+import { AgentManager, type AgentManagerOptions } from "../manager";
 import { Registry } from "../registry";
 import type { AgentCommand } from "../runtime";
 
@@ -40,7 +40,10 @@ export const fakeAgentCommand = (dir: string): AgentCommand => ({
 });
 
 /** An agent manager, role store, inbox and activity log for tests that don't use them: nothing starts until asked. */
-export function makeTestAgents(): {
+export function makeTestAgents(
+  codex?: (dir: string) => AgentManagerOptions["codex"],
+  opts: Partial<AgentManagerOptions> = {},
+): {
   agents: AgentManager;
   roles: RoleStore;
   inbox: InboxStore;
@@ -57,8 +60,10 @@ export function makeTestAgents(): {
     roles,
     roots: [dir],
     command: fakeAgentCommand(dir),
+    codex: codex?.(dir),
     record: activity.record,
     history: (id) => activity.events(id),
+    ...opts,
   });
   return {
     agents,

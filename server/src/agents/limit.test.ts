@@ -145,3 +145,26 @@ test("the setting is off until set, and keeps the rest of settings.json", () => 
     resumeAfterLimit: true,
   });
 });
+
+test("each CLI's sessions wait for their own plan, and Codex's for one that says something", async () => {
+  const usage: Record<string, Usage> = { claude: { weekly: { percent: 100 } }, codex: {} };
+  const resumed: string[] = [];
+  const resumer = new LimitResumer({
+    agents: {
+      limitCutOffs: () => [{ id: "a" }, { id: "x", cli: "codex" as const }],
+      deferLimitResume: () => {},
+      clearLimitCutOff: () => {},
+      resumeCutOff: async (id) => void resumed.push(id),
+    },
+    enabled: () => true,
+    usage: async (cli) => usage[cli] as Usage,
+    failed: () => {},
+    gapMs: 0,
+    sleep: async () => {},
+  });
+  await resumer.tick();
+  expect(resumed).toEqual([]);
+  usage.codex = { fiveHour: { percent: 10 } };
+  await resumer.tick();
+  expect(resumed).toEqual(["x"]);
+});

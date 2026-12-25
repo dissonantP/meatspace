@@ -16,6 +16,8 @@ export const SessionRecord = AgentSession.pick({
   lastPromptAt: true,
   spaceId: true,
   host: true,
+  cli: true,
+  handover: true,
   context: true,
 }).extend({
   /** The permission mode it was last in, restored when it's loaded. */

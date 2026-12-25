@@ -11,6 +11,7 @@ import { SpaceUpdates } from "../spaces/updates";
 import { SpaceWorkers } from "../spaces/workers";
 import { Briefings } from "./briefings";
 import { Chain } from "./chain";
+import { sessionContext } from "./context";
 import type { InboxStore } from "./inbox";
 import type { PromptSource } from "./prompts";
 import { SpaceDescriptions } from "./space-descriptions";
@@ -27,7 +28,7 @@ import { makeTools } from "./tools";
  * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates; agents start workers as child spaces through the tools.
  */
 export function agentsWithChain(
-  opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history"> & {
+  opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context"> & {
     inbox: InboxStore;
     activity: ActivityLog;
     summarize: Summarizer;
@@ -99,7 +100,12 @@ export function agentsWithChain(
         host,
       ),
     brief: (id, o) => subscriptions.prepare(id, o),
+    context: {
+      prompt: (id, text) => context.prompt(id, text),
+      compacted: (id) => context.compacted(id),
+    },
   });
+  const context = sessionContext({ agents, roles: opts.roles, flows });
   const chain = new Chain({ spaces: spaces.store, agents, inbox, record });
   const summaries = new BranchSummaries({
     spaces: spaces.store,
@@ -146,6 +152,7 @@ export function agentsWithChain(
     agents,
     chain,
     updates,
+    summary: (id) => summaries.lastWritten(id),
     folderOf: (id) => spaces.folders.agentFolder(id),
     attachmentsDir: (id) => spaces.folders.attachmentsDir(id),
     sessionWork: opts.projectsDir ? (id) => readSessionWork(opts.projectsDir as string, id) : undefined,

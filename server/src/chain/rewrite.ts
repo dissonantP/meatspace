@@ -14,8 +14,8 @@ export class SummaryRewrite {
     private readonly summarizer: SummarizerSetting,
   ) {}
 
-  estimate(): RewriteEstimate {
-    return { model: this.summarizer.get().model, ...this.summaries.rewriteEstimate() };
+  async estimate(): Promise<RewriteEstimate> {
+    return { model: (await this.summarizer.current()).model, ...this.summaries.rewriteEstimate() };
   }
 
   status(): RewriteStatus {

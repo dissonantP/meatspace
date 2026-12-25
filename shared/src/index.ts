@@ -13,6 +13,7 @@ export * from "./health";
 export * from "./heartbeat";
 export * from "./inbox";
 export * from "./instructions";
+export * from "./machines";
 export * from "./notifications";
 export * from "./quiet";
 export * from "./reporting";

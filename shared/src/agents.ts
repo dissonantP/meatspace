@@ -128,6 +128,10 @@ export const AgentSession = z.object({
   spaceId: SpaceId.optional(),
   /** The host it runs on, if it isn't this machine. */
   host: HostId.optional(),
+  /** The agent CLI it runs on; left out for Claude Code. */
+  cli: z.enum(["claude", "codex"]).optional(),
+  /** What its first prompt carries from the conversation it took over from on another agent CLI. */
+  handover: z.string().optional(),
   /**
    * Its host couldn't be reached the last time it was tried. Messages sent to it wait in its inbox
    * until the host is back.
@@ -217,8 +221,8 @@ export type HostInfo = z.infer<typeof HostInfo>;
 /** An agent CLI Meatspace can drive, by id. */
 export const AGENT_CLIS = { claude: "Claude Code", codex: "Codex" } as const;
 export type AgentCliId = keyof typeof AGENT_CLIS;
-/** The only agent CLI Meatspace runs for now. */
-export const RUNNABLE_AGENT_CLI: AgentCliId = "claude";
+/** The agent CLI a space runs on unless it says otherwise. */
+export const DEFAULT_AGENT_CLI: AgentCliId = "claude";
 
 /** Whether an agent CLI is installed on a host, and logged in there; its version when it's found. */
 export const AgentCliStatus = z.object({
@@ -228,8 +232,8 @@ export const AgentCliStatus = z.object({
 });
 export type AgentCliStatus = z.infer<typeof AgentCliStatus>;
 
-/** Whether this is the agent CLI Meatspace runs, ready to run. */
-export const isRunnableReady = (cli: AgentCliStatus) => cli.id === RUNNABLE_AGENT_CLI && cli.status === "ready";
+/** Whether this agent CLI is ready to run. */
+export const isReady = (cli: AgentCliStatus) => cli.status === "ready";
 
 /** Opens a terminal in the space running an agent CLI's login, on the space's host. */
 export const AgentCliLoginRequest = z.object({ spaceId: SpaceId });

@@ -197,7 +197,8 @@ export const ASYNC_TASK_METHOD = "_meatspace/session_update";
 export function routeAsyncTasks<M>(message: M): M {
   const m = message as { method?: unknown; params?: { update?: { sessionUpdate?: unknown } } };
   const kind = m.method === "session/update" ? m.params?.update?.sessionUpdate : undefined;
-  return typeof kind === "string" && kind.startsWith("async_task_")
+  // Compaction updates aren't in the schema either (Codex sends them).
+  return typeof kind === "string" && (kind.startsWith("async_task_") || kind === "compaction_update")
     ? { ...message, method: ASYNC_TASK_METHOD }
     : message;
 }

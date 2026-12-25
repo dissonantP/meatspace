@@ -197,6 +197,12 @@ export class LiveSession {
 
   /** Applies one ACP session update. Ones the chat doesn't show (modes, usage) are ignored here; the manager handles usage. */
   applyUpdate(update: acp.SessionUpdate) {
+    // Not in ACP's schema yet; only Codex sends it.
+    const { sessionUpdate: kind, status } = update as { sessionUpdate: string; status?: string };
+    if (kind === "compaction_update") {
+      if (status === "completed") this.put({ kind: "notice", notice: { severity: "info", title: "Compacted" } });
+      return;
+    }
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         // Claude Code's own marker for a cut-off turn isn't something the user said.
@@ -363,7 +369,11 @@ export class LiveSession {
     const item: PendingItem = {
       kind: "permission",
       requestId: randomUUID(),
-      toolCall: request.toolCall,
+      // Codex names no title for some (our own tools'): the call's, as the chat shows it.
+      toolCall: {
+        ...request.toolCall,
+        title: request.toolCall.title ?? this.toolTitle(request.toolCall.toolCallId),
+      },
       options: request.options,
     };
     const outcome = await this.wait(item, { outcome: "cancelled" }, signal);

@@ -14,7 +14,8 @@ import {
 } from "@meatspace/shared";
 import { generateSignedCookie } from "hono/cookie";
 import { afterEach, expect, test, vi } from "vitest";
-import { makeTestAgents } from "../agents/testing/fake";
+import { claudeCli } from "../agents/cli/claude";
+import { fakeAgentCommand, makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
@@ -39,7 +40,11 @@ afterEach(async () => {
 });
 
 function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
-  const test = makeTestAgents();
+  // A second CLI without hooks, spoken to as the fake agent speaks.
+  const test = makeTestAgents((dir) => ({
+    cli: { ...claudeCli, id: "codex", needsContext: true },
+    command: fakeAgentCommand(dir),
+  }));
   const { agents, inbox, activity, dir } = test;
   stops.push(() => agents.close());
   const store = new SpaceStore(dir, () => ({}));
@@ -59,6 +64,7 @@ function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
     updates: new SpaceUpdates(dir, store, agents),
     folderOf: (id) => folders.agentFolder(id),
     attachmentsDir: (id) => folders.attachmentsDir(id),
+    summary: () => "Built the thing.",
   });
   const app = createApp({
     auth,
@@ -105,7 +111,7 @@ function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
       },
       { timeout: 10_000, interval: 20 },
     );
-  return { ...test, app, store, chain, call, post, create, agentOf, until, reply };
+  return { ...test, spaceAgents, app, store, chain, call, post, create, agentOf, until, reply };
 }
 
 test("prompting a space with no agent starts it with the space's folder, role, mode and model", async () => {
@@ -416,15 +422,33 @@ test("deleting a space whose agent is still starting stops it once it has starte
   expect(s.agents.list().filter((a) => a.spaceId === space.id)).toEqual([]);
 });
 
+test("switching a space to another agent CLI starts a new conversation that opens with the space's summary", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "hi" });
+  await vi.waitFor(() => expect(s.spaceAgents.stateOf(space.id).state).toBe("idle"));
+  const before = s.spaceAgents.mustOf(space.id);
+  const patch = await s.call(`/${space.id}`, { method: "PATCH", body: { settings: { agentCli: "codex" } } });
+  expect(patch.status).toBe(200);
+  const after = s.spaceAgents.mustOf(space.id);
+  expect(after.id).not.toBe(before.id);
+  expect(after).toMatchObject({ cli: "codex", handover: expect.stringContaining("Built the thing.") });
+
+  await s.post(`/${space.id}/agent/prompt`, { text: "carry on" });
+  await vi.waitFor(() => expect(s.spaceAgents.stateOf(space.id).state).toBe("idle"));
+  expect(s.agents.lastMessage(after.id)).toContain("Built the thing.");
+  expect(s.spaceAgents.mustOf(space.id).handover).toBeUndefined();
+});
+
 test("errors: no such space, no agent yet, an agent CLI Meatspace doesn't run", async () => {
   const s = makeServer();
   expect((await s.post("/nope/agent/prompt", { text: "hi" })).status).toBe(404);
-  const space = await s.create({ agentCli: "codex" });
+  const space = await s.create({ agentCli: "gemini" });
   expect((await s.post(`/${space.id}/agent/cancel`)).status).toBe(404);
   expect((await s.post(`/${space.id}/agent/restart`)).status).toBe(404);
   const refused = await s.post(`/${space.id}/agent/prompt`, { text: "hi" });
   expect(refused.status).toBe(400);
-  expect(await refused.json()).toEqual({ error: "agent CLI codex isn't supported yet" });
+  expect(await refused.json()).toEqual({ error: "agent CLI gemini isn't supported" });
   expect((await s.post(`/${space.id}/agent/prompt`, {})).status).toBe(400);
 });
 

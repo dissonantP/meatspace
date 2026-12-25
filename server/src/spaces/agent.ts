@@ -1,12 +1,14 @@
 import {
+  AGENT_CLIS,
+  type AgentCliId,
   type AgentSession,
   type Attachment,
   type AttachRequest,
+  DEFAULT_AGENT_CLI,
   type DeliveredEntry,
   type InboxEntry,
   LOCAL_HOST,
   type PendingBriefing,
-  RUNNABLE_AGENT_CLI,
   type SessionWork,
   type SpaceInboxEntry,
   type SpaceStatus,
@@ -33,6 +35,8 @@ export type SpaceAgentsOptions = {
   folderOf: (spaceId: string) => string | Promise<string>;
   /** Where the files attached to the space's messages are saved on its host (see SpaceFolders.attachmentsDir). */
   attachmentsDir: (spaceId: string) => Promise<string>;
+  /** The space's summary as last written, to start a conversation on another agent CLI with. */
+  summary?: (spaceId: string) => string | undefined;
   /** What the briefing on top of the agent's next prompt would cover (see Subscriptions); none if left out. */
   pendingBriefing?: (sessionId: string) => PendingBriefing | undefined;
   /** The workflow runs and subagents of a session on this machine, from its transcripts; none if left out. */
@@ -40,6 +44,8 @@ export type SpaceAgentsOptions = {
   /** The finished agents of one of a session's workflow runs. */
   finishedAgents?: (sessionId: string, runId: string) => WorkflowAgent[];
 };
+
+const isAgentCli = (id: string): id is AgentCliId => Object.hasOwn(AGENT_CLIS, id);
 
 /**
  * Each space's one agent session. Prompting a space that has none starts it from the space's
@@ -356,11 +362,11 @@ export class SpaceAgents {
    * over from the space's agent (its inbox, the reports it owes, its subscriptions), which is ended
    * with nothing of it carried over; its transcript stays on disk. Prompts meanwhile go to the new one.
    */
-  newConversation(spaceId: string): Promise<AgentSession> {
+  newConversation(spaceId: string, switchTo?: AgentCliId, handover?: string): Promise<AgentSession> {
     if (this.starting.has(spaceId)) throw new ConflictError("the space's agent is starting");
     const old = this.mustOf(spaceId);
     const replace = (async () => {
-      const fresh = await this.create(spaceId);
+      const fresh = await this.create(spaceId, switchTo, handover ?? old.handover);
       await this.opts.agents.end(old.id, { replacedBy: fresh.id });
       return fresh;
     })().finally(() => this.starting.delete(spaceId));
@@ -384,10 +390,18 @@ export class SpaceAgents {
    */
   async useSettings(
     spaceId: string,
-    { permissionMode, model, effort }: { permissionMode?: string; model?: string | null; effort?: string },
+    change: { agentCli?: string; permissionMode?: string; model?: string | null; effort?: string },
   ) {
-    const agent = this.of(spaceId);
+    const { agentCli, permissionMode } = change;
+    let { model, effort } = change;
+    let agent = this.of(spaceId);
     if (!agent) return;
+    if (agentCli !== undefined && agentCli !== (agent.cli ?? DEFAULT_AGENT_CLI)) {
+      agent = await this.switchCli(spaceId, agent, agentCli);
+      // Those were picked from the old CLI's lists.
+      model = undefined;
+      effort = undefined;
+    }
     if (permissionMode !== undefined && agent.modes?.currentModeId !== permissionMode)
       await this.opts.agents.setMode(agent.id, permissionMode);
     const to = model === null && agent.model?.options.some((o) => o.value === CLI_MODEL) ? CLI_MODEL : model;
@@ -435,6 +449,24 @@ export class SpaceAgents {
   }
 
   /**
+   * Histories don't carry over between agent CLIs, so the space gets a new conversation, whose first prompt
+   * carries the space's summary. The old one is kept if the new one can't start.
+   */
+  private async switchCli(spaceId: string, agent: AgentSession, to: string) {
+    if (!isAgentCli(to)) throw new SpaceAgentError(`agent CLI ${to} isn't supported`);
+    if (agent.state === "running" || agent.waiting) throw new ConflictError("the agent is busy: stop it first");
+    const from = AGENT_CLIS[agent.cli ?? DEFAULT_AGENT_CLI];
+    const summary = this.opts.summary?.(spaceId);
+    const handover = [
+      `This space's agent was switched from ${from} to ${AGENT_CLIS[to]}, which starts a new conversation: the earlier chat doesn't carry over.`,
+      summary ? `Summary of the space so far:\n\n${summary}` : "The space has no summary yet.",
+    ].join("\n\n");
+    const fresh = await this.newConversation(spaceId, to, handover);
+    this.opts.spaces.change(spaceId, { settings: { model: null, effort: undefined } });
+    return fresh;
+  }
+
+  /**
    * The space's agent, started if it has none. One still starting is waited for, as it's already
    * listed before its mode and model are set.
    */
@@ -449,16 +481,21 @@ export class SpaceAgents {
   }
 
   /** Starts an agent for the space from its settings. */
-  private async create(spaceId: string): Promise<AgentSession> {
+  private async create(spaceId: string, switchTo?: AgentCliId, handover?: string): Promise<AgentSession> {
+    const settingsNow = this.opts.spaces.get(spaceId).settings;
+    // A model and thinking level are one CLI's own names, so a switch takes neither along.
+    const { model: _, effort: __, ...portable } = settingsNow;
     const {
       host = LOCAL_HOST,
       role,
-      agentCli = RUNNABLE_AGENT_CLI,
+      agentCli = DEFAULT_AGENT_CLI,
       ...settings
-    } = this.opts.spaces.get(spaceId).settings;
-    if (agentCli !== RUNNABLE_AGENT_CLI) throw new SpaceAgentError(`agent CLI ${agentCli} isn't supported yet`);
+    } = switchTo ? { ...portable, agentCli: switchTo } : settingsNow;
+    if (!isAgentCli(agentCli)) throw new SpaceAgentError(`agent CLI ${agentCli} isn't supported`);
     return this.opts.agents.create(await this.opts.folderOf(spaceId), {
       host,
+      cli: agentCli,
+      handover,
       roleId: role,
       mode: settings.permissionMode,
       model: settings.model,

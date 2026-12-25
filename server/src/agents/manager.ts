@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
 import {
   type ActivityEvent,
+  AGENT_CLIS,
+  type AgentCliId,
   type AgentSession,
   commandOf,
   effortOf,
@@ -26,9 +28,10 @@ import {
   endedTaskIds,
   finishedSubagents,
   SUBAGENT_TASK_TYPE,
-  turnChange,
 } from "./async-tasks";
 import { saveAttachment } from "./attachments";
+import { claudeCli } from "./cli/claude";
+import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
 import { listFolders } from "./folder-list";
 import { chatFromLog, hiddenFromLog, interruptsFromLog, lastAnswersUser, timedChatFromLog } from "./history";
 import { type CommandPrefix, HostError } from "./host-exec";
@@ -91,8 +94,17 @@ export type AgentManagerOptions = {
   roles: RoleStore;
   /** On this machine, working folders must be at or under one of these. */
   roots: readonly string[];
-  /** Starts the agent process on this machine. */
+  /** Starts the agent process on this machine (Claude Code's adapter). */
   command: AgentCommand;
+  /** Codex on this machine: its adapter and how to speak to it (see ./cli). Left out, no session runs on it. */
+  codex?: { cli: AgentCli; command: AgentCommand };
+  /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
+  context?: {
+    /** The news and workflow instructions that go with `prompt`. */
+    prompt(sessionId: string, prompt: string): string | undefined;
+    /** What it's told again after a compaction. */
+    compacted(sessionId: string): string | undefined;
+  };
   /** Other hosts agents can run on, by name (see ./hosts.ts). */
   hosts?: Readonly<Record<string, Host>>;
   /** Where everything the sessions do is recorded (the activity log). */
@@ -162,13 +174,13 @@ export type AgentEvent =
  * or until `checkHosts` tries the host; then its process stays up.
  */
 export class AgentManager {
-  /** The agent process on each host, by host name, while it's starting or running. */
+  /** Each agent process while it's starting or running, by runtimeKey. */
   private readonly runtimes = new Map<string, Promise<Runtime>>();
   /** Why each host's agent process last failed to start, until one starts there. */
   private readonly hostErrors = new Map<string, string>();
   /** The hosts whose agent process has started and not exited since. */
   private readonly hostsUp = new Set<string>();
-  /** Stops each agent process that is still starting, by host. */
+  /** Stops each agent process that is still starting, by the same key as `runtimes`. */
   private readonly starts = new Map<string, AbortController>();
   private readonly hosts: Map<string, Host>;
   /** Loaded sessions (and ones loading), by id, each with the process that hosts it. */
@@ -257,14 +269,17 @@ export class AgentManager {
    */
   private stopRuntime(host: string) {
     this.hostErrors.delete(host);
-    this.starts.get(host)?.abort();
-    const running = this.runtimes.get(host);
-    if (!running) return;
-    this.onExit(host, running, { reason: `host ${host} was removed`, status: Promise.resolve({}) });
-    void running.then(
-      (r) => r.kill(),
-      () => undefined,
-    );
+    for (const cli of Object.keys(AGENT_CLIS) as AgentCliId[]) {
+      const key = runtimeKey(host, cli);
+      this.starts.get(key)?.abort();
+      const running = this.runtimes.get(key);
+      if (!running) continue;
+      this.onExit(host, cli, running, { reason: `host ${host} was removed`, status: Promise.resolve({}) });
+      void running.then(
+        (r) => r.kill(),
+        () => undefined,
+      );
+    }
   }
 
   /** Calls `listener` with every AgentEvent, synchronously, after the session's state reflects it. */
@@ -308,11 +323,11 @@ export class AgentManager {
   }
 
   /**
-   * The host's agent CLI is logged in again: the sessions there that waited for it run the turn
+   * An agent CLI on the host is logged in again: its sessions there that waited for it run the turn
    * that failed, then `host_up` delivers what waits in their inboxes.
    */
-  loginRestored(host: string) {
-    const waiting = this.waitingForLogin().filter((r) => (r.host ?? LOCAL_HOST) === host);
+  loginRestored(host: string, cli: AgentCliId = "claude") {
+    const waiting = this.waitingForLogin().filter((r) => (r.host ?? LOCAL_HOST) === host && cliOf(r) === cli);
     if (!waiting.length) return;
     for (const { id } of waiting) this.opts.registry.update(id, { loginWait: undefined });
     // The failed turns start first, so what waits in the inboxes comes after them.
@@ -335,9 +350,15 @@ export class AgentManager {
       });
     }
     const loaded = this.live.get(id);
-    if (loaded?.live.session.state === "idle")
-      this.runTurn(id, loaded, [{ type: "text", text: retry.text }], retry.fromUser, retry.update ?? retry.fromUser);
-    else
+    if (loaded?.live.session.state === "idle") {
+      // The turn that failed never got its context through, so it's all told again.
+      if (this.cliFor(loaded.cli).needsContext) this.workflowsTold(id).set(undefined);
+      const prompt: acp.ContentBlock[] = [
+        ...this.contextFor(loaded, id, retry.text),
+        { type: "text", text: retry.text },
+      ];
+      this.runTurn(id, loaded, prompt, retry.fromUser, retry.update ?? retry.fromUser);
+    } else
       this.opts.record(id, { type: "error", message: "the turn waiting for the login didn't run: the agent was busy" });
   }
 
@@ -464,12 +485,23 @@ export class AgentManager {
       roleId,
       spaceId,
       host = LOCAL_HOST,
-    }: { mode?: string; model?: string; effort?: string; roleId?: string; spaceId?: string; host?: string } = {},
+      cli = "claude",
+      handover,
+    }: {
+      mode?: string;
+      model?: string;
+      effort?: string;
+      roleId?: string;
+      spaceId?: string;
+      host?: string;
+      cli?: AgentCliId;
+      handover?: string;
+    } = {},
   ): Promise<AgentSession> {
     const folder = this.resolveFolder(cwd, host);
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const mode = asked ?? role?.permissionMode ?? DEFAULT_MODE;
-    const runtime = await this.ensureRuntime(host);
+    const runtime = await this.ensureRuntime(host, cli);
     const recordRole = role && roleRecord(role);
     // The tools are served before the session exists, so they learn its id once it does.
     let started: string | undefined;
@@ -509,6 +541,8 @@ export class AgentManager {
       ...(recordRole ? { role: recordRole } : {}),
       ...(spaceId ? { spaceId } : {}),
       ...(host !== LOCAL_HOST ? { host } : {}),
+      ...(cli !== "claude" ? { cli } : {}),
+      ...(handover ? { handover } : {}),
     };
     this.opts.registry.add(record);
     this.opts.record(id, {
@@ -522,7 +556,7 @@ export class AgentManager {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
     });
-    this.live.set(id, { live, runtime, tools, host });
+    this.live.set(id, { live, runtime, tools, host, cli });
     this.touch(id);
     await this.startIn(live, runtime, mode);
     if (modelAsked) await this.startOn(live, runtime, modelAsked);
@@ -575,11 +609,13 @@ export class AgentManager {
    * since before an agent upgrade offer the new ones without waking. Each host has its own agent.
    */
   private shareModels(from: string, host: string) {
-    const fresh = this.opts.registry.get(from)?.offered;
-    if (!fresh) return;
+    const source = this.opts.registry.get(from);
+    const fresh = source?.offered;
+    if (!source || !fresh) return;
     for (const record of this.opts.registry.list()) {
       const { id } = record;
-      if ((record.host ?? LOCAL_HOST) !== host || this.live.has(id) || this.loading.has(id)) continue;
+      if ((record.host ?? LOCAL_HOST) !== host || cliOf(record) !== cliOf(source)) continue;
+      if (this.live.has(id) || this.loading.has(id)) continue;
       const offered = withFreshModels(record, fresh);
       if (!offered || isDeepStrictEqual(offered, record.offered)) continue;
       this.opts.registry.update(id, { offered });
@@ -661,7 +697,8 @@ export class AgentManager {
    * it to Claude's settings. If it can't (not offered, refused, or run as another mode), it falls
    * back to SAFE_MODE and the chat says why. Agents without modes are left as they are.
    */
-  private async startIn(live: LiveSession, runtime: Runtime, mode: string) {
+  private async startIn(live: LiveSession, runtime: Runtime, asked: string) {
+    const mode = this.cliFor(live.session.cli ?? "claude").startMode(asked);
     const current = () => live.session.modes?.currentModeId;
     if (current() === undefined) return;
     if (current() === mode) {
@@ -834,13 +871,48 @@ export class AgentManager {
     // No await between the state check and `running`, so a second prompt is refused.
     const loaded = idle();
     if (fromUser) loaded.live.hookTurn = false;
+    const context = this.contextFor(loaded, id, text);
+    const handover = text.startsWith("/") ? undefined : loaded.live.session.handover;
+    if (handover) text = `${handover}\n\n${text}`;
     if (briefing?.text) text = `${briefing.text}\n\n${text}`;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
     const answersUser = (sentByUser ?? fromUser) || (continues && lastAnswersUser(this.opts.history?.(id) ?? []));
     loaded.live.addUserMessage(prompt, false, answersUser);
     this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }) });
     briefing?.accept();
-    this.runTurn(id, loaded, prompt, fromUser, update, fast);
+    if (handover) {
+      this.opts.registry.update(id, { handover: undefined });
+      loaded.live.setSession({ ...loaded.live.session, handover: undefined });
+    }
+    this.runTurn(id, loaded, [...context, ...prompt], fromUser, update, fast);
+  }
+
+  /**
+   * What goes with a prompt to a session without our hooks, as blocks of their own that the chat doesn't show.
+   * Nothing with one of the agent's own commands, which must start its prompt.
+   */
+  private contextFor(loaded: Loaded, id: string, text: string): acp.ContentBlock[] {
+    const { live, cli, context } = loaded;
+    if (!this.cliFor(cli).needsContext) return [];
+    const command = /^\/(\S+)/.exec(text)?.[1];
+    if (command && live.commands.some((c) => c.name === command)) return [];
+    loaded.context = undefined;
+    return [context, this.opts.context?.prompt(id, text)].flatMap((c) => (c ? [contextBlock(c)] : []));
+  }
+
+  /** Puts `text` into the running turn as context; kept for the next prompt if none takes it. */
+  private async addContext(id: string, text: string) {
+    const loaded = this.live.get(id);
+    if (!loaded) return;
+    const taken = await loaded.runtime.steer(id, [contextBlock(text)]).catch(() => false);
+    if (!taken) loaded.context = [loaded.context, text].filter(Boolean).join("\n\n");
+  }
+
+  /** How sessions of `cli` are spoken to. */
+  private cliFor(cli: AgentCliId): AgentCli {
+    if (cli === "claude") return claudeCli;
+    if (!this.opts.codex) throw new ConflictError("Codex isn't set up here");
+    return this.opts.codex.cli;
   }
 
   /**
@@ -1079,8 +1151,10 @@ export class AgentManager {
   }
 
   /** The sessions the usage limit cut off that haven't had a turn or a stop since. */
-  limitCutOffs(): { id: string; notBefore?: string }[] {
-    return this.opts.registry.list().flatMap(({ id, limit }) => (limit ? [{ id, ...limit }] : []));
+  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId }[] {
+    return this.opts.registry
+      .list()
+      .flatMap(({ id, limit, cli }) => (limit ? [{ id, ...limit, ...(cli && { cli }) }] : []));
   }
 
   isCutOffByLimit(id: string): boolean {
@@ -1364,7 +1438,8 @@ export class AgentManager {
     if (!wanted) return this.resolveFolder(record.cwd, host);
     const cwd = this.resolveFolder(wanted, host);
     if (cwd !== record.cwd) {
-      if (this.opts.projectsDir) copyTranscript(this.opts.projectsDir, record.id, record.cwd, cwd);
+      if (this.opts.projectsDir && cliOf(record) === "claude")
+        copyTranscript(this.opts.projectsDir, record.id, record.cwd, cwd);
       this.opts.registry.update(record.id, { cwd });
     }
     return cwd;
@@ -1381,7 +1456,8 @@ export class AgentManager {
     const host = record.host ?? LOCAL_HOST;
     const cwd = this.folderOf(record, host);
     record = this.opts.registry.get(id) ?? record;
-    const runtime = await this.ensureRuntime(host);
+    const cli = cliOf(record);
+    const runtime = await this.ensureRuntime(host, cli);
     // Watchers of a sleeping session (or of its chat shown while loading) stay on it: it starts a
     // new epoch, still asleep until loaded.
     this.sleeping.delete(id);
@@ -1399,7 +1475,7 @@ export class AgentManager {
       // A new registration each load: the old one, if any, went with its close or its process.
       tools = this.serveTools(runtime, host, () => id);
       // Registered before loading, so the replayed updates reach it.
-      this.live.set(id, { live, runtime, tools, host });
+      this.live.set(id, { live, runtime, tools, host, cli });
       await live.replay(
         async () => {
           const { modes, model, effort } = await runtime.loadSession(
@@ -1551,19 +1627,34 @@ export class AgentManager {
     if (modes) live.setSession({ ...live.session, modes: { ...modes, currentModeId } });
   }
 
-  /** The host's agent process, started if it isn't running. A start that fails is tried again next time. */
-  private ensureRuntime(host: string): Promise<Runtime> {
-    const running = this.runtimes.get(host);
+  /** What starts the agent process of `cli` on `host`. Codex runs on this machine only. */
+  private commandOf(host: string, cli: AgentCliId): AgentCommand {
+    const { command } = this.host(host);
+    if (cli === "claude") return command;
+    if (host !== LOCAL_HOST) throw new ConflictError("Codex runs on this machine only for now");
+    if (!this.opts.codex) throw new ConflictError("Codex isn't set up here");
+    return this.opts.codex.command;
+  }
+
+  /**
+   * The host's agent process for `cli`, started if it isn't running. A start that fails is tried again next
+   * time. Whether a host is offline is told by its Claude process, which every host has.
+   */
+  private ensureRuntime(host: string, cli: AgentCliId = "claude"): Promise<Runtime> {
+    const key = runtimeKey(host, cli);
+    const running = this.runtimes.get(key);
     if (running) return running;
+    const command = this.commandOf(host, cli);
+    const driver = this.cliFor(cli);
     const start = new AbortController();
-    this.starts.set(host, start);
+    this.starts.set(key, start);
     const started: Promise<Runtime> = Runtime.start(
-      this.host(host).command,
+      command,
       {
-        // Each host's process can only reach the sessions it hosts.
-        update: ({ sessionId, update }) => this.onUpdate(host, sessionId, update),
+        // Each process can only reach the sessions it hosts.
+        update: ({ sessionId, update }) => this.onUpdate(host, cli, sessionId, update),
         requestPermission: (request, signal) => {
-          const live = this.liveOn(host, request.sessionId);
+          const live = this.liveOn(host, cli, request.sessionId);
           return live
             ? live.requestPermission(request, signal)
             : Promise.resolve({ outcome: { outcome: "cancelled" } });
@@ -1571,48 +1662,55 @@ export class AgentManager {
         createElicitation: (request, signal) => {
           // Only form questions tied to a session we have loaded.
           const form = acp.CreateElicitationRequest.isForm(request) && "sessionId" in request ? request : undefined;
-          const live = form && this.liveOn(host, form.sessionId);
+          const live = form && this.liveOn(host, cli, form.sessionId);
           return form && live ? live.askQuestion(form, signal) : Promise.resolve({ action: "cancel" });
         },
-        exit: (exit) => this.onExit(host, started, exit),
+        exit: (exit) => this.onExit(host, cli, started, exit),
       },
+      driver,
       start.signal,
     )
       .finally(() => {
-        if (this.starts.get(host) === start) this.starts.delete(host);
+        if (this.starts.get(key) === start) this.starts.delete(key);
       })
       .then(
         (runtime) => {
           // Stopped while it started (its host removed): it's no longer the host's.
-          if (this.runtimes.get(host) !== started) {
+          if (this.runtimes.get(key) !== started) {
             runtime.kill();
             throw new HostError(`host ${host} was removed`);
           }
-          this.hostErrors.delete(host);
-          this.hostsUp.add(host);
+          if (cli === "claude") {
+            this.hostErrors.delete(host);
+            this.hostsUp.add(host);
+          }
           this.emit({ type: "host_up", host });
           return runtime;
         },
         (e: Error) => {
-          if (this.runtimes.get(host) === started) this.runtimes.delete(host);
+          if (this.runtimes.get(key) === started) this.runtimes.delete(key);
           // Unless the host was removed meanwhile.
-          if (this.hosts.has(host)) this.hostErrors.set(host, e.message);
+          if (cli === "claude" && this.hosts.has(host)) this.hostErrors.set(host, e.message);
           throw new HostError(`couldn't start the agent on host ${host}: ${e.message}`);
         },
       );
-    this.runtimes.set(host, started);
+    this.runtimes.set(key, started);
     return started;
   }
 
-  /** The loaded session `id`, if it's on `host`. */
-  private liveOn(host: string, id: string): LiveSession | undefined {
+  /** The loaded session `id`, if it's on `host` and runs on `cli`. */
+  private liveOn(host: string, cli: AgentCliId, id: string): LiveSession | undefined {
     const loaded = this.live.get(id);
-    return loaded?.host === host ? loaded.live : undefined;
+    return loaded?.host === host && loaded.cli === cli ? loaded.live : undefined;
   }
 
-  private onUpdate(host: string, sessionId: string, update: acp.SessionUpdate) {
-    const live = this.liveOn(host, sessionId);
+  private onUpdate(host: string, cli: AgentCliId, sessionId: string, update: acp.SessionUpdate) {
+    const live = this.liveOn(host, cli, sessionId);
     if (!live) return;
+    if (!live.isReplaying && isCompacted(update) && this.cliFor(cli).needsContext) {
+      const text = this.opts.context?.compacted(sessionId);
+      if (text) void this.addContext(sessionId, text);
+    }
     // Replayed history was logged when it happened.
     const activity = live.isReplaying ? undefined : activityOf(update, !!live.session.modes, (t) => live.toolTitle(t));
     if (activity) this.opts.record(sessionId, activity);
@@ -1761,7 +1859,8 @@ export class AgentManager {
 
   /** A turn Claude Code starts by itself runs the session like a prompt's, and gives the space new updates. */
   private onAutonomousTurn(id: string, live: LiveSession, update: acp.SessionUpdate) {
-    const change = turnChange(update, live.autonomousTask);
+    const driver = this.cliFor(this.live.get(id)?.cli ?? "claude");
+    const change = driver.turnChange(update, live.autonomousTask);
     if (!change) {
       if (live.autonomousTask && WORK_UPDATES.has(update.sessionUpdate)) live.autonomousWorked = true;
       return;
@@ -1775,7 +1874,11 @@ export class AgentManager {
       this.touch(id);
       this.setState(live, "running");
       this.emit({ type: "turn_start", id });
-      this.endIfBare(id, live, change.taskId);
+      // Only Claude Code reports turns that never run; with no hook, a briefing is put into the turn here.
+      if (!driver.needsContext) return this.endIfBare(id, live, change.taskId);
+      void this.autonomousBriefing(id).then((text) => {
+        if (text) return this.addContext(id, text);
+      });
       return;
     }
     this.endAutonomousTurn(id, live, change.failed ? "error: the turn Claude Code started failed" : "end_turn");
@@ -1814,15 +1917,16 @@ export class AgentManager {
    * reopened, which starts a new one. Streams already open stay on the dead epoch; a wake (restart)
    * reloads it.
    */
-  private onExit(host: string, runtime: Promise<Runtime>, { reason, status }: AgentExit) {
-    // Only one process runs per host at a time, so every session loaded on the host was on this one.
-    if (this.runtimes.get(host) !== runtime) return;
-    this.runtimes.delete(host);
-    this.hostsUp.delete(host);
+  private onExit(host: string, cli: AgentCliId, runtime: Promise<Runtime>, { reason, status }: AgentExit) {
+    // Only one process per CLI runs on a host at a time, so every one of its sessions there was on this one.
+    const key = runtimeKey(host, cli);
+    if (this.runtimes.get(key) !== runtime) return;
+    this.runtimes.delete(key);
+    if (cli === "claude") this.hostsUp.delete(host);
     const crash = { at: new Date(this.now()).toISOString() };
     const crashed: AgentEvent[] = [];
-    for (const [id, { live, tools, host: on }] of this.live) {
-      if (on !== host) continue;
+    for (const [id, { live, tools, host: on, cli: ran }] of this.live) {
+      if (on !== host || ran !== cli) continue;
       void tools?.dispose();
       crashed.push({ type: "crashed", id, reason, running: live.session.state === "running" });
       this.opts.record(id, { type: "session_crashed", reason });
@@ -1861,13 +1965,27 @@ export class AgentManager {
 
 /** A turn that failed because the agent CLI's login expired, to run again after a login. */
 type LoginRetry = NonNullable<NonNullable<SessionRecord["loginWait"]>["retry"]>;
-const textOf = (prompt: acp.ContentBlock[]) => prompt.map((b) => (b.type === "text" ? b.text : "")).join("");
+const textOf = (prompt: acp.ContentBlock[]) =>
+  prompt.map((b) => (b.type === "text" && !b.text.startsWith(CONTEXT_MARK) ? b.text : "")).join("");
+
+const contextBlock = (text: string): acp.ContentBlock => ({ type: "text", text: `${CONTEXT_MARK}${text}` });
+
+const cliOf = (record: { cli?: AgentCliId | undefined }): AgentCliId => record.cli ?? "claude";
+
+/** A host's agent process for Claude Code goes by the host's name; other CLIs' beside it. */
+const runtimeKey = (host: string, cli: AgentCliId) => (cli === "claude" ? host : `${host}/${cli}`);
+
+const isCompacted = (update: { sessionUpdate: string; status?: unknown }) =>
+  update.sessionUpdate === "compaction_update" && update.status === "completed";
 
 type Loaded = {
   live: LiveSession;
   runtime: Runtime;
   tools?: ServedTools | undefined;
   host: string;
+  cli: AgentCliId;
+  /** Context no prompt has taken yet. */
+  context?: string | undefined;
   /** The agent is on low effort for a fast turn, not on the session's own. */
   lowered?: boolean;
   /** Stop was pressed since a turn that lowers or restores it began. */

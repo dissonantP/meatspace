@@ -18,9 +18,9 @@ import { makeTestAuth } from "../auth/testing";
 import { InboxStore } from "../chain/inbox";
 import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
+import { idleCompactMinTokens, sessionMeta } from "./cli/claude";
 import { AgentManager } from "./manager";
 import { Registry } from "./registry";
-import { idleCompactMinTokens, sessionMeta } from "./runtime";
 import { fakeAgentCommand } from "./testing/fake";
 
 // End to end through the HTTP API, against the fake ACP agent (one small process at a time).

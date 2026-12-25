@@ -1,5 +1,6 @@
 import type { PromptId, SpaceDefaults, SummarizerSettings } from "@meatspace/shared";
 import { useState } from "react";
+import { cliName } from "../agentClis";
 import { MODELS, optionsWith } from "../roles";
 import { HearField } from "../spaces/HearField";
 import { type HearDraft, hearingOf, toHearDraft } from "../spaces/hearing";
@@ -73,7 +74,15 @@ function DefaultsPanel() {
 }
 
 /** The summarizer's settings as the form holds them: the numbers as typed. */
-type SummarizerDraft = { model: string; timeout: string; concurrency: string };
+type SummarizerDraft = {
+  cli: "claude" | "codex";
+  /** Whether it was picked here: what's shown may be the fallback, which saving mustn't make the choice. */
+  picked: boolean;
+  model: string;
+  codexModel: string;
+  timeout: string;
+  concurrency: string;
+};
 const positive = (typed: string, integer = false) => {
   const n = Number(typed);
   return typed.trim() !== "" && n > 0 && (!integer || Number.isInteger(n)) ? n : undefined;
@@ -81,7 +90,10 @@ const positive = (typed: string, integer = false) => {
 const fromSummarizerDraft = (d: SummarizerDraft): SummarizerSettings | undefined => {
   const timeoutSeconds = positive(d.timeout);
   const concurrency = positive(d.concurrency, true);
-  return timeoutSeconds && concurrency ? { model: d.model, timeoutSeconds, concurrency } : undefined;
+  const { cli, picked, model, codexModel } = d;
+  return timeoutSeconds && concurrency && codexModel.trim()
+    ? { ...(picked && { cli }), model, codexModel: codexModel.trim(), timeoutSeconds, concurrency }
+    : undefined;
 };
 
 /** The summarizer's model and models to pick from: Claude's, without "Default", which isn't one for a headless run. */
@@ -92,7 +104,10 @@ function SummarizerPanel() {
     load: getSummarizer,
     save: (d: SummarizerDraft) => putSummarizer(fromSummarizerDraft(d) as SummarizerSettings),
     toDraft: (s: SummarizerSettings): SummarizerDraft => ({
+      cli: s.cli ?? "claude",
+      picked: false,
       model: s.model,
+      codexModel: s.codexModel ?? "",
       timeout: String(s.timeoutSeconds),
       concurrency: String(s.concurrency),
     }),
@@ -109,11 +124,26 @@ function SummarizerPanel() {
       ) : (
         <div className="ms-defaults">
           <Select
-            label="Model"
-            options={optionsWith(SUMMARIZER_MODELS, draft.model)}
-            value={draft.model}
-            onChange={(model) => set({ model })}
+            label="Agent"
+            options={(["claude", "codex"] as const).map((id) => ({ value: id, label: cliName(id) }))}
+            value={draft.cli}
+            onChange={(cli) => set({ cli: cli === "codex" ? "codex" : "claude", picked: true })}
           />
+          {draft.cli === "codex" ? (
+            <TextField
+              label="Model"
+              value={draft.codexModel}
+              invalid={!draft.codexModel.trim() || undefined}
+              onChange={(e) => set({ codexModel: e.currentTarget.value })}
+            />
+          ) : (
+            <Select
+              label="Model"
+              options={optionsWith(SUMMARIZER_MODELS, draft.model)}
+              value={draft.model}
+              onChange={(model) => set({ model })}
+            />
+          )}
           <div className="ms-field-pair">
             <TextField
               label="Timeout in seconds"

@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --external:esbuild --outfile=dist/main.js --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\""
+    "build": "esbuild src/main.ts src/client/main.ts --outbase=src --bundle --platform=node --format=esm --external:esbuild --outdir=dist --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\""
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/codex-acp": "2.18.0",
     "@agentclientprotocol/sdk": "2.9.1",
     "@cc-wf-studio/cli": "0.2.2",
     "@cc-wf-studio/core": "0.4.0",

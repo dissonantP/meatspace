@@ -14,6 +14,15 @@ Through Meatspace an agent acts only on its own machine; across machines it can 
 - Only spaces on this machine have sites.
 - What another machine sends is labelled with the machine in other agents' prompts, its messages, reports and self-started turns are rate-limited per host, and its session ids must be unused UUIDs.
 
+### The Meatspace client
+
+A machine can run the Meatspace client (`server/src/client`), which connects to the server at `/machines/connect` and stays connected (`server/src/machines`). The server then asks and the client answers, over HTTP/2 on that WebSocket; the client has no way to ask the server for anything, and answers only the requests in `client/app.ts`.
+
+- `/machines/connect` is outside the login, so a login proxy in front must let that one path through. It has its own check: each side signs both sides' random numbers with its own Ed25519 key, and neither key leaves its machine (`<config>/machines-key.pem` here, in `~/.config/meatspace-client/config.json` there, both mode 600). The server goes first, so a client sends nothing to a server it doesn't know, and the client's proof names the server it's for. A client makes a new key for every pairing. This happens once, when the connection opens: after that, what protects the connection is https, so whoever ends the https (the login proxy, a CDN in front of it) can read it and ask the client things as the server.
+- A machine is paired with a one-time code from the user (15 minutes, one machine, kept in memory only), which carries the server key's fingerprint. After that the server knows it by its public key (`<config>/machines.json`), and what it says is only ever about that machine, checked, and limited in size and time. Pairing codes, the list and removing a machine are the user's only. Removing one ends its connection and its key at once.
+- The client connects only over https, except to a server on the same machine.
+- What the machine allows (its folders, terminals) is set there, and the server can't change it.
+
 Not covered: an agent's own shell here can still `ssh` to a host the server can, SSH keys other machines hold for this one, a local agent being talked into something by a message, what a local agent's own site pages or `script-token` can do with the access they already give, role or skill-visibility edits reaching sessions later started on a host, and a local agent writing a workflow that another space on this machine later follows (on another machine it waits for the user to save it). A remote agent's permission cards (and their push alerts) aren't rate-limited.
 
 Keep it bound to localhost and share it on the tailnet only with `tailscale serve`, or bind it to an interface only a private reverse proxy can reach (as on the Pi); never expose it on the LAN or the internet.

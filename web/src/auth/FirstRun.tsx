@@ -1,4 +1,4 @@
-import { HOME_SPACE_ID, isRunnableReady, RUNNABLE_AGENT_CLI, type SetupPasswordRequest } from "@meatspace/shared";
+import { HOME_SPACE_ID, isReady, type SetupPasswordRequest } from "@meatspace/shared";
 import { useState } from "react";
 import { AgentCliList } from "../admin/AgentCliList";
 import { Panel } from "../admin/Panel";
@@ -54,7 +54,7 @@ export function FirstRunSetup({ onStarted }: { onStarted: () => void }) {
   const clis = useAgentClis();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const ready = clis.list?.some(isRunnableReady) ?? false;
+  const ready = clis.list?.some(isReady) ?? false;
   const start = async () => {
     setBusy(true);
     setError(undefined);
@@ -81,7 +81,7 @@ export function FirstRunSetup({ onStarted }: { onStarted: () => void }) {
             </InfoCard>
           }
         >
-          <AgentCliList clis={clis} muted={(cli) => cli.id !== RUNNABLE_AGENT_CLI} />
+          <AgentCliList clis={clis} />
         </Panel>
         <SpacesFolderField />
         {error && <ErrorState message={error} />}

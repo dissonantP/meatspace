@@ -276,7 +276,7 @@ test("a summary's prompts carry no session ids, and log times aren't UTC ISO sta
 });
 
 const fake = fileURLToPath(new URL("testing/fake-summarizer.ts", import.meta.url));
-const settings = { model: "haiku", timeoutSeconds: 20, concurrency: 2, contextTokens: 200_000 };
+const settings = { model: "haiku", codexModel: "c", timeoutSeconds: 20, concurrency: 2, contextTokens: 200_000 };
 const nodeFake = [process.execPath, "--import", import.meta.resolve("tsx"), fake];
 
 test("the command summarizer writes the prompt to the command and reads its reply", async () => {

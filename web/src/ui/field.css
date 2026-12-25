@@ -31,6 +31,9 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-5);
 }
+.ms-field-pair > :only-child {
+  grid-column: 1 / -1;
+}
 @media (max-width: 700px) {
   .ms-field-pair {
     grid-template-columns: 1fr;

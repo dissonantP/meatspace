@@ -18,15 +18,15 @@ export type Reporting = { summarizer: SummarizerSetting; prompts: ReportingPromp
 export const reportingRoutes = ({ summarizer, prompts, rewrite }: Reporting) =>
   new Hono()
     .onError(errorResponses)
-    .get("/summarizer", (c) => c.json(summarizer.get()))
-    .put("/summarizer", withBody(SummarizerSettings), async (c) => c.json(summarizer.set(c.var.body)))
+    .get("/summarizer", async (c) => c.json(await summarizer.get()))
+    .put("/summarizer", withBody(SummarizerSettings), async (c) => c.json(await summarizer.set(c.var.body)))
     .get("/prompts", (c) => c.json(prompts.list()))
     .put("/prompts/:id", withBody(SetPromptRequest), async (c) => {
       const id = PromptId.safeParse(c.req.param("id"));
       if (!id.success) throw new HTTPException(404, { message: "no such prompt" });
       return c.json(prompts.set(id.data, c.var.body.text));
     })
-    .get("/rewrite/estimate", (c) => c.json(rewrite.estimate()))
+    .get("/rewrite/estimate", async (c) => c.json(await rewrite.estimate()))
     .get("/rewrite", (c) => c.json(rewrite.status()))
     .post("/rewrite", (c) => c.json(rewrite.start(), 202));
 

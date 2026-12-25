@@ -36,6 +36,8 @@ import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
+import type { Machines } from "./machines/machines";
+import { machineRoutes } from "./machines/routes";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
 import { roleRoutes } from "./roles/routes";
@@ -92,6 +94,7 @@ export function createApp({
   skillOverrides,
   resumeAfterLimit,
   pins,
+  machines,
   activity,
   instructions,
   terminals,
@@ -140,6 +143,8 @@ export function createApp({
   resumeAfterLimit?: ResumeAfterLimitSetting;
   /** Left out by tests that don't use it. */
   pins?: PinsSetting;
+  /** Left out by tests that don't use them. */
+  machines?: Machines;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -250,6 +255,7 @@ export function createApp({
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
+    .route("/api/machines", machines ? machineRoutes(machines) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

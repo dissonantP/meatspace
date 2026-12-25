@@ -8,7 +8,7 @@ import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
 import { agentName, isRemote, spaceIsRemote } from "../agents/off-machine";
 import type { ToolsHandler } from "../agents/runtime";
-import { fetchWorkflow, noteRun, workflowCommand, workflowNews, workflowReminder } from "../flows/context";
+import { fetchWorkflow } from "../flows/context";
 import type { FlowStore } from "../flows/store";
 import type { RoleStore } from "../roles/store";
 import { SITE_HOWTO } from "../site/handlers";
@@ -17,6 +17,7 @@ import type { SpaceFolders } from "../spaces/folders";
 import type { SpaceStore } from "../spaces/store";
 import { type SpaceWorkers, WorkerRequest } from "../spaces/workers";
 import { type Chain, ChainError } from "./chain";
+import { sessionContext } from "./context";
 import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
@@ -238,7 +239,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         { workflow: z.string().optional() },
         ({ workflow }) => {
           if (!workflow) return flows.list().map(({ version: _, ...flow }) => flow);
-          return fetchWorkflow(flows, roles, workflow, followed());
+          return fetchWorkflow(flows, roles, workflow, sessionContext({ agents, roles, flows }).followed(self()));
         },
       );
     tool(
@@ -273,18 +274,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         return { entryId: chain.send({ to: to.id, from: self(), kind: "message", text, steer }).id };
       },
     );
-    // What this session is given, its space counts as using.
-    const followed = () => {
-      const following = agents.workflowFollowed(self());
-      return {
-        get: following.get,
-        set: (next: Parameters<typeof following.set>[0]) => {
-          following.set(next);
-          const space = agents.get(self())?.spaceId;
-          if (space) flows?.uses.add(space, next.id);
-        },
-      };
-    };
+    const context = sessionContext({ agents, roles, flows });
     const hookContext = (hookEventName: string, parts: (string | undefined)[]) => {
       const additionalContext = parts.filter(Boolean).join("\n\n");
       return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -296,23 +286,12 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       async ({ prompt = "" }) => {
         // First: a slow one may outlast the hook, and the list must not count as told then.
         const briefing = await agents.autonomousBriefing(self());
-        const following = followed();
-        if (flows) noteRun(flows, prompt, following);
-        return hookContext("UserPromptSubmit", [
-          flows && workflowNews(flows, agents.workflowsTold(self())),
-          flows && workflowCommand(flows, roles, prompt, agents.commands(self()), following),
-          briefing,
-        ]);
+        return hookContext("UserPromptSubmit", [context.prompt(self(), prompt), briefing]);
       },
     );
-    tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () => {
-      const told = agents.workflowsTold(self());
-      told.set(undefined);
-      return hookContext("SessionStart", [
-        flows && workflowNews(flows, told),
-        flows && workflowReminder(flows, agents.workflowFollowed(self())),
-      ]);
-    });
+    tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () =>
+      hookContext("SessionStart", [context.compacted(self())]),
+    );
     tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", TurnStopped, async (turn) => {
       agents.autonomousTurnStopped(self(), turn.error);
       return {};
@@ -343,7 +322,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
 /** How long branch_summary waits for a refresh before answering with the last summary; inside a tool call's timeout. */
 const BRANCH_SUMMARY_WAIT_MS = 25_000;
 
-const instructions = (supportSpaceId?: string) =>
+export const instructions = (supportSpaceId?: string) =>
   [
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,

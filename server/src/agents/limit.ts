@@ -1,4 +1,4 @@
-import type { Usage } from "@meatspace/shared";
+import type { AgentCliId, Usage } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withBody } from "../http";
@@ -39,7 +39,7 @@ function exhaustedUntil({ fiveHour, weekly }: Usage, now: number): string | unde
 }
 
 type Agents = {
-  limitCutOffs(): { id: string; notBefore?: string }[];
+  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId }[];
   deferLimitResume(id: string, notBefore: string): void;
   clearLimitCutOff(id: string): void;
   resumeCutOff(id: string, text: string): Promise<void>;
@@ -56,7 +56,8 @@ export class LimitResumer {
     private readonly opts: {
       agents: Agents;
       enabled: () => boolean;
-      usage: () => Promise<Usage>;
+      /** The plan's usage with an agent CLI. */
+      usage: (cli: AgentCliId) => Promise<Usage>;
       /** Takes a resume that couldn't be sent (main holds it for the turn's end on a conflict). */
       failed: (id: string, text: string, e: unknown) => void;
       gapMs: number;
@@ -79,13 +80,25 @@ export class LimitResumer {
     if (!due.length) return;
     this.busy = true;
     try {
-      const until = exhaustedUntil(await usage(), now);
-      if (until) {
-        for (const { id } of due) agents.deferLimitResume(id, until);
-        return;
+      // Each CLI's sessions wait for its own plan.
+      const ready: string[] = [];
+      for (const cli of new Set(due.map((m) => m.cli ?? "claude"))) {
+        const waiting = due.filter((m) => (m.cli ?? "claude") === cli).map((m) => m.id);
+        try {
+          const read = await usage(cli);
+          // Codex's usage is from its source alone: one that says nothing is no sign the limit has reset.
+          const until =
+            cli === "codex" && !read.fiveHour && !read.weekly
+              ? new Date(now + RETRY_MS).toISOString()
+              : exhaustedUntil(read, now);
+          if (until) for (const id of waiting) agents.deferLimitResume(id, until);
+          else ready.push(...waiting);
+        } catch (e) {
+          console.error(`reading ${cli}'s usage to resume:`, e);
+        }
       }
       await resumeTurns(
-        new Map(due.map(({ id }) => [id, LIMIT_RESUME_PROMPT])),
+        new Map(ready.map((id) => [id, LIMIT_RESUME_PROMPT])),
         (id, text) => agents.resumeCutOff(id, text),
         gapMs,
         sleep,

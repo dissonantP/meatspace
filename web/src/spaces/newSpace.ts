@@ -1,4 +1,4 @@
-import { type AgentCliStatus, HostList, RoleList, RUNNABLE_AGENT_CLI, SpaceDefaults } from "@meatspace/shared";
+import { type AgentCliStatus, HostList, RoleList, SpaceDefaults } from "@meatspace/shared";
 import { cliName, lastFound, useAgentClis } from "../agentClis";
 import { api } from "../api";
 import { type Option, withValue } from "../ui/Field";
@@ -27,10 +27,9 @@ export async function loadChoices(): Promise<NewSpaceChoices> {
   };
 }
 
-/** A found agent CLI; one that isn't logged in, or that Meatspace can't run yet, can't be picked. */
+/** A found agent CLI; one that isn't logged in can't be picked. */
 function cliOption({ id, status }: AgentCliStatus): Option {
   if (status === "not-logged-in") return { value: id, label: `${cliName(id)} · not logged in`, disabled: true };
-  if (id !== RUNNABLE_AGENT_CLI) return { value: id, label: `${cliName(id)} · not supported yet`, disabled: true };
   return { value: id, label: cliName(id) };
 }
 

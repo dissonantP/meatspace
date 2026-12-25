@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
-import { MODELS, optionsWith, START_MODES } from "../roles";
+import { MODELS, onSwitch, optionsWith, startModes } from "../roles";
 import { SiteFolderBrowser } from "../site/SiteFolderBrowser";
 import { siteFolderError } from "../site/site";
 import { useAutosavedFile } from "../ui/autosave";
@@ -102,6 +102,9 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
   );
 }
 
+const AGENT_INFO =
+  "Switching starts a new conversation: the chat doesn't carry over, and your first message takes the space's summary with it.";
+
 const SITE_INFO =
   "Where this space's agent builds its site: pages that show its work, with handlers behind them. It shows in the Site tab and at its permalink. Changing it points the site at another folder; nothing is moved.";
 
@@ -116,7 +119,8 @@ function Fields({
   choices: NewSpaceChoices;
   onBrowse: (which: "folder" | "site") => void;
 }) {
-  const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => onChange({ ...draft, [key]: value });
+  const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) =>
+    onChange({ ...draft, [key]: value, ...(key === "agentCli" && onSwitch(String(value), draft.permissionMode)) });
   const agentOptions = useAgentOptions(draft.agentCli);
   const roles = withValue([{ value: "", label: "None" }, ...choices.roles], draft.role);
   return (
@@ -129,7 +133,13 @@ function Fields({
         invalid={!draft.name.trim()}
       />
       <SpaceColorField value={draft.color} onChange={(c) => set("color", c)} />
-      <Select label="Agent" options={agentOptions} value={draft.agentCli} onChange={(v) => set("agentCli", v)} />
+      <Select
+        label="Agent"
+        aside={<InfoCard label="Agent">{AGENT_INFO}</InfoCard>}
+        options={agentOptions}
+        value={draft.agentCli}
+        onChange={(v) => set("agentCli", v)}
+      />
       <Select label="Role" options={roles} value={draft.role} onChange={(v) => set("role", v)} />
       <Select
         label="Host"
@@ -159,16 +169,18 @@ function Fields({
       <div className="ms-field-pair">
         <Select
           label="Permission mode"
-          options={optionsWith(START_MODES, draft.permissionMode)}
+          options={optionsWith(startModes(draft.agentCli), draft.permissionMode)}
           value={draft.permissionMode}
           onChange={(v) => set("permissionMode", v)}
         />
-        <Select
-          label="Model"
-          options={optionsWith(MODELS, draft.model)}
-          value={draft.model}
-          onChange={(v) => set("model", v)}
-        />
+        {draft.agentCli !== "codex" && (
+          <Select
+            label="Model"
+            options={optionsWith(MODELS, draft.model)}
+            value={draft.model}
+            onChange={(v) => set("model", v)}
+          />
+        )}
       </div>
       <HearField draft={draft} onChange={(h) => onChange({ ...draft, ...h })} />
       <TextArea

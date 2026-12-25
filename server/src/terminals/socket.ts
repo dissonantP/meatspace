@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 import type { TLSSocket } from "node:tls";
 import { type WebSocket, WebSocketServer } from "ws";
 import { viaHttps } from "../auth/session";
+import { closeNow, keepAlive, upgradePath } from "../net/web-sockets";
 import type { TerminalBackend } from "./backend";
 
 // Copied from herdr's packages/server/src/terminal-socket.ts (the author's own code), adapted to the
@@ -59,23 +60,15 @@ export const CLOSE_LIFETIME = 4001;
  * the logging-out browser might not have dropped its cookie yet, and that cookie is still valid.
  */
 export const CLOSE_LOGGED_OUT = 4002;
-const CLOSE_GRACE_MS = 5000;
 
-/** How often an idle socket is pinged; one that misses a pong is dead (a phone that went away). */
-const PING_MS = 20_000;
 /** Open sockets allowed in all, and on one terminal (each holds a backend attach and buffers). */
 const MAX_SOCKETS = 16;
 const MAX_SOCKETS_PER_PANE = 4;
 /** How long a socket lives before it is closed and the browser reconnects (re-checking its login). */
 export const DEFAULT_STREAM_MAX_MS = 15 * 60_000;
 
-function closeNow(ws: WebSocket, code: number, reason: string): void {
-  ws.close(code, reason);
-  setTimeout(() => ws.terminate(), CLOSE_GRACE_MS).unref(); // a client that ignores the close frame
-}
-
 function bridge(ws: WebSocket, paneId: string, backend: TerminalBackend, maxMs: number): void {
-  let alive = true;
+  keepAlive(ws);
   const stream = backend.attach(paneId, {
     onData: (bytes) => {
       if (ws.readyState !== ws.OPEN) return;
@@ -86,20 +79,8 @@ function bridge(ws: WebSocket, paneId: string, backend: TerminalBackend, maxMs: 
       if (ws.readyState === ws.OPEN) ws.close(ended ? CLOSE_TERMINAL_ENDED : CLOSE_STREAM_FAILED, reason.slice(0, 100));
     },
   });
-  const ping = setInterval(() => {
-    if (!alive) {
-      ws.terminate();
-      return;
-    }
-    alive = false;
-    ws.ping();
-  }, PING_MS);
-  ws.on("pong", () => {
-    alive = true;
-  });
   ws.on("message", (data: Buffer, isBinary: boolean) => {
     if (ws.readyState !== ws.OPEN) return; // closing (e.g. on logout): a client that ignores it can't type on
-    alive = true;
     if (isBinary) {
       stream.write(data);
       return;
@@ -110,7 +91,6 @@ function bridge(ws: WebSocket, paneId: string, backend: TerminalBackend, maxMs: 
   const lifetime = setTimeout(() => closeNow(ws, CLOSE_LIFETIME, "stream lifetime"), maxMs);
   const done = () => {
     clearTimeout(lifetime);
-    clearInterval(ping);
     stream.close();
   };
   ws.on("close", done);
@@ -149,18 +129,12 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-function parseRequestUrl(raw: string | undefined): URL | null {
-  try {
-    return new URL(raw ?? "/", "http://localhost");
-  } catch {
-    return null;
-  }
-}
-
 /** The app's say over terminal sockets. */
 export interface TerminalSocketGate {
   /** Whether the request carries a valid login (false is 401). */
   loggedIn(req: IncomingMessage): Promise<boolean>;
+  /** Whether something else answers upgrades at this path, so they aren't refused here. */
+  elsewhere?(pathname: string): boolean;
 }
 
 /** Serve terminal sockets on `server`'s upgrade requests. */
@@ -174,12 +148,13 @@ export function attachTerminalSockets(
   const perPane = new Map<string, number>();
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => socket.destroy());
-    const url = parseRequestUrl(req.url);
-    if (url === null) return reject(socket, "400 Bad Request");
-    if (!PATH.test(url.pathname)) return reject(socket, "404 Not Found");
+    const path = upgradePath(req);
+    if (path === null) return reject(socket, "400 Bad Request");
+    if (gate.elsewhere?.(path)) return;
+    if (!PATH.test(path)) return reject(socket, "404 Not Found");
     // A missing Origin is refused too: browsers always send it on a WebSocket.
     if (!sameOrigin(req)) return reject(socket, "403 Forbidden");
-    const id = paneIdOf(url.pathname);
+    const id = paneIdOf(path);
     if (id === null) return reject(socket, "400 Bad Request");
     gate
       .loggedIn(req)

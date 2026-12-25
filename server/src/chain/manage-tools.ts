@@ -1,4 +1,11 @@
-import { type AgentSession, type Space, type SpaceDeleted, SpaceFolderChoice, SpaceId } from "@meatspace/shared";
+import {
+  type AgentSession,
+  DEFAULT_AGENT_CLI,
+  type Space,
+  type SpaceDeleted,
+  SpaceFolderChoice,
+  SpaceId,
+} from "@meatspace/shared";
 import { z } from "zod";
 import { type AppApi, callApi } from "../agent-api/call";
 import type { AgentManager } from "../agents/manager";
@@ -99,7 +106,8 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
       const parent = parentId ?? own;
       if (!spaces.subtree(own).has(space(parent).id))
         throw new ChainError(`space ${parent} isn't yours or below yours, so you can't make spaces in it`);
-      const settings = { description, preamble, role, folder };
+      // On the CLI of the agent that makes it, like a worker.
+      const settings = { description, preamble, role, folder, agentCli: mine().cli ?? DEFAULT_AGENT_CLI };
       const { body } = await call("POST", "/api/spaces", { name, parentId: parent, settings });
       const made = body as Space;
       return { spaceId: made.id, name: made.name, ...(made.settings.folder && { folder: made.settings.folder }) };

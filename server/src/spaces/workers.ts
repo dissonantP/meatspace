@@ -1,4 +1,11 @@
-import { LOCAL_HOST, NewSpaceName, RoleId, type SpaceFolder, SpaceFolderChoice } from "@meatspace/shared";
+import {
+  DEFAULT_AGENT_CLI,
+  LOCAL_HOST,
+  NewSpaceName,
+  RoleId,
+  type SpaceFolder,
+  SpaceFolderChoice,
+} from "@meatspace/shared";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
@@ -92,6 +99,8 @@ export class SpaceWorkers {
           folder,
           ...(role !== undefined && { role }),
           permissionMode: mode,
+          // A worker runs on the CLI of the agent that starts it.
+          agentCli: caller.cli ?? DEFAULT_AGENT_CLI,
           host: caller.host ?? LOCAL_HOST,
         },
       }),

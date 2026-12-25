@@ -22,19 +22,21 @@ const setPrompt = (s: ReturnType<typeof makeServer>, id: string, text: string) =
 test("the summarizer's settings are saved, and the next run uses them", async () => {
   const s = makeServer();
   expect(await (await s.call("/reporting/summarizer")).json()).toEqual({
+    cli: "claude",
     model: "haiku",
+    codexModel: "gpt-5.6-luna",
     timeoutSeconds: 120,
     concurrency: 2,
   });
   const change = { model: "sonnet", timeoutSeconds: 30, concurrency: 1 };
-  expect(await (await s.call("/reporting/summarizer", { method: "PUT", body: change })).json()).toEqual(change);
+  expect(await (await s.call("/reporting/summarizer", { method: "PUT", body: change })).json()).toMatchObject(change);
   expect((await s.call("/reporting/summarizer", { method: "PUT", body: { ...change, concurrency: 0 } })).status).toBe(
     400,
   );
   const setting = new SummarizerSetting(s.dirs.config);
   const summarize = commandSummarizer(() => ({ ...setting.all(), command: ["sh", "-c", 'echo "$1 $2"', "sh"] }), tmp());
   expect(await summarize("hi")).toBe("--model sonnet");
-  setting.set({ ...change, model: "opus" });
+  await setting.set({ ...change, model: "opus" });
   expect(await summarize("hi")).toBe("--model opus");
 });
 
@@ -133,3 +135,12 @@ test("a rewrite counts each summary once, though new activity writes one again w
   const done = await rewriteDone(s);
   expect(done).toEqual({ running: false, done: done.total, total: done.total });
 }, 30_000);
+
+test("saving without choosing an agent leaves the choice as it was", async () => {
+  const s = makeServer();
+  await s.call("/reporting/summarizer", {
+    method: "PUT",
+    body: { model: "haiku", timeoutSeconds: 30, concurrency: 1 },
+  });
+  expect(new SummarizerSetting(s.dirs.config).all().cli).toBeUndefined();
+});

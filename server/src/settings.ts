@@ -62,6 +62,10 @@ export const Settings = z.object({
           "",
         ]),
       model: z.string().min(1).default("haiku"),
+      /** Which agent CLI writes them: Claude unless set; the other one if only that one is ready. */
+      cli: z.enum(["claude", "codex"]).optional(),
+      /** The model when Codex writes them. */
+      codexModel: z.string().min(1).default("gpt-5.6-luna"),
       /** A run that takes longer is stopped and counts as failed (a briefing then goes with its facts only). */
       timeoutSeconds: z.number().positive().default(120),
       /** How many runs at once: each is a Claude process. */

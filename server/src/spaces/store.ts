@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CreateSpaceRequest,
+  DEFAULT_AGENT_CLI,
   HOME_SPACE_ID,
   type MoveSpaceRequest,
   Space,
@@ -91,7 +92,14 @@ export class SpaceStore {
   /** The request with what it leaves unset filled in: the defaults, and the parent's host (if it isn't this machine). */
   withDefaults<T extends CreateSpaceRequest>(req: T): T {
     const { host } = this.get(req.parentId ?? HOME_SPACE_ID).settings;
-    return { ...req, settings: { ...this.defaults(), ...(host && { host }), ...req.settings } };
+    const { model, ...defaults } = this.defaults();
+    // The default model is a name of the default CLI's.
+    const cli = req.settings?.agentCli;
+    const same = !cli || cli === (defaults.agentCli ?? DEFAULT_AGENT_CLI);
+    return {
+      ...req,
+      settings: { ...defaults, ...(same && model && { model }), ...(host && { host }), ...req.settings },
+    };
   }
 
   /**
@@ -122,8 +130,12 @@ export class SpaceStore {
    */
   change(id: string, { name, settings = {} }: SpaceChange): Space {
     const space = this.get(id);
+    // A model and thinking level are one CLI's own names, so a change of CLI takes neither along.
+    const switched =
+      settings.agentCli !== undefined && settings.agentCli !== (space.settings.agentCli ?? DEFAULT_AGENT_CLI);
+    const kept = switched ? { ...space.settings, model: undefined, effort: undefined } : space.settings;
     const merged = Object.fromEntries(
-      Object.entries({ ...space.settings, ...settings }).filter(([, v]) => v !== null && v !== undefined),
+      Object.entries({ ...kept, ...settings }).filter(([, v]) => v !== null && v !== undefined),
     );
     const changed = this.update({ ...space, name: name ?? space.name, settings: SpaceSettings.parse(merged) });
     if (settings.hearAboutSubspaces) for (const listener of this.hearingListeners) listener(changed);

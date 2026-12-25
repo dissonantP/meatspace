@@ -1,6 +1,6 @@
-import { isRunnableReady, RUNNABLE_AGENT_CLI, type SpaceDefaults } from "@meatspace/shared";
+import { isReady, type SpaceDefaults } from "@meatspace/shared";
 import { cliName, useAgentClis } from "../agentClis";
-import { MODELS, optionsWith, START_MODES } from "../roles";
+import { MODELS, onSwitch, optionsWith, startModes } from "../roles";
 import { useAutosavedFile } from "../ui/autosave";
 import { Select } from "../ui/Field";
 import { RowMark } from "../ui/RowMark";
@@ -39,19 +39,23 @@ export function AgentClisSection() {
     toDraft,
   });
   const { draft } = defaults;
-  // Only a CLI that's ready can be picked, and only one Meatspace can run yet; the default stays listed.
-  const ready = (clis.list ?? []).filter(isRunnableReady).map((c) => c.id);
+  // Only a CLI that's ready can be picked; the default stays listed.
+  const ready = (clis.list ?? []).filter(isReady).map((c) => c.id);
   const cliOptions = (current: string) =>
     [...new Set<string>([...ready, current])].map((id) => ({ value: id, label: cliName(id) }));
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
-    draft && defaults.setDraft({ ...draft, [key]: value });
+    draft &&
+    defaults.setDraft({
+      ...draft,
+      [key]: value,
+      ...(key === "agentCli" && onSwitch(String(value), draft.permissionMode)),
+    });
 
   return (
     <>
       <Panel>
         <AgentCliList
           clis={clis}
-          muted={(cli) => cli.id !== RUNNABLE_AGENT_CLI}
           mark={(cli) => <RowMark on={draft?.agentCli === cli.id} glyph="star" label="Default for new spaces" />}
         />
       </Panel>
@@ -71,16 +75,19 @@ export function AgentClisSection() {
             <div className="ms-field-pair">
               <Select
                 label="Permission mode"
-                options={optionsWith(START_MODES, draft.permissionMode)}
+                options={optionsWith(startModes(draft.agentCli), draft.permissionMode)}
                 value={draft.permissionMode}
                 onChange={(v) => set("permissionMode", v)}
               />
-              <Select
-                label="Model"
-                options={optionsWith(MODELS, draft.model)}
-                value={draft.model}
-                onChange={(v) => set("model", v)}
-              />
+              {/* The named models are Claude's; Codex's are picked in the space's chat. */}
+              {draft.agentCli !== "codex" && (
+                <Select
+                  label="Model"
+                  options={optionsWith(MODELS, draft.model)}
+                  value={draft.model}
+                  onChange={(v) => set("model", v)}
+                />
+              )}
             </div>
           </div>
         )}

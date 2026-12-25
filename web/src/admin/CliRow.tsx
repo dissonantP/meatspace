@@ -13,14 +13,11 @@ const STATUS: Record<AgentCliStatus["status"], { tone: StatusTone; label: string
 export function CliRow({
   cli,
   mark,
-  muted,
   onLogIn,
 }: {
   cli: AgentCliStatus;
   /** A second leading slot, e.g. the default's star. */
   mark?: ReactNode;
-  /** Mutes its name, e.g. for a CLI that can't be picked. */
-  muted?: boolean;
   /** Shows Log in, e.g. while it isn't logged in. */
   onLogIn?: () => void;
 }) {
@@ -35,7 +32,7 @@ export function CliRow({
         </>
       }
       title={`${AGENT_CLIS[cli.id]}: ${label}`}
-      muted={muted || cli.status === "not-found"}
+      muted={cli.status === "not-found"}
       actions={
         onLogIn && (
           <button type="button" className="ms-cli-login-button" onClick={onLogIn}>
