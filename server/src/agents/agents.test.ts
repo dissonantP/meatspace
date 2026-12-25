@@ -918,6 +918,23 @@ test("the sleep check sleeps only sessions idle long enough, never running ones 
   for (const c of chats) await c.close();
 });
 
+test("a session in a turn is at work, but not while the turn waits on the user's answer", async () => {
+  const server = makeServer();
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  expect(server.agents.atWork()).toEqual([]);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "wait" });
+  expect(server.agents.atWork()).toEqual([{ id: session.id, doing: "a turn" }]);
+  // Seen running first: the stream still shows the idle from before the turn.
+  await chat.until((v) => v.session?.state === "running");
+  await server.post(`/sessions/${session.id}/cancel`);
+  await chat.until(idle);
+  expect((await server.post(`/sessions/${session.id}/prompt`, { text: "ask" })).status).toBe(202);
+  await chat.until((v) => v.session?.waiting !== undefined);
+  expect(server.agents.atWork()).toEqual([]);
+  await chat.close();
+});
+
 test("a session with a Monitor running shows it and isn't put to sleep until it ends", async () => {
   let now = 0;
   const server = makeServer(undefined, () => now);
@@ -929,6 +946,7 @@ test("a session with a Monitor running shows it and isn't put to sleep until it 
 
   now = 60 * MINUTE;
   expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+  expect(server.agents.atWork()).toEqual([{ id: session.id, doing: "background work" }]);
 
   await server.post(`/sessions/${session.id}/prompt`, { text: "monitor ends" });
   await chat.until((v) => texts(v).includes("agent: monitor ends") && idle(v) && v.session?.background === undefined);

@@ -263,23 +263,30 @@ export class SpaceAgents {
   }
 
   /**
-   * What the space's agent delegated in-session (workflows, subagents). A remote host's transcripts live on that host,
-   * where Meatspace doesn't read them, so it says so instead.
+   * What the space's agent delegated in-session (workflows, subagents), from its transcripts. Another machine's client
+   * reads those there; with none, or while it's away, it says so instead.
    */
-  sessionWork(spaceId: string): SessionWork {
-    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
-    if (host !== LOCAL_HOST) return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${host}.` };
+  async sessionWork(spaceId: string): Promise<SessionWork> {
     const agent = this.of(spaceId);
-    // Its space's host was changed since it started.
-    if (agent && isRemote(agent))
-      return { workflows: [], subagents: [], unavailable: `Its transcripts are on ${agent.host}.` };
-    return (agent && this.opts.sessionWork?.(agent.id)) || { workflows: [], subagents: [] };
+    if (!agent) return { workflows: [], subagents: [] };
+    if (!isRemote(agent)) return this.opts.sessionWork?.(agent.id) ?? { workflows: [], subagents: [] };
+    const { agents } = this.opts;
+    try {
+      return await agents.recordsOn(agent.host as string).sessionWork(agent.id);
+    } catch (e) {
+      return {
+        workflows: [],
+        subagents: [],
+        unavailable: `Can't see what runs in the background: ${(e as Error).message}.`,
+      };
+    }
   }
 
   /** The finished agents of one of those workflow runs, which the list above only counts. */
-  finishedAgents(spaceId: string, runId: string): WorkflowAgent[] {
+  async finishedAgents(spaceId: string, runId: string): Promise<WorkflowAgent[]> {
     const agent = this.of(spaceId);
-    if (!agent || isRemote(agent)) return [];
+    if (!agent) return [];
+    if (isRemote(agent)) return this.opts.agents.recordsOn(agent.host as string).finishedAgents(agent.id, runId);
     return this.opts.finishedAgents?.(agent.id, runId) ?? [];
   }
 

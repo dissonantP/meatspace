@@ -1,4 +1,5 @@
 import type { SessionNotification } from "@agentclientprotocol/sdk";
+import { z } from "zod";
 import type { ActivityInput } from "../activity/log";
 import { toolNameOf } from "./toolName";
 
@@ -169,6 +170,21 @@ export function endedTaskIds(text: string): Set<string> {
     if (id && ended && !m[0].includes("didn't finish")) ids.add(id);
   }
   return ids;
+}
+
+/** What a session's transcript says of some of its background tasks. */
+export const EndedTasks = z.object({
+  /** Those that ended, by `endedSubagentIds` and `endedTaskIds`. */
+  ended: z.array(z.string()),
+  /** Those with a notice written while the session ran, by `notifiedTaskIds`. */
+  notified: z.array(z.string()),
+});
+export type EndedTasks = z.infer<typeof EndedTasks>;
+
+export function endedAmong(taskIds: readonly string[], transcript: string): EndedTasks {
+  const ended = new Set([...endedSubagentIds(transcript), ...endedTaskIds(transcript)]);
+  const notified = notifiedTaskIds(transcript);
+  return { ended: taskIds.filter((id) => ended.has(id)), notified: taskIds.filter((id) => notified.has(id)) };
 }
 
 /** What an update means for the autonomous turn that `open` (its task id, if one runs) tracks. */

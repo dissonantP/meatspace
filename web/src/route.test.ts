@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FilesPlace, href, parse, type Route } from "./route";
+import { type FilesPlace, href, parse, type Route, sitePageOf, siteRoute } from "./route";
 
 describe("routes", () => {
   const routes: Route[] = [
@@ -55,5 +55,65 @@ describe("routes", () => {
   });
   it("send anything unknown home", () => {
     expect(parse("/nope")).toEqual({ view: "home" });
+  });
+});
+
+describe("Site links", () => {
+  const site = (page: string): Route => ({ view: "space", space: "s1", tab: "site", page });
+
+  it("open the space's Site tab on the page, which the address keeps", () => {
+    for (const [link, page] of [
+      ["/site/s1/", "index.html"],
+      ["/site/s1", "index.html"],
+      ["/site/s1/notes/", "notes/index.html"],
+      ["/site/s1/a%20b.html", "a%20b.html"],
+      ["/site/s1/p.html?x=1&mode=y#top", "p.html?x=1&mode=y#top"],
+      ["/site/s1/#top", "index.html#top"],
+      ["https://app.example/site/s1/p.html", "p.html"],
+    ] as const) {
+      const to = siteRoute(link, "https://app.example");
+      expect(to, link).toEqual(site(page));
+      expect(parse(href(site(page))), link).toEqual(site(page));
+    }
+    const pinned: Route = { view: "space", space: "s1", tab: "site", page: "p.html?q=1", nav: { mode: "pinned" } };
+    expect(parse(href(pinned))).toEqual(pinned);
+    expect(href({ view: "space", space: "s1", tab: "chat", page: "p.html" })).toBe("/s/s1/chat");
+  });
+
+  it("leave other links alone", () => {
+    for (const link of [
+      "/s/s1/site",
+      "/site/",
+      "site/s1/p.html",
+      "//evil.example/site/s1/",
+      "https://evil.example/site/s1/",
+      "/site/s1/../../api/x",
+      "/site/s1/%2e%2e/%2e%2e/api",
+    ])
+      expect(siteRoute(link, "https://app.example"), link).toBeUndefined();
+  });
+
+  it("never lead the frame out of the space's own site", () => {
+    for (const page of [
+      "../other/",
+      "%2e%2e/%2e%2e/api/x",
+      "..%2f..%2fapi",
+      "..\\..\\api",
+      "a/..%5C..%5Capi",
+      ".\t./.\t./api",
+    ])
+      expect(sitePageOf("s1", page), page).toBeUndefined();
+    for (const page of [
+      "handlers/x",
+      "%68andlers/x",
+      "h%61ndlers/x?a=1",
+      "commands/build",
+      "a/../handlers/x",
+      "handlers",
+    ])
+      expect(sitePageOf("s1", page), page).toBeUndefined();
+    expect(sitePageOf("s1", "handlers.html")).toBe("handlers.html");
+    expect(sitePageOf("s1", "//evil.example/x")).toBe("//evil.example/x");
+    expect(sitePageOf("s1", "https://evil.example/")).toBe("https://evil.example/index.html");
   });
 });

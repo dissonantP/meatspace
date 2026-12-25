@@ -4,7 +4,7 @@ import { RefusedError } from "../machines/handshake";
 import { identityOf } from "../machines/keys";
 import { commandsRunning, stopCommands } from "../site/commands";
 import { Agents } from "./agents";
-import { agentStarters, clientApp } from "./app";
+import { agentStarters, clientApp, clientRecords } from "./app";
 import { lookForUpdates } from "./auto-update";
 import { type ClientConfig, configFile, loadClientConfig } from "./config";
 import { serveOnce } from "./connect";
@@ -41,6 +41,7 @@ export async function run(
   // They go on through a change to the config, but belong to one pairing.
   const agents = new Agents(starters(() => current, dir));
   const terminals = new Terminals();
+  const records = clientRecords(() => current, dir);
   // However the client ends, its agents, terminals and commands end with it.
   const stopAll = () => {
     agents.stopAll();
@@ -72,7 +73,7 @@ export async function run(
       watchFile(configFile(dir), { interval: LOOK_AT_CONFIG_MS }, look);
       const stop = AbortSignal.any([changed.signal, ...(signal ? [signal] : [])]);
       try {
-        const removed = await stayConnected(current, clientApp(current, agents, terminals), {
+        const removed = await stayConnected(current, clientApp(current, agents, terminals, records), {
           log,
           onState: tell,
           signal: stop,

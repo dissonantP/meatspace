@@ -2,7 +2,7 @@ import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@mea
 import { expect, test } from "vitest";
 import { notifiedTaskIds } from "./async-tasks";
 import { ConflictError } from "./manager";
-import { lostTasks, lostTurns, RESUME_PROMPT, resumeAfterTurn, resumePrompt, resumeTurns } from "./resume";
+import { lostTasks, lostTurns, lostWork, RESUME_PROMPT, resumeAfterTurn, resumePrompt, resumeTurns } from "./resume";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -189,4 +189,18 @@ test("the notices Claude Code wrote for ended tasks, not its load-time one for w
     notice("c", "stopped", "Background shell command didn't finish before the previous session ended"),
   ].join("\n");
   expect([...notifiedTaskIds(text)]).toEqual(["a", "b"]);
+});
+
+test("work the transcript says ended is closed, not lost, and a stop it has no notice of is lost", () => {
+  const events = log(
+    task("sub", "running", "Review"),
+    task("shell", "running", "build"),
+    task("gone", "running", "watch"),
+    task("gone", "stopped"),
+    task("stopped", "running", "serve"),
+    task("stopped", "stopped"),
+  );
+  const { lost, ended } = lostWork(events, { ended: ["sub", "other"], notified: ["stopped"] });
+  expect(lost.map((t) => t.taskId)).toEqual(["shell", "gone"]);
+  expect(ended.map((t) => t.taskId)).toEqual(["sub"]);
 });

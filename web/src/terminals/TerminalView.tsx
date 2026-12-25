@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { openAddress } from "../route";
 import { KeysBar } from "./KeysBar";
 import { encodeMobileTerminalChord, mobileTerminalPrintableKey } from "./terminal/mobileTerminalControls";
 import { type ConnectionState, connectTerminal, type TerminalConnection } from "./terminal/terminalConnection";
@@ -115,7 +116,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
                 () => flash("Copied"),
                 () => undefined,
               );
-            else window.open(event.url, "_blank", "noopener");
+            else openAddress(event.url);
           },
           1500,
         );

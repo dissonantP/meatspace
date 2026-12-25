@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { type AgentCliId, HostSettings } from "@meatspace/shared";
 import { z } from "zod";
 import { commandWork, type HostWork } from "../hosts/work";
+import type { MachineRecords } from "../machines/work-api";
 import type { AgentCli } from "./cli/cli";
 import type { CommandPrefix } from "./host-exec";
 import type { AgentProcess } from "./process";
@@ -50,6 +51,8 @@ export type Machine = {
   limited?(cli: AgentCli): AgentCli;
   /** Everything Meatspace does there besides. */
   work: HostWork;
+  /** What its agent CLIs keep there about sessions and their plans. */
+  records: MachineRecords;
   /** Saves a file attached to a message to the space there, and returns its full path. */
   attach(spaceId: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
 };

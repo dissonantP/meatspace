@@ -22,7 +22,8 @@ export function useLastPlace(route: Route, spaces: Spaces) {
     // Only the App's own places; the old views' addresses are on their way out.
     if (!isShellRoute(route) || unknown) return;
     try {
-      localStorage.setItem(KEY, href(route));
+      // Without a link's Site page: reopened, the site comes back to where it was left, scroll and all.
+      localStorage.setItem(KEY, href(route.view === "space" ? { ...route, page: undefined } : route));
     } catch {}
   }, [route, unknown, gone]);
 }

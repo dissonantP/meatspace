@@ -7,13 +7,14 @@ import { type Machine, machineHost, type RemoteHostSettings, remoteHost } from "
 import { type AgentManager, ConflictError, NotFoundError } from "../agents/manager";
 import { MachineAgent } from "./machine-agent";
 import type { Machines } from "./machines";
-import { machineWork } from "./work";
+import { machineRecords, machineWork } from "./work";
 
 /** The machine as the agents use it. */
 const machineOf = (machines: Machines, name: string, codex: AgentCli | undefined): Machine => ({
   codex,
   limited: (cli) => limitedTo(cli, () => machines.loosestMode(name)),
   work: machineWork(machines, name),
+  records: machineRecords(machines, name),
   connected: () => machines.connected(name),
   spawn: (cli) => new MachineAgent(machines, name, cli),
   async attach(spaceId, file, body) {

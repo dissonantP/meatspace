@@ -77,6 +77,8 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                 onFiles={(files, replace) =>
                   route.view === "space" && navigate({ ...route, tab: "files", files }, { replace })
                 }
+                page={route.view === "space" ? route.page : undefined}
+                onLeftPage={() => route.view === "space" && navigate({ ...route, page: undefined }, { replace: true })}
                 terminal={route.view === "space" ? route.terminal : undefined}
                 onTerminal={(terminal, replace) =>
                   route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })

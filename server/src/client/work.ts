@@ -6,7 +6,7 @@ import { z } from "zod";
 import { FolderError, resolveWorkingFolder } from "../agents/registry";
 import { commandWork, type Worktree } from "../hosts/work";
 import { withQuery } from "../http";
-import { type Api, FILES, failureOf, type Outcome, WORK } from "../machines/work-api";
+import { type Api, FILES, failureOf, type MachineRecords, type Outcome, RECORDS, WORK } from "../machines/work-api";
 import { checkVersionOf, followed } from "../spaces/docs";
 import { fileIn } from "../spaces/files";
 import { localFiles, type SpaceFiles } from "../spaces/space-files";
@@ -183,7 +183,7 @@ async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
 const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.literal("true").optional() });
 
 /** The requests in ../machines/work-api.ts. */
-export function workRoutes(folders: readonly string[], attachments: string) {
+export function workRoutes(folders: readonly string[], attachments: string, records: MachineRecords) {
   const { work, files, allowed } = workHere(folders, attachments);
   /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
   async function answer(
@@ -217,6 +217,10 @@ export function workRoutes(folders: readonly string[], attachments: string) {
         const args = call?.args.parse(rest) ?? [];
         return run(files(String(root)), name, args);
       });
+    })
+    .post("/records/:call", (c) => {
+      const name = c.req.param("call");
+      return answer(c, named(RECORDS, name), (args) => run(records, name, args));
     })
     .post("/:call", (c) => {
       const name = c.req.param("call");

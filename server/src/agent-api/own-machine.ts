@@ -28,7 +28,7 @@ const NOT_ON_A_HOST = new Set(
 const HOST_AREAS = new Set("spaces agents terminals tasks subscriptions agent-clis hosts".split(" "));
 
 /** What can be read of a space on another machine: what this one holds about it, nothing that reaches the host. */
-const READ_HERE = new Set(["", "agent", "agent/work", "agent/events", "agent/briefing", "summary", "usage"]);
+const READ_HERE = new Set(["", "agent", "agent/events", "agent/briefing", "summary", "usage"]);
 
 /**
  * Keeps agents' API calls on their own machine (the user's cookie isn't limited). Agents on other hosts have no API

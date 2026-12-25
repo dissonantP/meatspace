@@ -1,4 +1,5 @@
 import { type ActivityEvent, LOCAL_HOST } from "@meatspace/shared";
+import type { EndedTasks } from "./async-tasks";
 import { turnCutOffByRestart } from "./history";
 import { type AgentEvent, ConflictError, HostError } from "./manager";
 
@@ -41,6 +42,20 @@ export function lostTasks(events: readonly ActivityEvent[], stopConfirmed: StopC
     } else if (e.type === "session_slept" || e.type === "session_ended") open.clear();
   }
   return [...open.values()];
+}
+
+/** The tasks a restart took, and those that had ended before it. */
+export type LostWork = { lost: LostTask[]; ended: LostTask[] };
+
+/**
+ * What a restart took of the background work in the log `events`, given what the transcript says of the tasks
+ * `lostTasks` finds there: the `tasks` that are lost, and those whose end was never seen live (a subagent's notice
+ * came during a turn, a Monitor expired), which are only to be closed.
+ */
+export function lostWork(events: readonly ActivityEvent[], { ended, notified }: EndedTasks): LostWork {
+  const tasks = lostTasks(events, (id) => notified.includes(id));
+  const over = (t: LostTask) => t.taskType !== "turn" && ended.includes(t.taskId);
+  return { lost: tasks.filter((t) => !over(t)), ended: tasks.filter(over) };
 }
 
 /** What the resumed agent is told: its turn was cut off, and/or which background work was lost. */

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,7 @@ async function startServer(dir = temp(), port = 0, ssh: () => Record<string, Rem
     command: fakeAgentCommand(dir),
     record: activity.record,
     history: (id) => activity.events(id),
+    resumeAfterLimit: () => true,
   });
   agents.on((e) => void events.push(e));
   const machines = new Machines(dir);
@@ -156,6 +157,39 @@ test("the client restarting cuts its sessions off, and the next prompt loads the
   await server.up();
   expect(server.agents.get(id)?.state).toBe("idle");
   await server.chat(id, "back");
+});
+
+test("background work there that ended with no word of it is ended by the machine's own transcript", async () => {
+  const server = await startServer();
+  const box = await machine(server);
+  box.start();
+  await server.up();
+  const { id } = await server.agents.create(box.work, { host: "box" });
+  const project = join(process.env.HOME as string, ".claude", "projects", "-work");
+  mkdirSync(project, { recursive: true });
+  const transcript = join(project, `${id}.jsonl`);
+  writeFileSync(transcript, `${JSON.stringify({ type: "user", cwd: box.work })}\n`);
+  await server.agents.prompt(id, "subagent");
+  await waitFor(() => expect(server.agents.get(id)).toMatchObject({ state: "idle", background: 1 }));
+  const notice =
+    "<task-notification><tool-use-id>agent1</tool-use-id><status>completed</status><summary>x</summary></task-notification>";
+  appendFileSync(transcript, `${JSON.stringify({ type: "user", message: { content: notice } })}\n`);
+  // The machine was away at the turn's end: the sleep check asks again.
+  await server.agents.sleepIdle(3600_000);
+  await waitFor(() => expect(server.agents.get(id)?.background).toBeUndefined());
+  await server.agents.prompt(id, "subagent ends unnamed");
+  await waitFor(() => expect(server.agents.get(id)?.state).toBe("idle"));
+  expect(server.agents.get(id)?.background).toBeUndefined();
+});
+
+test("a turn the usage limit cuts off there is marked, with its machine", async () => {
+  const server = await startServer();
+  const box = await machine(server);
+  box.start();
+  await server.up();
+  const { id } = await server.agents.create(box.work, { host: "box" });
+  await server.agents.prompt(id, "limit");
+  await waitFor(() => expect(server.agents.limitCutOffs()).toMatchObject([{ id, host: "box" }]));
 });
 
 test("the server restarting ends the agents of its earlier run, and the session goes on", async () => {

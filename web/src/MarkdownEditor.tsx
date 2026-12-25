@@ -12,10 +12,21 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { Plugin } from "@milkdown/kit/prose/state";
 import { $prose } from "@milkdown/kit/utils";
-import { useEffect, useRef } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import { checkboxPlugin } from "./checkboxPlugin";
+import { isPlainClick, keepingNav, navigate, siteRoute } from "./route";
 import { redrawWikiLinks, type WikiLinks, wikiLinkPlugin } from "./wikiLinkPlugin";
 import "@milkdown/kit/prose/view/style/prosemirror.css";
+
+/** A click on a link to a Site page opens it in the App. */
+function openSiteLink(e: MouseEvent) {
+  if (!isPlainClick(e)) return;
+  const link = (e.target as Element).closest("a[href]");
+  const to = link && siteRoute(link.getAttribute("href") ?? "");
+  if (!to) return;
+  e.preventDefault();
+  navigate(keepingNav(to));
+}
 
 /**
  * A WYSIWYG markdown editor (Milkdown, which parses and writes markdown with remark, so docs
@@ -100,5 +111,8 @@ export function MarkdownEditor({
     if (exists) void editor.current?.then((e) => e.action((ctx) => redrawWikiLinks(ctx.get(editorViewCtx))));
   }, [exists]);
 
-  return <div ref={root} className={className ? `markdown-editor ${className}` : "markdown-editor"} />;
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a link's own click, Enter included
+    <div ref={root} onClick={openSiteLink} className={className ? `markdown-editor ${className}` : "markdown-editor"} />
+  );
 }

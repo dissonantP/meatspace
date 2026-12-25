@@ -14,7 +14,13 @@ const read = (release: number) => JSON.parse(readFileSync(recordFile(release), "
 const releases = readdirSync(new URL("./releases", import.meta.url)).map((name) => Number.parseInt(name, 10));
 
 /** What an earlier release has otherwise, or not at all, and works well enough with: nothing that restricts an agent. */
-const DISPENSABLE: string[] = [];
+const DISPENSABLE: string[] = [
+  // From release 2 on. Without them, background work there may show as running after it ended, as over SSH.
+  ...["endedTasks", "sessionWork", "finishedAgents", "planUsage", "tokensUsed"].flatMap((call) => [
+    `records.${call} args`,
+    `records.${call} result`,
+  ]),
+];
 
 const plain = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 

@@ -5,16 +5,18 @@ import { Hono } from "hono";
 import { codexAdapterCommand } from "../agents/cli/codex";
 import { type CodexSetup, codexInfo, thisMachine } from "../agents/cli/codex-machine";
 import { claudeAdapterCommand } from "../agents/runtime";
+import type { MachineRecords } from "../machines/work-api";
 import { ClaudeSession, CodexSession } from "./agent-rules";
 import { type AgentStarters, type Agents, agentRoutes } from "./agents";
 import { attachmentRoutes, attachmentsFolder } from "./attachments";
 import type { ClientConfig } from "./config";
+import { recordsHere } from "./records";
 import { RELEASE } from "./release";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
 
 /** Everything the server can ask of this machine. A request that isn't here is a 404. */
-export const clientApp = (config: ClientConfig, agents: Agents, terminals: Terminals) =>
+export const clientApp = (config: ClientConfig, agents: Agents, terminals: Terminals, records: MachineRecords) =>
   new Hono()
     .get("/status", (c) =>
       c.json({
@@ -30,7 +32,7 @@ export const clientApp = (config: ClientConfig, agents: Agents, terminals: Termi
     .route("/agents", agentRoutes(agents))
     .route("/terminals", terminalRoutes(terminals, config))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
-    .route("/work", workRoutes(config.folders, attachmentsFolder()));
+    .route("/work", workRoutes(config.folders, attachmentsFolder(), records));
 
 /** Claude Code's own folder here, whose CLAUDE.md and skills Codex follows too. */
 const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
@@ -41,6 +43,15 @@ const limits = (config: () => ClientConfig) => ({
   folders: () => config().folders,
   loosestMode: () => config().loosestMode,
 });
+
+/** What the agent CLIs keep here. `dir` is the client's own folder. */
+export const clientRecords = (config: () => ClientConfig, dir: string) =>
+  recordsHere({
+    folders: () => config().folders,
+    projectsDir: join(claudeFolder(), "projects"),
+    codexHome: codexHome(dir),
+    dir,
+  });
 
 /** The agent CLIs this client can run, each with its own pinned adapter and this machine's own login. `dir` is the client's own folder. */
 export const agentStarters = (config: () => ClientConfig, dir: string): AgentStarters => ({

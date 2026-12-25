@@ -3,6 +3,7 @@
 // 92717f433b00881724b7f8bff328fb07d9fceab6. Changes for herdr are marked "herdr:".
 
 import type { FitAddon, Terminal } from "ghostty-web";
+import { isPlainClick, openAddress } from "../../route";
 import { pastedImages } from "../pasted-images";
 import type { MobileLongPressBehavior, MobileTouchSelectionEndpointTimeoutMs } from "./mobileTerminalPrefs";
 import { DEFAULT_MOBILE_TOUCH_SELECTION_ENDPOINT_TIMEOUT_MS } from "./mobileTerminalPrefs";
@@ -1236,7 +1237,8 @@ export class GhosttyRenderer implements TerminalRenderer {
         event.stopImmediatePropagation();
       }
       terminal.textarea?.blur();
-      window.open(linkText, "_blank", "noopener,noreferrer");
+      if (isPlainClick(event)) openAddress(linkText);
+      else window.open(linkText, "_blank", "noopener,noreferrer");
     };
 
     container.addEventListener("touchstart", onTouchStart, {

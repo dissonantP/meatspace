@@ -43,6 +43,8 @@ export class Chain {
   /** Why the last delivery to each session failed, until one succeeds: shown on its queue. */
   private readonly failures = new Map<string, string>();
   private readonly failureListeners = new Set<() => void>();
+  /** Messages between agents, reports and scripts' messages aren't delivered (see `hold`). */
+  private held = false;
 
   constructor(private readonly opts: ChainOptions) {}
 
@@ -57,6 +59,19 @@ export class Chain {
     for (const id of inbox.owers()) if (!resuming.has(id) && !inbox.next(id) && !this.delegating(id)) this.close(id);
     for (const to of inbox.recipients()) void this.deliver(to);
     return off;
+  }
+
+  /**
+   * From now on only what the user sends and the runs of tasks start turns (a task's run ends with this server, so its
+   * prompt can't wait for the next): everything else waits in its inbox, which outlives a restart.
+   * Returns what delivers it after all.
+   */
+  hold(): () => void {
+    this.held = true;
+    return () => {
+      this.held = false;
+      for (const to of this.opts.inbox.recipients()) void this.deliver(to);
+    };
   }
 
   /** The session that manages `sessionId` (as `session`, if it's gone), or undefined if none does. */
@@ -339,8 +354,14 @@ export class Chain {
    * entry instead, now, into the turn that's running (as a prompt if there's none).
    */
   private async deliver(to: string, steering?: InboxEntry) {
-    const entry = steering ?? this.opts.inbox.next(to);
     const session = this.opts.agents.get(to);
+    // Into a turn that's already running isn't a new one, so a hold lets it through.
+    const held = this.held && !(steering && session?.state === "running");
+    const entry = held
+      ? [steering, ...this.opts.inbox.waiting(to)].find(
+          (e) => e && (e.kind === "user" || e.kind === "task" || e.byUser),
+        )
+      : (steering ?? this.opts.inbox.next(to));
     if (!entry || !session) this.unreachable.delete(to);
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);

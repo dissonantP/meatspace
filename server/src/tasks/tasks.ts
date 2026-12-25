@@ -145,6 +145,11 @@ export class Tasks {
     for (const running of this.running.values()) stopProcess(running);
   }
 
+  /** The spaces of the shell commands running now, which end with this server. */
+  commandsRunning(): string[] {
+    return this.tasks.filter((t) => this.running.get(t.id)?.child).map((t) => t.spaceId);
+  }
+
   /** Runs the task now, in the background. */
   runNow(id: string, { byUser = false } = {}) {
     const task = this.find(id);

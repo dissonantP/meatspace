@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 
 /** Where Claude Code keeps the transcripts of sessions started in `cwd`: it names the folder after the path. */
@@ -21,6 +21,8 @@ export function copyTranscript(projectsDir: string, id: string, from: string, to
 
 /** The file of session `id`'s Claude Code transcript, wherever its folder is (a space can have moved), if there is one. */
 export function transcriptPath(projectsDir: string, id: string): string | undefined {
+  // There's no projects folder until Claude Code has run here.
+  if (!existsSync(projectsDir)) return undefined;
   for (const dir of readdirSync(projectsDir, { withFileTypes: true })) {
     const file = join(projectsDir, dir.name, `${id}.jsonl`);
     if (dir.isDirectory() && existsSync(file)) return file;
@@ -35,4 +37,36 @@ export function transcriptPath(projectsDir: string, id: string): string | undefi
 export function readTranscript(projectsDir: string, id: string): string {
   const file = transcriptPath(projectsDir, id);
   return file ? readFileSync(file, "utf8") : "";
+}
+
+/** The part of a transcript its first messages are usually in, with the folder it was started in. */
+const HEAD_BYTES = 1024 * 1024;
+
+/** The folder the session of the transcript `file` was started in, if it says. */
+export function startedIn(file: string): string | undefined {
+  // A long first message has it further on.
+  return cwdIn(headOf(file)) ?? cwdIn(readFileSync(file, "utf8"));
+}
+
+function headOf(file: string): string {
+  const head = Buffer.alloc(HEAD_BYTES);
+  const fd = openSync(file, "r");
+  try {
+    return head.toString("utf8", 0, readSync(fd, head, 0, HEAD_BYTES, 0));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function cwdIn(text: string): string | undefined {
+  for (const line of text.split("\n")) {
+    if (!line.includes('"cwd"')) continue;
+    try {
+      const { cwd } = JSON.parse(line) as { cwd?: unknown };
+      if (typeof cwd === "string") return cwd;
+    } catch {
+      // The last line may be cut off.
+    }
+  }
+  return undefined;
 }

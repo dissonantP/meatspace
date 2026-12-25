@@ -1,6 +1,6 @@
 import { PushDevice, PushKey, pushDeviceId } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
-import { navigate, parse } from "../route";
+import { keepingNav, navigate, parse, siteRoute } from "../route";
 
 /** Push on this device: a service worker (public/sw.js) and the browser's push subscription. */
 
@@ -67,8 +67,10 @@ export function followAlertTaps() {
     if (e.data?.type !== "open" || typeof e.data.url !== "string") return;
     const url = new URL(e.data.url);
     if (url.origin !== location.origin) return;
-    // Only the App's own views are routes; anything else (e.g. a /site/ page) is a page the server serves.
-    if (/^\/(s|admin|debug)(\/|$)/.test(url.pathname) || url.pathname === "/")
+    const site = siteRoute(url.href);
+    // Only the App's own views are routes; anything else is a page the server serves.
+    if (site) navigate(keepingNav(site));
+    else if (/^\/(s|admin|debug)(\/|$)/.test(url.pathname) || url.pathname === "/")
       navigate(parse(url.pathname + url.search));
     else location.assign(url.href);
   });

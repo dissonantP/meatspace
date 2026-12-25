@@ -3,7 +3,7 @@ import type { SpaceFiles } from "../spaces/space-files";
 import { type AnswerLimits, DisconnectedError, readAnswer } from "./link";
 import type { Machines } from "./machines";
 import { machineSite } from "./site";
-import { type Api, asHere, errorOf, FILES, type Outcome, WORK } from "./work-api";
+import { type Api, asHere, errorOf, FILES, type MachineRecords, type Outcome, RECORDS, WORK } from "./work-api";
 
 /** A folder's docs or a file's text, and a worktree of a big repo. */
 const LIMITS: AnswerLimits = { bytes: 64 * 1024 * 1024, ms: 5 * 60_000 };
@@ -12,7 +12,7 @@ const LIMITS: AnswerLimits = { bytes: 64 * 1024 * 1024, ms: 5 * 60_000 };
 const DOCS: AnswerLimits = { ...LIMITS, ms: 5000 };
 
 /** `calls` as functions that ask the machine's client at `path`, with `first` before the arguments. */
-function asking<T extends typeof FILES | typeof WORK>(
+function asking<T extends typeof FILES | typeof WORK | typeof RECORDS>(
   machines: Machines,
   machine: string,
   calls: T,
@@ -31,6 +31,17 @@ function asking<T extends typeof FILES | typeof WORK>(
   ];
   return Object.fromEntries((Object.entries(calls) as [string, (typeof FILES)["docTree"]][]).map(ask)) as Api<T>;
 }
+
+/** Ids, short texts and numbers, some of it polled. */
+const RECORD_LIMITS: AnswerLimits = { bytes: 4 * 1024 * 1024, ms: 60_000 };
+
+/** What the agent CLIs on a machine keep about their sessions, as its client says. */
+export const machineRecords = (machines: Machines, name: string): MachineRecords =>
+  asking(machines, name, RECORDS, "/work/records", [], {
+    ...Object.fromEntries(Object.keys(RECORDS).map((call) => [call, RECORD_LIMITS])),
+    // Its first look goes through every transcript of the week.
+    tokensUsed: { ...RECORD_LIMITS, ms: LIMITS.ms },
+  });
 
 /** What the machine answered for each of `asked`. */
 function forEach<T>(asked: unknown[], outcomes: Outcome<T>[]): (T | Error)[] {

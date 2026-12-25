@@ -19,12 +19,14 @@ import {
 import type { RecordActivity } from "../activity/log";
 import type { Following } from "../flows/context";
 import type { HostWork } from "../hosts/work";
+import type { MachineRecords } from "../machines/work-api";
 import type { RoleStore } from "../roles/store";
 import { activityOf } from "./activity";
 import {
   type BackgroundTask,
   backgroundAgentOf,
   backgroundSubagentOf,
+  endedAmong,
   endedSubagentIds,
   endedTaskIds,
   finishedSubagents,
@@ -1219,19 +1221,22 @@ export class AgentManager {
     else this.clearLimitCutOff(id);
   }
 
-  /** Marks a session whose turn the usage limit cut off. Other hosts have their own login and usage, so aren't. */
+  /** Marks a session whose turn the usage limit cut off, unless there's no asking its machine when the limit resets. */
   private markCutOff(id: string, { session }: LiveSession, resetsAt?: string) {
     const record = this.opts.registry.get(id);
-    if (!record || isRemote(session) || !this.opts.resumeAfterLimit?.()) return;
+    if (!record || !this.opts.resumeAfterLimit?.()) return;
+    if (isRemote(session) && !this.hosts.get(session.host as string)?.machine) return;
     const notBefore = notBeforeFor(resetsAt ?? record.limit?.notBefore, record.limitResumedAt, this.now());
     this.opts.registry.update(id, { limit: { ...(notBefore && { notBefore }) } });
   }
 
   /** The sessions the usage limit cut off that haven't had a turn or a stop since. */
-  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId }[] {
+  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId; host?: string }[] {
     return this.opts.registry
       .list()
-      .flatMap(({ id, limit, cli }) => (limit ? [{ id, ...limit, ...(cli && { cli }) }] : []));
+      .flatMap(({ id, limit, cli, host }) =>
+        limit ? [{ id, ...limit, ...(cli && { cli }), ...(host && { host }) }] : [],
+      );
   }
 
   isCutOffByLimit(id: string): boolean {
@@ -1380,12 +1385,28 @@ export class AgentManager {
   }
 
   /**
+   * The sessions a restart would cut off at work: in a turn, with background work, or loading for a prompt. One that
+   * waits on the user's answer isn't working: that can take all night.
+   */
+  atWork(): { id: string; doing: string }[] {
+    return [...new Set([...this.loading.keys(), ...this.live.keys()])].flatMap((id) => {
+      const live = this.loadedLive(id);
+      if (!live || this.loading.has(id) || this.briefing.has(id)) return [{ id, doing: "starting" }];
+      if ((live.session.state === "running" || live.hookTurn) && !live.hasPending) return [{ id, doing: "a turn" }];
+      return this.background.get(id)?.size ? [{ id, doing: "background work" }] : [];
+    });
+  }
+
+  /**
    * Puts to sleep every loaded session whose last input is at least `idleMs` old (or its host's
    * own sleep time), that has no turn running and no permission request or question waiting.
    * Returns their ids.
    */
   async sleepIdle(idleMs: number): Promise<string[]> {
     const now = this.now();
+    // Another machine may not have answered at the turn's end. What it says now counts at the next check.
+    for (const [id, { live }] of this.live)
+      if (isRemote(live.session) && live.session.state === "idle") this.reapEnded(live, id);
     const idle = [...this.live]
       .filter(
         ([id, { live, host }]) =>
@@ -1719,6 +1740,13 @@ export class AgentManager {
     return () => spawnAgent(chosen);
   }
 
+  /** What the agent CLIs on another machine keep there about their sessions; HostError if it has no client to ask. */
+  recordsOn(host: string): MachineRecords {
+    const records = this.hosts.get(host)?.machine?.records;
+    if (!records) throw new HostError(`what ran in the background is only known on ${host}`);
+    return records;
+  }
+
   /** Fails (HostError) while the host's client isn't connected: what's sent then would wait there unseen. */
   private refuseDisconnected(host: string) {
     if (this.hosts.get(host)?.machine?.connected() === false) throw new HostError(`${host}'s client isn't connected`);
@@ -1946,12 +1974,30 @@ export class AgentManager {
    * report names it differently), so at the end of a turn the transcript, which always has the notice, settles it.
    */
   private reapEnded(live: LiveSession, id: string) {
+    const open = [...new Set([...(this.subagents.get(id)?.running.keys() ?? []), ...(this.background.get(id) ?? [])])];
+    if (!open.length) return;
+    // Another host's transcripts are there; a file here by its id would be someone else's.
+    if (!isRemote(live.session)) {
+      if (this.opts.transcript) this.endTasks(live, id, endedAmong(open, this.opts.transcript(id)).ended);
+      return;
+    }
+    // A machine that can't say now is asked again at the next turn's end, or by the sleep check.
+    void this.hosts
+      .get(live.session.host as string)
+      ?.machine?.records.endedTasks(id, open)
+      .then(
+        ({ ended }) => {
+          if (this.loadedLive(id) === live) this.endTasks(live, id, ended);
+        },
+        () => undefined,
+      );
+  }
+
+  /** Ends those of the session's open background tasks that are among `ended`. */
+  private endTasks(live: LiveSession, id: string, ended: readonly string[]) {
     const running = this.subagents.get(id)?.running;
     const open = this.background.get(id);
-    // Another host's transcripts are there; a file here by its id would be someone else's.
-    if (!this.opts.transcript || isRemote(live.session) || (!running?.size && !open?.size)) return;
-    const text = this.opts.transcript(id);
-    for (const taskId of new Set([...endedSubagentIds(text), ...endedTaskIds(text)])) {
+    for (const taskId of new Set(ended)) {
       if (!running?.delete(taskId) && !open?.has(taskId)) continue;
       const change: BackgroundTask = { type: "background_task", taskId, state: "completed" };
       this.opts.record(id, change);

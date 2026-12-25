@@ -5,6 +5,7 @@ import type { Usage } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { RoleStore } from "../roles/store";
+import { HostError } from "./host-exec";
 import { LIMIT_RESUME_PROMPT, LimitResumer, ResumeAfterLimitSetting } from "./limit";
 import { AgentManager } from "./manager";
 import { Registry } from "./registry";
@@ -167,4 +168,33 @@ test("each CLI's sessions wait for their own plan, and Codex's for one that says
   usage.codex = { fiveHour: { percent: 10 } };
   await resumer.tick();
   expect(resumed).toEqual(["x"]);
+});
+
+test("a session on another machine waits for that machine's plan, also while it's away", async () => {
+  const resumed: string[] = [];
+  let there: Usage | undefined;
+  const resumer = new LimitResumer({
+    agents: {
+      limitCutOffs: () => [{ id: "a", host: "box" }],
+      deferLimitResume: () => {},
+      clearLimitCutOff: () => {},
+      resumeCutOff: async (id) => void resumed.push(id),
+    },
+    enabled: () => true,
+    usage: async (_, host) => {
+      if (host !== "box") return {};
+      if (!there) throw new HostError("away");
+      return there;
+    },
+    failed: () => {},
+    gapMs: 0,
+    sleep: async () => {},
+  });
+  await resumer.tick();
+  there = { fiveHour: { percent: 100 } };
+  await resumer.tick();
+  expect(resumed).toEqual([]);
+  there = { fiveHour: { percent: 2 } };
+  await resumer.tick();
+  expect(resumed).toEqual(["a"]);
 });

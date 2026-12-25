@@ -41,6 +41,7 @@ function setup(working: AgentCliId[], defaultCli: AgentCliId = "claude") {
           codex: { ...claudeCli, id: "codex" },
           // Not used here.
           work: undefined as never,
+          records: undefined as never,
           attach: () => Promise.reject(new Error("no files")),
         },
       },

@@ -50,8 +50,7 @@ export type SubagentRun = z.infer<typeof SubagentRun>;
 
 /**
  * What a space's agent delegated in-session, from Claude Code's transcripts and still going, newest first.
- * `unavailable` says why there's
- * nothing to show when the transcripts aren't on this machine (the space's host is remote).
+ * `unavailable` says why there's nothing to show when another machine has the transcripts and can't be asked.
  */
 export const SessionWork = z.object({
   workflows: z.array(WorkflowRun),

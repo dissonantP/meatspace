@@ -5,7 +5,7 @@ import { AgentState, Started } from "../machines/agents-api";
 import { PROTOCOL } from "../machines/handshake";
 import { HandlerAnswer, HandlerRequest, Runs } from "../machines/site-api";
 import { MachineTerminal, MachineTerminalChange, MachineTerminalRequest } from "../machines/terminals-api";
-import { Failure, FILES, WORK } from "../machines/work-api";
+import { Failure, FILES, RECORDS, WORK } from "../machines/work-api";
 import { METHODS, OPTIONS } from "./agent-input";
 import { ClaudeSession, CodexSession } from "./agent-rules";
 import { RELEASE } from "./release";
@@ -36,6 +36,7 @@ const exchanged = (): Record<string, z.ZodType> => ({
   failure: Failure,
   ...calls("work", WORK),
   ...calls("files", FILES),
+  ...calls("records", RECORDS),
 });
 
 /** What a release of the client says to the server and takes from it, kept in ./releases once machines may have it. */

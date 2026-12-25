@@ -1,8 +1,9 @@
-import type { AgentCliId, Usage } from "@meatspace/shared";
+import { type AgentCliId, LOCAL_HOST, type Usage } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withBody } from "../http";
 import { editSettings, loadSettings } from "../settings";
+import { HostError } from "./host-exec";
 import { resumeTurns } from "./resume";
 
 export const LIMIT_RESUME_PROMPT =
@@ -39,7 +40,7 @@ function exhaustedUntil({ fiveHour, weekly }: Usage, now: number): string | unde
 }
 
 type Agents = {
-  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId }[];
+  limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId; host?: string }[];
   deferLimitResume(id: string, notBefore: string): void;
   clearLimitCutOff(id: string): void;
   resumeCutOff(id: string, text: string): Promise<void>;
@@ -56,8 +57,8 @@ export class LimitResumer {
     private readonly opts: {
       agents: Agents;
       enabled: () => boolean;
-      /** The plan's usage with an agent CLI. */
-      usage: (cli: AgentCliId) => Promise<Usage>;
+      /** The usage of the plan an agent CLI is logged in with on a host. */
+      usage: (cli: AgentCliId, host: string) => Promise<Usage>;
       /** Takes a resume that couldn't be sent (main holds it for the turn's end on a conflict). */
       failed: (id: string, text: string, e: unknown) => void;
       gapMs: number;
@@ -80,12 +81,18 @@ export class LimitResumer {
     if (!due.length) return;
     this.busy = true;
     try {
-      // Each CLI's sessions wait for its own plan.
+      // Each CLI's sessions on a machine wait for its login's own plan.
+      const plans = new Map<string, { cli: AgentCliId; host: string; waiting: string[] }>();
+      for (const { id, cli = "claude", host = LOCAL_HOST } of due) {
+        const key = `${cli} ${host}`;
+        const plan = plans.get(key) ?? { cli, host, waiting: [] };
+        plan.waiting.push(id);
+        plans.set(key, plan);
+      }
       const ready: string[] = [];
-      for (const cli of new Set(due.map((m) => m.cli ?? "claude"))) {
-        const waiting = due.filter((m) => (m.cli ?? "claude") === cli).map((m) => m.id);
+      const look = async ({ cli, host, waiting }: { cli: AgentCliId; host: string; waiting: string[] }) => {
         try {
-          const read = await usage(cli);
+          const read = await usage(cli, host);
           // Codex's usage is from its source alone: one that says nothing is no sign the limit has reset.
           const until =
             cli === "codex" && !read.fiveHour && !read.weekly
@@ -94,9 +101,11 @@ export class LimitResumer {
           if (until) for (const id of waiting) agents.deferLimitResume(id, until);
           else ready.push(...waiting);
         } catch (e) {
-          console.error(`reading ${cli}'s usage to resume:`, e);
+          // A machine that's away, or whose client is too old to say, is asked again on the next tick.
+          if (!(e instanceof HostError)) console.error(`reading ${cli}'s usage on ${host} to resume:`, e);
         }
-      }
+      };
+      await Promise.all([...plans.values()].map(look));
       await resumeTurns(
         new Map(ready.map((id) => [id, LIMIT_RESUME_PROMPT])),
         (id, text) => agents.resumeCutOff(id, text),

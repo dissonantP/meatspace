@@ -5,6 +5,7 @@ import { createMiddleware } from "hono/factory";
 import { ZodError, z } from "zod";
 import type { ScriptToken } from "../auth/script-token";
 import { lifecycle } from "../health/lifecycle";
+import type { RestartWait } from "../health/restart-wait";
 import { withBody } from "../http";
 import type { SpaceAgents } from "./agent";
 import { SpaceAgentError } from "./agent";
@@ -17,13 +18,17 @@ export const ScriptMessage = z.object({
   text: z.string().min(1),
 });
 
+/** A script waiting to restart the server: the space that asked for it, and when it goes ahead whatever is still working (ms). */
+const AskRestart = z.object({ from: SpaceId.optional(), until: z.number() });
+
 /**
  * What a script on the host can do, with the token in `<config>/script-token` as `Authorization: Bearer` and nothing
  * else: POST /api/script/inbox posts a message to a space's agent, labeled as from the script `sender`, starting its
  * agent in the space's own settings if it has none. POST /api/script/restarting tells every open app that the server is about
- * to restart (deploy.sh calls it first). Goes before the session check, as it takes no session.
+ * to restart. With `restartWait` (on the script socket only), POST /api/script/restart-wait asks whether the server
+ * may restart now, holding back new work until it does or DELETE calls it off (see RestartWait; deploy.sh does all three). Goes before the session check, as it takes no session.
  */
-export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents) =>
+export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents, restartWait?: RestartWait) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
@@ -41,6 +46,13 @@ export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents) =>
     )
     .post("/script/restarting", (c) => {
       lifecycle.restarting = true;
+      return c.body(null, 204);
+    })
+    .post("/script/restart-wait", withBody(AskRestart), (c) =>
+      restartWait ? c.json(restartWait.ask(c.var.body)) : c.json({ error: "not found" }, 404),
+    )
+    .delete("/script/restart-wait", (c) => {
+      restartWait?.end();
       return c.body(null, 204);
     })
     .post("/script/inbox", bodyLimit({ maxSize: 1024 * 1024 }), withBody(ScriptMessage), async (c) => {

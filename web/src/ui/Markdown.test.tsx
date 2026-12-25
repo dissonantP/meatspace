@@ -17,12 +17,14 @@ test("a link to a space is an in-app link; a path that isn't a known file is pla
   expect(renderToStaticMarkup(<Markdown text="[x](//evil.com/s/a)" />)).toContain('target="_blank"');
 });
 
-test("a link to a Site page opens it in a new tab; a /site/ path naming no space is plain text", () => {
-  for (const href of ["/site/abc-123/", "/site/abc-123", "/site/abc-123/a/page.html?x=1#top"])
-    expect(renderToStaticMarkup(<Markdown text={`[p](${href})`} />)).toContain(
-      `<a href="${href.replace("&", "&amp;")}" target="_blank" rel="noreferrer">p</a>`,
-    );
-  for (const href of ["/site", "/site/", "/site/a.b/page.html", "site/abc/page.html"])
+test("a link to a Site page opens the space's Site tab on it; a /site/ path naming no space is plain text", () => {
+  for (const [href, to] of [
+    ["/site/abc-123/", "/s/abc-123/site/index.html"],
+    ["/site/abc-123", "/s/abc-123/site/index.html"],
+    ["/site/abc-123/a/page.html?x=1#top", "/s/abc-123/site/a/page.html?at=%3Fx%3D1%23top"],
+  ])
+    expect(renderToStaticMarkup(<Markdown text={`[p](${href})`} />)).toContain(`<a href="${to}">p</a>`);
+  for (const href of ["/site", "/site/", "/site/a.b/page.html", "site/abc/page.html", "/site/abc/..%2f..%2fapi"])
     expect(renderToStaticMarkup(<Markdown text={`[p](${href})`} />)).toContain("<span>p</span>");
 });
 

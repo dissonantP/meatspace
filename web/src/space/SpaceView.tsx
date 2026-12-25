@@ -52,6 +52,10 @@ type Props = {
   /** Where the Files tab is, as the URL says; Docs with nothing open when it says nothing. */
   files?: FilesPlace;
   onFiles: (place: FilesPlace, replace?: boolean) => void;
+  /** The Site page a link asked for, as the URL says. */
+  page?: string;
+  /** The site has gone on from that page: the URL stops naming it. */
+  onLeftPage?: () => void;
   /** The terminal open in the Terminals tab, as the URL says. */
   terminal?: string;
   onTerminal: (id: string | undefined, replace?: boolean) => void;
@@ -238,7 +242,14 @@ function SpaceView(props: Props & { space: Space }) {
             )}
             {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
             {siteSeen && (
-              <SiteTab key={space.id} space={space} onCreated={() => void spaces.refresh()} hidden={tab !== "site"} />
+              <SiteTab
+                key={space.id}
+                space={space}
+                page={tab === "site" ? props.page : undefined}
+                onLeftPage={props.onLeftPage}
+                onCreated={() => void spaces.refresh()}
+                hidden={tab !== "site"}
+              />
             )}
           </div>
           {(beside || sideEditor.open) && (

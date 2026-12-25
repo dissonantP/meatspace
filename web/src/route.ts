@@ -1,3 +1,4 @@
+import { SpaceId, sitePath } from "@meatspace/shared";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 /**
@@ -36,7 +37,13 @@ const navOf = (search: string): NavPlace | undefined => {
   const mode = NAV_MODES.find((m) => m === new URLSearchParams(search).get("mode"));
   return mode && { mode };
 };
-const navQuery = (nav?: NavPlace) => (nav ? `?${new URLSearchParams({ ...nav })}` : "");
+const navQuery = (nav?: NavPlace, at?: string) => {
+  const query = new URLSearchParams({ ...(at ? { at } : {}), ...nav }).toString();
+  return query && `?${query}`;
+};
+/** The query and `#anchor` of the Site page a route asks for. */
+const pageAt = (r: { tab?: string; page?: string }) =>
+  r.tab === "site" ? r.page?.slice(r.page.split(/[?#]/, 1)[0]?.length) : undefined;
 
 /**
  * Where you are, as the URL says it: Home, a space on one of its tabs, Admin, or Debug. Admin with no section shows
@@ -51,6 +58,11 @@ export type Route =
       files?: FilesPlace;
       /** The terminal open in the Terminals tab, after `terminals` in the URL. */
       terminal?: string;
+      /**
+       * The Site page a link asked for: its path within the site as a URL has it, with its query and
+       * `#anchor` (see `sitePageOf`). After `site` in the URL, the query and anchor in `?at=`.
+       */
+      page?: string;
       /** The workflow open in the Workflows tab's editor, after `tasks` in the URL. */
       workflow?: string;
       nav?: NavPlace;
@@ -70,6 +82,37 @@ const dec = (s: string) => {
   }
 };
 
+/**
+ * `page`, a link's path, query and `#anchor` under a space's Site, resolved as the browser would: a
+ * folder's becomes its index.html. Undefined if it would lead out of the site, or to one of its handlers or
+ * commands: opening an address mustn't run anything.
+ */
+export function sitePageOf(spaceId: string, page: string): string | undefined {
+  const root = sitePath(spaceId);
+  const { pathname, search, hash } = new URL(root + page, "http://app");
+  // An encoded slash or backslash is one to the server, which would resolve `..` around it.
+  if (!pathname.startsWith(root) || /%(2f|5c)/i.test(pathname)) return;
+  const path = pathname.slice(root.length);
+  // Decoded as the server decodes it.
+  const asked = dec(path);
+  if (/^(handlers|commands)(\/|$)/.test(asked)) return;
+  return `${path === "" || path.endsWith("/") ? `${path}index.html` : path}${search}${hash}`;
+}
+
+/**
+ * Where a link to a Site page (`/site/<spaceId>/<page>`, or that in full on the App's own address)
+ * goes in the App: the space's Site tab, on that page. Undefined for any other link.
+ */
+export function siteRoute(link: string, origin = globalThis.location?.origin ?? "http://app"): Route | undefined {
+  if (!link.startsWith("/") && !link.startsWith(`${origin}/`)) return;
+  if (!URL.canParse(link, origin)) return;
+  const url = new URL(link, origin);
+  const [, space, rest = ""] = /^\/site\/([^/]+)(?:\/(.*))?$/.exec(url.pathname) ?? [];
+  if (url.origin !== origin || !space || !SpaceId.safeParse(space).success) return;
+  const page = sitePageOf(space, rest + url.search + url.hash);
+  return page === undefined ? undefined : { view: "space", space, tab: "site", page };
+}
+
 /** A view of the App's own shell, which the navigator sits beside. */
 export type ShellRoute = Extract<Route, { view: "home" | "space" }>;
 export const isShellRoute = (r: Route): r is ShellRoute => r.view === "home" || r.view === "space";
@@ -88,11 +131,16 @@ export function parse(path: string): Route {
       if (!space) break;
       const embed = new URLSearchParams(search).get("embed") === "1";
       if (embed) return { view: "space", space: dec(space), embed };
-      const at = { view: "space" as const, space: dec(space), ...(nav ? { nav } : {}) };
-      if (tab === "files") return { ...at, tab, ...(more.length ? { files: filesOf(more) } : {}) };
-      if (tab === "terminals" && more.length === 1) return { ...at, tab, terminal: dec(more[0] ?? "") };
-      if (tab === "tasks" && more.length === 1) return { ...at, tab, workflow: dec(more[0] ?? "") };
-      return tab && !more.length ? { ...at, tab: dec(tab) } : at;
+      const base = { view: "space" as const, space: dec(space), ...(nav ? { nav } : {}) };
+      if (tab === "files") return { ...base, tab, ...(more.length ? { files: filesOf(more) } : {}) };
+      if (tab === "site" && more.length) {
+        const at = new URLSearchParams(search).get("at") ?? "";
+        const page = more.join("/") + (/^[?#]/.test(at) ? at : "");
+        return { ...base, tab, page };
+      }
+      if (tab === "terminals" && more.length === 1) return { ...base, tab, terminal: dec(more[0] ?? "") };
+      if (tab === "tasks" && more.length === 1) return { ...base, tab, workflow: dec(more[0] ?? "") };
+      return tab && !more.length ? { ...base, tab: dec(tab) } : base;
     }
     case "admin":
       return rest[0]
@@ -107,6 +155,7 @@ export function parse(path: string): Route {
 /** What the open tab has open, as the path after it. */
 function withinTab(r: Extract<Route, { view: "space" }>) {
   if (r.tab === "files") return r.files ? filesPath(r.files) : "";
+  if (r.tab === "site") return r.page ? `/${r.page.split(/[?#]/, 1)[0]}` : "";
   const item = r.tab === "terminals" ? r.terminal : r.tab === "tasks" ? r.workflow : undefined;
   return item ? `/${enc(item)}` : "";
 }
@@ -118,7 +167,7 @@ export function href(r: Route): string {
       return `/${navQuery(r.nav)}`;
     case "space": {
       if (r.embed) return `/s/${enc(r.space)}?embed=1`;
-      return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav)}`;
+      return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav, pageAt(r))}`;
     }
     case "admin":
       return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
@@ -174,6 +223,29 @@ export function guardLeave(ask: Guard["ask"], keeps?: Guard["keeps"]) {
   const guard = { ask, keeps: keeps ?? ((to: Route) => href(to) === held) };
   guards.add(guard);
   return () => void guards.delete(guard);
+}
+
+/** `to` with the navigator left where it is now (its mode), unless it names a place for it. */
+export function keepingNav(to: Route): Route {
+  const now = parse(here());
+  const nav = isShellRoute(now) ? now.nav : undefined;
+  return nav && isShellRoute(to) && !to.nav ? { ...to, nav } : to;
+}
+
+/** A click that isn't asking the browser for a new tab or window. */
+export const isPlainClick = (e: {
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+/** Opens an address found in plain text: a Site page in the App, anything else in a new tab. */
+export function openAddress(url: string) {
+  const site = siteRoute(url);
+  if (site) navigate(keepingNav(site));
+  else window.open(url, "_blank", "noopener,noreferrer");
 }
 
 /**

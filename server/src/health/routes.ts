@@ -7,5 +7,6 @@ export const healthRoutes = new Hono().get("/", (c) =>
     status: "ok",
     bootId: lifecycle.bootId,
     ...(lifecycle.restarting && { restarting: true }),
+    ...(lifecycle.waiting && { waiting: true }),
   } satisfies HealthResponse),
 );

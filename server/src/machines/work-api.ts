@@ -4,21 +4,27 @@ import {
   DocFolderContents,
   DocTree,
   FileEntry,
+  FinishedAgents,
   FolderListing,
+  SessionWork,
   SpaceId,
+  Usage,
 } from "@meatspace/shared";
 import { z } from "zod";
+import { EndedTasks } from "../agents/async-tasks";
 import { FolderError } from "../agents/registry";
 import { CommandBusyError } from "../site/commands";
 import { DocExistsError, DocNotFoundError, StaleDocError } from "../spaces/docs";
 import { NotTextError } from "../spaces/files";
 import { TerminalRequestError } from "../terminals/backend";
+import { TokensUsed } from "../usage/space-usage";
 import { AnswerError } from "./link";
 
 // What the server asks a client for besides agents (../hosts/work.ts), each a `POST` with its arguments as a JSON array:
 //
 //   /work/<call>           what's in WORK
 //   /work/files/<call>     what's in FILES, about the folder that is the first argument
+//   /work/records/<call>   what's in RECORDS
 //
 // and `GET` or `HEAD /work/file?root=…&path=…&follow=…` for a file's bytes. There's no call that runs a command the
 // server names. The client checks every path against its own folders, whatever the server has checked.
@@ -110,3 +116,18 @@ export const WORK = {
   deleteBranch: call(z.tuple([Worktree]), nothing),
   clis: call(z.tuple([]), z.array(AgentCliStatus)),
 };
+
+/** Of a session on another machine, which is always one: it's looked up as a file's name there. */
+const SessionId = z.guid();
+
+/** What the agent CLIs there keep about their sessions, read by the same code as this machine's own. */
+export const RECORDS = {
+  /** Which of these background tasks of the session ended. */
+  endedTasks: call(z.tuple([SessionId, z.array(text)]), EndedTasks),
+  sessionWork: call(z.tuple([SessionId]), SessionWork),
+  finishedAgents: call(z.tuple([SessionId, text]), FinishedAgents),
+  /** The limits of the plan the CLI is logged in with there. */
+  planUsage: call(z.tuple([AgentCliStatus.shape.id]), Usage),
+  tokensUsed: call(z.tuple([z.array(SessionId)]), TokensUsed),
+};
+export type MachineRecords = Api<typeof RECORDS>;

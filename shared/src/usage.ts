@@ -13,6 +13,8 @@ export type Usage = z.infer<typeof Usage>;
  * and their subagents. `weighted` counts tokens by cost (input 1, cache write 1.25, cache read 0.1,
  * output 5), out of `totalWeighted` over every Claude session. `percent` is its share of
  * `weeklyPercent`, the weekly limit's percent used, so both are left out when the plan has no weekly limit.
+ * With agents on machines logged in to other plans, `percent` adds up the shares of each, and `since` and
+ * `weeklyPercent` are those of the plan the space used most. `unknown` names the machines that haven't said.
  */
 export const SpaceUsage = z.object({
   since: z.iso.datetime(),
@@ -20,5 +22,6 @@ export const SpaceUsage = z.object({
   totalWeighted: z.number(),
   weeklyPercent: z.number().optional(),
   percent: z.number().optional(),
+  unknown: z.array(z.string()).optional(),
 });
 export type SpaceUsage = z.infer<typeof SpaceUsage>;

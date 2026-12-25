@@ -27,6 +27,12 @@ export function saveSiteState(spaceId: string, state: SiteState) {
   }
 }
 
+/** The page to open a site on, and how far down: a link's page (from its top or `#anchor`) over where it was left. */
+export function startOf(saved: SiteState | undefined, linked: string | undefined): { page: string; scroll?: number } {
+  if (linked !== undefined) return { page: linked };
+  return saved?.page ? { page: saved.page, scroll: saved.scroll } : { page: "" };
+}
+
 /** The site's own page the window is on (relative to the site's root), or undefined if it left the site. */
 export function pageOf(spaceId: string, win: Window): string | undefined {
   const root = sitePath(spaceId);

@@ -2,11 +2,12 @@ import { expect, test, vi } from "vitest";
 import { entryOf, IDLE_MS, noticeOf, reloadIfNewBuild, safeToReload } from "./serverNotice";
 
 test("the notice says what's most pressing", () => {
-  const none = { restarting: false, restarted: false, lost: false };
+  const none = { restarting: false, restarted: false, lost: false, waiting: false };
   expect(noticeOf(none)).toBeUndefined();
   expect(noticeOf({ ...none, lost: true })).toMatch(/lost/);
   expect(noticeOf({ ...none, restarted: true, lost: true })).toBe("Meatspace restarted");
-  expect(noticeOf({ restarting: true, restarted: false, lost: true })).toMatch(/restarting for a deploy/);
+  expect(noticeOf({ ...none, waiting: true })).toMatch(/once the agents finish/);
+  expect(noticeOf({ ...none, restarting: true, lost: true, waiting: true })).toMatch(/restarting for a deploy/);
 });
 
 test("entryOf reads the entry script only, so preloads added later don't count, and differs between builds", () => {

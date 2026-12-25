@@ -58,11 +58,12 @@ export async function reloadIfNewBuild() {
   wait();
 }
 
-/** What the notice says, most pressing first: a restart announced by a deploy, one that happened, or a server that can't be reached. */
-export function noticeOf(n: { restarting: boolean; restarted: boolean; lost: boolean }) {
+/** What the notice says, most pressing first: a restart announced by a deploy, one that happened, a server that can't be reached, or a restart waiting for the agents. */
+export function noticeOf(n: { restarting: boolean; restarted: boolean; lost: boolean; waiting: boolean }) {
   if (n.restarting) return "Meatspace is restarting for a deploy…";
   if (n.restarted) return "Meatspace restarted";
   if (n.lost) return "Connection to the server lost. Reconnecting…";
+  if (n.waiting) return "Meatspace will restart for a deploy once the agents finish working";
   return undefined;
 }
 
@@ -89,5 +90,5 @@ export function useServerNotice(lost: boolean) {
     const timer = setTimeout(() => setRestarted(false), RESTARTED_MS);
     return () => clearTimeout(timer);
   }, [bootId]);
-  return noticeOf({ restarting: !!value?.restarting, restarted, lost });
+  return noticeOf({ restarting: !!value?.restarting, restarted, lost, waiting: !!value?.waiting });
 }
