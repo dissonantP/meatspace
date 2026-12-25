@@ -18,6 +18,7 @@ import {
 } from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
 import type { Following } from "../flows/context";
+import type { HostWork } from "../hosts/work";
 import type { RoleStore } from "../roles/store";
 import { activityOf } from "./activity";
 import {
@@ -32,13 +33,13 @@ import {
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
-import { listFolders } from "./folder-list";
 import { chatFromLog, hiddenFromLog, interruptsFromLog, lastAnswersUser, timedChatFromLog } from "./history";
-import { type CommandPrefix, HostError } from "./host-exec";
+import { HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
 import { DEFAULT_MODE } from "./modes";
 import { isRemote, RateLimit } from "./off-machine";
+import { type AgentProcess, spawnAgent } from "./process";
 import { FolderError, type Registry, type SessionRecord } from "./registry";
 import {
   type AgentCommand,
@@ -164,6 +165,8 @@ export type AgentEvent =
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
+  /** Its machine restarted, and its agent with it: it's loaded again by the next prompt, like after a restart of this server. */
+  | { type: "cut_off"; id: string }
   /** The user ended it: it's gone from the registry; `session` is how it was. */
   /** `replacedBy`: a new session took over from it (a space's new conversation), with its inbox and followers. */
   | { type: "ended"; id: string; session: AgentSession; replacedBy?: string };
@@ -183,6 +186,7 @@ export class AgentManager {
   /** Stops each agent process that is still starting, by the same key as `runtimes`. */
   private readonly starts = new Map<string, AbortController>();
   private readonly hosts: Map<string, Host>;
+  private closed = false;
   /** Loaded sessions (and ones loading), by id, each with the process that hosts it. */
   private readonly live = new Map<string, Loaded>();
   private readonly loading = new Map<string, Promise<LiveSession>>();
@@ -226,12 +230,13 @@ export class AgentManager {
   hostInfo(): HostInfo[] {
     return this.hostNames().map((name) => {
       const error = this.hostErrors.get(name);
-      const { roots, command, prefix } = this.host(name);
+      const { roots, command, prefix, machine } = this.host(name);
       return {
         name,
         roots: [...roots],
         // This machine's agent command is Meatspace's own.
-        ...(name !== LOCAL_HOST && { command: [command.command, ...command.args] }),
+        ...(name !== LOCAL_HOST && command && { command: [command.command, ...command.args] }),
+        ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
         connected: this.hostsUp.has(name),
         ...(error ? { error } : {}),
@@ -250,7 +255,10 @@ export class AgentManager {
    */
   setHost(name: string, host: Host) {
     if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    const before = this.hosts.get(name);
     this.hosts.set(name, host);
+    // Reached another way now, which the processes there aren't: their sessions go on in new ones.
+    if (before && !before.machine !== !host.machine) this.stopRuntime(name, true);
   }
 
   /** Removes another host, stopping its agent process; refused while a session is on it. */
@@ -265,16 +273,17 @@ export class AgentManager {
 
   /**
    * Kills the host's agent process, if it has one, its sessions crashing as if it had died (a killed
-   * process reports no exit of its own), and forgets why it last failed.
+   * process reports no exit of its own), and forgets why it last failed. With `lost` they aren't crashed: they're
+   * loaded again when they're used, and a turn that was cut off is resumed.
    */
-  private stopRuntime(host: string) {
+  private stopRuntime(host: string, lost = false) {
     this.hostErrors.delete(host);
     for (const cli of Object.keys(AGENT_CLIS) as AgentCliId[]) {
       const key = runtimeKey(host, cli);
       this.starts.get(key)?.abort();
       const running = this.runtimes.get(key);
       if (!running) continue;
-      this.onExit(host, cli, running, { reason: `host ${host} was removed`, status: Promise.resolve({}) });
+      this.onExit(host, cli, running, { reason: `host ${host} was removed`, status: Promise.resolve({}), lost });
       void running.then(
         (r) => r.kill(),
         () => undefined,
@@ -317,9 +326,9 @@ export class AgentManager {
     return { ...session, ...(offline && { offline }), ...(loginRequired && { loginRequired }) };
   }
 
-  /** What runs a command on the host (none for this machine); undefined if nothing can. */
-  prefixOf(host: string) {
-    return this.host(host).prefix;
+  /** The host's folders, files, agent CLIs and so on; undefined if Meatspace can't reach them. */
+  workOn(host: string): HostWork | undefined {
+    return this.host(host).work;
   }
 
   /**
@@ -419,17 +428,20 @@ export class AgentManager {
 
   /** The subfolders of `path` on `host`, or the host's roots without one; see ./folder-list.ts. */
   listFolders(host: string, path?: string): Promise<FolderListing> {
-    return listFolders(this.commandPrefix(host, "its folders can't be listed"), this.host(host).roots, path);
+    return this.work(host, "its folders can't be listed").listFolders(this.host(host).roots, path);
   }
 
   /** The subfolders of `path` on this machine, if it's at or under one of `roots` (any, not only the allowed ones); the caller decides who may ask. */
   listLocalFoldersUnder(roots: readonly string[], path?: string): Promise<FolderListing> {
-    return listFolders(this.commandPrefix(LOCAL_HOST, "its folders can't be listed"), roots, path);
+    return this.work(LOCAL_HOST, "its folders can't be listed").listFolders(roots, path);
   }
 
-  /** Saves a file attached to a message in `dir` on `host`, and returns its full path there; see ./attachments.ts. */
-  saveAttachment(host: string, dir: string, name: string, base64: string): Promise<string> {
-    return saveAttachment(this.commandPrefix(host, "files can't be saved there"), dir, name, base64);
+  /** Saves a file attached to a message to the space, in the folder `dir` gives, on `host`, and returns its full path there; see ./attachments.ts. */
+  async attach(host: string, spaceId: string, dir: () => Promise<string>, name: string, base64: string) {
+    const { machine, prefix = [] } = this.host(host);
+    if (machine) return machine.attach(spaceId, name, new Uint8Array(Buffer.from(base64, "base64")));
+    this.work(host, "files can't be saved there");
+    return saveAttachment(prefix, await dir(), name, base64);
   }
 
   /** The folders a session on `host` may read without asking: the attachments, on this machine. */
@@ -437,17 +449,17 @@ export class AgentManager {
     return host === LOCAL_HOST ? this.opts.readableDirs : undefined;
   }
 
-  /** What runs commands on `host` (nothing for this machine); FolderError, saying `unless` can't happen, if it has none. */
-  commandPrefix(host: string, unless: string): CommandPrefix {
-    const { prefix } = this.host(host);
-    if (!prefix) throw new FolderError(`${host} has no command prefix in settings, so ${unless}`);
-    return prefix;
+  /** The host's folders, files and so on; FolderError, saying `unless` can't happen, if Meatspace can't reach them. */
+  work(host: string, unless: string): HostWork {
+    const { work } = this.host(host);
+    if (!work) throw new FolderError(`${host} has no command prefix in settings, so ${unless}`);
+    return work;
   }
 
-  /** What runs commands on `host` and its first allowed folder, where Meatspace makes new folders there. */
-  remoteFolders(host: string): { prefix: CommandPrefix; root: string } {
-    const prefix = this.commandPrefix(host, "folders can't be made there");
-    return { prefix, root: this.host(host).roots[0] as string };
+  /** The host's files and so on, and its first allowed folder, where Meatspace makes new folders there. */
+  remoteFolders(host: string): { work: HostWork; root: string } {
+    const work = this.work(host, "folders can't be made there");
+    return { work, root: this.host(host).roots[0] as string };
   }
 
   /** Where an agent on this machine works when its space has no folder: the first allowed folder. */
@@ -573,7 +585,8 @@ export class AgentManager {
    */
   async setMode(id: string, modeId: string) {
     if (this.setUnloaded(id, "mode", modeId)) return;
-    const { live, runtime } = this.loaded(id);
+    const { live, runtime, host } = this.loaded(id);
+    this.refuseDisconnected(host);
     this.touch(id);
     await this.applyMode(live, runtime, modeId);
   }
@@ -626,7 +639,8 @@ export class AgentManager {
   /** Switches the loaded session's model to one the agent offers, and records it so a reload keeps it. */
   async setModel(id: string, value: string) {
     if (this.setUnloaded(id, "model", value)) return;
-    const { live, runtime } = this.loaded(id);
+    const { live, runtime, host } = this.loaded(id);
+    this.refuseDisconnected(host);
     this.touch(id);
     await this.applyModel(live, runtime, value);
     this.opts.registry.update(id, { model: value });
@@ -635,7 +649,8 @@ export class AgentManager {
   /** Switches the loaded session's thinking level to one its model offers, and records it so a reload keeps it. */
   async setEffort(id: string, value: string) {
     if (this.setUnloaded(id, "effort", value)) return;
-    const { live, runtime } = this.loaded(id);
+    const { live, runtime, host } = this.loaded(id);
+    this.refuseDisconnected(host);
     this.touch(id);
     await this.applyEffort(live, runtime, value);
     this.opts.registry.update(id, { effort: value });
@@ -825,6 +840,7 @@ export class AgentManager {
     const update = news ?? fromUser;
     this.refuseCrashedSpaceAgent(id);
     this.refuseWaitingForLogin(id);
+    this.refuseDisconnected(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
     // A try rather than .catch(), which would add a tick after the load for an end() to get in before the prompt.
     try {
       await this.open(id);
@@ -959,6 +975,7 @@ export class AgentManager {
    */
   async steer(id: string, text: string, { fromUser = false } = {}): Promise<boolean> {
     const loaded = this.loaded(id);
+    this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "running") return false;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
     if (!(await loaded.runtime.steer(id, prompt))) return false;
@@ -1193,6 +1210,7 @@ export class AgentManager {
     // Stopped by the user: not to be resumed, even if the limit cut it off.
     this.clearLimitCutOff(id);
     const loaded = this.loaded(id);
+    this.refuseDisconnected(loaded.host);
     const { live, runtime } = loaded;
     this.touch(id);
     if (live.session.state !== "running" && !live.hookTurn) {
@@ -1313,6 +1331,7 @@ export class AgentManager {
         ([id, { live, host }]) =>
           !this.loading.has(id) &&
           live.session.state === "idle" &&
+          this.hosts.get(host)?.machine?.connected() !== false &&
           !live.hasPending &&
           !this.background.get(id)?.size &&
           now - (this.lastInput.get(id) ?? now) >= (this.host(host).sleepAfterMs ?? idleMs),
@@ -1347,6 +1366,7 @@ export class AgentManager {
       if (!session) throw new NotFoundError(`no session ${id}`);
       return session;
     }
+    this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "idle" || loaded.live.hasPending)
       throw new ConflictError("the session is busy: let its turn end or answer it first");
     await this.sleep(id);
@@ -1413,6 +1433,7 @@ export class AgentManager {
 
   /** Kills the agent processes, e.g. on server exit. Running ones are killed before this first awaits. */
   async close() {
+    this.closed = true;
     // Marks the log first: background work the kill ends was lost to the stop, and a restart tells the agent so.
     for (const id of this.live.keys()) this.opts.record(id, { type: "server_stopping" });
     for (const start of this.starts.values()) start.abort();
@@ -1627,13 +1648,46 @@ export class AgentManager {
     if (modes) live.setSession({ ...live.session, modes: { ...modes, currentModeId } });
   }
 
-  /** What starts the agent process of `cli` on `host`. Codex runs on this machine only. */
-  private commandOf(host: string, cli: AgentCliId): AgentCommand {
-    const { command } = this.host(host);
-    if (cli === "claude") return command;
-    if (host !== LOCAL_HOST) throw new ConflictError("Codex runs on this machine only for now");
-    if (!this.opts.codex) throw new ConflictError("Codex isn't set up here");
-    return this.opts.codex.command;
+  /** What starts the CLI's agent process on `host`. */
+  private spawnerOf(host: string, cli: AgentCliId): () => AgentProcess {
+    const { command, machine } = this.host(host);
+    if (cli === "codex" && host !== LOCAL_HOST && !machine?.codex)
+      throw new ConflictError(`Codex runs on this machine and on ones with the Meatspace client, not on ${host}`);
+    if (machine) return () => machine.spawn(cli);
+    const chosen = cli === "claude" ? command : this.opts.codex?.command;
+    if (!chosen) throw new ConflictError(`nothing starts ${AGENT_CLIS[cli]} on ${host}`);
+    return () => spawnAgent(chosen);
+  }
+
+  /** Fails (HostError) while the host's client isn't connected: what's sent then would wait there unseen. */
+  private refuseDisconnected(host: string) {
+    if (this.hosts.get(host)?.machine?.connected() === false) throw new HostError(`${host}'s client isn't connected`);
+  }
+
+  /**
+   * The host's client connected or went. Its agent process goes on without it, so its sessions stay as they are and
+   * are only offline; `host_up` follows once they can take messages again.
+   */
+  async machineChanged(host: string) {
+    const { machine } = this.host(host);
+    if (!machine) return;
+    if (!machine.connected()) {
+      this.hostErrors.set(host, `${host}'s client isn't connected`);
+      this.hostsUp.delete(host);
+      return;
+    }
+    if (this.hostsUp.has(host)) return;
+    const running = (Object.keys(AGENT_CLIS) as AgentCliId[]).flatMap(
+      (cli) => this.runtimes.get(runtimeKey(host, cli)) ?? [],
+    );
+    // One that ended meanwhile has crashed by then, or lost its sessions (see onExit).
+    for (const runtime of running) await (await runtime.catch(() => undefined))?.settled();
+    if (!this.runtimes.has(host)) return this.reach(host);
+    // It may have gone again meanwhile.
+    if (!this.hosts.get(host)?.machine?.connected()) return;
+    this.hostErrors.delete(host);
+    this.hostsUp.add(host);
+    this.emit({ type: "host_up", host });
   }
 
   /**
@@ -1641,15 +1695,23 @@ export class AgentManager {
    * time. Whether a host is offline is told by its Claude process, which every host has.
    */
   private ensureRuntime(host: string, cli: AgentCliId = "claude"): Promise<Runtime> {
+    // A machine that connects now, say, would have its sessions loaded only to be killed.
+    if (this.closed) return Promise.reject(new HostError("Meatspace is stopping"));
+    try {
+      this.refuseDisconnected(host);
+    } catch (e) {
+      this.hostErrors.set(host, (e as Error).message);
+      return Promise.reject(e);
+    }
     const key = runtimeKey(host, cli);
     const running = this.runtimes.get(key);
     if (running) return running;
-    const command = this.commandOf(host, cli);
-    const driver = this.cliFor(cli);
+    const spawn = this.spawnerOf(host, cli);
+    const driver = (cli === "codex" && this.host(host).machine?.codex) || this.cliFor(cli);
     const start = new AbortController();
     this.starts.set(key, start);
     const started: Promise<Runtime> = Runtime.start(
-      command,
+      spawn,
       {
         // Each process can only reach the sessions it hosts.
         update: ({ sessionId, update }) => this.onUpdate(host, cli, sessionId, update),
@@ -1913,11 +1975,28 @@ export class AgentManager {
   }
 
   /**
+   * The session's machine restarted and took its agent along, as a restart of this server does to every session: it
+   * isn't loaded any more, and shows its chat from the log until it is. The log says so, for its resume (./resume.ts).
+   */
+  private unloadLost(id: string, live: LiveSession) {
+    this.opts.record(id, { type: "server_stopping" });
+    this.live.delete(id);
+    this.lastInput.delete(id);
+    this.background.delete(id);
+    this.backgroundInfo.delete(id);
+    this.subagents.delete(id);
+    const record = this.opts.registry.get(id);
+    if (!record) return;
+    live.restart(toSession(record, "idle")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
+    this.previews.set(id, live);
+  }
+
+  /**
    * A host's process died, or the connection to it dropped: every session it hosted is dead until
    * reopened, which starts a new one. Streams already open stay on the dead epoch; a wake (restart)
    * reloads it.
    */
-  private onExit(host: string, cli: AgentCliId, runtime: Promise<Runtime>, { reason, status }: AgentExit) {
+  private onExit(host: string, cli: AgentCliId, runtime: Promise<Runtime>, { reason, status, lost }: AgentExit) {
     // Only one process per CLI runs on a host at a time, so every one of its sessions there was on this one.
     const key = runtimeKey(host, cli);
     if (this.runtimes.get(key) !== runtime) return;
@@ -1928,6 +2007,11 @@ export class AgentManager {
     for (const [id, { live, tools, host: on, cli: ran }] of this.live) {
       if (on !== host || ran !== cli) continue;
       void tools?.dispose();
+      if (lost) {
+        this.unloadLost(id, live);
+        crashed.push({ type: "cut_off", id });
+        continue;
+      }
       crashed.push({ type: "crashed", id, reason, running: live.session.state === "running" });
       this.opts.record(id, { type: "session_crashed", reason });
       live.clear();

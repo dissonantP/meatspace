@@ -1,7 +1,7 @@
 import type { HostCheck, HostInfo, HostSettings } from "@meatspace/shared";
 import { LOCAL_HOST } from "@meatspace/shared";
 import { editSettings, loadSettings } from "../settings";
-import { detectClis } from "./clis";
+import type { DetectClis } from "./clis";
 import { HostError } from "./host-exec";
 import { type RemoteHostSettings, remoteHost } from "./hosts";
 import { type AgentManager, ConflictError, NotFoundError } from "./manager";
@@ -16,6 +16,10 @@ export class HostAdmin {
     private readonly agents: AgentManager,
     /** Whether any space is on the host. */
     private readonly spacesOn: (host: string) => boolean,
+    /** Finds the agent CLIs on a host. */
+    private readonly detect: DetectClis = (work) => work.clis(),
+    /** Sets a host that may have a Meatspace client to how it's reached now; false if there's nothing to reach it by. */
+    private readonly apply: (host: string) => boolean = () => false,
   ) {}
 
   list(): HostInfo[] {
@@ -34,18 +38,24 @@ export class HostAdmin {
       const { prefix: _, ...kept } = hosts[name] ?? {};
       raw.hosts = { ...hosts, [name]: { ...kept, ...settings } };
     });
-    this.agents.setHost(name, remoteHost(loadSettings(this.configDir).hosts[name] as RemoteHostSettings));
+    if (!this.apply(name))
+      this.agents.setHost(name, remoteHost(loadSettings(this.configDir).hosts[name] as RemoteHostSettings));
     return this.info(name);
   }
 
-  /** Removes the host; refused while a space or an agent session is on it. */
+  /** Removes the host; refused while a space or an agent session is on it, unless a client reaches it by itself. */
   remove(name: string) {
-    if (this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
-    this.agents.removeHost(name);
+    const { client } = this.info(name);
+    if (client && !loadSettings(this.configDir).hosts[name])
+      throw new ConflictError(`${name} is reached by its client: remove it as a machine`);
+    if (!client && this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
+    if (!client) this.agents.removeHost(name);
     editSettings(this.configDir, (raw) => {
       const { [name]: _, ...rest } = (raw.hosts ?? {}) as Record<string, unknown>;
       raw.hosts = rest;
     });
+    // Its client stays: that's removed as a machine.
+    if (client) this.apply(name);
   }
 
   /** Starts the host's agent process if it isn't running and, once it runs, finds its agent CLIs. */
@@ -54,10 +64,10 @@ export class HostAdmin {
       if (!(e instanceof HostError)) throw e;
     });
     const host = this.info(name);
-    // Without a prefix there's no way to run anything else there.
-    if (!host.connected || (name !== LOCAL_HOST && !host.prefix)) return { host, clis: [] };
+    const work = this.agents.workOn(name);
+    if (!host.connected || !work) return { host, clis: [] };
     try {
-      return { host, clis: await detectClis(host.prefix) };
+      return { host, clis: await this.detect(work, name) };
     } catch (e) {
       if (!(e instanceof HostError)) throw e;
       return { host, clis: [], clisError: e.message };

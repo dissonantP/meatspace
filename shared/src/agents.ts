@@ -213,6 +213,8 @@ export const HostInfo = z.object({
   roots: z.array(z.string()),
   command: CommandWords.optional(),
   prefix: CommandWords.optional(),
+  /** It runs the Meatspace client, so it needs no command or prefix. */
+  client: z.boolean().optional(),
   connected: z.boolean(),
   error: z.string().optional(),
 });
@@ -365,3 +367,7 @@ export const FolderListing = z.object({
   folders: z.array(z.string()),
 });
 export type FolderListing = z.infer<typeof FolderListing>;
+
+/** `chosen`, unless it isn't among the `ready` CLIs and another is; `chosen` while none is known to be. */
+export const readyOr = (chosen: string, ready: string[]): string =>
+  ready.length === 0 || ready.includes(chosen) ? chosen : (ready[0] as string);

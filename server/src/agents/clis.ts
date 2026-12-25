@@ -1,5 +1,9 @@
-import { AGENT_CLIS, type AgentCliId, type AgentCliStatus, isReady } from "@meatspace/shared";
+import { AGENT_CLIS, type AgentCliId, type AgentCliStatus, isReady, readyOr } from "@meatspace/shared";
+import type { HostWork } from "../hosts/work";
 import { type CommandPrefix, runOnHost } from "./host-exec";
+
+/** Finds the agent CLIs on `host`, whose `work` it is. */
+export type DetectClis = (work: HostWork, host: string) => Promise<AgentCliStatus[]>;
 
 type Probe = {
   /** Prints its version (the first number like 1.2.3 in what it prints); a shell that can't find it exits 127. */
@@ -57,6 +61,17 @@ export function backgroundCli(detect = () => detectClis(), now = Date.now) {
   return async (chosen: AgentCliId = "claude"): Promise<AgentCliId> => {
     if (!cached || now() - cached.at > DETECTED_FOR_MS) cached = { at: now(), clis: detect() };
     const ready = (await cached.clis).filter(isReady).map((c) => c.id);
-    return ready.includes(chosen) ? chosen : (ready[0] ?? chosen);
+    return readyOr(chosen, ready) as AgentCliId;
+  };
+}
+
+/** The CLIs ready on this machine as last looked at, for what can't wait for a look; none before the first. */
+export function readyClis(detect = () => detectClis()) {
+  let ready: AgentCliId[] = [];
+  return {
+    get: () => ready,
+    refresh: async () => {
+      ready = (await detect()).filter(isReady).map((c) => c.id);
+    },
   };
 }

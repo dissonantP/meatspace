@@ -12,6 +12,7 @@ import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
+import { commandWork } from "../hosts/work";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { newSpaceSettings, SpaceDefaultsSetting } from "./defaults";
 import { SpaceFolders } from "./folders";
@@ -54,7 +55,7 @@ function makeServer() {
   };
   const remote = (host: string) => {
     if (host !== "box") throw new FolderError(`${host} has no command prefix`);
-    return { prefix: [wrapper], root: boxRoot };
+    return { work: commandWork([wrapper]), root: boxRoot };
   };
   const folders = new SpaceFolders(store, {
     attachments: "/tmp/meatspace-test-attachments",

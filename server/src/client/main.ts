@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { writeJsonFile } from "../json-file";
 import { clientDir, forgetServer, loadClientConfig, realFolders, saveClientConfig } from "./config";
 import { pair } from "./connect";
+import { isRunning } from "./lock";
 import { run } from "./run";
 
 // The Meatspace client: connects this machine to a Meatspace server on another one.
@@ -51,7 +52,7 @@ async function main(argv: string[]) {
       const stop = new AbortController();
       for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(s, () => stop.abort());
       const onState = (connected: boolean, error?: string) =>
-        writeJsonFile(stateFile(dir), { pid: process.pid, connected, at: new Date().toISOString(), error });
+        writeJsonFile(stateFile(dir), { connected, at: new Date().toISOString(), error });
       await run(dir, { signal: stop.signal, onState });
       return stop.signal.aborted ? onState(false, "it was stopped") : undefined;
     }
@@ -59,7 +60,7 @@ async function main(argv: string[]) {
       const config = loadClientConfig(dir);
       if (!config) return console.log("not paired");
       console.log(`server:    ${config.server}, as ${config.name}`);
-      console.log(`connected: ${connection(dir)}`);
+      console.log(`connected: ${await connection(dir)}`);
       console.log(`folders:   ${config.folders.join(", ")}`);
       return console.log(`terminals: ${config.terminals ? "on" : "off"}`);
     }
@@ -77,24 +78,15 @@ async function main(argv: string[]) {
 }
 
 /** Whether the client is connected, from what it last wrote. */
-function connection(dir: string): string {
-  let last: { pid: number; connected: boolean; at: string; error?: string };
+async function connection(dir: string): Promise<string> {
+  let last: { connected: boolean; at: string; error?: string };
   try {
     last = JSON.parse(readFileSync(stateFile(dir), "utf8"));
   } catch {
     return "no: the client hasn't run yet";
   }
-  if (!isRunning(last.pid)) return `no: the client isn't running${last.error ? ` (${last.error})` : ""}`;
+  if (!(await isRunning(dir))) return `no: the client isn't running${last.error ? ` (${last.error})` : ""}`;
   return last.connected ? `yes, since ${last.at}` : `no: ${last.error}`;
-}
-
-function isRunning(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 main(process.argv.slice(2)).catch((e: Error) => {

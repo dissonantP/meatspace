@@ -1,6 +1,6 @@
-import type { ActivityEvent } from "@meatspace/shared";
+import { type ActivityEvent, LOCAL_HOST } from "@meatspace/shared";
 import { turnCutOffByRestart } from "./history";
-import { type AgentEvent, ConflictError } from "./manager";
+import { type AgentEvent, ConflictError, HostError } from "./manager";
 
 export const RESUME_PROMPT =
   "Your turn was cut off by a Meatspace restart. Continue where you left off; if you had already finished, just say so briefly.";
@@ -81,28 +81,36 @@ export async function resumeTurns(
 }
 
 /**
- * A resume prompt that met a turn already running (one Claude Code started on load) isn't dropped: it waits for the
- * session's next turn end and goes then; if another turn is running again, it waits again. (A turn that is only a
- * bare notice is ended by the manager, so the wait is short.)
- * Returns the function that takes the failure: it holds the prompt for a conflict and hands on any other error.
+ * A resume prompt whose machine isn't back yet, or couldn't start its agent, waits until it is. One that met a turn
+ * already running (one Claude Code started on load) isn't dropped either: it waits for the session's next turn end
+ * and goes then; if another turn is running again, it waits again. (A turn that is only a bare notice is ended by the
+ * manager, so the wait is short.)
+ * Returns the function that takes the failure: it holds the prompt for these two and hands on any other error.
  */
 export function resumeAfterTurn(
-  agents: { on(listener: (e: AgentEvent) => void): () => void },
+  agents: {
+    on(listener: (e: AgentEvent) => void): () => void;
+    get(id: string): { host?: string | undefined } | undefined;
+  },
   prompt: (id: string, text: string) => Promise<void>,
   onError: (id: string, e: unknown) => void,
 ): (id: string, text: string, e: unknown) => void {
   const waiting = new Map<string, string>();
-  const attempt = (id: string, text: string) =>
-    prompt(id, text).catch((e) => {
-      if (e instanceof ConflictError) waiting.set(id, text);
-      else onError(id, e);
-    });
-  agents.on((e) => {
-    if (e.type !== "turn_end" && e.type !== "ready") return;
-    const text = waiting.get(e.id);
+  const failed = (id: string, text: string, e: unknown) => {
+    const holds = e instanceof ConflictError || e instanceof HostError;
+    if (holds) waiting.set(id, text);
+    if (!(e instanceof ConflictError)) onError(id, e);
+  };
+  const again = (id: string) => {
+    const text = waiting.get(id);
     if (text === undefined) return;
-    waiting.delete(e.id);
-    void attempt(e.id, text);
+    waiting.delete(id);
+    void prompt(id, text).catch((e) => failed(id, text, e));
+  };
+  agents.on((e) => {
+    if (e.type === "turn_end" || e.type === "ready") again(e.id);
+    else if (e.type === "host_up")
+      for (const id of [...waiting.keys()]) if ((agents.get(id)?.host ?? LOCAL_HOST) === e.host) again(id);
   });
-  return (id, text, e) => (e instanceof ConflictError ? void waiting.set(id, text) : onError(id, e));
+  return failed;
 }

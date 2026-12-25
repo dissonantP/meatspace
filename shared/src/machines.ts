@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { HostId } from "./agents";
 
+/** Codex on a machine: the name of its Ask permission profile, and the skills its sessions can be given. */
+export const CodexInfo = z.object({
+  askProfile: z.string().regex(/^meatspace_ask_[0-9a-f]{16}$/),
+  skills: z.array(z.object({ name: z.string().max(200), description: z.string().max(500) })).max(500),
+});
+export type CodexInfo = z.infer<typeof CodexInfo>;
+
 /** What a machine's client says of it when the server asks: claims, shown to the user, never relied on. */
 export const ClientStatus = z.object({
   platform: z.string().max(100),
@@ -8,6 +15,7 @@ export const ClientStatus = z.object({
   folders: z.array(z.string().max(4096)).max(100),
   /** Whether that machine allows terminals. */
   terminals: z.boolean(),
+  codex: CodexInfo.optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 
@@ -23,7 +31,7 @@ export const MachineInfo = z.object({
   needsUpdate: z.boolean().optional(),
   pairedAt: z.string().optional(),
   lastSeen: z.string().optional(),
-  ...ClientStatus.partial().shape,
+  ...ClientStatus.omit({ codex: true }).partial().shape,
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 

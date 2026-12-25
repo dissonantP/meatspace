@@ -239,7 +239,8 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         { workflow: z.string().optional() },
         ({ workflow }) => {
           if (!workflow) return flows.list().map(({ version: _, ...flow }) => flow);
-          return fetchWorkflow(flows, roles, workflow, sessionContext({ agents, roles, flows }).followed(self()));
+          const context = sessionContext({ agents, roles, flows });
+          return fetchWorkflow(flows, roles, workflow, context.followed(self()), context.flowSession(self()));
         },
       );
     tool(

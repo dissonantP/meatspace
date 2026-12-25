@@ -118,7 +118,6 @@ mv -- "$src" "$f"`,
     );
 
   return {
-    remote: { prefix, root },
     docTree: tree,
     async readDoc(name) {
       const text = await readDocText(name);

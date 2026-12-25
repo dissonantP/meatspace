@@ -18,12 +18,27 @@ interface Session {
   offsets: Map<string, number>;
 }
 
+/** A session's log files, its subagents' among them. */
+type SessionLogs = { id: string; files: string[] };
+
+/** Where one agent CLI keeps what its sessions used, and how to read it. */
+type Plan = {
+  weekly: () => Promise<Usage>;
+  /** Every session with a log that changed since `since`. */
+  sessions: (since: string) => Promise<SessionLogs[]>;
+  /** A line without this has nothing to count. */
+  marker: string;
+  /** Adds what the line's response used to `session`, if it's from after the reset and not counted yet. */
+  count: (entry: unknown, session: Session, file: string) => void;
+};
+
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 /**
- * Tokens used since the weekly reset, read from Claude's session logs (`<projects>/*\/<id>.jsonl`
- * and the session's `subagents/` logs). A session's weighted total is kept until its logs change,
- * so a repeat read parses only the sessions that changed.
+ * Tokens used since the weekly reset, read from the session logs of the plan the usage bar shows: Claude's
+ * (`<projects>/*\/<id>.jsonl` and the session's `subagents/` logs), or Codex's where only that one is ready.
+ * A session's weighted total is kept until its logs change, so a repeat read parses only the sessions that
+ * changed.
  */
 export class SpaceUsage {
   private readonly cache = new Map<string, Session>();
@@ -33,19 +48,25 @@ export class SpaceUsage {
     private readonly weekly: () => Promise<Usage>,
     /** The agent sessions in the space and everything under it; throws SpaceNotFoundError. */
     private readonly sessionsOf: (spaceId: string) => string[],
+    /** Codex's `sessions` folders and weekly limit, and whether its plan is the one shown. */
+    private readonly codex?: { dirs: string[]; weekly: () => Promise<Usage>; shown: () => Promise<boolean> },
   ) {}
 
   /** The space's share of the weekly allowance: its agents, its descendants' and their subagents. */
   async of(spaceId: string): Promise<SpaceUsageResult> {
     const mine = new Set(this.sessionsOf(spaceId));
-    const limit = (await this.weekly()).weekly;
+    const plan =
+      this.codex && (await this.codex.shown())
+        ? codexPlan(this.codex.dirs, this.codex.weekly)
+        : claudePlan(this.projectsDir, this.weekly);
+    const limit = (await plan.weekly()).weekly;
     const since = new Date(limit?.resetsAt ? Date.parse(limit.resetsAt) - WEEK_MS : Date.now() - WEEK_MS).toISOString();
     let total = 0;
     let used = 0;
-    for (const log of await this.logs(since)) {
-      const weighted = await this.weighted(log, since);
+    for (const logs of await plan.sessions(since)) {
+      const weighted = await this.weighted(plan, logs, since);
       total += weighted;
-      if (mine.has(basename(log, ".jsonl"))) used += weighted;
+      if (mine.has(logs.id)) used += weighted;
     }
     return {
       since,
@@ -55,81 +76,156 @@ export class SpaceUsage {
     };
   }
 
-  /** Every session's main log that (or whose subagents) changed since `since`. */
-  private async logs(since: string): Promise<string[]> {
-    const out: string[] = [];
-    const cutoff = Date.parse(since);
-    for (const dir of await readdir(this.projectsDir).catch(() => [])) {
-      for (const f of await readdir(join(this.projectsDir, dir)).catch(() => [])) {
-        if (!f.endsWith(".jsonl")) continue;
-        const log = join(this.projectsDir, dir, f);
-        if ((await newest(log)) >= cutoff) out.push(log);
-      }
-    }
-    return out;
-  }
-
   /** A session's weighted tokens since `since`; logs only grow, so it reads on from where it last stopped. */
-  private async weighted(log: string, since: string): Promise<number> {
-    let session = this.cache.get(log);
+  private async weighted(plan: Plan, logs: SessionLogs, since: string): Promise<number> {
+    let session = this.cache.get(logs.id);
     if (session?.since !== since) {
       session = { since, weighted: 0, seen: new Set(), offsets: new Map() };
-      this.cache.set(log, session);
+      this.cache.set(logs.id, session);
     }
-    for (const f of [log, ...(await subagentLogs(log))]) {
+    for (const f of logs.files) {
       const size = (await stat(f)).size;
       let from = session.offsets.get(f) ?? 0;
       if (size < from) {
         // Rewritten, not grown: start the session over.
-        this.cache.delete(log);
-        return this.weighted(log, since);
+        this.cache.delete(logs.id);
+        return this.weighted(plan, logs, since);
       }
-      if (size > from) from = await sumFrom(f, from, session);
+      if (size > from) from = await sumFrom(plan, f, from, session);
       session.offsets.set(f, from);
     }
     return session.weighted;
   }
 }
 
-/** The latest modification time among a session's logs. */
-async function newest(log: string): Promise<number> {
-  const files = [log, ...(await subagentLogs(log))];
-  return Math.max(...(await Promise.all(files.map(async (f) => (await stat(f)).mtimeMs))));
-}
+const changedSince = async (files: string[], since: string) =>
+  Math.max(...(await Promise.all(files.map(async (f) => (await stat(f)).mtimeMs)))) >= Date.parse(since);
 
-async function subagentLogs(log: string): Promise<string[]> {
-  const dir = join(log.slice(0, -".jsonl".length), "subagents");
+async function jsonlUnder(dir: string): Promise<string[]> {
   const found = await readdir(dir, { recursive: true }).catch(() => []);
   return found.filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
 }
 
+/** Regular files only: opening a pipe named like a log would never return. */
+async function regularJsonlUnder(dir: string): Promise<string[]> {
+  const found = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  return found.filter((f) => f.isFile() && f.name.endsWith(".jsonl")).map((f) => join(f.parentPath, f.name));
+}
+
+/** Claude's logs: a response's usage is on its message, repeated on several lines, so counted by its id. */
+function claudePlan(projectsDir: string, weekly: Plan["weekly"]): Plan {
+  return {
+    weekly,
+    sessions: async (since) => {
+      // A session moved to another folder has a log in both (see agents/transcripts.ts).
+      const sessions = new Map<string, string[]>();
+      for (const dir of await readdir(projectsDir).catch(() => [])) {
+        for (const f of await readdir(join(projectsDir, dir)).catch(() => [])) {
+          if (!f.endsWith(".jsonl")) continue;
+          const id = basename(f, ".jsonl");
+          const files = [join(projectsDir, dir, f), ...(await jsonlUnder(join(projectsDir, dir, id, "subagents")))];
+          if (await changedSince(files, since)) sessions.set(id, [...(sessions.get(id) ?? []), ...files]);
+        }
+      }
+      return [...sessions].map(([id, files]) => ({ id, files }));
+    },
+    marker: '"usage"',
+    count: (entry, session) => {
+      const { timestamp, message } = entry as {
+        timestamp?: string;
+        message?: { id?: string; usage?: Record<string, number | undefined> };
+      };
+      if (!message?.usage || (timestamp ?? "") < session.since) return;
+      if (message.id) {
+        if (session.seen.has(message.id)) return;
+        session.seen.add(message.id);
+      }
+      for (const [field, weight] of Object.entries(WEIGHTS)) session.weighted += (message.usage[field] ?? 0) * weight;
+    },
+  };
+}
+
+type CodexTokens = Record<
+  "input_tokens" | "cached_input_tokens" | "cache_write_input_tokens" | "output_tokens",
+  number | undefined
+>;
+
 /**
- * Adds the weighted tokens of the log's responses from byte `from` on to `session`, each response
- * (by id, across the session's logs) once: logs repeat a response's usage on several lines.
- * Returns where it got to, short of a last line that's still being written.
+ * Codex's logs (`<sessions>/<year>/<month>/<day>/rollout-*.jsonl`): one per thread, a subagent's naming its
+ * session in its first line. A `token_count` is repeated until the thread's total grows.
  */
-async function sumFrom(path: string, from: number, session: Session): Promise<number> {
+function codexPlan(dirs: string[], weekly: Plan["weekly"]): Plan {
+  return {
+    weekly,
+    sessions: async (since) => {
+      const sessions = new Map<string, string[]>();
+      for (const file of (await Promise.all(dirs.map(regularJsonlUnder))).flat()) {
+        // One that went away or can't be read is left out, not the end of everyone's figures.
+        if (!(await changedSince([file], since).catch(() => false))) continue;
+        const id = await codexSession(file);
+        if (id) sessions.set(id, [...(sessions.get(id) ?? []), file]);
+      }
+      return [...sessions].map(([id, files]) => ({ id, files }));
+    },
+    marker: '"token_count"',
+    count: (entry, session, file) => {
+      const { timestamp, payload } = entry as {
+        timestamp?: string;
+        payload?: { type?: string; info?: { total_token_usage?: object; last_token_usage?: CodexTokens } | null };
+      };
+      const last = payload?.type === "token_count" ? payload.info?.last_token_usage : undefined;
+      if (!last || (timestamp ?? "") < session.since) return;
+      const key = `${file} ${JSON.stringify(payload?.info?.total_token_usage)}`;
+      if (session.seen.has(key)) return;
+      session.seen.add(key);
+      const cached = last.cached_input_tokens ?? 0;
+      const written = last.cache_write_input_tokens ?? 0;
+      // Codex's input includes what was read from and written to the cache.
+      session.weighted +=
+        ((last.input_tokens ?? 0) - cached - written) * WEIGHTS.input_tokens +
+        written * WEIGHTS.cache_creation_input_tokens +
+        cached * WEIGHTS.cache_read_input_tokens +
+        (last.output_tokens ?? 0) * WEIGHTS.output_tokens;
+    },
+  };
+}
+
+/** The session a Codex thread's log belongs to, from its `session_meta` line. */
+async function codexSession(file: string): Promise<string | undefined> {
+  const input = createReadStream(file, { encoding: "utf8" });
+  try {
+    for await (const line of createInterface({ input })) {
+      const { payload } = JSON.parse(line) as { payload?: { session_id?: string; id?: string } };
+      return payload?.session_id ?? payload?.id;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    input.destroy();
+  }
+  return undefined;
+}
+
+/**
+ * Counts the log's lines from byte `from` on into `session`. Returns where it got to, short of a last line
+ * that's still being written.
+ */
+async function sumFrom(plan: Plan, path: string, from: number, session: Session): Promise<number> {
   let at = from;
   for await (const line of createInterface({ input: createReadStream(path, { encoding: "utf8", start: from }) })) {
     const next = at + Buffer.byteLength(line) + 1;
-    if (!line.includes('"usage"')) {
+    if (!line.includes(plan.marker)) {
       at = next;
       continue;
     }
-    let entry: { timestamp?: string; message?: { id?: string; usage?: Record<string, number | undefined> } };
+    let entry: unknown;
     try {
       entry = JSON.parse(line);
     } catch {
       break;
     }
     at = next;
-    const m = entry.message;
-    if (!m?.usage || (entry.timestamp ?? "") < session.since) continue;
-    if (m.id) {
-      if (session.seen.has(m.id)) continue;
-      session.seen.add(m.id);
-    }
-    for (const [field, weight] of Object.entries(WEIGHTS)) session.weighted += (m.usage[field] ?? 0) * weight;
+    plan.count(entry, session, path);
   }
   return at;
 }

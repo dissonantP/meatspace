@@ -9,11 +9,9 @@ import {
   type SpaceFolder,
   type UpdateSpaceRequest,
 } from "@meatspace/shared";
-import { type CommandPrefix, quote, sh } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
+import { commandWork, type HostWork, type Worktree } from "../hosts/work";
 import { slug } from "../slug";
-import { addWorktree, branchNameFree, deleteBranch, initRepo, mainBranch, removeWorktree, unsafeWorktree } from "./git";
-import { remoteFiles } from "./remote-files";
 import { localFiles, type SpaceFiles } from "./space-files";
 import { BadSpaceChangeError, type SpaceChange, type SpaceStore } from "./store";
 
@@ -33,21 +31,23 @@ export type SpaceFoldersOptions = {
   /** Fails unless `host` is one of the configured hosts. */
   checkHost: (host: string) => void;
   /**
-   * What runs commands on another host and the folder new git repos and worktrees there are made in (its first
-   * allowed folder); FolderError if nothing can run commands there.
+   * What Meatspace can do on another host and the folder new git repos and worktrees there are made in (its first
+   * allowed folder); FolderError if it can't do anything there.
    */
-  remote: (host: string) => { prefix: CommandPrefix; root: string };
+  remote: (host: string) => { work: HostWork; root: string };
 };
 
-/** Where a New git repo or New worktree is made: the host's command prefix (none here), and how to make its folder. */
-type Maker = { prefix: CommandPrefix; makeFolder: (name: string) => Promise<string> };
+/** Where a New git repo or New worktree is made: its host, and how to make its folder. */
+type Maker = { work: HostWork; makeFolder: (name: string) => Promise<string> };
+
+const HERE = commandWork([]);
 
 /**
  * Spaces' working folders. An Auto space gets a flat folder under the spaces root, named after the
  * space plus a short id, the first time one is needed; it never moves, so renaming or moving the
  * space, or changing the spaces root, doesn't change it. An Existing folder is any folder allowed
  * on the space's host. A New git repo or New worktree is a flat folder too, made with the space; on another host
- * it's made in the host's first allowed folder, with git run through the host's command prefix.
+ * it's made in the host's first allowed folder.
  * Whichever it is, the space's docs are the markdown files in it.
  */
 export class SpaceFolders {
@@ -72,14 +72,14 @@ export class SpaceFolders {
       return this.allocated(this.spaces.create({ ...req, settings: { ...settings, folder } }));
     if (folder?.kind !== "new-repo" && folder?.kind !== "new-worktree") return this.spaces.create({ ...req, settings });
     // Everything that can be refused is checked before anything is made.
-    const { prefix, makeFolder } = this.maker(settings.host);
+    const { work, makeFolder } = this.maker(settings.host);
     this.spaces.checkName(req.parentId ?? HOME_SPACE_ID, req.name.trim());
     const repo = folder.kind === "new-worktree" ? this.opts.resolveFolder(folder.repo, settings.host) : undefined;
-    const base = repo && { repo, from: await mainBranch(prefix, repo) };
+    const base = repo && { repo, from: await work.mainBranch(repo) };
     const path = await makeFolder(req.name);
-    const made = await (base ? worktree(prefix, base.repo, base.from, req.name, path) : newRepo(prefix, path)).catch(
+    const made = await (base ? worktree(work, base.repo, base.from, req.name, path) : newRepo(work, path)).catch(
       async (e) => {
-        await removeFolder(prefix, path).catch((err) => console.error("removing a folder:", err));
+        await work.removeFolder(path).catch((err) => console.error("removing a folder:", err));
         throw e;
       },
     );
@@ -99,13 +99,9 @@ export class SpaceFolders {
 
   /** How a New git repo or New worktree is made on `host`: in a flat folder here, or in the host's first root there. */
   private maker(host = LOCAL_HOST): Maker {
-    if (host === LOCAL_HOST) return { prefix: [], makeFolder: async (name) => this.makeFlatFolder(name) };
-    const { prefix, root } = this.opts.remote(host);
-    return {
-      prefix,
-      // mktemp makes it owner-only, with a name no other folder has.
-      makeFolder: (name) => sh(prefix, `mktemp -d ${quote(root)}/${quote(slug(name, "space"))}-XXXXXX`),
-    };
+    if (host === LOCAL_HOST) return { work: HERE, makeFolder: async (name) => this.makeFlatFolder(name) };
+    const { work, root } = this.opts.remote(host);
+    return { work, makeFolder: (name) => work.makeFolder(root, name) };
   }
 
   /**
@@ -162,14 +158,14 @@ export class SpaceFolders {
 
   /**
    * The files in the space's folder, on whichever host it is, if it has a folder yet (see `existing`);
-   * undefined for an Auto space that has none. Another host's are reached through its command prefix.
+   * undefined for an Auto space that has none.
    */
   files(id: string): SpaceFiles | undefined {
     const space = this.spaces.get(id);
     const { host = LOCAL_HOST } = space.settings;
     const path = this.existing(space);
     if (path === undefined) return undefined;
-    return host === LOCAL_HOST ? localFiles(path) : remoteFiles(this.opts.remote(host).prefix, path);
+    return this.workOn(host).files(path);
   }
 
   /**
@@ -179,15 +175,14 @@ export class SpaceFolders {
   async attachmentsDir(id: string): Promise<string> {
     const { host = LOCAL_HOST } = this.spaces.get(id).settings;
     if (host === LOCAL_HOST) return join(this.opts.attachments, id);
-    const home = await sh(this.opts.remote(host).prefix, 'printf %s "$HOME"');
-    return `${home}/.meatspace/attachments/${id}`;
+    return this.workOn(host).attachmentsDir(id);
   }
 
   /** The files attached to the space's messages (see `attachmentsDir`), by name. */
   async attachmentFiles(id: string): Promise<SpaceFiles> {
     const { host = LOCAL_HOST } = this.spaces.get(id).settings;
     const dir = await this.attachmentsDir(id);
-    return host === LOCAL_HOST ? localFiles(dir) : remoteFiles(this.opts.remote(host).prefix, dir);
+    return this.workOn(host).files(dir);
   }
 
   /** The files in the space's folder, made first if it's Auto and doesn't have one yet (see `ensure`). */
@@ -208,12 +203,10 @@ export class SpaceFolders {
     const made = [...ids].flatMap((id) => madeFolder(this.spaces.get(id)) ?? []);
     const found = await Promise.all(
       made.map(async (folder) => {
-        const p = quote(folder.path);
-        const script = `if [ -d ${p} ] && [ ! -L ${p} ]; then if [ -n "$(ls -A ${p})" ]; then echo files; else echo empty; fi; fi`;
-        const state = await this.onHost(folder.host, (prefix) => sh(prefix, script)).catch((e) =>
+        const state = await this.state(folder).catch((e) =>
           console.error(`checking a space's folder on ${folder.host}:`, e),
         );
-        return state ? [{ ...folder, hasFiles: state === "files" }] : [];
+        return state && state !== "missing" ? [{ ...folder, hasFiles: state === "files" }] : [];
       }),
     );
     return found.flat();
@@ -223,11 +216,11 @@ export class SpaceFolders {
   async remove(folders: MadeFolder[]) {
     for (const folder of folders) {
       if (folder.kind === "new-worktree")
-        await this.onHost(folder.host, (prefix) => removeWorktree(prefix, folder.repo, folder.path)).catch((e) =>
+        await this.onHost(folder, (work) => work.removeWorktree(folder)).catch((e) =>
           console.error("removing a worktree:", e),
         );
       // Also what's left of a worktree whose repo is gone or no longer knows it.
-      await this.onHost(folder.host, (prefix) => removeFolder(prefix, folder.path)).catch((e) =>
+      await this.onHost(folder, (work) => work.removeFolder(folder.path)).catch((e) =>
         console.error("removing a space's folder:", e),
       );
     }
@@ -245,18 +238,16 @@ export class SpaceFolders {
     for (const folder of folders) {
       try {
         if (folder.kind === "new-worktree") {
-          const reason = await this.onHost(folder.host, (p) =>
-            unsafeWorktree(p, folder.repo, folder.path, folder.branch),
-          );
+          const reason = await this.onHost(folder, (work) => work.unsafeWorktree(folder));
           if (reason) kept.push({ path: folder.path, reason });
           else
             removals.push(async () => {
               await this.remove([folder]);
-              await this.onHost(folder.host, (p) => deleteBranch(p, folder.repo, folder.branch)).catch((e) =>
+              await this.onHost(folder, (work) => work.deleteBranch(folder)).catch((e) =>
                 console.error("deleting a worktree's branch:", e),
               );
             });
-        } else if (folder.kind === "auto" && !(await this.hasThings(folder)))
+        } else if (folder.kind === "auto" && (await this.state(folder)) === "empty")
           removals.push(() => this.remove([folder]));
       } catch (e) {
         kept.push({ path: folder.path, reason: `couldn't check it: ${e instanceof Error ? e.message : e}` });
@@ -268,18 +259,17 @@ export class SpaceFolders {
     return { kept, done };
   }
 
-  /** Whether the made folder has anything in it (a missing one counts as having something, so it's left alone). */
-  private async hasThings(folder: MadeFolder): Promise<boolean> {
-    const p = quote(folder.path);
-    const state = await this.onHost(folder.host, (prefix) =>
-      sh(prefix, `if [ -d ${p} ] && [ ! -L ${p} ] && [ -z "$(ls -A ${p})" ]; then echo empty; else echo files; fi`),
-    );
-    return state !== "empty";
+  private state(folder: MadeFolder) {
+    return this.onHost(folder, (work) => work.folderState(folder.path));
   }
 
-  /** Runs `run` with what runs commands on `host` (none here); fails with FolderError if nothing can there. */
-  private async onHost<T>(host: string, run: (prefix: CommandPrefix) => Promise<T>): Promise<T> {
-    return run(host === LOCAL_HOST ? [] : this.opts.remote(host).prefix);
+  /** Does something on the folder's host; a rejection, never a throw, if it can't be reached. */
+  private async onHost<T>({ host }: MadeFolder, run: (work: HostWork) => Promise<T>): Promise<T> {
+    return run(this.workOn(host));
+  }
+
+  private workOn(host: string): HostWork {
+    return host === LOCAL_HOST ? HERE : this.opts.remote(host).work;
   }
 
   /**
@@ -338,30 +328,22 @@ export function madeFolder({ settings: { folder, host = LOCAL_HOST } }: Space): 
   return folder?.path && folder.kind !== "existing" ? { ...folder, path: folder.path, host } : undefined;
 }
 
-/** Removes the folder at `path` with everything in it, on the host `prefix` reaches. */
-const removeFolder = (prefix: CommandPrefix, path: string) => sh(prefix, `rm -rf -- ${quote(path)}`);
-
 /** Makes `path` a new git repo. */
-async function newRepo(prefix: CommandPrefix, path: string): Promise<SpaceFolder> {
-  await initRepo(prefix, path);
+async function newRepo(work: HostWork, path: string): Promise<SpaceFolder> {
+  await work.initRepo(path);
   return { kind: "new-repo", path };
 }
 
 /**
- * Makes `path` a worktree of `repo` (both on the host `prefix` reaches) on a new branch named after the space, cut from `from`; the
+ * Makes `path` a worktree of `repo` (both on the same host) on a new branch named after the space, cut from `from`; the
  * folder's name (the space's plus its short id) if that name is taken, e.g. by `fix/login` for "Fix".
  */
-async function worktree(
-  prefix: CommandPrefix,
-  repo: string,
-  from: string,
-  name: string,
-  path: string,
-): Promise<SpaceFolder> {
+async function worktree(work: HostWork, repo: string, from: string, name: string, path: string): Promise<SpaceFolder> {
   const named = slug(name, "space");
-  const branch = (await branchNameFree(prefix, repo, named)) ? named : basename(path);
-  await addWorktree(prefix, repo, path, branch, from);
-  return { kind: "new-worktree", path, repo, branch };
+  const branch = (await work.branchNameFree(repo, named)) ? named : basename(path);
+  const made: Worktree = { path, repo, branch };
+  await work.addWorktree(made, from);
+  return { kind: "new-worktree", ...made };
 }
 
 /** A folder Meatspace made, as it was made: still a real folder at its real path, not something swapped in for it. */

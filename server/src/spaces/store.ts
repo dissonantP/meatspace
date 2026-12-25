@@ -50,7 +50,7 @@ export class SpaceStore {
   constructor(
     dataDir: string,
     /** What a new space starts with; its host comes from its parent. */
-    private readonly defaults: () => SpaceSettings,
+    private readonly defaults: (host?: string) => SpaceSettings,
   ) {
     this.file = join(dataDir, "spaces.json");
     this.spaces = existsSync(this.file)
@@ -92,7 +92,7 @@ export class SpaceStore {
   /** The request with what it leaves unset filled in: the defaults, and the parent's host (if it isn't this machine). */
   withDefaults<T extends CreateSpaceRequest>(req: T): T {
     const { host } = this.get(req.parentId ?? HOME_SPACE_ID).settings;
-    const { model, ...defaults } = this.defaults();
+    const { model, ...defaults } = this.defaults(req.settings?.host ?? host);
     // The default model is a name of the default CLI's.
     const cli = req.settings?.agentCli;
     const same = !cli || cli === (defaults.agentCli ?? DEFAULT_AGENT_CLI);

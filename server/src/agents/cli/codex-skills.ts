@@ -12,13 +12,20 @@ import { parseFrontmatter } from "../../frontmatter";
 export function linkSkills(skills: string, dir: string, overrides: SkillOverrides) {
   const links = join(dir, ".agents", "skills");
   rmSync(links, { recursive: true, force: true });
-  if (!existsSync(skills)) return undefined;
-  const names = readdirSync(skills).filter((n) => overrides[n] !== "off" && existsSync(join(skills, n, "SKILL.md")));
-  if (!names.length) return undefined;
+  const linked = linkedSkills(skills, overrides);
+  if (!linked.length) return undefined;
   mkdirSync(links, { recursive: true });
-  for (const name of names) symlinkSync(join(skills, name), join(links, name));
-  return { dir, skills: names.map((name) => ({ name, description: descriptionOf(join(skills, name, "SKILL.md")) })) };
+  for (const { name } of linked) symlinkSync(join(skills, name), join(links, name));
+  return { dir, skills: linked };
 }
+
+/** The skills in `skills` that aren't turned off. */
+export const linkedSkills = (skills: string, overrides: SkillOverrides = {}) =>
+  existsSync(skills)
+    ? readdirSync(skills)
+        .filter((n) => overrides[n] !== "off" && existsSync(join(skills, n, "SKILL.md")))
+        .map((name) => ({ name, description: descriptionOf(join(skills, name, "SKILL.md")) }))
+    : [];
 
 function descriptionOf(file: string): string {
   try {

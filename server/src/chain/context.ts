@@ -28,23 +28,29 @@ export function sessionContext({ agents, roles, flows }: ContextOptions) {
       },
     };
   };
+  const cliOf = (id: string) => agents.get(id)?.cli ?? "claude";
+  const flowSession = (id: string) => ({ cli: cliOf(id), mode: agents.get(id)?.modes?.currentModeId });
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
   return {
     followed,
+    flowSession,
     prompt(id: string, prompt: string): string | undefined {
       if (!flows) return undefined;
       const following = followed(id);
       noteRun(flows, prompt, following);
       return join([
-        workflowNews(flows, agents.workflowsTold(id)),
-        workflowCommand(flows, roles, prompt, agents.commands(id), following),
+        workflowNews(flows, agents.workflowsTold(id), cliOf(id)),
+        workflowCommand(flows, roles, prompt, agents.commands(id), following, flowSession(id)),
       ]);
     },
     compacted(id: string): string | undefined {
       if (!flows) return undefined;
       const told = agents.workflowsTold(id);
       told.set(undefined);
-      return join([workflowNews(flows, told), workflowReminder(flows, agents.workflowFollowed(id))]);
+      return join([
+        workflowNews(flows, told, cliOf(id)),
+        workflowReminder(flows, agents.workflowFollowed(id), cliOf(id)),
+      ]);
     },
   };
 }

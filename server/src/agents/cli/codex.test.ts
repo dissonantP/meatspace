@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { expect, test } from "vitest";
+import { InstructionsStore } from "../../instructions/store";
 import { CONTEXT_MARK } from "./cli";
 import { codexCli, codexEnv } from "./codex";
 import { ASK_PROFILE, codexHome } from "./codex-home";
+import { clientMachine, codexInfo, thisMachine } from "./codex-machine";
 import { linkSkills } from "./codex-skills";
 
 const setup = () => {
@@ -19,7 +21,7 @@ const setup = () => {
   const home = join(dir, "home");
   mkdirSync(home);
   writeFileSync(join(home, "config.toml"), "");
-  const cli = codexCli({ claudeDir, home, dir: join(dir, "codex"), instructions: () => "In Meatspace." });
+  const cli = codexCli(thisMachine({ claudeDir, home, dir: join(dir, "codex") }), () => "In Meatspace.");
   return { dir, claudeDir, cli };
 };
 
@@ -163,10 +165,36 @@ test("a session without the Ask mode on offer isn't run", () => {
   expect(() => cli.modes(without, undefined)).toThrow("Ask");
 });
 
+test("on a machine with a client, the client makes the session's parameters, and its own Ask profile is the Ask mode", () => {
+  const { claudeDir } = setup();
+  const askProfile = "meatspace_ask_0123456789abcdef";
+  const cli = codexCli(clientMachine({ ...codexInfo(claudeDir), askProfile }), () => "In Meatspace.");
+  const skillOverrides = { off: "off" as const };
+  expect(cli.sessionParams({ cwd: "/there", skillOverrides })).toEqual({
+    _meta: { meatspace: { instructions: "In Meatspace.", skillOverrides } },
+  });
+  expect(cli.promptText("/kept now", "s")).toBe("$kept now");
+  expect(cli.promptText("/off now", "s")).toBe("/off now");
+  expect(cli.agentModeId("default")).toBe(`permission-profile:${askProfile}`);
+  // This machine's profile isn't that one's.
+  expect(() => cli.modes(offered, undefined)).toThrow("Ask mode");
+});
+
 test("a session's folder is recorded as untrusted, once, so its own Codex config isn't loaded", () => {
   const { dir, cli } = setup();
   cli.sessionParams({ cwd: dir });
   cli.sessionParams({ cwd: dir });
   const config = readFileSync(join(dir, "home", "config.toml"), "utf8");
   expect(config.split(`[projects.${JSON.stringify(dir)}]\ntrust_level = "untrusted"`)).toHaveLength(2);
+});
+
+test("a session is given the user's active output style, and none for Claude Code's own", () => {
+  const { claudeDir } = setup();
+  const store = new InstructionsStore(claudeDir);
+  expect(store.activeStyleText()).toBeUndefined();
+  store.createOutputStyle({ id: "short", name: "Short", description: "", body: "Be brief." });
+  store.setActiveStyle("Short");
+  expect(store.activeStyleText()).toBe("Be brief.");
+  store.setActiveStyle("Explanatory");
+  expect(store.activeStyleText()).toBeUndefined();
 });

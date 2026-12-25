@@ -1,13 +1,11 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ASYNC_TASKS_CAPABILITY_META, type TurnChange, turnChange } from "../async-tasks";
 import type { AgentCommand, SessionRole } from "../runtime";
 import { type AgentCli, CONTEXT_MARK } from "./cli";
-import { ASK_PROFILE, codexHome, distrust } from "./codex-home";
-import { linkSkills } from "./codex-skills";
+import { ASK_PROFILE, codexHome } from "./codex-home";
+import type { CodexMachine } from "./codex-machine";
 
 /**
  * Variables that could have Codex use something other than the ChatGPT login, or run elsewhere. Every
@@ -27,6 +25,8 @@ const CONFIG = {
   default_permissions: ASK_PROFILE,
   // The adapter turns one on for the tools it serves, and the warning would show in the chat.
   suppress_unstable_features_warning: true,
+  // Its question tool, which outside Plan mode it only has with this (unstable in Codex 0.180).
+  features: { default_mode_request_user_input: true },
   // Workspace access is the working folder and no network, whatever config.toml adds to it.
   sandbox_workspace_write: { network_access: false, writable_roots: [] },
 };
@@ -70,7 +70,8 @@ export function codexAdapterCommand(folders: Parameters<typeof codexHome>[0]): A
 const MODES = [
   {
     id: "default",
-    codex: `permission-profile:${ASK_PROFILE}`,
+    // The machine's Ask profile, whose name is its own.
+    codex: undefined,
     name: "Ask",
     description: "Reads this folder; asks before changes, the network or reading anything else",
   },
@@ -88,21 +89,22 @@ const MODES = [
   },
 ];
 
-const ourModeId = (codex: string) => MODES.find((m) => m.codex === codex)?.id ?? codex;
+const ourModeId = (codex: string, askMode: string) =>
+  codex === askMode ? "default" : (MODES.find((m) => m.codex === codex)?.id ?? codex);
 
 /** Codex can't take tools away, so a role with a tool list gets the mode that asks. */
-const isRestricted = (role: SessionRole | undefined) => !!role?.tools;
+export const isRestricted = (role: SessionRole | undefined) => !!role?.tools;
 
-function modes(state: acp.SessionModeState | undefined, role: SessionRole | undefined) {
+function modes(state: acp.SessionModeState | undefined, role: SessionRole | undefined, askMode: string) {
   if (!state) return undefined;
   const offered = new Set(state.availableModes.map((m) => m.id));
   // Without it the adapter runs the session in another, looser mode.
-  if (!offered.has(`permission-profile:${ASK_PROFILE}`)) throw new Error("Codex doesn't offer Meatspace's Ask mode");
+  if (!offered.has(askMode)) throw new Error("Codex doesn't offer Meatspace's Ask mode");
   return {
-    currentModeId: ourModeId(state.currentModeId),
-    availableModes: MODES.filter((m) => offered.has(m.codex) && (m.id === "default" || !isRestricted(role))).map(
-      ({ codex: _, ...mode }) => mode,
-    ),
+    currentModeId: ourModeId(state.currentModeId, askMode),
+    availableModes: MODES.filter(
+      (m) => offered.has(m.codex ?? askMode) && (m.id === "default" || !isRestricted(role)),
+    ).map(({ codex: _, ...mode }) => mode),
   };
 }
 
@@ -145,6 +147,7 @@ function update(
   skills: Skills,
   outputs: Map<string, string>,
   own: Skills,
+  askMode: string,
 ): acp.SessionNotification | undefined {
   // A replayed prompt's context blocks aren't shown, as when it was sent.
   if (update.sessionUpdate === "user_message_chunk" && update.content.type === "text")
@@ -152,7 +155,7 @@ function update(
   if (update.sessionUpdate === "config_option_update")
     return { sessionId, update: { ...update, configOptions: configOptions(update.configOptions) ?? [] } };
   if (update.sessionUpdate === "current_mode_update")
-    return { sessionId, update: { ...update, currentModeId: ourModeId(update.currentModeId) } };
+    return { sessionId, update: { ...update, currentModeId: ourModeId(update.currentModeId, askMode) } };
   // Codex's title is the first prompt's start, briefing and all.
   if (update.sessionUpdate === "session_info_update") return { sessionId, update: { ...update, title: undefined } };
   // Signing out would sign the whole machine's Codex out.
@@ -197,22 +200,9 @@ function codexTurnChange(u: { sessionUpdate: string }, open: string | undefined)
   return { type: "end", failed: type === "systemError" };
 }
 
-export type CodexCliOptions = {
-  /** Claude Code's folder, whose CLAUDE.md and skills Codex follows too. */
-  claudeDir: string;
-  /** Meatspace's Codex folder (see ./codex-home.ts). */
-  home: string;
-  /** Where the links to the skills are kept. */
-  dir: string;
-  /** What every session is told about Meatspace (Codex shows an MCP server's instructions only in part). */
-  instructions: () => string;
-};
-
-export function codexCli({ claudeDir, home, dir, instructions }: CodexCliOptions): AgentCli {
-  const globalInstructions = () => {
-    const file = join(claudeDir, "CLAUDE.md");
-    return existsSync(file) ? readFileSync(file, "utf8") : "";
-  };
+/** Codex on `machine`; `instructions` is what every session is told about Meatspace. */
+export function codexCli(machine: CodexMachine, instructions: () => string): AgentCli {
+  const askMode = `permission-profile:${machine.askProfile}`;
   // The linked skills, the same for every session, and those of each one's folder as Codex lists them.
   let linkedSkills: Skills = new Map();
   const listed = new Map<string, Skills>();
@@ -228,32 +218,26 @@ export function codexCli({ claudeDir, home, dir, instructions }: CodexCliOptions
     } as acp.ClientCapabilities,
     needsContext: true,
     sessionParams: ({ cwd, role, skillOverrides = {} }) => {
-      distrust(home, cwd);
-      const text = [instructions(), globalInstructions(), role?.prompt].filter(Boolean).join("\n\n");
-      // A folder of links for each set of switches, so one space's don't turn another's skills back on.
-      const set = createHash("sha256")
-        .update(JSON.stringify(Object.entries(skillOverrides).sort()))
-        .digest("hex");
-      const linked = linkSkills(join(claudeDir, "skills"), join(dir, set.slice(0, 8)), skillOverrides);
-      linkedSkills = new Map(linked?.skills.map((s) => [s.name, s.description]));
-      // The attachments aren't passed: Codex reads anywhere as it is, and would let an added folder be written.
-      return {
-        systemPrompt: { mode: "append", content: [{ type: "text", text }] },
-        ...(linked && { additionalDirectories: [linked.dir] }),
-      };
+      const { params, skills } = machine.session(cwd, {
+        instructions: instructions(),
+        ...(role && { role: role.prompt }),
+        skillOverrides,
+      });
+      linkedSkills = new Map(skills.map((skill) => [skill.name, skill.description ?? ""]));
+      return params;
     },
     promptText: (text, sessionId) => promptText(text, skillsOf(sessionId)),
     // A role's model names a Claude model.
     roleModel: () => undefined,
     effortId: EFFORT_ID,
     configOptions,
-    modes,
-    agentModeId: (id) => MODES.find((m) => m.id === id)?.codex ?? id,
+    modes: (state, role) => modes(state, role, askMode),
+    agentModeId: (id) => MODES.find((m) => m.id === id && m.codex)?.codex ?? (id === "default" ? askMode : id),
     // Claude's Accept edits or Plan, carried over by a switch or a role.
     startMode: (id) => (MODES.some((m) => m.id === id) ? id : "default"),
     update: (notification) => {
       const own: Skills = new Map();
-      const read = update(notification, linkedSkills, outputs, own);
+      const read = update(notification, linkedSkills, outputs, own, askMode);
       if (notification.update.sessionUpdate === "available_commands_update") listed.set(notification.sessionId, own);
       return read;
     },

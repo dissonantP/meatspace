@@ -30,7 +30,7 @@ import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
 import { flowEditorRoutes } from "./flows/editor";
 import { flowRoutes } from "./flows/routes";
-import { runnableWorkflow, spaceWorkflowRoutes } from "./flows/run";
+import { runnableWorkflow, spaceSession, spaceWorkflowRoutes } from "./flows/run";
 import type { FlowStore } from "./flows/store";
 import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
@@ -237,7 +237,12 @@ export function createApp({
       "/api/spaces",
       flows && spaces && spaceAgents
         ? spaceWorkflowRoutes(
-            runnableWorkflow(flows, roles, (id) => spaces.store.has(id) && spaceIsRemote(spaces.store, agents, id)),
+            runnableWorkflow(
+              flows,
+              roles,
+              (id) => spaces.store.has(id) && spaceIsRemote(spaces.store, agents, id),
+              spaceSession(spaces.store),
+            ),
             spaceAgents,
             agents,
             { flows, spaces: spaces.store, tasks: () => tasks?.list() ?? [] },

@@ -1,22 +1,34 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ABSENT_VERSION } from "@meatspace/shared";
 import { describe, expect, test } from "vitest";
 import { HostError } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
+import { clientWork } from "../machines/testing";
 import { versionOf } from "../version";
 import { docTreesOn, readDocsOn, remoteFiles } from "./remote-files";
 import { localFiles, readVersioned, type SpaceFiles, writeVersioned } from "./space-files";
 
 // Every test runs on a folder here and on one "on another host", whose command prefix (`env`) runs
-// its scripts here, so both must behave the same.
+// its scripts here, and on one a client answers for, so all must behave the same.
+const WITH_CLIENT = "on a machine with a client";
 const kinds: [string, (root: string) => SpaceFiles][] = [
   ["here", localFiles],
   ["on another host", (root) => remoteFiles(["env"], root)],
+  [WITH_CLIENT, (root) => clientWork([realpathSync(root)]).files(root)],
 ];
 
-describe.each(kinds)("a space's files %s", (_, filesOf) => {
+describe.each(kinds)("a space's files %s", (kind, filesOf) => {
   const make = () => {
     const root = mkdtempSync(join(tmpdir(), "meatspace-files-"));
     const put = (path: string, text = "") => {
@@ -132,6 +144,7 @@ describe.each(kinds)("a space's files %s", (_, filesOf) => {
     expect(await files.kind("nope/deeper")).toBeUndefined();
     await files.makeFolder("made/here");
     await expect(files.makeFolder("made/here")).rejects.toThrow("already exists");
+    if (kind === WITH_CLIENT) return;
     const copy = await files.onThisMachine("app");
     expect(readFileSync(join(copy.path, "main.ts"), "utf8")).toBe("main");
     copy.done();

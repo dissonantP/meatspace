@@ -1,4 +1,3 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -14,6 +13,8 @@ import {
 import { effortOf, modelOf, type RoleFields, type SessionModel, type SkillOverrides } from "@meatspace/shared";
 import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./async-tasks";
 import type { AgentCli } from "./cli/cli";
+import { HostError } from "./host-exec";
+import type { AgentProcess } from "./process";
 
 /**
  * The one place that spawns agent processes and speaks ACP. A Runtime is one ACP agent process
@@ -47,6 +48,9 @@ export function claudeAdapterCommand(): AgentCommand {
   return { command: process.execPath, args: [join(dirname(pkgPath), bin)] };
 }
 
+/** The machine an agent ran on came back without it: its client, or the machine, was restarted. */
+export class AgentLostError extends HostError {}
+
 /** What the agent asks of us. */
 export type RuntimeHandlers = {
   update(notification: acp.SessionNotification): void;
@@ -63,7 +67,12 @@ export type RuntimeHandlers = {
  * That settles later than the loss itself, as the connection usually closes before the process exits.
  * A process still running when its connection closed is killed, so its signal is Meatspace's.
  */
-export type AgentExit = { reason: string; status: Promise<ExitStatus> };
+export type AgentExit = {
+  reason: string;
+  status: Promise<ExitStatus>;
+  /** It ended with its machine's client, not by itself: its sessions can be loaded again. */
+  lost?: boolean;
+};
 export type ExitStatus = { exitCode?: number; signal?: string };
 
 /**
@@ -106,7 +115,7 @@ export class Runtime {
   private killed = false;
 
   private constructor(
-    private readonly child: ChildProcess,
+    private readonly child: AgentProcess,
     private readonly agent: acp.ClientContext,
     private readonly mcp: McpOverAcpProvider,
     private readonly cli: AgentCli,
@@ -118,17 +127,12 @@ export class Runtime {
    * START_TIMEOUT_MS, or when `signal` aborts (its host removed, the server closing).
    */
   static async start(
-    command: AgentCommand,
+    spawn: () => AgentProcess,
     handlers: RuntimeHandlers,
     cli: AgentCli,
     signal?: AbortSignal,
   ): Promise<Runtime> {
-    // Its own process group, so kill() also takes down the Claude processes it starts.
-    const child = spawn(command.command, command.args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-      env: command.env,
-    });
+    const child = spawn();
     const { stdin, stdout, stderr } = child;
     // Its stderr goes to ours; its last line says why a start failed (e.g. ssh's "Could not resolve hostname").
     let errText = "";
@@ -177,17 +181,24 @@ export class Runtime {
       child.once("exit", (code, signal) => resolve(signal ? { signal } : code !== null ? { exitCode: code } : {}));
     });
     const exited = new Promise<string>((resolve) => {
-      child.once("error", (e) => resolve(`agent process failed: ${e.message}`));
+      child.once("error", (e) =>
+        resolve(e instanceof AgentLostError ? e.message : `agent process failed: ${e.message}`),
+      );
       child.once("exit", (code, signal) => resolve(`agent process exited (${signal ?? `code ${code}`})`));
       connection.signal.addEventListener("abort", () => resolve("agent connection closed"), { once: true });
     });
+    let clientLost = false;
+    child.once("error", (e) => {
+      clientLost = e instanceof AgentLostError;
+    });
+    const failure = (reason: string) => (clientLost ? new AgentLostError(reason) : new Error(reason));
     let gone = false;
     const lost = (reason: string) => {
       if (gone) return;
       gone = true;
-      connection.close(new Error(reason));
+      connection.close(failure(reason));
       if (runtime.killed) return;
-      handlers.exit({ reason, status });
+      handlers.exit({ reason, status, ...(clientLost && { lost: true }) });
       // A process whose connection closed may still be running.
       runtime.kill();
     };
@@ -202,7 +213,7 @@ export class Runtime {
           clientCapabilities: cli.clientCapabilities,
           clientInfo: { name: "meatspace", version: "0" },
         }),
-        exited.then((reason) => Promise.reject(new Error(reason))),
+        exited.then((reason) => Promise.reject(failure(reason))),
         gaveUp(AbortSignal.any([AbortSignal.timeout(START_TIMEOUT_MS), ...(signal ? [signal] : [])])),
       ]);
       if (!init.agentCapabilities?.loadSession) throw new Error("the agent can't load sessions");
@@ -382,13 +393,14 @@ export class Runtime {
     await this.agent.notify(acp.methods.agent.session.cancel, { sessionId });
   }
 
+  /** Resolves once the process, if it was out of reach, is back or has ended. */
+  async settled(): Promise<void> {
+    await this.child.settled?.();
+  }
+
   kill() {
     if (this.killed) return;
     this.killed = true;
-    try {
-      if (this.child.pid) process.kill(-this.child.pid, "SIGTERM");
-    } catch {
-      // Already gone.
-    }
+    this.child.stop();
   }
 }

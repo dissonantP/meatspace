@@ -291,6 +291,9 @@ test.describe("131 Agent CLIs", () => {
     const root = join(import.meta.dirname, "..");
     const env = {
       ...process.env,
+      // No real Codex login is read: the server looks for one under HOME.
+      HOME: dir,
+      CODEX_HOME: "",
       PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
       MEATSPACE_CONFIG: join(dir, "config"),
       MEATSPACE_CLAUDE_DIR: join(dir, "claude"),

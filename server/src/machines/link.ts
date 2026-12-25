@@ -4,6 +4,7 @@ import { pipeline, Readable, Transform, Writable } from "node:stream";
 import { getRequestListener } from "@hono/node-server";
 import { createWebSocketStream, type WebSocket } from "ws";
 import type { z } from "zod";
+import { HostError } from "../agents/host-exec";
 import { closeNow, keepAlive } from "../net/web-sockets";
 import { socketPair } from "./socket-pair";
 
@@ -19,9 +20,9 @@ const SESSION_MB = 256;
 /** Why streams end when the connection does: without it Node takes the end for the whole answer. */
 const CUT_OFF = http2.constants.NGHTTP2_CANCEL;
 
-/** What a short answer may be, and how long it may take: a client may be hacked, and mustn't fill the server's memory. */
-const SHORT_BYTES = 256 * 1024;
-const SHORT_MS = 15_000;
+/** What an answer read whole may be, and how long it may take: a client may be hacked, and mustn't fill the server's memory. */
+export type AnswerLimits = { bytes: number; ms: number };
+const SHORT: AnswerLimits = { bytes: 256 * 1024, ms: 15_000 };
 
 /**
  * A socket whose other end is the WebSocket, for HTTP/2 to run on (see ./socket-pair.ts); either one's end is the
@@ -42,8 +43,52 @@ async function socketOver(ws: WebSocket): Promise<Socket> {
   return near;
 }
 
+/**
+ * Ends the HTTP/2 session on `socket` with it, before Node does: that closes the open requests one by one, which with a
+ * lot still to be sent never returns, and takes the whole process with it.
+ */
+const endFirst = (socket: Socket, end: () => void) => socket.prependOnceListener("close", end);
+
 /** The machine's client isn't connected, or went away before it answered. */
-export class DisconnectedError extends Error {}
+export class DisconnectedError extends HostError {}
+
+/** The machine's client answered, with an error. */
+export class AnswerError extends HostError {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** What went wrong, as a word both sides know, if it's anything known. */
+    readonly kind?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The `error` in an answer, if that's what it is, and its `kind`. */
+function said(text: string): { error?: string; kind?: string } {
+  try {
+    const { error, kind } = JSON.parse(text);
+    if (typeof error !== "string") return {};
+    return { error: error.slice(0, 500), ...(typeof kind === "string" && { kind }) };
+  } catch {
+    return {};
+  }
+}
+
+/** An answer's whole text; fails (AnswerError) if the answer is an error, or longer than `most`. `asked` is for the errors. */
+export async function readAnswer(res: Response, asked: string, most = SHORT.bytes): Promise<string> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of res.body ?? []) {
+    size += part.length;
+    if (size > most) throw new Error(`the machine's answer to ${asked} is too long`);
+    parts.push(part);
+  }
+  const text = Buffer.concat(parts).toString();
+  if (res.ok) return text;
+  const { error = `the machine answered ${asked} with ${res.status}`, kind } = said(text);
+  throw new AnswerError(res.status, error, kind);
+}
 
 export type LinkRequest = {
   method?: string;
@@ -73,7 +118,7 @@ export class Link {
     });
     session.once("connect", () => session.setLocalWindowSize(WINDOW_BYTES * 4));
     session.on("error", () => undefined);
-    socket.once("close", () => session.destroy(new DisconnectedError("the connection ended"), CUT_OFF));
+    endFirst(socket, () => session.destroy(new DisconnectedError("the connection ended"), CUT_OFF));
     return new Link(ws, session);
   }
 
@@ -83,20 +128,25 @@ export class Link {
     closeNow(this.ws);
   }
 
-  /** A short JSON answer, as `schema` has it; fails on one that's too long, too slow or anything else. */
-  async ask<T>(path: string, schema: z.ZodType<T>, request: LinkRequest = {}): Promise<T> {
-    const late = AbortSignal.timeout(SHORT_MS);
+  /** Lets the requests there are finish, for a moment, and closes. */
+  async finish() {
+    this.session.close();
+    const late = setTimeout(() => this.close(), 1000);
+    await this.closed;
+    clearTimeout(late);
+  }
+
+  /** A JSON answer, as `schema` has it, short unless `limits` says otherwise; fails on one that's too long, too slow or anything else. */
+  async ask<T>(path: string, schema: z.ZodType<T>, request: LinkRequest = {}, limits = SHORT): Promise<T> {
+    const late = AbortSignal.timeout(limits.ms);
     const signal = request.signal ? AbortSignal.any([late, request.signal]) : late;
-    const res = await this.fetch(path, { ...request, signal });
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of res.body ?? []) {
-      size += part.length;
-      if (size > SHORT_BYTES) throw new Error(`the machine's answer to ${path} is too long`);
-      parts.push(part);
+    try {
+      const text = await readAnswer(await this.fetch(path, { ...request, signal }), path, limits.bytes);
+      return schema.parse(text ? JSON.parse(text) : undefined);
+    } catch (e) {
+      if (late.aborted && !request.signal?.aborted) throw new DisconnectedError("the machine took too long to answer");
+      throw e;
     }
-    if (!res.ok) throw new Error(`the machine answered ${path} with ${res.status}`);
-    return schema.parse(JSON.parse(Buffer.concat(parts).toString()));
   }
 
   /** As the global fetch: the body and the answer's body both stream, and at the same time. */
@@ -140,6 +190,8 @@ function whole(req: http2.ClientHttp2Stream): Readable {
     transform: (chunk, _, done) => done(null, chunk),
     flush: (done) => done(req.rstCode ? new DisconnectedError("the answer was cut off") : null),
   });
+  // Said as what it is, whatever Node calls it: the connection went in the middle.
+  req.on("error", (e) => body.destroy(e instanceof DisconnectedError ? e : new DisconnectedError(e.message)));
   // Letting go of the body gives up the request.
   pipeline(req, body, () => undefined);
   return body;
@@ -159,9 +211,13 @@ export async function answer(
       { settings: { initialWindowSize: WINDOW_BYTES }, maxSessionMemory: SESSION_MB },
       listener,
     );
-    server.on("session", (session) => session.setLocalWindowSize(WINDOW_BYTES * 4));
+    const socket = await socketOver(ws);
+    server.on("session", (session) => {
+      session.setLocalWindowSize(WINDOW_BYTES * 4);
+      endFirst(socket, () => session.destroy());
+    });
     server.on("sessionError", () => undefined);
-    server.emit("connection", await socketOver(ws));
+    server.emit("connection", socket);
     onReady();
     await closed;
   } finally {

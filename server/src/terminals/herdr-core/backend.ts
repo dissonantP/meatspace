@@ -63,8 +63,9 @@ export class HerdrCoreBackend implements TerminalBackend {
     }
   }
 
-  async list(): Promise<Terminal[]> {
-    return (await this.client.listTerminals()).flatMap((t) => ours(t) ?? []);
+  async list(spaceId?: string): Promise<Terminal[]> {
+    const all = (await this.client.listTerminals()).flatMap((t) => ours(t) ?? []);
+    return all.filter((t) => spaceId === undefined || t.spaceId === spaceId);
   }
 
   async get(id: string): Promise<Terminal | null> {

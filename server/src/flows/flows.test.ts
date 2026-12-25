@@ -263,3 +263,32 @@ test("one step's fields change, with the same version check and validation, and 
   expect(step).toMatchObject({ name: "judge", data: { prompt: "Pick two", agentDefinition: "You are picky" } });
   expect(step?.data).not.toHaveProperty("model");
 });
+
+test("Codex is told of its own question and subagent tools, and no Claude names", async () => {
+  const { create, roles } = await makeServer();
+  roles.create({ id: "cook", name: "Cook", description: "", prompt: "You cook." });
+  const { definition } = await create("x");
+  const flow: FlowDefinition = {
+    ...definition,
+    nodes: [
+      { id: "a", type: "subAgent", position: at, data: { prompt: "p", commandFilePath: "role:cook" } },
+      { id: "b", type: "subAgent", position: at, data: { prompt: "say ask_user_question", model: "sonnet" } },
+    ],
+    connections: [],
+  };
+  const codex = flowPrompt(flow, roles, { cli: "codex", mode: "auto" });
+  expect(codex).toContain("request_user_input");
+  expect(codex).toContain("> You cook.");
+  expect(codex).not.toMatch(/AskUserQuestion tool|subagent_type|run_in_background|sonnet/);
+  // The user's own words stay.
+  expect(codex).toContain("say ask_user_question");
+  expect(flowPrompt(flow, roles)).toContain("AskUserQuestion tool");
+  // Codex can't take a subagent's tools away, so a role that may not change things runs only in Ask.
+  roles.create({ id: "reader", name: "Reader", description: "", prompt: "You read.", tools: ["Read"] });
+  const reads: FlowDefinition = {
+    ...flow,
+    nodes: [{ id: "a", type: "subAgent", position: at, data: { prompt: "p", commandFilePath: "role:reader" } }],
+  };
+  expect(flowPrompt(reads, roles, { cli: "codex", mode: "auto" })).not.toContain("> You read.");
+  expect(flowPrompt(reads, roles, { cli: "codex", mode: "default" })).toContain("> You read.");
+});

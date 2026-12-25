@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { describe, expect, test } from "vitest";
+import { commandWork } from "../hosts/work";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
 import { siteRoutes } from "./routes";
@@ -13,7 +14,7 @@ const options = (dir: string) => ({
   root: () => join(dir, "spaces"),
   resolveFolder: (p: string) => p,
   checkHost: () => {},
-  remote: () => ({ prefix: ["env"], root: dir }),
+  remote: () => ({ work: commandWork(["env"]), root: dir }),
 });
 
 /** A space with a site (`site/` made by Create site) and the routes serving it; `sent` has what handlers sent its agent. */

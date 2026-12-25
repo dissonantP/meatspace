@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import type { AgentCliId } from "@meatspace/shared";
 import { type CommandPrefix, quote } from "../agents/host-exec";
 
 /**
@@ -19,4 +21,20 @@ stty raw -echo
 export function remoteShell(prefix: CommandPrefix, cwd: string): string[] {
   const start = `cd ${quote(cwd)} || exit; exec script -qf /dev/null`;
   return ["sh", "-c", LOCAL, "sh", start, ...prefix, "sh"];
+}
+
+/** Each agent CLI's own login command. */
+export const LOGIN_COMMANDS: Record<AgentCliId, readonly string[]> = {
+  claude: ["claude", "auth", "login"],
+  // The device code flow: the machine has no browser to open.
+  codex: ["codex", "login", "--device-auth"],
+};
+
+/**
+ * How a terminal running `cli`'s login is started on the host `prefix` runs commands on. It's run as a program rather
+ * than in a shell; on this machine with the server's own PATH, the one detection found the CLI on.
+ */
+export function loginProgram(prefix: CommandPrefix, cli: AgentCliId) {
+  const reach = prefix.length ? prefix : ["env", `PATH=${process.env.PATH ?? ""}`];
+  return { cwd: homedir(), remote: { argv: [...reach, ...LOGIN_COMMANDS[cli]] } };
 }

@@ -12,6 +12,7 @@
  *   says what it would edit.
  * - `wait`: streams nothing until cancelled, or until a `_session/steering` request steers it: the turn then
  *   says `steered: <text>` and ends. Steering a session with no running turn answers `promptRequired`, like the adapter.
+ * - `slowly`: says `0 ` to `19 `, one every 50 ms.
  * - `ask`: asks a form question (only if the client advertised form elicitations), then reports
  *   the answer as JSON.
  * - `ask user <json>`: asks AskUserQuestion's questions (the tool's input, `{ questions }`) as the
@@ -366,6 +367,13 @@ acp
       const update = { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" };
       await client.notify(acp.methods.client.session.update, { sessionId, update } as never);
       await say("compacted");
+      return { stopReason: "end_turn" };
+    }
+    if (text === "slowly") {
+      for (let i = 0; i < 20; i++) {
+        await say(`${i} `);
+        await new Promise((r) => setTimeout(r, 50));
+      }
       return { stopReason: "end_turn" };
     }
     if (text === "wait") {

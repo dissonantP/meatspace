@@ -1,5 +1,5 @@
 import type { DocFile, DocFolderContents, DocTree, FileEntry } from "@meatspace/shared";
-import type { CommandPrefix } from "../agents/host-exec";
+import type { HostWork } from "../hosts/work";
 import { versionOf } from "../version";
 import {
   checkVersionOf,
@@ -25,8 +25,8 @@ import { fileKind, fileResponse, listFiles, makeFolder, readTextFile, writeTextF
  * host can't be reached.
  */
 export interface SpaceFiles {
-  /** Another host's folder, for reading many on one host in one run (remote-files.ts docTreesOn). */
-  remote?: { prefix: CommandPrefix; root: string };
+  /** Another host's folder, for reading many on one host at once (HostWork.docTrees). */
+  remote?: { work: HostWork; root: string };
   docTree(): Promise<DocTree>;
   readDoc(name: string, follow?: boolean): Promise<DocFile>;
   /** See docs.ts writeDoc. */

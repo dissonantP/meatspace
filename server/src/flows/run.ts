@@ -8,8 +8,16 @@ import { idParam } from "../http";
 import type { RoleStore } from "../roles/store";
 import { SpaceAgentError, type SpaceAgents } from "../spaces/agent";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
-import { flowPrompt } from "./prompt";
+import { CLAUDE_SESSION, type FlowSession, flowPrompt } from "./prompt";
 import { FlowNotFoundError, type FlowStore, FlowUnreviewedError } from "./store";
+
+/** The CLI and mode a space's agent runs with, which its workflows' instructions are written for. */
+export const spaceSession =
+  (spaces: SpaceStore) =>
+  (spaceId: string): FlowSession => {
+    const settings = spaces.has(spaceId) ? spaces.get(spaceId).settings : undefined;
+    return { cli: settings?.agentCli === "codex" ? "codex" : "claude", mode: settings?.permissionMode };
+  };
 
 /** A workflow as a run in a space takes it: its name, and its instructions as they read now. */
 export type RunnableWorkflow = (id: string, spaceId: string) => { name: string; prompt: string };
@@ -20,7 +28,12 @@ export type RunnableWorkflow = (id: string, spaceId: string) => { name: string; 
  * another machine follow what they wrote.
  */
 export const runnableWorkflow =
-  (flows: FlowStore, roles: RoleStore, remote: (spaceId: string) => boolean): RunnableWorkflow =>
+  (
+    flows: FlowStore,
+    roles: RoleStore,
+    remote: (spaceId: string) => boolean,
+    sessionOf: (spaceId: string) => FlowSession = () => CLAUDE_SESSION,
+  ): RunnableWorkflow =>
   (id, spaceId) => {
     let definition: ReturnType<FlowStore["get"]>["definition"];
     try {
@@ -35,7 +48,7 @@ export const runnableWorkflow =
       );
     // Another machine gets no description: an agent's can outlast the user's save, which the editor makes without one.
     const shown = remote(spaceId) ? { ...definition, description: undefined } : definition;
-    return { name: definition.name, prompt: flowPrompt(shown, roles) };
+    return { name: definition.name, prompt: flowPrompt(shown, roles, sessionOf(spaceId)) };
   };
 
 /** The workflows the space uses: the recorded ones and its schedules', leaving out any that are gone. */

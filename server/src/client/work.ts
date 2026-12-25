@@ -1,0 +1,223 @@
+import { lstatSync } from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { SpaceId } from "@meatspace/shared";
+import { type Context, Hono } from "hono";
+import { z } from "zod";
+import { FolderError, resolveWorkingFolder } from "../agents/registry";
+import { commandWork, type Worktree } from "../hosts/work";
+import { withQuery } from "../http";
+import { type Api, FILES, failureOf, type Outcome, WORK } from "../machines/work-api";
+import { checkVersionOf, followed } from "../spaces/docs";
+import { fileIn } from "../spaces/files";
+import { localFiles, type SpaceFiles } from "../spaces/space-files";
+import { versionOf } from "../version";
+
+// The server may be hacked, or talked into something, so nothing here takes its word for a path.
+
+/**
+ * Git as the server's requests run it: a repo's own settings and hooks can run any command, and the server can write
+ * files in the folders here. So no hooks, no monitor, and no repo that's just a folder with a repo's files in it.
+ */
+const GIT_SETTINGS = { "safe.bareRepository": "explicit", "core.hooksPath": "/dev/null", "core.fsmonitor": "false" };
+const settings = Object.entries(GIT_SETTINGS);
+const gitEnv = [
+  `GIT_CONFIG_COUNT=${settings.length}`,
+  ...settings.flatMap(([key, value], i) => [`GIT_CONFIG_KEY_${i}=${key}`, `GIT_CONFIG_VALUE_${i}=${value}`]),
+];
+
+/** What some file systems leave out of a name, so `.git` with one in it is `.git` to them. */
+const IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+
+/** What git and the agent CLIs read their settings, hooks and tools from. A worktree Claude made is a folder like any other. */
+const SETTINGS = [".git", ".claude", ".codex", ".mcp.json"];
+
+/** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs. */
+function notSettings(path: string) {
+  const parts = path.split("/").map((part) => part.replace(IGNORED, "").toLowerCase());
+  const own = parts.findIndex(
+    (part, i) => SETTINGS.includes(part) && !(part === ".claude" && parts[i + 1] === "worktrees"),
+  );
+  if (own >= 0)
+    throw new FolderError(`${path.split("/")[own]} can only be changed on the machine itself, or by its agent`);
+}
+
+type FilesApi = Api<typeof FILES> & Pick<SpaceFiles, "fileResponse">;
+
+/** What the server can ask about folders, files and repos on this machine: only in `folders`, and the `attachments`. */
+export function workHere(folders: readonly string[], attachments: string) {
+  // Git looks for a repo in the folders above too, but not above the allowed ones.
+  const ceilings = `GIT_CEILING_DIRECTORIES=${folders.map((f) => dirname(f)).join(":")}`;
+  const here = commandWork(["env", ceilings, ...gitEnv]);
+
+  /** The real path of the folder, which must be in one of the allowed ones. */
+  const allowed = (path: string) => resolveWorkingFolder(path, folders);
+
+  /** The path of a folder that's in an allowed one, and not one of those itself: it can be made or removed. */
+  function within(path: string) {
+    notSettings(path);
+    const name = basename(path);
+    if (name === "" || name === "." || name === "..") throw new FolderError(`${path} isn't a folder's path`);
+    const at = join(allowed(dirname(path)), name);
+    if (folders.some((f) => f === at || f.startsWith(at + sep)))
+      throw new FolderError(`${path} is one of this machine's allowed folders`);
+    return at;
+  }
+
+  /**
+   * The real path of a repo's or worktree's top folder. Its `.git` is one the server can't have made, where git itself
+   * would also take a folder above for the repo, or (before 2.38) one with a repo's files in it.
+   */
+  function repoAt(path: string) {
+    const at = allowed(path);
+    if (!lstatSync(join(at, ".git"), { throwIfNoEntry: false }))
+      throw new FolderError(`${path} isn't a git repo's top folder`);
+    return at;
+  }
+
+  const repoOf = ({ repo, path, branch }: Worktree): Worktree => ({ repo: repoAt(repo), path: within(path), branch });
+
+  function files(root: string): FilesApi {
+    const top = resolveWorkingFolder(root, [...folders, attachments]);
+    const inTop = localFiles(top);
+    const changing = <A extends string[], R>(change: (...paths: A) => Promise<R>) => {
+      return async (...paths: A) => {
+        for (const path of paths) notSettings(join(top, path));
+        return change(...paths);
+      };
+    };
+    /**
+     * The file at `path`; a link's own target if it's one, which must be in the allowed folders too. Unlike on the
+     * server's machine, where the user's links lead anywhere: the server isn't the user here.
+     */
+    function target(path: string): { files: SpaceFiles; path: string } {
+      const file = fileIn(top, path, false);
+      const real = followed(file);
+      if (real === file) return { files: inTop, path };
+      const folder = [top, ...folders, attachments].find((f) => real.startsWith(f + sep));
+      if (!folder) throw new FolderError(`${path} is a link to a file outside this machine's allowed folders`);
+      return { files: localFiles(folder), path: relative(folder, real) };
+    }
+    const isLink = (path: string) => lstatSync(join(top, path), { throwIfNoEntry: false })?.isSymbolicLink();
+    const read = (path: string, follow = false) => {
+      const at = follow ? target(path) : { files: inTop, path };
+      return at.files.readText(at.path);
+    };
+    const readDoc = async (name: string, follow = false) => {
+      if (!follow || !isLink(`${name}.md`)) return inTop.readDoc(name);
+      const text = await read(`${name}.md`, true);
+      return { name, text, version: versionOf(text) };
+    };
+    /** Writes through a link, as `target` finds it; a new file's folders are made. */
+    const write = async (path: string, text: string) => {
+      notSettings(join(top, path));
+      if (!isLink(path)) return inTop.writeText(path, text);
+      const at = target(path);
+      notSettings(followed(join(top, path)));
+      await at.files.writeText(at.path, text);
+    };
+    return {
+      ...inTop,
+      readDoc,
+      async writeDoc(name, text, version) {
+        if (version !== undefined) await checkVersionOf(name, async () => (await readDoc(name, true)).text, version);
+        await write(`${name}.md`, text);
+        return { name, text, version: versionOf(text) };
+      },
+      readText: async (path, follow) => read(path, follow),
+      writeText: write,
+      makeDocFolder: changing(inTop.makeDocFolder),
+      moveDoc: changing(inTop.moveDoc),
+      moveDocFolder: changing(inTop.moveDocFolder),
+      removeDoc: changing(inTop.removeDoc),
+      removeDocFolder: changing(inTop.removeDocFolder),
+      makeFolder: changing(inTop.makeFolder),
+      fileResponse: async (path, method, headers, follow = false) => {
+        const at = follow ? target(path) : { files: inTop, path };
+        return at.files.fileResponse(at.path, method, headers);
+      },
+    };
+  }
+
+  const each = <I, T>(items: I[], one: (item: I) => Promise<T>): Promise<Outcome<T>[]> =>
+    Promise.all(items.map((item) => outcome(() => one(item))));
+
+  const work: Api<typeof WORK> = {
+    docTrees: (roots) => each(roots, (root) => files(root).docTree()),
+    readDocs: (wanted) => each(wanted, ({ root, names }) => files(root).readDocs(names)),
+    listFolders: async (path) => here.listFolders(folders, path),
+    makeFolder: async (root, name) => here.makeFolder(allowed(root), name),
+    async folderState(path) {
+      // One that was removed has no real path to check.
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) return "missing";
+      return here.folderState(allowed(path));
+    },
+    async removeFolder(path) {
+      const at = within(path);
+      if (lstatSync(at, { throwIfNoEntry: false })) await here.removeFolder(at);
+    },
+    attachmentsDir: async (space) => join(attachments, SpaceId.parse(space)),
+    initRepo: async (path) => here.initRepo(within(path)),
+    mainBranch: async (repo) => here.mainBranch(repoAt(repo)),
+    branchNameFree: async (repo, branch) => here.branchNameFree(repoAt(repo), branch),
+    addWorktree: async (tree, from) => here.addWorktree(repoOf(tree), from),
+    async unsafeWorktree(tree) {
+      repoAt(tree.path);
+      return here.unsafeWorktree(repoOf(tree));
+    },
+    removeWorktree: async (tree) => here.removeWorktree(repoOf(tree)),
+    deleteBranch: async (tree) => here.deleteBranch({ ...tree, repo: repoAt(tree.repo) }),
+    clis: async () => here.clis(),
+  };
+  return { work, files };
+}
+
+async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { ok: await run() };
+  } catch (e) {
+    return failureOf(e);
+  }
+}
+
+const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.literal("true").optional() });
+
+/** The requests in ../machines/work-api.ts. */
+export function workRoutes(folders: readonly string[], attachments: string) {
+  const { work, files } = workHere(folders, attachments);
+  /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
+  async function answer(
+    c: Context,
+    call: { args: z.ZodType<unknown[]> } | undefined,
+    run: (args: unknown[]) => unknown,
+  ) {
+    if (!call) return c.json({ error: "this machine's client doesn't know that request: update it" }, 404);
+    const args = call.args.safeParse(await c.req.json().catch(() => undefined));
+    if (!args.success) return c.json({ error: "the request's arguments aren't right" }, 400);
+    const result = await run(args.data);
+    return result === undefined ? c.body(null, 204) : c.json(result as object);
+  }
+  const named = <T extends object>(all: T, name: string) =>
+    Object.hasOwn(all, name) ? (all[name as keyof T] as { args: z.ZodType<unknown[]> }) : undefined;
+  const run = (api: object, name: string, args: unknown[]) =>
+    (api as Record<string, (...a: unknown[]) => unknown>)[name]?.(...args);
+
+  return new Hono()
+    .onError((e, c) => c.json(failureOf(e), 400))
+    .get("/file", withQuery(FileQuery), async (c) => {
+      const { root, path, follow } = c.var.query;
+      return files(root).fileResponse(path, c.req.method, {}, follow !== undefined);
+    })
+    .post("/files/:call", (c) => {
+      const name = c.req.param("call");
+      const call = named(FILES, name);
+      const Rooted = z.tuple([z.string()], z.unknown());
+      return answer(c, call && { args: Rooted as z.ZodType<unknown[]> }, ([root, ...rest]) => {
+        const args = call?.args.parse(rest) ?? [];
+        return run(files(String(root)), name, args);
+      });
+    })
+    .post("/:call", (c) => {
+      const name = c.req.param("call");
+      return answer(c, named(WORK, name), (args) => run(work, name, args));
+    });
+}

@@ -26,6 +26,7 @@ import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
 import { until } from "../chain/testing/server";
+import { commandWork } from "../hosts/work";
 import { loadSettings } from "../settings";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { newSpaceSettings, SpaceDefaultsSetting } from "./defaults";
@@ -63,9 +64,10 @@ function makeServer(dir = tmp("spaces"), projects = tmp("projects"), spacesRoot 
   const checkHost = (host: string) => {
     if (!hosts.includes(host)) throw new HostNotFoundError(`no host ${host}`);
   };
+  const near = commandWork(["sh", "-c"]);
   const remote = (host: string) => {
     if (host !== "near") throw new FolderError(`${host} has no command prefix`);
-    return { prefix: ["sh", "-c"], root: nearRoot };
+    return { work: near, root: nearRoot };
   };
   const folders = new SpaceFolders(store, {
     attachments: "/tmp/meatspace-test-attachments",

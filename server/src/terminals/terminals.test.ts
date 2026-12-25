@@ -9,6 +9,7 @@ import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { hasSessionCookie } from "../auth/session";
 import { makeTestAuth, sessionCookie } from "../auth/testing";
+import { commandWork } from "../hosts/work";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
 import { makeTestSpaceAgents } from "../spaces/testing";
@@ -125,9 +126,9 @@ describe("/api/terminals", () => {
     // `box` is reached by `env`, which runs its commands (the folder check too) on this machine.
     const routes = terminalRoutes(remote, store, folders, {
       resolveFolder: (path) => path,
-      commandPrefix: (host, unless) => {
+      work: (host, unless) => {
         if (host !== "box") throw new FolderError(`${host} has no command prefix in settings, so ${unless}`);
-        return ["env"];
+        return commandWork(["env"]);
       },
     });
     const post = (body: unknown) => routes.request("/", { method: "POST", headers: json, body: JSON.stringify(body) });
@@ -141,7 +142,7 @@ describe("/api/terminals", () => {
     expect(remote.remoteArgv.get(t.id)).toEqual(remoteShell(["env"], kit.dir));
     const missing = await post({ spaceId: onBox.id, cwd: join(kit.dir, "nowhere") });
     expect(missing.status).toBe(400);
-    expect(await missing.json()).toEqual({ error: `no folder ${join(kit.dir, "nowhere")} on box` });
+    expect(await missing.json()).toEqual({ error: `there's no folder ${join(kit.dir, "nowhere")}` });
     const noPrefix = store.create({
       parentId: HOME_SPACE_ID,
       name: "On bare",

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { FolderError } from "../agents/registry";
 import { makeTestAgents } from "../agents/testing/fake";
+import { commandWork } from "../hosts/work";
 import { newSpaceSettings, SpaceDefaultsSetting } from "./defaults";
 import { SpaceFolders } from "./folders";
 import { SpaceStore } from "./store";
@@ -21,7 +22,7 @@ function setup() {
     resolveFolder: (p) => p,
     checkHost: () => {},
     // `env` stands in for a host's command prefix: it runs the script here.
-    remote: () => ({ prefix: ["env"], root: boxRoot }),
+    remote: () => ({ work: commandWork(["env"]), root: boxRoot }),
   });
   return { store, folders, boxRoot };
 }

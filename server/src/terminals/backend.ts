@@ -1,4 +1,4 @@
-import type { Terminal } from "@meatspace/shared";
+import type { AgentCliId, Terminal } from "@meatspace/shared";
 
 // The one seam to whatever holds the shells (herdr-core today, see herdr-core/backend.ts).
 // Everything above it, the HTTP API and the WebSocket included, depends on this file only;
@@ -24,18 +24,25 @@ export interface AttachOptions {
 /** A request the backend refuses for a reason the caller can act on (a taken name, a missing folder). */
 export class TerminalRequestError extends Error {}
 
-export type SpawnOptions = { spaceId: string; name?: string; cwd: string; remote?: { argv: string[] } };
+export type SpawnOptions = {
+  spaceId: string;
+  name?: string;
+  cwd: string;
+  /** The program that runs the shell on another host, `cwd` being its folder there. */
+  remote?: { argv: string[] };
+  /** The machine whose client holds the terminal, and the login it runs instead of a shell. */
+  machine?: { name: string; login?: AgentCliId };
+};
 
 export interface TerminalBackend {
   /**
-   * Start a shell in a space, in `cwd` here, or with `remote` the program that runs one on another
-   * host, `cwd` being its folder there. Rejects with TerminalRequestError when the request can't be met.
+   * Start a shell in a space, in `cwd` here, or on another host (see SpawnOptions). Rejects with TerminalRequestError when the request can't be met.
    */
   spawn(opts: SpawnOptions): Promise<Terminal>;
   /** Give one of this app's terminals a new name; false when there is no such terminal. */
   rename(id: string, name: string): Promise<boolean>;
-  /** Every live terminal this app started. */
-  list(): Promise<Terminal[]>;
+  /** Every live terminal this app started, or the space's. */
+  list(spaceId?: string): Promise<Terminal[]>;
   /** One of this app's live terminals, or null. */
   get(id: string): Promise<Terminal | null>;
   /**

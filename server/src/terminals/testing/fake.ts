@@ -45,8 +45,8 @@ export class FakeTerminalBackend implements TerminalBackend {
     return t !== undefined;
   }
 
-  async list(): Promise<Terminal[]> {
-    return [...this.terminals.values()].map(view);
+  async list(spaceId?: string): Promise<Terminal[]> {
+    return [...this.terminals.values()].map(view).filter((t) => spaceId === undefined || t.spaceId === spaceId);
   }
 
   async get(id: string): Promise<Terminal | null> {

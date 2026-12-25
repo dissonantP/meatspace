@@ -1,13 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
+import { LOCAL_HOST } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedSubagentIds, endedTaskIds, notifiedTaskIds } from "./agents/async-tasks";
 import { codexAdapterCommand, codexCli } from "./agents/cli/codex";
 import { codexExec } from "./agents/cli/codex-exec";
-import { backgroundCli } from "./agents/clis";
+import { thisMachine } from "./agents/cli/codex-machine";
+import { backgroundCli, type DetectClis, detectClis, readyClis } from "./agents/clis";
+import { codexLogin } from "./agents/codex-login";
+import { turnCutOffByRestart } from "./agents/history";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
@@ -30,12 +35,14 @@ import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
 import { dropOwnSettings, loadConfig } from "./config";
 import { pastUses } from "./flows/past-uses";
-import { runnableWorkflow } from "./flows/run";
+import { runnableWorkflow, spaceSession } from "./flows/run";
 import { FlowStore } from "./flows/store";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
+import { useMachines } from "./machines/hosts";
 import { Machines } from "./machines/machines";
 import { MACHINES_PATH } from "./machines/path";
+import { TerminalsEverywhere } from "./machines/terminals";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
@@ -45,7 +52,7 @@ import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
 import { loadSettings } from "./settings";
 import { AllowedFolders } from "./spaces/allowed-folders";
-import { newSpaceSettings, SpaceDefaultsSetting } from "./spaces/defaults";
+import { newSpaceSettings, putHomeOnReadyCli, SpaceDefaultsSetting } from "./spaces/defaults";
 import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
 import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
@@ -88,7 +95,19 @@ for (const name of migrated.clashes)
 const spaceDefaults = new SpaceDefaultsSetting(config.configDir);
 const { dataDir } = config;
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-const spaces = new SpaceStore(dataDir, () => newSpaceSettings(spaceDefaults, roles));
+const codexHomeDir = join(config.configDir, "codex-home");
+const codexLogins = codexLogin(codexHomeDir, () => readCodexUsage(codexHomeDir));
+/** The agent CLIs on this machine; Codex's login is asked about too. */
+const detectHere = async () => codexLogins.checked(await detectClis());
+const detect: DetectClis = (work, host) => (host === LOCAL_HOST ? detectHere() : work.clis());
+const ready = readyClis(detectHere);
+const lookForClis = () => void ready.refresh().catch((e) => console.error("agent CLIs:", e));
+lookForClis();
+setInterval(lookForClis, 60_000).unref();
+// What's ready is this machine's: a space on another host takes the defaults as they are.
+const spaces = new SpaceStore(dataDir, (host = LOCAL_HOST) =>
+  newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []),
+);
 // Agents on this machine work in the projects folder and the spaces roots (see SpacesRoot.all).
 // and the allowed folders the user lists in Admin.
 const localRoots = () => [config.projectsDir, ...spacesRoot.all(), ...allowedFolders.get()];
@@ -120,13 +139,21 @@ const spaceFolders = new SpaceFolders(spaces, {
   checkHost: (host) => agents.checkHost(host),
   remote: (host) => agents.remoteFolders(host),
 });
-const summarizer = new SummarizerSetting(config.configDir, backgroundCli());
-const codexHomeDir = join(config.configDir, "codex-home");
+const summarizer = new SummarizerSetting(config.configDir, backgroundCli(detectHere));
+const codexInstructions = () => toolInstructions(settings.supportSpaceId);
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
 // Host scripts post messages with the token in the config folder.
 const scriptToken = new ScriptToken(config.configDir);
 const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
+const summarize = commandSummarizer(
+  () => summarizer.all(),
+  summarizerDir,
+  async (s) => {
+    const { cli, model } = await summarizer.current(s);
+    return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
+  },
+);
 const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates } = agentsWithChain(
   {
     registry: new Registry(dataDir),
@@ -140,12 +167,10 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     roots: localRoots(),
     command: claudeAdapterCommand(),
     codex: {
-      cli: codexCli({
-        claudeDir: config.claudeDir,
-        home: codexHomeDir,
-        dir: join(config.configDir, "codex"),
-        instructions: () => toolInstructions(settings.supportSpaceId),
-      }),
+      cli: codexCli(
+        thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),
+        codexInstructions,
+      ),
       command: codexAdapterCommand({
         dir: codexHomeDir,
         claudeDir: config.claudeDir,
@@ -154,14 +179,11 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     },
     hosts: Object.fromEntries(Object.entries(settings.hosts).map(([name, host]) => [name, remoteHost(host)])),
     activity,
-    summarize: commandSummarizer(
-      () => summarizer.all(),
-      summarizerDir,
-      async (s) => {
-        const { cli, model } = await summarizer.current(s);
-        return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
-      },
-    ),
+    summarize: (...args) =>
+      summarize(...args).catch((e) => {
+        codexLogins.failed(e);
+        throw e;
+      }),
     prompts,
     inputChars: settings.summaries.contextTokens,
     scheduler,
@@ -171,6 +193,16 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
   },
 );
+// Other machines' clients, which connect here (see machines/machines.ts).
+const machines = new Machines(
+  config.configDir,
+  (name) => spaces.hosts().has(name) || agents.list().some((s) => s.host === name),
+);
+const applyHost = useMachines(machines, agents, {
+  ssh: () => loadSettings(config.configDir).hosts,
+  codexInstructions,
+  onChange: () => checkHosts(),
+});
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
 // Delivers what was waiting in inboxes before a restart, and everything from now on.
@@ -185,7 +217,8 @@ const resumes = new Map<string, string>();
 // Another host's transcripts are there: a file here by a session id its agent chose would be someone else's.
 const localTranscript = (id: string) =>
   isRemote(agents.get(id)) ? "" : readTranscript(join(config.claudeDir, "projects"), id);
-for (const { id } of agents.list()) {
+/** What the session is told of what a restart took from it, once: undefined if that's nothing. */
+function lostBy(id: string, cutOffTurn: boolean): string | undefined {
   let notified: Set<string> | undefined;
   const stopConfirmed = (taskId: string) => {
     notified ??= notifiedTaskIds(localTranscript(id));
@@ -202,15 +235,31 @@ for (const { id } of agents.list()) {
     tasks = tasks.filter((t) => !ended.has(t.taskId));
   }
   // One the limit cut off waits for the reset (see LimitResumer), unless it has lost work to hear of.
-  if ((!lost.includes(id) || agents.isCutOffByLimit(id)) && !tasks.length) continue;
-  resumes.set(id, resumePrompt(lost.includes(id) && !agents.isCutOffByLimit(id), tasks));
+  const cutOff = cutOffTurn && !agents.isCutOffByLimit(id);
+  if (!cutOff && !tasks.length) return undefined;
   for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
+  return resumePrompt(cutOff, tasks);
+}
+for (const { id } of agents.list()) {
+  const text = lostBy(id, lost.includes(id));
+  if (text) resumes.set(id, text);
 }
 const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
 const deferResume = resumeAfterTurn(agents, sendResume, resumeFailed);
 void resumeTurns(resumes, sendResume, RESUME_GAP_MS, undefined, (id, e) => deferResume(id, resumes.get(id) ?? "", e));
+// A machine's client restarting does to the sessions there what a restart of this server does to all.
+let resuming = Promise.resolve();
+agents.on((e) => {
+  if (e.type !== "cut_off") return;
+  const text = lostBy(e.id, turnCutOffByRestart(activity.events(e.id)));
+  if (!text) return;
+  resuming = resuming.then(async () => {
+    await sendResume(e.id, text).catch((err) => deferResume(e.id, text, err));
+    await new Promise((r) => setTimeout(r, RESUME_GAP_MS));
+  });
+});
 subscriptions.start();
 descriptions.start();
 const tasks = new Tasks({
@@ -223,7 +272,12 @@ const tasks = new Tasks({
   scheduler,
   activity,
   dataDir,
-  workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
+  workflow: runnableWorkflow(
+    flows,
+    roles,
+    (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id),
+    spaceSession(spaces),
+  ),
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();
@@ -236,9 +290,17 @@ scheduler.start();
 // The hosts spaces are on are tried now and on every check, so one that's down shows as offline.
 const checkHosts = () => void agents.checkHosts(spaces.hosts());
 checkHosts();
-// Shells live in herdr-core, so they outlive this server.
-const terminals = new HerdrCoreBackend(config.hcSocket);
-const logins = new AgentLogins({ terminals, agents });
+// Shells live in herdr-core, or in another machine's client, so they outlive this server.
+const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
+  spaces.has(spaceId) ? (spaces.get(spaceId).settings.host ?? LOCAL_HOST) : undefined,
+);
+const logins = new AgentLogins({ terminals, agents, detect });
+// A session here that Codex refused for its login says more than its login status does.
+agents.on((e) => {
+  if (e.type !== "login_required") return;
+  const session = agents.get(e.id);
+  if (session?.cli === "codex" && !isRemote(session)) codexLogins.refused();
+});
 // Sessions that were waiting for a login before a restart go on now if it's back meanwhile.
 void logins.checkWaiting();
 // The periodic check: idle agents are put to sleep to free memory, inbox deliveries that failed
@@ -256,7 +318,14 @@ process.on("exit", () => {
   void agents.close();
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-  process.once(signal, () => void agents.close().finally(() => process.exit(0)));
+  process.once(
+    signal,
+    () =>
+      void agents
+        .close()
+        .then(() => machines.close())
+        .finally(() => process.exit(0)),
+  );
 const limitResumer = new LimitResumer({
   agents,
   enabled: () => resumeAfterLimit.get(),
@@ -280,11 +349,14 @@ const endSockets = () => {
 auth.watch(endSockets);
 // Run in the summarizer's empty folder, so no project's settings are picked up.
 const readUsage = cachedUsage(() => readClaudeUsage(settings.usage.command, summarizerDir));
-// Other machines' clients, which connect here (see machines/machines.ts).
-const machines = new Machines(config.configDir, (name) => spaces.hosts().has(name));
-const readCodex = cachedUsage(() => readCodexUsage(codexHomeDir));
+const readCodex = cachedUsage(() =>
+  readCodexUsage(codexHomeDir).catch((e) => {
+    codexLogins.failed(e);
+    throw e;
+  }),
+);
 // The bar shows one plan: Claude's, or Codex's where only that one is ready.
-const usageCli = backgroundCli();
+const usageCli = backgroundCli(detectHere);
 const readShownUsage = async () => ((await usageCli()) === "codex" ? readCodex() : readUsage());
 const app = createApp({
   ...config,
@@ -300,7 +372,7 @@ const app = createApp({
   spaces: { store: spaces, folders: spaceFolders },
   spaceAgents,
   spaceDefaults,
-  hosts: new HostAdmin(config.configDir, agents, (host) => spaces.hosts().has(host)),
+  hosts: new HostAdmin(config.configDir, agents, (host) => spaces.hosts().has(host), detect, applyHost),
   spacesRoot,
   allowedFolders,
   skillOverrides,
@@ -317,10 +389,20 @@ const app = createApp({
   tasks,
   notifications,
   usage: readShownUsage,
-  spaceUsage: new SpaceUsage(join(config.claudeDir, "projects"), readUsage, (id) => {
-    const ids = spaces.subtree(id);
-    return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) && !isRemote(s) ? [s.id] : []));
-  }),
+  spaceUsage: new SpaceUsage(
+    join(config.claudeDir, "projects"),
+    readUsage,
+    (id) => {
+      const ids = spaces.subtree(id);
+      return agents.list().flatMap((s) => (s.spaceId && ids.has(s.spaceId) && !isRemote(s) ? [s.id] : []));
+    },
+    {
+      // Meatspace's Codex sessions, and the user's own, which count against the same plan.
+      dirs: [codexHomeDir, process.env.CODEX_HOME || join(homedir(), ".codex")].map((home) => join(home, "sessions")),
+      weekly: readCodex,
+      shown: async () => (await usageCli()) === "codex",
+    },
+  ),
   system: {
     monitor: new LoadMonitor(),
     owners: async () =>
@@ -337,7 +419,12 @@ const app = createApp({
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
   onLogout: endSockets,
   setupToken,
-  cliReady: () => logins.ready(),
+  cliReady: async () => {
+    if (!(await logins.ready())) return false;
+    await ready.refresh();
+    putHomeOnReadyCli(spaces, ready.get());
+    return true;
+  },
   logins,
 });
 const server = serve(

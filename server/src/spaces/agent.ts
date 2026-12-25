@@ -380,7 +380,7 @@ export class SpaceAgents {
    */
   async attach(spaceId: string, { name, data }: AttachRequest): Promise<Attachment> {
     const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
-    return { path: await this.opts.agents.saveAttachment(host, await this.opts.attachmentsDir(spaceId), name, data) };
+    return { path: await this.opts.agents.attach(host, spaceId, () => this.opts.attachmentsDir(spaceId), name, data) };
   }
 
   /**

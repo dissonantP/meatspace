@@ -213,6 +213,20 @@ export class InstructionsStore {
     if (sameName(this.activeStyle(), name)) this.setActiveStyle(DEFAULT_STYLE);
   }
 
+  /**
+   * What the active output style says, for an agent CLI that doesn't read it itself; nothing for Claude Code's
+   * own styles, or if it can't be read.
+   */
+  activeStyleText(): string | undefined {
+    try {
+      const active = this.activeStyle();
+      const style = this.outputStyles().styles.find((s) => !s.builtin && sameName(s.name, active));
+      return style && this.outputStyle(style.id).body.trim();
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The active output style's name: `outputStyle` in the Claude folder's settings.json, else Default. */
   activeStyle(): string {
     const { outputStyle } = this.settings().data;

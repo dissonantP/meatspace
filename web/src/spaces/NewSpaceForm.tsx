@@ -1,12 +1,13 @@
 import { LOCAL_HOST, type SpaceFolderChoice } from "@meatspace/shared";
 import { useEffect, useState } from "react";
+import { lastFound, useAgentClis } from "../agentClis";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
 import { Dialog } from "../ui/Dialog";
 import { type Option, RadioOptions, Select, TextField } from "../ui/Field";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
+import { loadChoices, type NewSpaceChoices, newSpaceCli, useAgentOptions } from "./newSpace";
 import { createSpace, type Spaces, spaceOptions } from "./spaces";
 
 type FolderKind = SpaceFolderChoice["kind"];
@@ -77,9 +78,11 @@ function Form({
   const [name, setName] = useState("");
   const [parent, setParent] = useState(initialParent);
   const [role, setRole] = useState(choices.defaultRole ?? NO_ROLE);
-  const [agentCli, setAgentCli] = useState(choices.defaultCli);
-  const agentOptions = useAgentOptions(agentCli);
+  const [pickedCli, setAgentCli] = useState<string>();
   const [host, setHost] = useState(() => hostOf(initialParent));
+  const clis = useAgentClis().list ?? lastFound;
+  const agentCli = pickedCli ?? newSpaceCli(choices.defaultCli, host, clis);
+  const agentOptions = useAgentOptions(agentCli);
   const [kind, setKind] = useState<FolderKind>("auto");
   const [path, setPath] = useState<string>();
   const [browsing, setBrowsing] = useState(false);

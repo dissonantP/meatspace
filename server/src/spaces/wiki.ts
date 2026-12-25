@@ -10,12 +10,12 @@ import {
   resolveLink,
   wikiLinksInText,
 } from "@meatspace/shared";
-import { type CommandPrefix, HostError } from "../agents/host-exec";
+import { HostError } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
+import type { HostWork } from "../hosts/work";
 import { type DocWatch, watchDocs } from "./doc-watch";
 import { DocNotFoundError } from "./docs";
 import type { SpaceFolders } from "./folders";
-import { docTreesOn, readDocsOn } from "./remote-files";
 import type { SpaceFiles } from "./space-files";
 import type { SpaceStore } from "./store";
 
@@ -195,11 +195,7 @@ export class Wiki {
       spaces,
       (s) => s.files.remote,
       (s) => this.docsOf(s),
-      (prefix, group) =>
-        docTreesOn(
-          prefix,
-          group.map((s) => s.files.remote?.root ?? ""),
-        ),
+      (work, group) => work.docTrees(group.map((s) => s.files.remote?.root ?? "")),
     );
     const roots = new Set(spaces.flatMap((s) => s.root ?? []));
     for (const root of this.watched.keys()) if (!roots.has(root)) this.unwatch(root);
@@ -216,18 +212,14 @@ export class Wiki {
       spaces.filter((s) => !s.root),
       (s) => s.files.remote,
       (s) => s.files.readDocs(s.docs),
-      (prefix, group) =>
-        readDocsOn(
-          prefix,
-          group.map((s) => ({ root: s.files.remote?.root ?? "", names: s.docs })),
-        ),
+      (work, group) => work.readDocs(group.map((s) => ({ root: s.files.remote?.root ?? "", names: s.docs }))),
     );
     const remote = new Map(spaces.filter((s) => !s.root).map((s, i) => [s.id, texts[i]]));
     const docs: IndexedDoc[][] = [];
     for (const { id, root, files, docs: names } of spaces) {
       const links = root
         ? await this.localLinks(root, names, read)
-        : textsOf(remote.get(id) ?? []).map(wikiLinksInMarkdown);
+        : textsOf(id, remote.get(id) ?? []).map(wikiLinksInMarkdown);
       docs.push(names.map((doc, i) => ({ space: id, doc, files, links: links[i] ?? [] })));
       await yieldToLoop();
     }
@@ -409,10 +401,11 @@ function left(id: string, e: unknown): [] {
   return [];
 }
 
-/** Docs' texts as read, or the failure that stops links being followed (as reading one space's would). */
-function textsOf(texts: string[] | Error): string[] {
-  if (texts instanceof Error) throw texts;
-  return texts;
+/** The texts of a space's docs on another host; none if they couldn't be read, so their links aren't followed or changed. */
+function textsOf(id: string, texts: string[] | Error): string[] {
+  if (!(texts instanceof Error)) return texts;
+  console.error(`reading the docs of space ${id}, whose links are left out:`, texts.message);
+  return [];
 }
 
 /**
@@ -421,12 +414,12 @@ function textsOf(texts: string[] | Error): string[] {
  */
 async function onHosts<I, R>(
   items: I[],
-  remote: (item: I) => { prefix: CommandPrefix } | undefined,
+  remote: (item: I) => { work: HostWork } | undefined,
   one: (item: I) => Promise<R>,
-  many: (prefix: CommandPrefix, group: I[]) => Promise<(R | Error)[]>,
+  many: (work: HostWork, group: I[]) => Promise<(R | Error)[]>,
 ): Promise<(R | Error)[]> {
   const out: (R | Error)[] = new Array(items.length);
-  const hosts = new Map<string, { prefix: CommandPrefix; at: number[] }>();
+  const hosts = new Map<HostWork, number[]>();
   const local: Promise<void>[] = [];
   items.forEach((item, i) => {
     const r = remote(item);
@@ -443,17 +436,14 @@ async function onHosts<I, R>(
       );
       return;
     }
-    const key = JSON.stringify(r.prefix);
-    const host = hosts.get(key) ?? { prefix: r.prefix, at: [] };
-    host.at.push(i);
-    hosts.set(key, host);
+    hosts.set(r.work, [...(hosts.get(r.work) ?? []), i]);
   });
   await Promise.all([
     ...local,
-    ...[...hosts.values()].map(async ({ prefix, at }) => {
+    ...[...hosts].map(async ([work, at]) => {
       try {
         const results = await many(
-          prefix,
+          work,
           at.map((i) => items[i] as I),
         );
         at.forEach((i, j) => {

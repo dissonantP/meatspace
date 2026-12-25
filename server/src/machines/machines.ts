@@ -1,9 +1,17 @@
-import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { ClientStatus, HostId, LOCAL_HOST, type MachineInfo, type PairingCode } from "@meatspace/shared";
+import {
+  ClientStatus,
+  type CodexInfo,
+  HostId,
+  LOCAL_HOST,
+  type MachineInfo,
+  type PairingCode,
+} from "@meatspace/shared";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
@@ -11,7 +19,7 @@ import { closeNow, upgradePath } from "../net/web-sockets";
 import { PairingCodes } from "./codes";
 import { type Admit, acceptClient, PROTOCOL } from "./handshake";
 import { fingerprint, type Identity, loadIdentity } from "./keys";
-import { DisconnectedError, Link, type LinkRequest } from "./link";
+import { type AnswerLimits, DisconnectedError, Link, type LinkRequest } from "./link";
 import { MACHINES_PATH, MAX_MESSAGE_BYTES } from "./path";
 
 /**
@@ -46,6 +54,8 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
   private known: Record<string, Machine>;
   private readonly links = new Map<string, Link>();
   private readonly outdated = new Set<string>();
+  /** This run of the server, for a client to tell its agents from those an earlier run left behind. */
+  readonly run = randomUUID();
   private readonly codes: PairingCodes;
 
   constructor(
@@ -63,7 +73,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
 
   list(): MachineInfo[] {
     return Object.entries(this.known)
-      .map(([name, { key, ...machine }]) => ({
+      .map(([name, { key, codex: _, ...machine }]) => ({
         name,
         paired: key !== undefined,
         connected: this.links.has(name),
@@ -71,6 +81,11 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
         ...machine,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Codex on the machine, as its client last said. */
+  codex(name: string): CodexInfo | undefined {
+    return this.known[name]?.codex;
   }
 
   has(name: string): boolean {
@@ -118,11 +133,35 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
     return link !== undefined;
   }
 
+  /** Ends every connection, once what was asked on it is sent. */
+  async close() {
+    await Promise.all([...this.links.values()].map((link) => link.finish()));
+  }
+
   /** Asks the machine's client (see Link.fetch); DisconnectedError while it isn't connected. */
   fetch(name: string, path: string, init?: LinkRequest): Promise<Response> {
     const link = this.links.get(name);
     if (!link) return Promise.reject(new DisconnectedError(`${name}'s client isn't connected`));
     return link.fetch(path, init);
+  }
+
+  /** Asks the machine's client for a JSON answer (see Link.ask). */
+  ask<T>(name: string, path: string, schema: z.ZodType<T>, init?: LinkRequest, limits?: AnswerLimits): Promise<T> {
+    const link = this.links.get(name);
+    if (!link) return Promise.reject(new DisconnectedError(`${name}'s client isn't connected`));
+    return link.ask(path, schema, init, limits);
+  }
+
+  connected(name: string): boolean {
+    return this.links.has(name);
+  }
+
+  /** Resolves once the machine is connected; fails if `signal` aborts first. */
+  async whenConnected(name: string, signal: AbortSignal): Promise<void> {
+    while (!this.connected(name)) {
+      signal.throwIfAborted();
+      await once(this, "change", { signal });
+    }
   }
 
   /** Takes clients' connections at MACHINES_PATH. */
@@ -173,7 +212,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
       const link = await Link.over(ws);
       // Removed, or paired anew, meanwhile.
       if (ws.readyState !== ws.OPEN || !key || this.known[name]?.key !== key) return ws.terminate();
-      await this.connected(name, link);
+      await this.use(name, link);
     } catch (e) {
       // One that went away at once, as a client that only pairs does, is no trouble.
       if (!(e instanceof DisconnectedError)) console.error(`machine ${name}:`, e);
@@ -209,7 +248,7 @@ export class Machines extends EventEmitter<{ change: [name: string] }> {
   }
 
   /** Uses the machine's new connection, until it ends. */
-  private async connected(name: string, link: Link) {
+  private async use(name: string, link: Link) {
     // The machine connected again before this side saw the old connection go.
     this.links.get(name)?.close();
     this.links.set(name, link);

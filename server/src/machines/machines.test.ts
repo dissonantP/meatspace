@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { configFile, forgetServer, saveClientConfig } from "../client/config";
 import { connect, connectUrl, pair, serveOnce } from "../client/connect";
+import { isRunning } from "../client/lock";
 import { run } from "../client/run";
 import { clientText, greetServer, PROTOCOL, WrongServerError } from "./handshake";
 import { identityOf, loadIdentity, newKey, signText, verifyText } from "./keys";
@@ -473,3 +474,18 @@ test("a big body leaves room for other requests", async () => {
   expect((await h.machines.fetch("box", "/status")).ok).toBe(true);
   expect((await (await big).arrayBuffer()).byteLength).toBe(20_000_000);
 }, 20_000);
+
+test("only one client at a time runs with a pairing, and one that was killed leaves nothing in the way", async () => {
+  const h = await host();
+  const dir = temp();
+  const paired = await pair(h.url, h.machines.newCode("box").code);
+  saveClientConfig(dir, { server: h.url, ...paired, folders: ["/"], terminals: true });
+  writeFileSync(join(dir, "running.sock"), "");
+  const stop = new AbortController();
+  const running = run(dir, { log: () => undefined, signal: stop.signal });
+  await vi.waitFor(() => expect(h.machines.list()[0]?.connected).toBe(true));
+  await expect(run(dir)).rejects.toThrow("already running");
+  stop.abort();
+  await running;
+  expect(await isRunning(dir)).toBe(false);
+});
