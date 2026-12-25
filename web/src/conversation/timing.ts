@@ -44,11 +44,11 @@ export class Timing {
     if (this.exchange) this.exchange.line.speech = Math.round(samples / 1600) / 10;
   }
 
-  recognized(server: { ms?: number; loading?: boolean }) {
+  recognized(server: { ms?: number; loading?: boolean; pieces?: number }) {
     const line = this.exchange?.line;
     if (!line) return;
     line.recognized = this.since();
-    if (server.ms !== undefined) line.recognize = { ms: server.ms, loading: !!server.loading };
+    if (server.ms !== undefined) line.recognize = { ms: server.ms, loading: !!server.loading, pieces: server.pieces };
   }
 
   posting({ turn, writing, fast }: Seen) {

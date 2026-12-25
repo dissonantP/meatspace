@@ -126,15 +126,24 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   height: 100%;
-  padding: 0 var(--sp-2) 0 var(--sp-4);
+  padding: 0 var(--sp-3);
   border: 0;
   background: transparent;
   color: inherit;
 }
 .ms-pin .icon {
   color: inherit;
+}
+/* A pin is only as wide as what's in it (task 430): the needs-you mark has no row-wide slot, and the working
+   ring takes its own width, so the gap is the same whichever mark shows. */
+.ms-pin-open .ms-icon {
+  width: auto;
+  height: auto;
+}
+.ms-pin-open .ms-st[data-state="working"]::before {
+  margin-inline: 0;
 }
 
 .ms-body {
@@ -170,7 +179,6 @@
     width: var(--icon-narrow);
   }
   .ms-pin .ms-pin-open {
-    gap: var(--sp-2);
     padding: 0 var(--sp-2);
   }
   .ms-pin .ms-pin-name {

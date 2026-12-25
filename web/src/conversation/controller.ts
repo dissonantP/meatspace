@@ -2,17 +2,18 @@ import type { ExchangeTiming, QuestionAnswer, WaitingRequest } from "@meatspace/
 import type { Recording } from "./recorder";
 import { FIRST, hear, prompt, type Step } from "./requests";
 import type { Spoken } from "./speech";
-import { type Timed, Timing } from "./timing";
+import { Take, type Transcript } from "./take";
+import { Timing } from "./timing";
 
 /** What conversation mode needs of the browser and the server. */
 export type Io = {
   say: (text: string, started?: () => void) => Promise<Spoken>;
   hush: () => void;
   chime: () => void;
-  record: (lost: () => void) => Promise<Recording>;
+  record: (lost: () => void, heard: (samples: Int16Array) => void) => Promise<Recording>;
   /** Why `record` failed, in words. */
   microphoneProblem: (e: unknown) => string;
-  transcribe: (pcm: Int16Array) => Promise<{ text: string } & Timed["recognize"]>;
+  transcribe: (pcm: Int16Array) => Promise<Transcript>;
   /** Keeps an exchange's times. */
   timed: (timing: Omit<ExchangeTiming, "space">) => void;
   send: (text: string) => Promise<void>;
@@ -94,7 +95,7 @@ export class Conversation {
   /** The request whose prompt has been read to the end: only that one can be answered. */
   private told?: string;
   /** What you'd recorded when a request cut in, for the next message. */
-  private draft: Int16Array[] = [];
+  private draft: Take;
   /** An answer or message is on its way to the server, past cancelling. */
   private posting = false;
   private away = false;
@@ -111,7 +112,7 @@ export class Conversation {
   private lastReply?: string;
   private recording?: Recording;
   /** What's recorded of the message so far, over interruptions. */
-  private parts: Int16Array[] = [];
+  private take: Take;
   private step: Step = FIRST;
   private asked?: string;
   private readonly answered = new Set<string>();
@@ -135,6 +136,12 @@ export class Conversation {
     private readonly changed: (view: View) => void,
   ) {
     this.timing = new Timing((line) => io.timed(line));
+    this.take = this.blank();
+    this.draft = this.blank();
+  }
+
+  private blank() {
+    return new Take((pcm) => this.io.transcribe(pcm));
   }
 
   view(): View {
@@ -325,7 +332,8 @@ export class Conversation {
     this.stopReading();
     this.drop();
     this.timing.unsent();
-    this.draft = [];
+    this.draft.drop();
+    this.draft = this.blank();
     this.queue = [{ text: "Cancelled." }];
     this.paused = true;
     this.held = false;
@@ -372,7 +380,8 @@ export class Conversation {
     this.wait(false);
     void this.recording?.stop().catch(() => {});
     this.recording = undefined;
-    this.parts = [];
+    this.take.drop();
+    this.take = this.blank();
     this.retry = undefined;
     this.problem = undefined;
     this.answering = undefined;
@@ -415,8 +424,8 @@ export class Conversation {
     this.phase = "starting";
     await this.keep();
     if (op !== this.op) return;
-    this.draft = this.parts;
-    this.parts = [];
+    this.draft = this.take;
+    this.take = this.blank();
     this.phase = "waiting";
     this.pump();
   }
@@ -485,11 +494,11 @@ export class Conversation {
     const op = ++this.op;
     // Speech of a message that was interrupted is kept for the message, not taken as an answer.
     if (request && !this.answering) {
-      this.draft.push(...this.parts);
-      this.parts = [];
+      this.draft = this.draft.followedBy(this.take);
+      this.take = this.blank();
     } else if (!request) {
-      this.parts = [...this.draft, ...this.parts];
-      this.draft = [];
+      this.take = this.draft.followedBy(this.take);
+      this.draft = this.blank();
     }
     this.answering = request?.requestId;
     this.paused = false;
@@ -498,7 +507,11 @@ export class Conversation {
     this.quiet();
     this.set("starting");
     try {
-      const recording = await this.io.record(() => void this.interrupt());
+      const take = this.take;
+      const recording = await this.io.record(
+        () => void this.interrupt(),
+        (samples) => take.hear(samples),
+      );
       if (op !== this.op) return void recording.stop().catch(() => {});
       this.recording = recording;
       this.io.chime();
@@ -520,9 +533,9 @@ export class Conversation {
     this.recording = undefined;
     if (!recording) return true;
     // Into the message as it is now: a Discard meanwhile starts another, which mustn't get this.
-    const into = this.parts;
+    const into = this.take;
     const part = await recording.stop().catch(() => undefined);
-    if (part) into.push(part);
+    if (part) into.keep(part);
     return !!part;
   }
 
@@ -535,24 +548,24 @@ export class Conversation {
     if (op !== this.op) return;
     if (!this.answering) this.timing.mark("decoded");
     if (!kept) return this.again("The recording was lost. Say it again.");
-    const pcm = join(this.parts);
-    this.parts = [];
-    if (!this.answering) this.timing.speech(pcm.length);
-    if (pcm.length < SHORTEST) return this.again("I didn't hear anything.");
-    await this.recognize(pcm);
+    const take = this.take;
+    this.take = this.blank();
+    if (!this.answering) this.timing.speech(take.length);
+    if (take.length < SHORTEST) return this.again("I didn't hear anything.");
+    await this.recognize(take);
   }
 
-  private async recognize(pcm: Int16Array) {
+  private async recognize(take: Take) {
     const op = ++this.op;
     this.set("transcribing");
     let said: string;
     try {
-      const { text, ms, loading } = await this.io.transcribe(pcm);
-      if (op === this.op && !this.answering) this.timing.recognized({ ms, loading });
+      const { text, ...server } = await take.text();
+      if (op === this.op && !this.answering) this.timing.recognized(server);
       said = text.trim();
     } catch {
       if (op === this.op)
-        this.fail("I couldn't turn that into text. Tap to try again.", () => void this.recognize(pcm));
+        this.fail("I couldn't turn that into text. Tap to try again.", () => void this.recognize(take));
       return;
     }
     if (op !== this.op) return;
@@ -643,14 +656,4 @@ export class Conversation {
     this.set("failed");
     if (!this.parked) void this.io.say(problem);
   }
-}
-
-function join(parts: Int16Array[]): Int16Array {
-  const all = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    all.set(part, at);
-    at += part.length;
-  }
-  return all;
 }

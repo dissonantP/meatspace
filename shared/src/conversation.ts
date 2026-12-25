@@ -21,8 +21,11 @@ export const ExchangeTiming = z.strictObject({
   decoded: ms.optional(),
   /** The text back from the server: uploading it, recognizing and the reply. */
   recognized: ms.optional(),
-  /** The recognition alone, on the server's clock; `loading` if the model wasn't loaded yet. */
-  recognize: z.strictObject({ ms, loading: z.boolean() }).optional(),
+  /**
+   * The recognition left after the tap, on the server's clock; `loading` if the model wasn't loaded
+   * yet. `pieces`: how many were already sent while you talked.
+   */
+  recognize: z.strictObject({ ms, loading: z.boolean(), pieces: z.number().int().nonnegative().optional() }).optional(),
   sent: ms.optional(),
   firstText: ms.optional(),
   turnEnd: ms.optional(),

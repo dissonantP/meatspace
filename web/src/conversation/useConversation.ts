@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { api, postJson } from "../api";
 import { Conversation, type Io, type Seen, type View } from "./controller";
-import { blocked, chime, microphoneProblem, record } from "./recorder";
+import { blocked, chime, createRecorder, microphoneProblem } from "./recorder";
 import { createSpeaker } from "./speech";
 import { SAMPLE } from "./voices";
 
@@ -36,6 +36,7 @@ export function useConversation(
     const speaker = createSpeaker();
     voice.current = speaker;
     const audio = new AudioContext();
+    const recorder = createRecorder();
     speaker.unlock();
     void audio.resume();
     const agent = spaceAgentApi(spaceId);
@@ -44,7 +45,7 @@ export function useConversation(
         say: (text, started) => speaker.say(text, started),
         hush: () => speaker.stop(),
         chime: () => chime(audio),
-        record,
+        record: recorder.record,
         microphoneProblem,
         transcribe: async (pcm) => {
           const res = await api("/api/speech/transcribe", {
@@ -108,6 +109,7 @@ export function useConversation(
       made.close();
       speaker.stop();
       void audio.close();
+      recorder.close();
     };
   }, [spaceId]);
 
