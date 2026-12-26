@@ -100,11 +100,12 @@ export class Tasks {
     return this.view(this.find(id));
   }
 
-  create(req: CreateTaskRequest): TaskView {
+  create(req: CreateTaskRequest, asks: string[] = []): TaskView {
     const task = {
       ...this.checked(CreateTaskRequest.parse(req)),
       id: randomUUID(),
       createdAt: new Date().toISOString(),
+      ...(asks.length && { asks }),
     };
     this.tasks = [...this.tasks, task];
     this.save();
@@ -118,7 +119,8 @@ export class Tasks {
    */
   replace(id: string, req: CreateTaskRequest): TaskView {
     const old = this.find(id);
-    const task = { ...this.checked(CreateTaskRequest.parse(req), old), id, createdAt: old.createdAt };
+    const { createdAt, asks } = old;
+    const task = { ...this.checked(CreateTaskRequest.parse(req), old), id, createdAt, ...(asks && { asks }) };
     this.tasks = this.tasks.map((t) => (t.id === id ? task : t));
     this.save();
     this.schedule(task);
@@ -177,7 +179,7 @@ export class Tasks {
    * The fields, if they can be a task: the things they name exist. Against
    * the task's `old` fields, only an action or output that changed is checked.
    */
-  private checked(fields: Omit<Task, "id" | "createdAt">, old?: Task) {
+  private checked(fields: Omit<Task, "id" | "createdAt" | "asks">, old?: Task) {
     const same = (a: unknown, b: unknown) => old !== undefined && JSON.stringify(a) === JSON.stringify(b);
     const { spaceId, action, output } = fields;
     if (!same(spaceId, old?.spaceId) && !this.opts.spaces.has(spaceId)) throw new TaskError(`no space ${spaceId}`);
@@ -343,6 +345,7 @@ export class Tasks {
         taskName: task.name,
         showInWhatsNew: task.showInWhatsNew,
         ...(byUser && { byUser }),
+        ...(task.asks && { asks: task.asks }),
         text,
       }).id;
       return await ended;
@@ -370,6 +373,7 @@ export class Tasks {
         kind: "task_output",
         task: task.id,
         taskName: task.name,
+        ...(task.asks && { asks: task.asks }),
         // The turn it starts there counts as the task's, as a prompt's own turn does.
         showInWhatsNew: task.showInWhatsNew,
         text: `Task "${task.name}" (${task.id}) ${how}.${where}${result.output ? `\n\n${result.output}` : ""}`,

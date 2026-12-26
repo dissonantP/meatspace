@@ -46,7 +46,7 @@ const pageAt = (r: { tab?: string; page?: string }) =>
   r.tab === "site" ? r.page?.slice(r.page.split(/[?#]/, 1)[0]?.length) : undefined;
 
 /**
- * Where you are, as the URL says it: Home, a space on one of its tabs, Admin, or Debug. Admin with no section shows
+ * Where you are, as the URL says it: Home, a space on one of its tabs, the tracker, Admin, or Debug. Admin with no section shows
  * its first one (a phone shows the list of sections on its own).
  */
 export type Route =
@@ -69,6 +69,8 @@ export type Route =
       /** `?embed=1`: just the space's chat, for a frame (see Embed). */
       embed?: true;
     }
+  /** The tracker: of all spaces, or of one. */
+  | { view: "tracker"; space?: string; nav?: NavPlace }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
   | { view: "admin"; section?: string; item?: string }
   | { view: "debug" };
@@ -114,8 +116,9 @@ export function siteRoute(link: string, origin = globalThis.location?.origin ?? 
 }
 
 /** A view of the App's own shell, which the navigator sits beside. */
-export type ShellRoute = Extract<Route, { view: "home" | "space" }>;
-export const isShellRoute = (r: Route): r is ShellRoute => r.view === "home" || r.view === "space";
+export type ShellRoute = Extract<Route, { view: "home" | "space" | "tracker" }>;
+export const isShellRoute = (r: Route): r is ShellRoute =>
+  r.view === "home" || r.view === "space" || r.view === "tracker";
 
 /** The route with the navigator at `nav`; a view outside the App's shell becomes Home. */
 export const withNav = (r: Route, nav: NavPlace): Route => (isShellRoute(r) ? { ...r, nav } : { view: "home", nav });
@@ -142,6 +145,8 @@ export function parse(path: string): Route {
       if (tab === "tasks" && more.length === 1) return { ...base, tab, workflow: dec(more[0] ?? "") };
       return tab && !more.length ? { ...base, tab: dec(tab) } : base;
     }
+    case "tracker":
+      return { view: "tracker", ...(rest[0] && { space: dec(rest[0]) }), ...(nav && { nav }) };
     case "admin":
       return rest[0]
         ? { view: "admin", section: dec(rest[0]), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
@@ -169,6 +174,8 @@ export function href(r: Route): string {
       if (r.embed) return `/s/${enc(r.space)}?embed=1`;
       return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav, pageAt(r))}`;
     }
+    case "tracker":
+      return `/tracker${r.space ? `/${enc(r.space)}` : ""}${navQuery(r.nav)}`;
     case "admin":
       return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
     case "debug":
@@ -231,6 +238,10 @@ export function keepingNav(to: Route): Route {
   const nav = isShellRoute(now) ? now.nav : undefined;
   return nav && isShellRoute(to) && !to.nav ? { ...to, nav } : to;
 }
+
+/** Where a link to a space (`/s/<spaceId>`) or the tracker (`/tracker`, `/tracker/<spaceId>`) goes in the App. Undefined for any other. */
+export const appRoute = (link: string): Route | undefined =>
+  /^\/(s\/|tracker(?=[/?#]|$))/.test(link) ? parse(link) : undefined;
 
 /** A click that isn't asking the browser for a new tab or window. */
 export const isPlainClick = (e: {

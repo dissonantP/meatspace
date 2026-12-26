@@ -17,6 +17,12 @@ test("a link to a space is an in-app link; a path that isn't a known file is pla
   expect(renderToStaticMarkup(<Markdown text="[x](//evil.com/s/a)" />)).toContain('target="_blank"');
 });
 
+test("a link to the tracker, or to one space's, is an in-app link; one that only starts like it is plain text", () => {
+  for (const href of ["/tracker", "/tracker/abc-123"])
+    expect(renderToStaticMarkup(<Markdown text={`[t](${href})`} />)).toContain(`<a href="${href}">t</a>`);
+  expect(renderToStaticMarkup(<Markdown text="[t](/trackers)" />)).toContain("<span>t</span>");
+});
+
 test("a link to a Site page opens the space's Site tab on it; a /site/ path naming no space is plain text", () => {
   for (const [href, to] of [
     ["/site/abc-123/", "/s/abc-123/site/index.html"],

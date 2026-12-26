@@ -183,47 +183,56 @@ const noticingLogin =
       codexLogins.failed(e);
       throw e;
     });
-const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates, taskLists } =
-  agentsWithChain({
-    registry: new Registry(dataDir),
-    projectsDir: join(config.claudeDir, "projects"),
-    transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
-    roles,
-    flows,
-    inbox,
-    skillOverrides: () => skillOverrides.get(),
-    resumeAfterLimit: () => resumeAfterLimit.get(),
-    roots: localRoots(),
-    command: claudeAdapterCommand(),
-    defaultCli: (host) =>
-      (newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []).agentCli ??
-        "claude") as AgentCliId,
-    codex: {
-      cli: codexCli(
-        thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),
-        codexInstructions,
-      ),
-      command: codexAdapterCommand({
-        dir: codexHomeDir,
-        claudeDir: config.claudeDir,
-        attachments: join(config.dataDir, "attachments"),
-      }),
-    },
-    hosts: Object.fromEntries(
-      // Those with a client come below (useHosts).
-      Object.entries(settings.hosts).flatMap(([name, host]) => (host.client ? [] : [[name, remoteHost(host)]])),
+const {
+  agents,
+  chain,
+  summaries,
+  subscriptions,
+  spaceAgents,
+  spaceSummaries,
+  descriptions,
+  updates,
+  taskLists,
+  tracker,
+} = agentsWithChain({
+  registry: new Registry(dataDir),
+  projectsDir: join(config.claudeDir, "projects"),
+  transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
+  roles,
+  flows,
+  inbox,
+  skillOverrides: () => skillOverrides.get(),
+  resumeAfterLimit: () => resumeAfterLimit.get(),
+  roots: localRoots(),
+  command: claudeAdapterCommand(),
+  defaultCli: (host) =>
+    (newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []).agentCli ?? "claude") as AgentCliId,
+  codex: {
+    cli: codexCli(
+      thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),
+      codexInstructions,
     ),
-    activity,
-    judge: noticingLogin(judge),
-    summarize: noticingLogin(summarize),
-    prompts,
-    inputChars: settings.summaries.contextTokens,
-    scheduler,
-    dataDir,
-    supportSpaceId: settings.supportSpaceId,
-    spaces: { store: spaces, folders: spaceFolders },
-    api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
-  });
+    command: codexAdapterCommand({
+      dir: codexHomeDir,
+      claudeDir: config.claudeDir,
+      attachments: join(config.dataDir, "attachments"),
+    }),
+  },
+  hosts: Object.fromEntries(
+    // Those with a client come below (useHosts).
+    Object.entries(settings.hosts).flatMap(([name, host]) => (host.client ? [] : [[name, remoteHost(host)]])),
+  ),
+  activity,
+  judge: noticingLogin(judge),
+  summarize: noticingLogin(summarize),
+  prompts,
+  inputChars: settings.summaries.contextTokens,
+  scheduler,
+  dataDir,
+  supportSpaceId: settings.supportSpaceId,
+  spaces: { store: spaces, folders: spaceFolders },
+  api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
+});
 const usageElsewhere = new UsageElsewhere(
   () => agents.list(),
   async (host, ids) => agents.recordsOn(host).tokensUsed(ids),
@@ -490,6 +499,7 @@ const app = createApp({
   notifications,
   usage: readShownUsage,
   taskLists,
+  tracker,
   spaceUsage: new SpaceUsage(
     (id) => {
       const ids = spaces.subtree(id);

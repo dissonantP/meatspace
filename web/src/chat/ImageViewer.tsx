@@ -39,7 +39,7 @@ const hasFile = (space: string, path: string) =>
  * path against. A path is only a link to a file once the space's folder is known to have it.
  */
 export function ImageViewer({ space, folder, children }: { space: string; folder?: string; children: ReactNode }) {
-  const [shown, setShown] = useState<string>();
+  const [shown, setShown] = useState<{ path: string; src?: string }>();
   const [existing, setExisting] = useState<ReadonlySet<string>>(new Set());
   const asked = useRef(new Set<string>());
   const openInFiles = useContext(OpenFileContext);
@@ -47,7 +47,7 @@ export function ImageViewer({ space, folder, children }: { space: string; folder
     () => ({
       space,
       pathOf: (raw: string) => imagePathIn(folder, raw, space),
-      open: setShown,
+      open: (path: string, src?: string) => setShown({ path, src }),
       fileOf: (raw: string) => {
         const path = filePathIn(folder, raw);
         return path && existing.has(path) ? path : undefined;
@@ -67,16 +67,22 @@ export function ImageViewer({ space, folder, children }: { space: string; folder
   return (
     <ImageLinksContext.Provider value={links}>
       {children}
-      {shown && <Lightbox key={shown} space={space} path={shown} onClose={() => setShown(undefined)} />}
+      {shown && (
+        <Lightbox
+          key={shown.path}
+          name={shown.path.split("/").at(-1) ?? shown.path}
+          src={shown.src ?? fileUrl(space, shown.path)}
+          onClose={() => setShown(undefined)}
+        />
+      )}
     </ImageLinksContext.Provider>
   );
 }
 
 /** The image full size over the page; Esc, a tap anywhere or Close closes it. One that can't be read says so, quietly. */
-function Lightbox({ space, path, onClose }: { space: string; path: string; onClose: () => void }) {
+function Lightbox({ name, src, onClose }: { name: string; src: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
-  const name = path.split("/").at(-1) ?? path;
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -105,7 +111,7 @@ function Lightbox({ space, path, onClose }: { space: string; path: string; onClo
           {name} couldn't be shown
         </p>
       ) : (
-        <img src={fileUrl(space, path)} alt={name} onError={() => setFailed(true)} />
+        <img src={src} alt={name} onError={() => setFailed(true)} />
       )}
       <button type="button" className="ms-lightbox-close" aria-label="Close" onClick={close}>
         ×

@@ -73,6 +73,8 @@ export function FolderTree({
   const [over, setOver] = useState<string>();
   const [error, setError] = useState<string>();
   const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
+  // The spaces the current drag's hovering expanded.
+  const hoverOpened = useRef(new Set<string>());
   const clearHover = () => {
     if (hover.current) clearTimeout(hover.current.timer);
     hover.current = undefined;
@@ -92,6 +94,7 @@ export function FolderTree({
     !data.ancestorsOf(to).some((a) => a.id === dragged.id);
   const endDrag = () => {
     clearHover();
+    hoverOpened.current.clear();
     setDragged(undefined);
     setOver(undefined);
   };
@@ -100,7 +103,11 @@ export function FolderTree({
     setOver(s.id);
     if (hasChildren && !opened && hover.current?.id !== s.id) {
       clearHover();
-      hover.current = { id: s.id, timer: setTimeout(() => setOpen(s.id, true), EXPAND_AFTER_MS) };
+      const expand = () => {
+        hoverOpened.current.add(s.id);
+        setOpen(s.id, true);
+      };
+      hover.current = { id: s.id, timer: setTimeout(expand, EXPAND_AFTER_MS) };
     }
   };
   const leave = (id: string) => {
@@ -108,12 +115,12 @@ export function FolderTree({
     if (hover.current?.id === id) clearHover();
   };
   const dropOn = (moving: Space, to: Space) => {
+    // A destination that was closed before the drag stays closed: one the hover expanded, or one with no subspaces
+    // yet, which may still be remembered as expanded from when it had some.
+    if (hoverOpened.current.has(to.id) || !data.childrenOf(to.id).length) setOpen(to.id, false);
     endDrag();
     moveSpace(moving.id, to.id)
-      .then(() => {
-        setOpen(to.id, true);
-        return data.refresh();
-      })
+      .then(() => data.refresh())
       .catch((err) => setError(errorText(err)));
   };
   const dndFor = (s: Space, hasChildren: boolean, opened: boolean) => ({

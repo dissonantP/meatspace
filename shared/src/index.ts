@@ -18,6 +18,7 @@ export * from "./notifications";
 export * from "./origin";
 export * from "./quiet";
 export * from "./reporting";
+export * from "./requests";
 export * from "./roles";
 export * from "./schedule";
 export * from "./space-state";

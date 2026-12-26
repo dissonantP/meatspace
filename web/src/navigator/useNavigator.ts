@@ -57,11 +57,13 @@ function useJumpToSearch(setOpen: (open: boolean) => void) {
  * Whether the navigator is open (remembered except on a phone) and its width (remembered). Its mode is in the URL, so reload
  * and Back keep it; changing it replaces the history entry rather than adding one. An address
  * with no place for the navigator opens Folders. On a phone the
- * navigator and the open space take turns: opening a space shows it, and with none open the
+ * navigator and the open space (or the tracker) take turns: opening one shows it, and with none open the
  * navigator shows. Ctrl-K shows the navigator and focuses its search. Folders mode's expanded spaces and its filter are remembered.
  */
 export function useNavigator(route: Route) {
-  const opened = route.view === "space" ? route.space : undefined;
+  // What the navigator takes turns with on a phone: the open space, or the tracker (by its path, which no space id is).
+  const opened =
+    route.view === "space" ? route.space : route.view === "tracker" ? `/tracker/${route.space ?? ""}` : undefined;
   const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
   const [width, setWidthState] = useState(savedWidth);
@@ -119,6 +121,11 @@ export function useNavigator(route: Route) {
     if (isPhone()) setOpen(false);
   };
 
+  const openTracker = () => {
+    navigate({ view: "tracker", nav: { mode } });
+    if (isPhone()) setOpen(false);
+  };
+
   /** On a phone the open navigator takes the whole screen, hiding the open space. */
   const coversSpace = open && isPhone();
 
@@ -129,6 +136,7 @@ export function useNavigator(route: Route) {
     mode,
     setMode,
     openSpace,
+    openTracker,
     routeTo,
     width,
     setWidth,

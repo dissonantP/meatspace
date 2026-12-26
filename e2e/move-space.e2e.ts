@@ -117,3 +117,34 @@ test("from a navigator row, with the keyboard; Cancel moves nothing", async ({ p
   await expect(picker(page, n.moved)).toBeHidden();
   expect((await spaceOf(page, ids.moved)).parent).toBe("home");
 });
+
+test("dragging a row into a space leaves that space closed or open as it was", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "drags with the mouse");
+  const { n, ids } = await cousins(page);
+  await page.goto(`/s/${ids.mom}`);
+  await showNavigator(page);
+  for (const name of [n.top, n.aunt, n.mom]) await expandRow(page, name);
+  const row = (name: string) =>
+    navigator(page).locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
+
+  // Held over the closed destination until the hover expands it, then dropped there: it closes again.
+  await navigator(page)
+    .getByRole("button", { name: `Collapse ${n.aunt}` })
+    .click();
+  await row(n.moved).hover();
+  await page.mouse.down();
+  await row(n.aunt).hover();
+  await row(n.aunt).hover({ position: { x: 20, y: 5 } });
+  await expect(row(n.aunt).getByRole("button", { name: `Collapse ${n.aunt}` })).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(async () => (await spaceOf(page, ids.moved)).parent).toBe(ids.aunt);
+  await expect(row(n.aunt).getByRole("button", { name: `Expand ${n.aunt}` })).toBeVisible();
+  await expect(row(n.moved)).toHaveCount(0);
+
+  // Into one that was already open: it stays open.
+  await expandRow(page, n.aunt);
+  await row(n.moved).dragTo(row(n.top));
+  await expect.poll(async () => (await spaceOf(page, ids.moved)).parent).toBe(ids.top);
+  await expect(row(n.top).getByRole("button", { name: `Collapse ${n.top}` })).toBeVisible();
+  await expect(row(n.moved)).toBeVisible();
+});

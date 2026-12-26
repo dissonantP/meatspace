@@ -42,6 +42,8 @@ import { machineRoutes } from "./machines/routes";
 import type { MachineSites } from "./machines/sites";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
+import { requestRoutes } from "./requests/routes";
+import type { Tracker } from "./requests/tracker";
 import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
 import { siteApiRoutes, siteRoutes } from "./site/routes";
@@ -119,6 +121,7 @@ export function createApp({
   usage,
   spaceUsage,
   taskLists,
+  tracker,
   system,
   speech,
   speechTimings,
@@ -183,6 +186,7 @@ export function createApp({
   spaceUsage?: SpaceUsage;
   /** The spaces' task lists; left out by tests that don't use them. */
   taskLists?: TaskLists;
+  tracker?: Tracker;
   /** The task manager's readings; left out by tests that don't use them. */
   system?: System;
   /** Speech to text for conversation mode; left out by tests that don't use it. */
@@ -284,7 +288,13 @@ export function createApp({
     )
     .route("/api/subscriptions", subscriptions ? subscriptionRoutes(subscriptions) : new Hono())
     .route("/api/instructions", instructions ? instructionRoutes(instructions) : new Hono())
-    .route("/api/tasks", tasks ? taskRoutes(tasks, approve) : new Hono())
+    .route(
+      "/api/requests",
+      tracker && spaces && spaceAgents
+        ? requestRoutes({ tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks })
+        : new Hono(),
+    )
+    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.asksOf(id) ?? []) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
     .route("/api/speech", speech ? speechRoutes(speech, speechTimings) : new Hono())

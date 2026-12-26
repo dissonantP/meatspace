@@ -9,7 +9,7 @@ const setup = (make: () => Promise<{ id: string }>, patience: number) => {
     folders: { create: make },
     spaceAgents: { start: async () => ({ id: "sess" }) },
     agents: { get: () => ({ spaceId: "parent", host: undefined, modes: undefined }) },
-    chain: { send: (e: (typeof sent)[number]) => void (e.kind === "message" && sent.push(e)) },
+    chain: { asksOf: () => [], send: (e: (typeof sent)[number]) => void (e.kind === "message" && sent.push(e)) },
     roles: { load: () => {} },
     patience,
   } as never);

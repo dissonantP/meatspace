@@ -34,6 +34,16 @@ A space can live on another machine, always by a command the server runs, such a
 
 A workflow is one of the user's flowcharts, a JSON file in `<config>/data/flows`, edited in CC Workflow Studio's editor (`server/src/flows/`). There's no engine: a space's agent is given its instructions (`flows/prompt.ts`; what differs by CLI is in `agents/cli/workflows.ts`) and follows the chart itself, when it's run, typed as `/name`, scheduled, or fetched with the `get_workflow` tool. A session is told the list of those it may start by itself. Running one that an agent last saved, by hand or on a schedule, is refused on another machine until the user saves it. The API is `/api/flows`.
 
+## The tracker
+
+The user's requests across all spaces, one card each (`server/src/requests/`). In the code and the API they're requests (`/api/requests`), as "tasks" are schedules.
+
+- The agent of the space the user asked keeps the cards, with the `tracker` tool: it adds one, finishes it, says what it needs the user for, or takes an earlier one up again. The user edits, finishes and removes them on the board, and sends feedback on one to its space, as a message of theirs that names the card. Nothing checks afterwards whether an agent did.
+- `tracker.ts` follows which spaces are on which card. Each message of the user's has an id, its ask. Inbox entries, started workers and schedules carry the asks of the turn that made them, so work handed to other spaces stays with the same card. A message counts as about what its space was on before, until the agent says otherwise.
+- The columns aren't stored: `board.ts` works them out on each request from the cards, the agents' states, permission requests, the "needs you" markers, the inboxes, one-time schedules and usage-limit pauses.
+- `<config>/data/requests.json` has the cards and the asks. A finished card outlives its space. A card keeps which machine's agent wrote its title: an agent on another one isn't given it, unless the user reworded it or sends feedback on it.
+- The board is at `/tracker`, one space's at `/tracker/<spaceId>`.
+
 ## Activity log
 
 Everything agents do is recorded as it happens in `<config>/data/log/<session id>.jsonl`, one JSON event per line: sessions created (with their role), loaded, put to sleep, woken and crashed, prompts, whole agent messages and thoughts (streamed chunks merged), turn ends, tool calls (status changes, with input and output cut short), permission requests and questions with their answers, permission mode changes (by us or by the agent), and errors. The event types are our own (`ActivityEvent` in `shared/src/activity.ts`), versioned, rather than raw ACP updates. History replayed on `session/load` isn't logged again. `server/src/activity/` is the only writer; the agent manager records through one function, and a failed write is reported on stderr rather than stopping the agent. Each event has a per-session `seq` and a log-wide `pos`, both in write order. Nothing is pruned yet.

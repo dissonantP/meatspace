@@ -3,6 +3,7 @@ import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import type { FlowStore } from "../flows/store";
+import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
 import { SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
@@ -27,7 +28,7 @@ import { makeTools } from "./tools";
  * The agent manager with the chain of command on top: every session gets the meatspace tools,
  * prompts get the briefings of the subscriptions delivered on them, `chain` delivers inboxes once
  * started (`chain.start()`), and `subscriptions` deliver the rest once started (and `scheduler`
- * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `taskLists` their task lists; agents start workers as child spaces through the tools.
+ * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `taskLists` their task lists, `tracker` the user's requests; agents start workers as child spaces through the tools.
  */
 export function agentsWithChain(
   opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context"> & {
@@ -60,6 +61,7 @@ export function agentsWithChain(
   descriptions: SpaceDescriptions;
   updates: SpaceUpdates;
   taskLists: TaskLists;
+  tracker: Tracker;
 } {
   const {
     inbox,
@@ -101,6 +103,7 @@ export function agentsWithChain(
           prompts,
           descriptions,
           taskLists,
+          tracker,
           api,
           supportSpaceId,
         },
@@ -114,7 +117,13 @@ export function agentsWithChain(
     },
   });
   const context = sessionContext({ agents, roles: opts.roles, flows, taskLists });
-  const chain = new Chain({ spaces: spaces.store, agents, inbox, record });
+  const chain = new Chain({
+    spaces: spaces.store,
+    agents,
+    inbox,
+    record,
+    asksOf: (id) => tracker.asksOf(id),
+  });
   const summaries = new BranchSummaries({
     spaces: spaces.store,
     agents,
@@ -156,6 +165,7 @@ export function agentsWithChain(
   });
   const updates = new SpaceUpdates(dataDir, spaces.store, agents);
   new NeedsYou(dataDir, spaces.store, agents, judge);
+  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,
@@ -188,5 +198,16 @@ export function agentsWithChain(
     if (e.replacedBy) subscriptions.handOver(e.id, e.replacedBy);
     else subscriptions.forget(e.session);
   });
-  return { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates, taskLists };
+  return {
+    agents,
+    chain,
+    summaries,
+    subscriptions,
+    spaceAgents,
+    spaceSummaries,
+    descriptions,
+    updates,
+    taskLists,
+    tracker,
+  };
 }

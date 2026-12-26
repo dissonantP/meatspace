@@ -6,7 +6,8 @@ export type ImageLinks = {
   space: string;
   /** The path from the space's folder of the image `raw` names; undefined if it isn't one the space's folder has. */
   pathOf(raw: string): string | undefined;
-  open(path: string): void;
+  /** Shows the image at `path`; with `src`, that picture of it instead of the file. */
+  open(path: string, src?: string): void;
   /** The path from the space's folder of the existing non-image file `raw` names, line number dropped; undefined if none is known to exist (yet). */
   fileOf(raw: string): string | undefined;
   /** Opens the file in the Files tab. */

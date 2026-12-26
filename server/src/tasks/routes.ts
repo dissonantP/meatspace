@@ -75,9 +75,9 @@ export const spaceMovesApproved = (tasks: Tasks, approve: Approve) =>
 /**
  * Scheduled tasks under /api/tasks: list (`?space=<id>` for one space's), create,
  * get, replace, remove, and run now. A task's runs are its activity log, /api/activity/sessions/task-<id>. A shell
- * command an agent sets waits for the user's `approve`.
+ * command an agent sets waits for the user's `approve`. `asksOf`: the asks an agent's turn is about, which its task is for.
  */
-export const taskRoutes = (tasks: Tasks, approve: Approve) =>
+export const taskRoutes = (tasks: Tasks, approve: Approve, asksOf: (sessionId: string) => string[] = () => []) =>
   new Hono()
     .onError(errors)
     .get("/", withQuery(z.object({ space: z.string().optional() })), (c) => {
@@ -88,7 +88,10 @@ export const taskRoutes = (tasks: Tasks, approve: Approve) =>
       "/",
       withBody(CreateTaskRequest),
       commandsApproved<TaskBody, "/">(approve, (c) => newCommand(tasks, c.var.body)),
-      async (c) => c.json(tasks.create(c.var.body), 201),
+      async (c) => {
+        const by = c.get("agentSession");
+        return c.json(tasks.create(c.var.body, by ? asksOf(by) : []), 201);
+      },
     )
     .get("/:id", (c) => c.json(tasks.get(c.req.param("id"))))
     .put(

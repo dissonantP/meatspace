@@ -19,7 +19,7 @@ type Deps = {
 
 /** Parts of the API that hold nothing on another machine. `account`, `logout` and `setup` are the user's anyway. */
 const NOT_ON_A_HOST = new Set(
-  "account activity flows health instructions logout notifications reporting roles routes settings setup system usage".split(
+  "account activity flows health instructions logout notifications reporting requests roles routes settings setup system usage".split(
     " ",
   ),
 );

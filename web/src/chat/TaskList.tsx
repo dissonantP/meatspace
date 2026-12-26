@@ -30,13 +30,23 @@ export function summaryOf(entries: TaskEntry[], working: boolean) {
  * The space's task list, a strip joined to the top of the message box: one line with what the agent works on now and how much is next,
  * which opens to the entries, each of which you can edit, mark as now or next, or remove. Nothing while it's empty,
  * until `adding` changes: that opens it on a new entry. Only while the agent is `working` does it say "Now";
- * otherwise it says how old the list is (a phone's closed line leaves that to the open one).
+ * otherwise it says how old the list is (a phone's closed line leaves that to the open one). On the tracker, with no box under it, it `startsOpen`.
  */
-export function TaskList({ spaceId, working, adding }: { spaceId: string; working: boolean; adding: number }) {
+export function TaskList({
+  spaceId,
+  working,
+  adding,
+  startsOpen = false,
+}: {
+  spaceId: string;
+  working: boolean;
+  adding: number;
+  startsOpen?: boolean;
+}) {
   const url = `/api/spaces/${encodeURIComponent(spaceId)}/task-list`;
   // A read that fails keeps the list there was; the next one tries again.
   const { value, refresh } = usePolled(url, parse, POLL_MS);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startsOpen);
   /** The entry being edited, as it was when opened, or one being added (no id). A new object each time it's opened. */
   const [editing, setEditing] = useState<{ id?: string; text: string }>();
   const [saving, setSaving] = useState(false);
@@ -52,11 +62,11 @@ export function TaskList({ spaceId, working, adding }: { spaceId: string; workin
 
   const entries = value?.entries ?? [];
   const summary = summaryOf(entries, working);
-  // The agent's next list starts closed.
+  // The agent's next list starts as this one did.
   const gone = !!value && !summary && !editing;
   useEffect(() => {
-    if (gone) setOpen(false);
-  }, [gone]);
+    if (gone) setOpen(startsOpen);
+  }, [gone, startsOpen]);
   if (!summary && !editing && !error) return null;
 
   const entryUrl = (id: string) => `${url}/${encodeURIComponent(id)}`;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
@@ -171,14 +172,18 @@ export type AgentEvent =
   | { type: "host_up"; host: string }
   /** Its agent CLI's login expired; a `host_up` for its host follows the login. */
   | { type: "login_required"; id: string }
-  | { type: "turn_start"; id: string }
+  /** `asks`: the messages of the user's it's about, by their asks' ids; without them, it goes on with what the last one was about. */
+  | { type: "turn_start"; id: string; asks?: string[] }
+  /** Something went into the turn that's running, about `asks`. */
+  | { type: "steered"; id: string; asks: string[] }
   /** `quiet`: it ended on a reply flagged as not worth showing. */
   | ({ type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean } & TurnEnd)
   /**
    * The user wrote to it, or answered its question: `text` as they did. `waiting`: the message only waits for it so
-   * far, and there's another event once it's delivered.
+   * far, and there's another event once it's delivered. `ask`: the message's id, which goes on to what its turn hands on
+   * (see server/src/requests); an answer has none.
    */
-  | { type: "user_message"; id: string; text: string; waiting?: true }
+  | { type: "user_message"; id: string; text: string; ask?: string; waiting?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
@@ -900,6 +905,7 @@ export class AgentManager {
       byAgent: fromAgent = false,
       wrote = text,
       fast = false,
+      asks,
     }: {
       fromUser?: boolean;
       update?: boolean;
@@ -912,6 +918,8 @@ export class AgentManager {
       wrote?: string;
       /** Runs this turn at low effort; see `atLowEffort`. */
       fast?: boolean;
+      /** The asks its turn is about (see AgentEvent); the user's own message gets a new one if there's none. */
+      asks?: string[] | undefined;
     } = {},
   ) {
     const update = news ?? fromUser;
@@ -979,13 +987,19 @@ export class AgentManager {
       this.opts.registry.update(id, { handover: undefined });
       loaded.live.setSession({ ...loaded.live.session, handover: undefined });
     }
-    if (sentByUser ?? fromUser) this.userWrote(id, wrote);
-    this.runTurn(id, loaded, [...context, ...prompt], fromUser, update, fast);
+    if (sentByUser ?? fromUser) {
+      asks ??= [randomUUID()];
+      this.userWrote(id, wrote, { ask: asks[0] });
+    }
+    this.runTurn(id, loaded, [...context, ...prompt], fromUser, update, {
+      fast,
+      asks: asks ?? (continues ? undefined : []),
+    });
   }
 
   /** The user's message is with the agent, or waits for it. */
-  userWrote(id: string, text: string, waiting = false) {
-    this.emit({ type: "user_message", id, text, ...(waiting && { waiting }) });
+  userWrote(id: string, text: string, { ask, waiting }: { ask?: string | undefined; waiting?: true } = {}) {
+    this.emit({ type: "user_message", id, text, ...(ask && { ask }), ...(waiting && { waiting }) });
   }
 
   /** Who the session's last turn was for, from the log: the live session forgets on a reload. */
@@ -1074,9 +1088,13 @@ export class AgentManager {
    * whether it went in: false when no turn of ours is running, in which case it's a prompt's to send.
    * Claude Code can take it mid-turn, but a prompt sent then is folded into the turn without a turn of
    * its own; this is the adapter's steering request, which is how it's meant to be sent.
-   * `wrote`: as for `prompt`.
+   * `wrote`, `asks`: as for `prompt`.
    */
-  async steer(id: string, text: string, { fromUser = false, wrote = text } = {}): Promise<boolean> {
+  async steer(
+    id: string,
+    text: string,
+    { fromUser = false, wrote = text, asks }: { fromUser?: boolean; wrote?: string; asks?: string[] | undefined } = {},
+  ): Promise<boolean> {
     const loaded = this.loaded(id);
     this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "running") return false;
@@ -1085,7 +1103,9 @@ export class AgentManager {
     this.touch(id);
     loaded.live.addUserMessage(prompt, true, fromUser);
     this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true }) });
-    if (fromUser) this.userWrote(id, wrote);
+    asks ??= fromUser ? [randomUUID()] : [];
+    if (fromUser) this.userWrote(id, wrote, { ask: asks[0] });
+    this.emit({ type: "steered", id, asks });
     return true;
   }
 
@@ -1096,14 +1116,14 @@ export class AgentManager {
     prompt: acp.ContentBlock[],
     fromUser: boolean,
     update: boolean,
-    fast = false,
+    { fast = false, asks }: { fast?: boolean; asks?: string[] | undefined } = {},
   ) {
     const { live, runtime } = loaded;
     this.touch(id);
     const lastPromptAt = new Date(this.now()).toISOString();
     this.opts.registry.update(id, { lastPromptAt, limit: undefined });
     live.setSession({ ...live.session, lastPromptAt, state: "running", error: undefined });
-    this.emit({ type: "turn_start", id });
+    this.emit({ type: "turn_start", id, ...(asks && { asks }) });
     this.prompting.add(id);
     const run = () => runtime.prompt(id, prompt);
     const turn = fast || loaded.lowered ? this.atLowEffort(id, loaded, fast, run) : run();

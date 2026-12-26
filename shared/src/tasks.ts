@@ -46,7 +46,12 @@ export const CreateTaskRequest = z.object({
 export type CreateTaskRequest = z.input<typeof CreateTaskRequest>;
 
 /** A stored task. Replacing one (PUT) takes the same fields as creating it. */
-export const Task = CreateTaskRequest.extend({ id: z.string(), createdAt: z.iso.datetime() });
+export const Task = CreateTaskRequest.extend({
+  id: z.string(),
+  createdAt: z.iso.datetime(),
+  /** The user's messages it was made for, if an agent made it (see InboxEntry's `asks`); set by the server. */
+  asks: z.array(z.string()).optional(),
+});
 export type Task = z.infer<typeof Task>;
 
 /**

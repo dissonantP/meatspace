@@ -15,7 +15,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { FILE_PATH } from "../chat/imagePaths";
 import { Link } from "../Link";
-import { parse, siteRoute } from "../route";
+import { appRoute, siteRoute } from "../route";
 import { IconButton } from "./Icon";
 import { type ImageLinks, useImageLinks } from "./imageLinks";
 import { rehypeKnownTags, rehypeLinks, rehypeShallow, rehypeStyles, SCHEMA, styledText } from "./styled";
@@ -23,18 +23,18 @@ import "./markdown.css";
 
 /**
  * A link to a page of a space's Site (`/site/<spaceId>/…`) opens the space on its Site tab, on that page. One to a space (`/s/<spaceId>`) opens it in the App, without a reload and keeping the navigator as it is (one to a space that doesn't exist
- * shows the App's "doesn't exist" state). Other web links open in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
+ * shows the App's "doesn't exist" state), and so does one to the tracker (`/tracker`, `/tracker/<spaceId>`). Other web links open in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
  * is plain text and does nothing, rather than opening the app itself.
  */
 function Anchor(props: ComponentProps<"a">) {
-  const to = props.href?.startsWith("/s/") ? parse(props.href) : siteRoute(props.href ?? "");
-  if (to?.view === "space")
+  const to = appRoute(props.href ?? "") ?? siteRoute(props.href ?? "");
+  if (to?.view === "space" || to?.view === "tracker")
     return (
       <Link to={to} keepNav>
         {props.children}
       </Link>
     );
-  // A path (not a web address, a `#` anchor, a space or a Site page) that isn't a known file would only open the app's own page, or nothing: plain text.
+  // A path (not a web address, a `#` anchor, a space, the tracker or a Site page) that isn't a known file would only open the app's own page, or nothing: plain text.
   const dead = props.href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(props.href);
   return props.href && !dead ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
 }

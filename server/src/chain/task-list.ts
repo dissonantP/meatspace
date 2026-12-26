@@ -42,7 +42,8 @@ function told({ entries, withheld, userEdited }: ReturnType<TaskLists["tell"]>, 
 }
 
 type Writer = Pick<AgentSession, "spaceId" | "cli" | "host">;
-const hostOf = (session: Writer) => (isRemote(session) ? session.host : undefined);
+/** The machine an agent is on, if not the one Meatspace runs on. */
+export const hostOf = (session: Pick<AgentSession, "host">) => (isRemote(session) ? session.host : undefined);
 
 /** What a turn starts with about the space's task list: the list, or that the user emptied it. Nothing wakes an agent for it. */
 export function taskListNews(lists: TaskLists | undefined, session: Writer | undefined) {

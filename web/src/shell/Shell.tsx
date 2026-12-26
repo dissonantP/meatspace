@@ -13,6 +13,7 @@ import { OpenSpace } from "../space/SpaceView";
 import { tabOf } from "../space/tabs";
 import { useLookingAt, useReview, useSpaces, useWatching, withSeen } from "../spaces/spaces";
 import { useSpaceActions } from "../spaces/useSpaceActions";
+import { Tracker } from "../tracker/Tracker";
 import { ErrorState } from "../ui/StatePatterns";
 import { ZoomHint } from "../ui/ZoomHint";
 import { ActivityToasts } from "./ActivityToasts";
@@ -26,7 +27,7 @@ import { useSpaceLink } from "./spaceLink";
 import { useSpaceTabs } from "./spaceTabs";
 import { TopBar } from "./TopBar";
 
-/** The App: the top bar over the navigator and the open space, or over Admin, over the status bar. */
+/** The App: the top bar over the navigator and the open space or the tracker, or over Admin, over the status bar. */
 export function Shell({ route, onError }: { route: Route; onError: (e: unknown) => void }) {
   const polled = useSpaces(onError);
   const notice = useServerNotice(polled.lost);
@@ -81,30 +82,47 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           ) : (
             <NavigatorLayout
               nav={nav}
-              navigator={<Navigator data={spaces} open={open} openPin={openPin} nav={nav} actions={actions} />}
+              navigator={
+                <Navigator
+                  data={spaces}
+                  open={open}
+                  openPin={openPin}
+                  tracking={route.view === "tracker"}
+                  nav={nav}
+                  actions={actions}
+                />
+              }
             >
-              <OpenSpace
-                spaces={spaces}
-                open={open}
-                routeTo={nav.routeTo}
-                tab={tab}
-                menuFor={actions.menuFor}
-                onTab={(t) => route.view === "space" && navigate({ ...route, tab: t })}
-                files={route.view === "space" ? route.files : undefined}
-                onFiles={(files, replace) =>
-                  route.view === "space" && navigate({ ...route, tab: "files", files }, { replace })
-                }
-                page={route.view === "space" ? route.page : undefined}
-                onLeftPage={() => route.view === "space" && navigate({ ...route, page: undefined }, { replace: true })}
-                terminal={route.view === "space" ? route.terminal : undefined}
-                onTerminal={(terminal, replace) =>
-                  route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
-                }
-                workflow={route.view === "space" ? route.workflow : undefined}
-                onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
-                onWorkflowList={() => route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })}
-                onNewSpace={actions.newSpace}
-              />
+              {route.view === "tracker" ? (
+                <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />
+              ) : (
+                <OpenSpace
+                  spaces={spaces}
+                  open={open}
+                  routeTo={nav.routeTo}
+                  tab={tab}
+                  menuFor={actions.menuFor}
+                  onTab={(t) => route.view === "space" && navigate({ ...route, tab: t })}
+                  files={route.view === "space" ? route.files : undefined}
+                  onFiles={(files, replace) =>
+                    route.view === "space" && navigate({ ...route, tab: "files", files }, { replace })
+                  }
+                  page={route.view === "space" ? route.page : undefined}
+                  onLeftPage={() =>
+                    route.view === "space" && navigate({ ...route, page: undefined }, { replace: true })
+                  }
+                  terminal={route.view === "space" ? route.terminal : undefined}
+                  onTerminal={(terminal, replace) =>
+                    route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
+                  }
+                  workflow={route.view === "space" ? route.workflow : undefined}
+                  onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
+                  onWorkflowList={() =>
+                    route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })
+                  }
+                  onNewSpace={actions.newSpace}
+                />
+              )}
             </NavigatorLayout>
           )}
         </main>

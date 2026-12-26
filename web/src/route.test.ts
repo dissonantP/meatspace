@@ -10,6 +10,8 @@ describe("routes", () => {
     { view: "admin", section: "roles" },
     { view: "debug" },
     { view: "space", space: "web-ui", tab: "settings" },
+    { view: "tracker" },
+    { view: "tracker", space: "web-ui", nav: { mode: "pinned" } },
     { view: "home", nav: { mode: "folders" } },
     { view: "home", nav: { mode: "pinned" } },
     { view: "space", space: "web-ui", tab: "subspaces" },

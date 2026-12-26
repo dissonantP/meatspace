@@ -13,6 +13,8 @@ export type ChainOptions = {
   agents: AgentManager;
   inbox: InboxStore;
   record: RecordActivity;
+  /** The asks an agent's turn is about (see AgentEvent), which go with what it sends. */
+  asksOf?: (sessionId: string) => string[];
 };
 
 /**
@@ -153,6 +155,11 @@ export class Chain {
     }
   }
 
+  /** The asks an agent's turn is about. */
+  asksOf(id: string): string[] {
+    return this.opts.asksOf?.(id) ?? [];
+  }
+
   /** Whether the message `idThere` from a Site on `host` is in an inbox, or was. */
   hasFrom(host: string, idThere: string) {
     return this.opts.inbox.hasFrom(host, idThere);
@@ -179,6 +186,8 @@ export class Chain {
     byUser?: boolean;
     skipBriefing?: boolean;
     fast?: boolean;
+    /** The asks it's about (default: those its sender's turn is about). */
+    asks?: string[];
     /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
     steer?: boolean;
   }): InboxEntry {
@@ -191,9 +200,15 @@ export class Chain {
       this.opts.inbox.settle(from);
     }
     const sender = from ? this.opts.agents.get(from) : undefined;
-    if (entry.kind === "user" || entry.byUser) this.opts.agents.userWrote(entry.to, whatUserDid(entry), true);
+    if (entry.kind === "user" || entry.byUser)
+      this.opts.agents.userWrote(entry.to, whatUserDid(entry), { waiting: true });
     // Kept on the entry, so it's still labelled if the sender is gone by the time it's delivered.
-    const added = this.opts.inbox.add({ ...entry, ...(isRemote(sender) && { fromHost: sender?.host }) });
+    const asks = entry.asks ?? (from ? this.asksOf(from) : []);
+    const added = this.opts.inbox.add({
+      ...entry,
+      ...(asks.length && { asks }),
+      ...(isRemote(sender) && { fromHost: sender?.host }),
+    });
     void this.deliver(entry.to, steer ? added : undefined);
     return added;
   }
@@ -415,11 +430,13 @@ export class Chain {
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
       const text = this.promptFor(entry, to);
+      // What the user sent is an ask of its own, bar a task of theirs made for an earlier one.
+      const asks = entry.asks ?? (sentByUser ? [entry.id] : []);
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
       const steered =
         steering &&
         session.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: sentByUser, wrote: whatUserDid(entry) }));
+        (await this.opts.agents.steer(to, text, { fromUser: sentByUser, wrote: whatUserDid(entry), asks }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
@@ -430,6 +447,7 @@ export class Chain {
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
           fast: entry.fast,
+          asks,
         });
       this.unreachable.delete(to);
       this.setFailure(to);

@@ -219,6 +219,8 @@
   --tasks-max-h: min(40dvh, calc(8 * var(--row-h)));
   /* Files › Docs: the docs tree's width. */
   --docs-tree-w: calc(11 * var(--u));
+  /* The tracker: the least a column gets before the board scrolls sideways. */
+  --board-col-w: calc(14 * var(--u));
   --docs-tree-min-w: calc(6 * var(--u));
   /* How far a list in Markdown is indented. */
   --md-indent: calc(1.25 * var(--u));
@@ -242,20 +244,30 @@
     --switch-h: calc(1.5 * var(--u));
   }
 }
+/* On a phone a column fills most of the screen, with the next one showing at its side. */
+@media (max-width: 700px) {
+  .ms,
+  .ms-pane {
+    --board-col-w: 74vw;
+  }
+}
 
 /* The picker's square, in the pure color of its hue (--cp-h, 0–360, set on .ms-cp). */
 .ms-cp-sv {
   --cp-pure: hsl(var(--cp-h) 100% 50%);
 }
 
-/* A colored row's name chip, derived from the row's --sc (a scheme color or a picked #rrggbb) by relative color: the
+/* A colored row's name chip, or a card's tag, derived from its --sc (a scheme color or a picked #rrggbb) by relative color: the
    fill is the exact color; the text is black or white, whichever reads better at the color's OKLCH lightness (a clamp
    turns the comparison into 0 or 1, no JS); the outline and hover shift the lightness away from the text's side. */
-.ms-row.colored {
+.ms-row.colored,
+.ms-tag.colored {
   --chip-fill: var(--sc);
   --chip-fill-hover: oklch(from var(--sc) calc(l - 0.06 * clamp(-1, calc((l - 0.62) * 1000), 1)) c h);
   --chip-line: oklch(from var(--sc) calc(l - 0.18 * clamp(-1, calc((l - 0.62) * 1000), 1)) c h);
   --chip-fg: oklch(from var(--sc) clamp(0, calc((0.62 - l) * 1000), 1) 0 h);
+  /* The color as text on --bg, as light or dark as it can be read at. */
+  --chip-ink: light-dark(oklch(from var(--sc) min(l, 0.5) c h), oklch(from var(--sc) max(l, 0.74) c h));
   /* Shorter than the row, so there is a gap above and below it; both scale with the text size. */
   --chip-gap: calc(0.1875 * var(--u));
 }

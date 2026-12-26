@@ -55,7 +55,9 @@ export class SpaceWorkers {
    */
   async start(callerId: string, req: WorkerRequest): Promise<StartedWorker | StartingWorker> {
     const { chain } = this.opts;
-    const work = this.make(callerId, req);
+    // As it's called: by the time the worker is made, the caller's turn may be about something else.
+    const asks = chain.asksOf(callerId);
+    const work = this.make(callerId, req, asks);
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<"slow">((resolve) => {
       timer = setTimeout(() => resolve("slow"), this.opts.patience ?? 20_000);
@@ -65,7 +67,7 @@ export class SpaceWorkers {
     // Slow: it goes on, and its outcome comes to the caller as a message from Meatspace.
     const tell = (text: string) => {
       try {
-        chain.send({ to: callerId, from: null, kind: "message", text });
+        chain.send({ to: callerId, from: null, kind: "message", text, asks });
       } catch (e) {
         console.error("telling an agent its worker's outcome:", e);
       }
@@ -83,7 +85,11 @@ export class SpaceWorkers {
     };
   }
 
-  private async make(callerId: string, { name, role, brief, folder }: WorkerRequest): Promise<StartedWorker> {
+  private async make(
+    callerId: string,
+    { name, role, brief, folder }: WorkerRequest,
+    asks: string[],
+  ): Promise<StartedWorker> {
     const { spaces, folders, spaceAgents, agents, chain, roles } = this.opts;
     const caller = agents.get(callerId);
     if (!caller?.spaceId) throw new ChainError("you aren't a space's agent, so there's no space to start workers in");
@@ -108,7 +114,7 @@ export class SpaceWorkers {
     const session = await spaceAgents.start(space.id).catch((e) => {
       throw new ChainError(`made the space ${space.id}, but its agent didn't start: ${(e as Error).message}`);
     });
-    chain.send({ to: session.id, from: callerId, kind: "brief", text: brief });
+    chain.send({ to: session.id, from: callerId, kind: "brief", text: brief, asks });
     return { spaceId: space.id, sessionId: session.id, folder: spaces.get(space.id).settings.folder };
   }
 }

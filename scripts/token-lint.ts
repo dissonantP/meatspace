@@ -20,6 +20,7 @@ const APP_DIRS = [
   "web/src/chat",
   "web/src/files",
   "web/src/tasks",
+  "web/src/tracker",
   "web/src/flows",
   "web/src/conversation",
 ];

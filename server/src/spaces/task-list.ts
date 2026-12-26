@@ -26,7 +26,7 @@ const Stored = TaskList.extend({
 type Stored = z.infer<typeof Stored>;
 
 /** Text as it's kept: one line with nothing invisible in it, whoever wrote it. */
-const oneLine = (text: string) => text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
+export const oneLine = (text: string) => text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
 
 /**
  * Each space's task list, in `<config>/task-lists.json`. The agent replaces the whole list; the user changes one entry

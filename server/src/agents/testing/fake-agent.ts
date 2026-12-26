@@ -29,7 +29,8 @@
  * - `cli killed`: only this session's own process is, during the turn (as the Claude adapter reports it), or with
  *   `cli killed after` once it's over.
  * - `quiet`: replies with a message flagged `<nothing-new/>`.
- * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read.
+ * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read: with the
+ *   picture, if the path is absolute and the file is there.
  * - `cat <path>`: replies with the file's text, as an agent reading an attachment would.
  * - `open`: reports, as JSON, the ids of the sessions open in this process.
  * - `mcp <tool> <json args>`: calls the tool on the session's `acp` MCP server (MCP-over-ACP),
@@ -555,7 +556,16 @@ acp
         status: "pending",
         _meta,
       });
-      await send({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content: [], _meta });
+      const file = image[1] ?? "";
+      const picture: acp.ToolCallContent[] = existsSync(file)
+        ? [
+            {
+              type: "content",
+              content: { type: "image", mimeType: "image/png", data: readFileSync(file).toString("base64") },
+            },
+          ]
+        : [];
+      await send({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content: picture, _meta });
       await say("done");
       return { stopReason: "end_turn" };
     }

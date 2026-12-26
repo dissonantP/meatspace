@@ -1,0 +1,255 @@
+/* The tracker (Tracker.tsx): columns of cards. Only tokens. */
+.ms-tracker > .ms-space-titlebar {
+  flex: none;
+  padding-left: var(--sp-4);
+}
+.ms-tracker .ms-crumbs {
+  padding-left: var(--sp-2);
+}
+/* One space's own has that space's thin edge along the top, as its header does. */
+.ms-tracker.colored > .ms-space-titlebar {
+  box-shadow: inset 0 var(--bw-mark) var(--sc);
+}
+.ms-tracker .ms-space-name {
+  color: inherit;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .ms-tracker a.ms-space-name:hover {
+    text-decoration: underline;
+  }
+}
+
+.ms-tracker-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+/* The task list on its own, with no message box under it to join. */
+.ms-tracker-body > .ms-tasklist {
+  flex: none;
+  max-width: var(--content-w);
+  margin: var(--sp-5) var(--sp-5) var(--sp-4);
+  border-bottom: var(--bw) solid var(--border-strong);
+}
+
+/* Four columns sharing the width; two over two where that's too narrow, and on a phone one beside the other,
+   scrolling sideways. By the board's own width, since the sidebar takes a varying part of the window's. */
+.ms-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(var(--board-col-w), 1fr));
+  gap: var(--sp-5);
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--sp-5) var(--sp-5);
+  overflow: auto;
+  scroll-padding-left: var(--sp-5);
+}
+@container (max-width: 61rem) {
+  .ms-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+  }
+}
+@container (max-width: 28rem) {
+  .ms-board {
+    display: flex;
+    scroll-snap-type: x proximity;
+  }
+  .ms-board > .ms-board-col {
+    flex: 0 0 var(--board-col-w);
+    scroll-snap-align: start;
+  }
+  /* An empty one is only its heading, so what there is comes into view. */
+  .ms-board > .ms-board-col:not(:has(li)) {
+    flex-basis: auto;
+  }
+}
+.ms-board-col {
+  --c: var(--sc-amber);
+  min-width: 0;
+}
+.ms-board-col[data-list="working"] {
+  --c: var(--st-working);
+}
+.ms-board-col[data-list="queued"] {
+  --c: var(--sc-blue);
+}
+.ms-board-col[data-list="done"] {
+  --c: var(--sc-green);
+}
+/* A column's name stays as its cards scroll under it. */
+.ms-board-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-5);
+  padding: var(--sp-5) 0 var(--sp-3);
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+  background: var(--bg);
+  border-bottom: var(--bw-mark) solid var(--c);
+}
+.ms-board-head b {
+  color: var(--c);
+}
+.ms-board-col > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+.ms-board-older {
+  margin-top: var(--sp-3);
+  color: var(--muted);
+}
+
+.ms-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  background: var(--raised);
+  border: var(--bw) solid var(--border);
+}
+.ms-card-title {
+  font-weight: var(--fw-bold);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+/* The title's link covers the whole card; its other controls sit above it. */
+a.ms-card-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+a.ms-card-title:focus-visible {
+  outline: none;
+}
+a.ms-card-title:focus-visible::after {
+  outline: var(--bw-mark) solid var(--fg);
+  outline-offset: var(--bw);
+}
+.ms-card-line {
+  display: flex;
+  gap: var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Every mark has the same slot, on the first line. */
+.ms-card-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--icon);
+  height: calc(var(--fs-s) * var(--lh));
+}
+.ms-card:not([data-end]) .ms-card-mark > .i {
+  color: var(--c);
+}
+/* Unfinished with nothing running: a hollow square, not the running ring. */
+.ms-card-stall {
+  width: var(--dot);
+  height: var(--dot);
+  border: var(--bw-mark) solid currentColor;
+}
+.ms-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.ms-card-foot > a {
+  position: relative;
+  z-index: 1;
+}
+/* A finger's worth around the name, since what's around it opens something else. */
+.ms-card-foot > a::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-4)) 0 calc(-1 * var(--sp-5));
+}
+/* Its buttons are in the card's corner, beside its last line, so a card is as tall without them. */
+.ms-card-actions {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: var(--sp-1);
+  display: flex;
+}
+.ms-card:has(.ms-card-actions) > :nth-last-child(1 of :not(.ms-card-actions)) {
+  padding-right: var(--row-h);
+}
+.ms-card:has(.ms-card-actions > button + button) > :nth-last-child(1 of :not(.ms-card-actions)) {
+  padding-right: calc(2 * var(--row-h));
+}
+@media (hover: hover) {
+  .ms-card:has(a.ms-card-title):hover {
+    border-color: var(--border-strong);
+  }
+}
+
+/* A space's name on its color. */
+.ms-tag {
+  min-width: 0;
+  padding: 0 var(--sp-3);
+  overflow-wrap: anywhere;
+  font-size: var(--fs-s);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  color: var(--fg);
+  background: var(--border);
+}
+.ms-tag.colored {
+  color: var(--chip-fg);
+  background: var(--chip-fill);
+}
+@media (hover: hover) {
+  a.ms-tag:hover {
+    text-decoration: underline;
+  }
+}
+
+/* What needs the user is the one filled card, in the needs-you color. */
+[data-list="blocked"] > ul > .ms-card,
+[data-list="blocked"] > ul > .ms-card:hover {
+  color: var(--bg);
+  background: var(--c);
+  border-color: var(--c);
+}
+[data-list="blocked"] :is(.ms-card-line, .ms-card-actions > button.icon) {
+  color: inherit;
+}
+[data-list="blocked"] .ms-card-actions > button.icon:is(:hover, [aria-expanded="true"]) {
+  color: var(--fg);
+}
+[data-list="blocked"] .ms-tag {
+  background: var(--bg);
+}
+[data-list="blocked"] .ms-tag.colored {
+  color: var(--chip-ink);
+}
+[data-list="queued"] > ul > .ms-card {
+  background: none;
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+[data-list="done"] > ul > .ms-card {
+  background: var(--panel);
+}
+[data-list="done"] .ms-card-title {
+  font-weight: var(--fw);
+}

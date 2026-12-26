@@ -46,7 +46,7 @@ export const ToolRow = memo(function ToolRow({ item, mark }: { item: ToolCallIte
               name="image"
               label={`Open ${image.split("/").at(-1)}`}
               className="ghost"
-              onClick={() => links?.open(image)}
+              onClick={() => links?.open(image, pictureIn(output))}
             />
           )}
           {marks.map((m) => (
@@ -61,6 +61,17 @@ export const ToolRow = memo(function ToolRow({ item, mark }: { item: ToolCallIte
     />
   );
 });
+
+/**
+ * The picture a read's output holds, as a data URL: what the agent was given, there even once the file is gone.
+ * A chat shown from the activity log, which cuts outputs short, has none.
+ */
+function pictureIn(content: acp.ToolCallContent[]): string | undefined {
+  for (const c of content)
+    if (c.type === "content" && c.content.type === "image" && c.content.data)
+      return `data:${c.content.mimeType};base64,${c.content.data}`;
+  return undefined;
+}
 
 /** The icon for the kind of tool. */
 export const toolIcon = ({ toolCall }: ToolCallItem): IconName =>

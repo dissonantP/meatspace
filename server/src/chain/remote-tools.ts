@@ -4,6 +4,7 @@ import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
 import { TASK_LIST_INSTRUCTIONS, taskListNews, taskListTool } from "./task-list";
 import { reportDescription, STYLING_INSTRUCTIONS, type Tool, type ToolsOptions } from "./tools";
+import { TRACKER_INSTRUCTIONS, trackerTool } from "./tracker-tool";
 
 /** What the hooks send `turn_stopped`: the API error, from StopFailure. */
 export const TurnStopped = { error: z.string().optional() };
@@ -15,11 +16,11 @@ const listsSet = new WeakMap<object, RateLimit>();
 
 /**
  * The tools of an agent on another host (`host`), which may be hostile: it can find agents, message them, report, flag
- * its own space and keep its task list, and nothing else. A list of its own rather than the full one filtered, so a tool added there
+ * its own space, keep its task list and keep its cards on the tracker, and nothing else. A list of its own rather than the full one filtered, so a tool added there
  * isn't given here by accident. `pending_briefing` and `turn_stopped` are there for the hooks every session has.
  */
 export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, host: string) {
-  const { chain, agents, spaces, spaceAgents, descriptions, prompts, taskLists } = opts;
+  const { chain, agents, spaces, spaceAgents, descriptions, prompts, taskLists, tracker } = opts;
   const limit = sent.get(chain) ?? new RateLimit();
   sent.set(chain, limit);
   const listLimit = listsSet.get(chain) ?? new RateLimit(120);
@@ -90,6 +91,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
     },
   );
   taskListTool(tool, taskLists, mine, () => within(listLimit));
+  trackerTool(tool, tracker, mine, { remote: true, within: () => within(listLimit) });
   // Its space's task list is all it's told beside its prompts: workflows are for this machine's sessions.
   const taskList = (hookEventName: string) => {
     const additionalContext = taskListNews(taskLists, mine());
@@ -115,6 +117,7 @@ export const remoteInstructions = (host: string) =>
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TASK_LIST_INSTRUCTIONS,
+    TRACKER_INSTRUCTIONS,
     STYLING_INSTRUCTIONS,
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",

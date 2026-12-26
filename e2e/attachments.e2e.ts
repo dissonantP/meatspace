@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -13,17 +13,19 @@ const chips = (page: Page) => chat(page).getByRole("list", { name: "Attached" })
 
 /** A new space on the fake host whose folder is a new temp folder, open on its Chat tab. */
 async function openSpace(page: Page) {
+  const folder = mkdtempSync(join(tmpdir(), "meatspace-attach-"));
   const created = await page.request.post("/api/spaces", {
     data: {
       name: `Attach ${Date.now().toString(36)}`,
       settings: {
         host: FAKE_HOST,
-        folder: { kind: "existing", path: mkdtempSync(join(tmpdir(), "meatspace-attach-")) },
+        folder: { kind: "existing", path: folder },
       },
     },
   });
   const { id } = (await created.json()) as { id: string };
   await page.goto(`/s/${id}`);
+  return folder;
 }
 
 /** Pastes an image into the message box, as a screenshot from the clipboard would. */
@@ -155,4 +157,20 @@ test("an attached image is a thumbnail that opens full size; paths the agent wri
   await box(page).press("Control+Enter");
   await chat(page).getByRole("button", { name: "Open red.png" }).last().click();
   await expect(lightbox.locator("img")).toHaveJSProperty("naturalWidth", 2);
+});
+
+test("the row of an image the agent read shows the picture it was given once the file is deleted, after a reload too", async ({
+  page,
+}, info) => {
+  const file = join(await openSpace(page), "shot.png");
+  writeFileSync(file, PNG);
+  await box(page).fill(`read image ${file}`);
+  await box(page).press("Control+Enter");
+  await expect(chat(page).locator(".ms-chat-agent").last()).toContainText("done");
+  rmSync(file);
+  await page.reload();
+  await chat(page).getByRole("button", { name: "Open shot.png" }).click();
+  const lightbox = page.locator("dialog.ms-lightbox");
+  await expect(lightbox.locator("img")).toHaveJSProperty("naturalWidth", 2);
+  await page.screenshot({ path: info.outputPath("read-deleted.png") });
 });
