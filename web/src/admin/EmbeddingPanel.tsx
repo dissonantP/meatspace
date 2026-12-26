@@ -2,7 +2,7 @@ import { HttpsOrigin, MayEmbedSetting } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText, putJson } from "../api";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
-import { TextField } from "../ui/Field";
+import { Switch, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { InfoCard } from "../ui/InfoCard";
 import { Row } from "../ui/Row";
@@ -18,9 +18,15 @@ const parse = (body: unknown) => MayEmbedSetting.parse(body);
 export function EmbeddingPanel() {
   const { list, error, refresh } = useList(URL, parse);
   const [removing, setRemoving] = useState<string>();
-  const save = async (origins: string[]) => {
-    await putJson(URL, { origins });
+  const [problem, setProblem] = useState<string>();
+  const put = async (change: Partial<MayEmbedSetting>) => {
+    await putJson(URL, change);
     await refresh();
+  };
+  const save = (origins: string[]) => put({ origins });
+  const allowAnyone = async (anyone: boolean) => {
+    setProblem(undefined);
+    await put({ anyone }).catch((e) => setProblem(errorText(e)));
   };
   const remove = async () => {
     await save(list?.origins.filter((o) => o !== removing) ?? []);
@@ -32,8 +38,8 @@ export function EmbeddingPanel() {
         title={TITLE}
         aside={
           <InfoCard label={TITLE}>
-            Only these websites can show Meatspace in a frame on their pages. Add only ones you trust: a page that
-            frames Meatspace can trick you into clicking in it. The Sites of spaces on this machine always can.
+            These websites can show Meatspace in a frame on their pages, or every website when any website may. A page
+            that frames Meatspace can trick you into clicking in it. The Sites of spaces on this machine always can.
           </InfoCard>
         }
       >
@@ -43,7 +49,9 @@ export function EmbeddingPanel() {
           <LoadingState />
         ) : (
           <>
-            {!list.origins.length && <EmptyState label="No other websites" />}
+            <Switch label="Any website may embed Meatspace" checked={list.anyone} onChange={allowAnyone} />
+            {problem && <ErrorState message={problem} />}
+            {!list.anyone && !list.origins.length && <EmptyState label="No other websites" />}
             <div className="ms-origins">
               {list.origins.map((origin) => (
                 <Row

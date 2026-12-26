@@ -198,7 +198,7 @@ export function createApp({
   const approve = askOnPermissionCard(agents);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
   const app = new Hono()
-    .use(framedOnlyBy(() => mayEmbed?.now() ?? []))
+    .use(framedOnlyBy(() => mayEmbed?.now() ?? { origins: [], anyone: false }))
     // SameSite=Strict still lets same-site pages (other ports on this host) post forms; check their origin.
     .use("/api/*", fromBrowser(csrf()))
     .route("/api", authApi.open)

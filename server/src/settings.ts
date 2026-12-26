@@ -52,6 +52,8 @@ export const Settings = z.object({
   allowedFolders: z.array(z.string().startsWith("/")).default([]),
   /** Other addresses whose pages may show Meatspace in a frame (Admin › App settings; see auth/embedding.ts). */
   mayEmbed: z.array(HttpsOrigin).default([]),
+  /** Any website may, whatever `mayEmbed` lists. */
+  anyMayEmbed: z.boolean().default(false),
   /**
    * Branch summaries and managers' briefings, written by a cheap model through the agent CLI the
    * user is logged into (never the API). The prompt goes on stdin; the reply on stdout is the text.

@@ -6,26 +6,32 @@ import { editSettings, loadSettings } from "../settings";
 import { errorResponses } from "../spaces/routes";
 import { usersOnly } from "./middleware";
 
-/** The other addresses whose pages may show Meatspace in a frame: settings.json's `mayEmbed`, none at first. */
+/**
+ * Who else may show Meatspace in a frame: the addresses in settings.json's `mayEmbed`, none at first,
+ * or any website once `anyMayEmbed` is on.
+ */
 export class MayEmbed {
   constructor(private readonly configDir: string) {}
 
-  /** Those a browser is told of now: none while settings.json can't be read, as when it's being edited by hand. */
-  now(): string[] {
+  /** As a browser is told now: none while settings.json can't be read, as when it's being edited by hand. */
+  now(): MayEmbedSetting {
     try {
       return this.get();
     } catch {
-      return [];
+      return { origins: [], anyone: false };
     }
   }
 
-  get(): string[] {
-    return loadSettings(this.configDir).mayEmbed;
+  get(): MayEmbedSetting {
+    const { mayEmbed, anyMayEmbed } = loadSettings(this.configDir);
+    return { origins: mayEmbed, anyone: anyMayEmbed };
   }
 
-  set(origins: string[]): string[] {
+  /** Changes what's given and leaves the rest. */
+  set({ origins, anyone }: Partial<MayEmbedSetting>): MayEmbedSetting {
     editSettings(this.configDir, (raw) => {
-      raw.mayEmbed = [...new Set(origins)];
+      if (origins) raw.mayEmbed = [...new Set(origins)];
+      if (anyone !== undefined) raw.anyMayEmbed = anyone;
     });
     return this.get();
   }
@@ -35,15 +41,18 @@ export class MayEmbed {
 export const mayEmbedRoutes = (setting: MayEmbed) =>
   new Hono()
     .onError(errorResponses)
-    .get("/", (c) => c.json({ origins: setting.get() }))
-    .put("/", usersOnly, withBody(MayEmbedSetting), (c) => c.json({ origins: setting.set(c.var.body.origins) }));
+    .get("/", (c) => c.json(setting.get()))
+    .put("/", usersOnly, withBody(MayEmbedSetting.partial()), (c) => c.json(setting.set(c.var.body)));
 
 /**
- * Has browsers show what's answered only in Meatspace's own frames (its Sites embed the chat) and those of `origins`.
+ * Has browsers show what's answered only in Meatspace's own frames (its Sites embed the chat) and those of the
+ * origins `setting` lists; while anyone may, it says nothing.
  * A policy of its own, beside any the answer has: a browser keeps to all of them.
  */
-export const framedOnlyBy = (origins: () => string[]) =>
+export const framedOnlyBy = (setting: () => MayEmbedSetting) =>
   createMiddleware(async (c, next) => {
     await next();
-    c.header("content-security-policy", ["frame-ancestors 'self'", ...origins()].join(" "), { append: true });
+    const { origins, anyone } = setting();
+    if (anyone) return;
+    c.header("content-security-policy", ["frame-ancestors 'self'", ...origins].join(" "), { append: true });
   });

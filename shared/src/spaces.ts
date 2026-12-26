@@ -132,7 +132,7 @@ export const AllowedFoldersSetting = z.object({ folders: z.array(z.string().min(
 export type AllowedFoldersSetting = z.infer<typeof AllowedFoldersSetting>;
 
 /** The other addresses whose pages may show Meatspace in a frame. */
-export const MayEmbedSetting = z.object({ origins: z.array(HttpsOrigin).max(50) });
+export const MayEmbedSetting = z.object({ origins: z.array(HttpsOrigin).max(50), anyone: z.boolean() });
 export type MayEmbedSetting = z.infer<typeof MayEmbedSetting>;
 
 /** One space, as stored: its place in the tree is its parent and its position among its siblings. */

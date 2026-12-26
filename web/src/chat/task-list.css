@@ -20,6 +20,21 @@
 .ms-tasklist > .ms-state {
   padding-left: var(--sp-4);
 }
+/* The message box's columns: its padding and the gap between its buttons, so icons stand over its buttons
+   and words start where its text does. */
+.ms-tasklist .ms-row {
+  gap: var(--sp-2);
+  padding-inline: var(--sp-2);
+}
+.ms-tasklist .ms-row > .ms-row-text {
+  flex: 1;
+  padding-inline: var(--sp-3);
+}
+@media (max-width: 700px) {
+  .ms-tasklist .ms-row {
+    gap: var(--sp-1);
+  }
+}
 /* The outline changes with the box's: focused, or off. */
 .ms-tasklist:has(~ .ms-message-box:focus-within) {
   border-color: var(--fg);
@@ -28,9 +43,7 @@
   border-color: var(--border);
 }
 /* No hairline doubling the box's top edge. */
-.ms-tasklist > .ms-row:last-child,
-.ms-tasklist-entries > .ms-row:last-child,
-.ms-tasklist-entries > .ms-task:last-child > .ms-row {
+.ms-tasklist > .ms-row:last-child {
   border-bottom: 0;
 }
 /* A row's hover fill is the strip's own, so it takes the next one up. */
@@ -44,22 +57,40 @@
   height: auto;
   align-items: flex-start;
 }
-.ms-task .ms-row-text {
-  padding: var(--row-wrap-pad) 0;
+.ms-task .ms-row > .ms-row-text {
+  padding-block: var(--row-wrap-pad);
   line-height: var(--lh);
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Whether it's now or next, in words: tapping it switches. One width, so the entries line up. */
+/* Whether it's now or next, in words, under the strip's icon: tapping it switches. */
 .ms-task .ms-task-status {
   flex: none;
-  width: calc(2.75 * var(--u));
+  width: var(--row-h);
   height: var(--row-h);
   padding: 0;
   font-size: var(--fs-s);
 }
 .ms-task[data-doing] .ms-task-status {
   color: var(--st-working);
+}
+/* The words of an entry, and Add, start where the line's do: past the second column, left empty. */
+.ms-tasklist-entries > .ms-task > .ms-row > .ms-task-status,
+.ms-tasklist > .ms-row ~ .ms-row > .ms-icon {
+  margin-right: calc(var(--row-h) + var(--sp-2));
+}
+/* Like a row's ⋯: with a mouse, an entry's buttons show on the one you're on; on touch, always. */
+@media (hover: hover) {
+  .ms-task .ms-row > button.icon {
+    opacity: 0;
+  }
+  .ms-task .ms-row:is(:hover, :focus-within) > button.icon:not(:disabled) {
+    opacity: 1;
+  }
+  /* With a mouse they follow the words, as in every list; on touch they keep one column at the end. */
+  .ms-task .ms-row > .ms-row-text {
+    flex: 0 1 auto;
+  }
 }
 /* Inside the scrolling list, which would cut an outer ring off. */
 .ms-task button:focus-visible {
@@ -69,16 +100,13 @@
 .ms-tasklist > .ms-row {
   flex-shrink: 0;
 }
-.ms-tasklist > .ms-row .ms-row-text {
-  /* The whole width, so the chevron sits at the strip's end. */
-  flex: 1;
+.ms-tasklist > .ms-row > .ms-row-text {
   display: flex;
   gap: var(--sp-2);
-  padding-left: 0;
+  /* A flex button doesn't center its text, and its font shorthand resets the row's line height. */
+  line-height: var(--row-h);
 }
 .ms-tasklist-name {
-  flex: none;
-  margin-right: var(--sp-3);
   font-weight: var(--fw-bold);
 }
 .ms-tasklist-first {
@@ -90,18 +118,69 @@
   flex: none;
   color: var(--muted);
 }
+.ms-tasklist-meta[data-label="Now:"] {
+  color: var(--st-working);
+}
+.ms-tasklist-count {
+  display: none;
+}
+/* A phone has no room to spare: words take the second column and the chevron moves to the end, and the closed line
+   counts the rest in short and leaves out "Now" and how old the list is. */
+@media (max-width: 700px) {
+  .ms-tasklist .ms-row ~ .ms-row > .ms-icon,
+  .ms-tasklist-entries > .ms-task > .ms-row > .ms-task-status {
+    margin-right: 0;
+  }
+  .ms-tasklist > .ms-row:has(> [aria-expanded]) > .ms-icon + .ms-icon {
+    order: 1;
+  }
+  .ms-task .ms-row > button.icon {
+    width: var(--icon-narrow);
+  }
+  .ms-tasklist-rest,
+  .ms-tasklist-meta[data-label="Now:"],
+  [aria-expanded="false"] > .ms-tasklist-age {
+    display: none;
+  }
+  .ms-tasklist-count {
+    display: inline;
+  }
+}
 /* A long list scrolls, so the chat and the message box keep their room. */
 .ms-tasklist-entries {
   min-height: 0;
   max-height: var(--tasks-max-h);
   overflow-y: auto;
 }
+/* While there's more below, the last line fades, so a cut list doesn't look like a gap. No effect where it all fits. */
+@supports (animation-timeline: scroll()) {
+  .ms-tasklist-entries {
+    animation: ms-tasks-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+@keyframes ms-tasks-more {
+  0%,
+  90% {
+    mask-image: linear-gradient(var(--fg) calc(100% - var(--row-h)), transparent);
+  }
+  100% {
+    mask-image: linear-gradient(var(--fg), var(--fg));
+  }
+}
 /* Room for an entry being edited, whole, with those either side. */
 .ms-tasklist-entries:has(.ms-message-box) {
   max-height: calc(var(--composer-max-h) + 3 * var(--row-h) + 4 * var(--sp-1));
 }
-/* The box an entry is edited in reads like any other: inset from the strip's outline, at the usual size. */
+/* The box an entry is edited in sits flush in the strip, its words where the entry's were. */
 .ms-tasklist .ms-message-box {
-  margin: var(--sp-1) var(--sp-2);
+  padding-left: calc(2 * var(--row-h) + 3 * var(--sp-2));
+  /* Its fill marks it; an outline here would be two stray lines. */
+  border: 0;
   font-size: var(--fs);
+}
+@media (max-width: 700px) {
+  .ms-tasklist .ms-message-box {
+    padding-left: calc(var(--row-h) + var(--sp-2) + var(--sp-1));
+  }
 }

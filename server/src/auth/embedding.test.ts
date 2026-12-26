@@ -17,14 +17,15 @@ function make(agent = false) {
     .get("/page", (c) => c.html("hi"))
     .get("/own", (c) => c.html("hi", 200, { "content-security-policy": "sandbox" }))
     .route("/setting", mayEmbedRoutes(setting));
-  const put = (origins: string[]) =>
+  const change = (body: object) =>
     app.request("/setting", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ origins }),
+      body: JSON.stringify(body),
     });
+  const put = (origins: string[]) => change({ origins });
   const policy = async (path = "/page") => (await app.request(path)).headers.get("content-security-policy");
-  return { app, put, policy, dir };
+  return { app, change, put, policy, dir };
 }
 
 test("nothing but Meatspace itself may frame it, and what's listed may from then on", async () => {
@@ -34,6 +35,17 @@ test("nothing but Meatspace itself may frame it, and what's listed may from then
   expect(await policy()).toBe("frame-ancestors 'self' https://notes.example.com");
   await put([]);
   expect(await policy()).toBe("frame-ancestors 'self'");
+});
+
+test("while anyone may, no answer says who can frame it, and the list is kept", async () => {
+  const { app, change, put, policy } = make();
+  await put(["https://notes.example.com"]);
+  expect((await change({ anyone: true })).status).toBe(200);
+  expect(await policy()).toBeNull();
+  expect((await app.request("/page")).headers.get("x-frame-options")).toBeNull();
+  expect(await policy("/own")).toBe("sandbox");
+  await change({ anyone: false });
+  expect(await policy()).toBe("frame-ancestors 'self' https://notes.example.com");
 });
 
 test("a page's own policy stays, beside it", async () => {
@@ -57,9 +69,11 @@ test("only whole https addresses are taken", async () => {
 });
 
 test("an agent can read the list, not change it", async () => {
-  const { app, put } = make(true);
+  const { app, change, put, policy } = make(true);
   expect((await app.request("/setting")).status).toBe(200);
   expect((await put(["https://notes.example.com"])).status).toBe(403);
+  expect((await change({ anyone: true })).status).toBe(403);
+  expect(await policy()).toBe("frame-ancestors 'self'");
 });
 
 test("settings.json that can't be read lets nothing else in, and Meatspace goes on", async () => {

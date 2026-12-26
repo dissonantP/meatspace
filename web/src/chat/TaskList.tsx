@@ -27,10 +27,10 @@ export function summaryOf(entries: TaskEntry[], working: boolean) {
 }
 
 /**
- * The space's task list, a strip joined to the top of the message box: one row with what the agent works on now and how much is next,
+ * The space's task list, a strip joined to the top of the message box: one line with what the agent works on now and how much is next,
  * which opens to the entries, each of which you can edit, mark as now or next, or remove. Nothing while it's empty,
  * until `adding` changes: that opens it on a new entry. Only while the agent is `working` does it say "Now";
- * otherwise it says how old the list is.
+ * otherwise it says how old the list is (a phone's closed line leaves that to the open one).
  */
 export function TaskList({ spaceId, working, adding }: { spaceId: string; working: boolean; adding: number }) {
   const url = `/api/spaces/${encodeURIComponent(spaceId)}/task-list`;
@@ -126,32 +126,47 @@ export function TaskList({ spaceId, working, adding }: { spaceId: string; workin
   return (
     <section className="ms-tasklist" aria-label="Task list">
       <Row
-        icons={<Icon name="tasks" />}
-        actions={<Icon name={open ? "down" : "right"} />}
+        // In the columns of the message box's buttons under it, so what the line says starts where your text does.
+        icons={
+          <>
+            <Icon name="tasks" />
+            <Icon name={open ? "down" : "right"} />
+          </>
+        }
         onOpen={toggle}
         expanded={open}
-        title={summary?.text}
+        title={open ? undefined : summary?.text}
       >
-        <span className="ms-tasklist-name">Tasks</span>
-        {summary && (
+        {/* Open, the entries are right there, so the line only names them. */}
+        {open || !summary ? (
+          <span className="ms-tasklist-name">Tasks</span>
+        ) : (
           <>
-            {summary.label && <span className="ms-tasklist-meta">{summary.label}</span>}
+            {summary.label && (
+              <span className="ms-tasklist-meta" data-label={summary.label}>
+                {summary.label}
+              </span>
+            )}
             <span className="ms-tasklist-first">{summary.text}</span>
-            {summary.rest && <span className="ms-tasklist-meta">· {summary.rest}</span>}
-            {!working && value?.updatedAt && <span className="ms-tasklist-meta">· {agoOf(value.updatedAt)}</span>}
+            {summary.rest && (
+              <>
+                <span className="ms-tasklist-meta ms-tasklist-rest">· {summary.rest}</span>
+                <span className="ms-tasklist-meta ms-tasklist-count">+{entries.length - 1}</span>
+              </>
+            )}
           </>
+        )}
+        {summary && !working && value?.updatedAt && (
+          <span className="ms-tasklist-meta ms-tasklist-age">· {agoOf(value.updatedAt)}</span>
         )}
       </Row>
       {error && <ErrorState message={error} onDismiss={() => setError(undefined)} />}
-      {open && (
-        <div className="ms-tasklist-entries">
-          {rows}
-          {!editing && (
-            <Row icons={<Icon name="plus" />} onOpen={() => setEditing({ text: "" })} muted>
-              Add
-            </Row>
-          )}
-        </div>
+      {open && <div className="ms-tasklist-entries">{rows}</div>}
+      {/* Outside the scrolling entries, so it's always in reach. */}
+      {open && !editing && (
+        <Row icons={<Icon name="plus" />} onOpen={() => setEditing({ text: "" })} muted>
+          Add
+        </Row>
       )}
     </section>
   );
@@ -179,15 +194,17 @@ function Entry({
     <div className="ms-task" data-doing={doing || undefined}>
       <Row
         icons={
+          <button
+            type="button"
+            className="ghost ms-task-status"
+            title={now ? "Mark as next" : "Mark as now"}
+            onClick={() => onStatus(now ? "next" : "now")}
+          >
+            {now ? "Now" : "Next"}
+          </button>
+        }
+        actions={
           <>
-            <button
-              type="button"
-              className="ghost ms-task-status"
-              title={now ? "Mark as next" : "Mark as now"}
-              onClick={() => onStatus(now ? "next" : "now")}
-            >
-              {now ? "Now" : "Next"}
-            </button>
             <IconButton name="edit" label="Edit" className="ghost" disabled={!editable} onClick={onEdit} />
             <IconButton name="x" label="Remove" className="ghost" onClick={onRemove} />
           </>

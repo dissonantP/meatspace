@@ -15,7 +15,6 @@ const policy = (scriptHashes: string[]) =>
     "style-src 'unsafe-inline'",
     "img-src data:",
     "font-src data:",
-    "frame-ancestors 'self'",
     "sandbox allow-scripts",
   ].join("; ");
 
