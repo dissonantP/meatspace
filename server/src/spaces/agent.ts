@@ -4,6 +4,7 @@ import {
   type AgentSession,
   type Attachment,
   type AttachRequest,
+  type BriefingText,
   DEFAULT_AGENT_CLI,
   type DeliveredEntry,
   type InboxEntry,
@@ -316,6 +317,13 @@ export class SpaceAgents {
   pendingBriefing(spaceId: string): PendingBriefing | undefined {
     const agent = this.of(spaceId);
     return agent && this.opts.pendingBriefing?.(agent.id);
+  }
+
+  /** The text of the briefing your next message to the space would carry, written now if need be; nothing is sent. */
+  async briefingText(spaceId: string): Promise<BriefingText> {
+    const briefing = await this.opts.agents.nextBriefing(this.mustOf(spaceId).id);
+    if (!briefing) throw new SpaceAgentError("Couldn't write the briefing");
+    return { text: briefing.text ?? null };
   }
 
   /**

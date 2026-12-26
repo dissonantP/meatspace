@@ -365,3 +365,19 @@ test("a message sent before its briefing is written goes at once with the plain 
   expect(prompt.text).toContain("it took too long");
   expect(await (await s.call(`/spaces/${top.id}/agent/briefing`)).json()).toBeNull();
 }, 30_000);
+
+test("the briefing the chip shows can be read before it's sent, and the next message carries that one", async () => {
+  const s = makeServer();
+  const { top, lead: manager, worker } = await s.spaceTeam();
+  await s.ask(worker, "do the thing");
+  const read = async () => (await s.call(`/spaces/${top.id}/agent/briefing/text`)).json() as Promise<{ text: string }>;
+  const { text } = await read();
+  expect(text).toContain("Meatspace briefing");
+  // Looking again is the same briefing, and it's still pending.
+  expect((await read()).text).toBe(text);
+  expect(await (await s.call(`/spaces/${top.id}/agent/briefing`)).json()).not.toBeNull();
+  expect((await s.prompt(manager, "status?")).status).toBe(202);
+  await s.idle(manager);
+  const prompt = (await s.activityOf(manager)).findLast((e) => e.type === "prompt") as { text: string };
+  expect(prompt.text).toContain(text);
+}, 30_000);

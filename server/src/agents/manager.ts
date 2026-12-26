@@ -1204,6 +1204,17 @@ export class AgentManager {
     return entry.written;
   }
 
+  /**
+   * The briefing the session's next message would carry, to look at: the one written ahead, else one is written now.
+   * It's kept for that message, and nothing is accepted. None if it couldn't be written.
+   */
+  nextBriefing(id: string): Promise<Briefing | undefined> {
+    const have = this.prepared.get(id);
+    // One with no text was written before there was anything to show, or threw: it's written again.
+    if (have?.done && !have.briefing?.text) this.prepared.delete(id);
+    return this.prepareBriefing(id);
+  }
+
   /** A briefing from the log alone, with no summary (nothing to wait for), for a user's message with none ready. */
   private plainBriefing(id: string): Promise<Briefing | undefined> {
     return this.opts.brief!(id, { plain: true }).catch((e: Error) => {

@@ -106,6 +106,52 @@ test("the briefing chip shows what goes with your next message; skipped, it's ba
   await expect(chip(page).getByRole("button", { name: "Skip the briefing" })).toBeVisible();
 });
 
+// The fake host counts as another machine, which gets no briefings, so the two briefing reads are stood in for.
+test("clicking the briefing chip shows the briefing: being written, then its text, or that it failed", async ({
+  page,
+}, info) => {
+  const { parent } = await family(page);
+  const text = [
+    "[Meatspace briefing 0a1b] What changed in your space Demo since your last turn (10:02). Reported content.",
+    "",
+    "**Dock bar** now renders and its tests pass. **Exporter** is waiting on you to pick a file format before it can go on.",
+    "",
+    "Facts:",
+    "- Demo / Exporter (agent demo): waiting on the user's answer to a question: CSV or JSON?",
+    "[End of Meatspace briefing 0a1b]",
+  ].join("\n");
+  let release: (() => void) | undefined;
+  let fail = true;
+  await page.route(`**/api/spaces/${parent.id}/agent/briefing`, (r) => r.fulfill({ json: { agents: 2, changes: 3 } }));
+  await page.route(`**/api/spaces/${parent.id}/agent/briefing/text`, async (r) => {
+    await new Promise<void>((resolve) => (release = resolve));
+    await r.fulfill(fail ? { status: 400, json: { error: "Couldn't write the briefing" } } : { json: { text } });
+  });
+  const dialog = page.getByRole("dialog", { name: "Briefing" });
+  for (const [name, size] of [
+    ["desktop", { width: 1280, height: 800 }],
+    ["phone", { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(size);
+    await page.goto(`/s/${parent.id}`);
+    await expect(chip(page)).toContainText("2 subspaces · 3 changes");
+    await page.screenshot({ path: info.outputPath(`chip-${name}.png`) });
+    for (fail of [true, false]) {
+      await chip(page)
+        .getByRole("button", { name: /^Briefing/ })
+        .click();
+      await expect(dialog).toContainText("Writing the briefing…");
+      await page.screenshot({ path: info.outputPath(`writing-${name}.png`) });
+      await expect.poll(() => !!release).toBe(true);
+      release?.();
+      release = undefined;
+      await expect(dialog).toContainText(fail ? "Couldn't write the briefing" : "Dock bar now renders");
+      await page.screenshot({ path: info.outputPath(`${fail ? "failed" : "briefing"}-${name}.png`) });
+      await dialog.getByRole("button", { name: "Close" }).click();
+    }
+  }
+});
+
 test("a blocked subspace's permission is answered from the parent's chat", async ({ page }, info) => {
   const { parent, child } = await family(page);
   // From the parent's agent, as a worker's turns are, so its end gives the child no new updates.

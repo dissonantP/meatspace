@@ -9,7 +9,7 @@ import { ErrorState } from "../ui/StatePatterns";
 import { AgentChips } from "./AgentChips";
 import { AttachedFiles } from "./AttachedFiles";
 import { withAttachments } from "./attachments";
-import { BriefingChip, usePendingBriefing } from "./BriefingChip";
+import { BriefingChip, BriefingDialog, usePendingBriefing } from "./BriefingChip";
 import { ContextMeter } from "./ContextMeter";
 import { useComposerFocus } from "./composerFocus";
 import { loadDraftText, saveDraftText, useKeptDraft } from "./drafts";
@@ -86,6 +86,7 @@ export function Composer({
   const pending = usePendingBriefing(spaceId, session?.id);
   const [skipBriefing, setSkipBriefing] = useState(false);
   const briefing = !commandOf(text, commands) && pending.briefing;
+  const [showBriefing, setShowBriefing] = useState(false);
   const agent = spaceAgentApi(spaceId);
   const { files } = attachments;
   const empty = !text.trim() && !files.length;
@@ -164,7 +165,14 @@ export function Composer({
         }}
         above={
           <>
-            {briefing && <BriefingChip briefing={briefing} skipped={skipBriefing} onSkip={setSkipBriefing} />}
+            {briefing && (
+              <BriefingChip
+                briefing={briefing}
+                skipped={skipBriefing}
+                onSkip={setSkipBriefing}
+                onShow={() => setShowBriefing(true)}
+              />
+            )}
             <AttachedFiles attachments={attachments} />
           </>
         }
@@ -213,6 +221,8 @@ export function Composer({
           />
         )}
       </MessageBox>
+      {/* Outside the message box: a dialog's form can't sit inside another. */}
+      {showBriefing && <BriefingDialog spaceId={spaceId} onClose={() => setShowBriefing(false)} />}
     </div>
   );
 }

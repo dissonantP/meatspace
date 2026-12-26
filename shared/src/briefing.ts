@@ -82,3 +82,10 @@ export const SpaceSummary = z.object({
 export type SpaceSummary = z.infer<typeof SpaceSummary>;
 
 export const MarkSummarySeenRequest = z.object({ cursor: BriefingCursor });
+
+/**
+ * The briefing your next message would carry, to look at (GET /api/spaces/:id/agent/briefing/text);
+ * null when it has nothing to say.
+ */
+export const BriefingText = z.object({ text: z.string().nullable() });
+export type BriefingText = z.infer<typeof BriefingText>;

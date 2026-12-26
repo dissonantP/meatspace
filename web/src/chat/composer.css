@@ -54,6 +54,24 @@
 /* The briefing that goes with the message (BriefingChip.tsx): like an attached file, with what it covers. */
 .ms-briefing-chip {
   align-self: flex-start;
+  padding-left: 0;
+}
+/* The chip's own part, which shows the briefing: it looks like the chip, not like a button in it. */
+.ms-briefing-open {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 var(--sp-4);
+  color: inherit;
+  background: none;
+  border: 0;
+}
+@media (hover: hover) {
+  .ms-briefing-chip:has(.ms-briefing-open:hover) {
+    border-color: var(--fg);
+  }
 }
 .ms-briefing-what {
   min-width: 0;
