@@ -6,6 +6,7 @@ import { FolderError } from "../agents/registry";
 import { follow } from "../follow";
 import { DocNotFoundError } from "../spaces/docs";
 import type { SpaceFiles } from "../spaces/space-files";
+import { ended, started } from "./processes";
 
 /** The file in a site folder that lists its commands. */
 const LIST = "commands.json";
@@ -56,11 +57,13 @@ class Run {
     const [program, ...args] = run as [string, ...string[]];
     // In a process group of its own, so what it started ends with it.
     const child = spawn(program, args, { cwd: folder, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const group = child.pid && -child.pid;
+    started(group);
     // With no room for more open files there's no stdout below, which fails the request; this would end the server.
     child.on("error", () => undefined);
     this.kill = (signal) => {
       try {
-        if (child.pid) process.kill(-child.pid, signal);
+        if (group) process.kill(group, signal);
       } catch {
         // Already gone.
       }
@@ -92,6 +95,7 @@ class Run {
       child.once("exit", (exit, signal) => {
         // What it left running goes too, or its output would never end.
         this.kill("SIGKILL");
+        ended(group);
         // Something that left the group can still hold the output open.
         setTimeout(() => {
           child.stdout.destroy();
@@ -128,8 +132,6 @@ const latest = new Map<string, Run>();
 /** Every run that hasn't ended, an earlier one of a command that overlaps too. */
 const running = new Set<Run>();
 process.on("exit", stopCommands);
-
-export const commandsRunning = () => running.size;
 
 /** Ends every command running here, and forgets what they said. */
 export function stopCommands() {

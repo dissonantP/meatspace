@@ -1,27 +1,11 @@
-import { HostId } from "@meatspace/shared";
-import { type Context, Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
+import type { MachineList } from "@meatspace/shared";
+import { Hono } from "hono";
 import { usersOnly } from "../auth/middleware";
-import { MachineNameError, type Machines, NoMachineError } from "./machines";
+import type { Machines } from "./machines";
 
-const nameParam = (c: Context) => {
-  const name = HostId.safeParse(c.req.param("name"));
-  if (!name.success) throw new HTTPException(400, { message: "invalid machine name" });
-  return name.data;
-};
-
-/** Other machines with the Meatspace client, under /api/machines: list them, make a pairing code for one, remove one. All of it is the user's alone. */
-export const machineRoutes = (machines: Machines) =>
-  new Hono()
-    .onError((e, c) => {
-      if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
-      if (e instanceof NoMachineError) return c.json({ error: e.message }, 404);
-      if (e instanceof MachineNameError) return c.json({ error: e.message }, 409);
-      throw e;
-    })
-    .get("/", usersOnly, (c) => c.json(machines.list()))
-    .post("/:name/code", usersOnly, (c) => c.json(machines.newCode(nameParam(c)), 201))
-    .delete("/:name", usersOnly, (c) => {
-      machines.remove(nameParam(c));
-      return c.body(null, 204);
-    });
+/**
+ * Other machines with the Meatspace client, under /api/machines, and `installer`, the script that puts it there. The
+ * user's alone. They're added, changed and removed as any host is (agents/host-routes.ts).
+ */
+export const machineRoutes = (machines: Machines, installer: string) =>
+  new Hono().get("/", usersOnly, (c) => c.json({ machines: machines.list(), installer } satisfies MachineList));

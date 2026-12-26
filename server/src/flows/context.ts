@@ -23,7 +23,7 @@ export type Following = { get: () => Followed | undefined; set: (followed: Follo
 const MAX_DESCRIPTION = 500;
 
 /** A description as one quoted line: whoever wrote it, it can't pass for the text around it. */
-function quoted(description: string) {
+export function quoted(description: string) {
   const line = description.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
   const cut = line.length > MAX_DESCRIPTION ? `${line.slice(0, MAX_DESCRIPTION)}…` : line;
   return JSON.stringify(cut).replaceAll("<", "‹").replaceAll(">", "›");

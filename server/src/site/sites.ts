@@ -1,10 +1,11 @@
 import { LOCAL_HOST, type Space } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
+import type { SiteThere } from "../machines/sites-api";
 import { DocExistsError, DocNotFoundError } from "../spaces/docs";
 import type { SpaceFolders } from "../spaces/folders";
 import type { SpaceFiles } from "../spaces/space-files";
 import { BadSpaceChangeError, type SpaceStore } from "../spaces/store";
-import type { SiteRunner } from "./runner";
+import { type SiteRunner, siteRunner } from "./runner";
 
 /** The folder a new site goes in when nothing else is chosen, and the one a space that already has it shows. */
 const DEFAULT_SITE_FOLDER = "site";
@@ -21,13 +22,34 @@ export class Sites {
     private readonly folders: SpaceFolders,
   ) {}
 
-  /** The space's files, its site folder in them and what runs for it; a DocNotFoundError if it has no site. */
-  find(id: string): { files: SpaceFiles; site: string; runner: SiteRunner; host: string } {
-    const { siteFolder, host = LOCAL_HOST } = this.spaces.get(id).settings;
-    const files = siteFolder && this.folders.files(id);
-    const runner = siteFolder && this.folders.siteRunner(id, siteFolder);
-    if (!siteFolder || !files || !runner) throw new DocNotFoundError("the space has no site");
-    return { files, site: siteFolder, runner, host };
+  /**
+   * The space's files, its site folder in them, and what runs for it if it's on this machine; a DocNotFoundError if it
+   * has no site.
+   */
+  find(id: string): { files: SpaceFiles; site: string; runner?: SiteRunner; host: string } {
+    const { siteFolder: site, host = LOCAL_HOST } = this.spaces.get(id).settings;
+    const root = site && this.folders.pathOf(id);
+    const files = root && this.folders.files(id);
+    const where = files && this.folders.servesSite(id);
+    if (!site || !root || !files || !where) throw new DocNotFoundError("the space has no site");
+    return { files, site, host, ...(where === "here" && { runner: siteRunner(files, root, site) }) };
+  }
+
+  /**
+   * Every site on `host`, as its client is told of them: the space, its folder there and the site folder in it. Not one
+   * whose folder that machine doesn't allow any more.
+   */
+  on(host: string): SiteThere[] {
+    return this.spaces.list().flatMap(({ id, settings: { host: on, siteFolder: site } }) => {
+      if (on !== host || !site) return [];
+      try {
+        const root = this.folders.pathOf(id);
+        return root ? [{ space: id, root, site }] : [];
+      } catch (e) {
+        if (e instanceof FolderError) return [];
+        throw e;
+      }
+    });
   }
 
   /** Makes `folder` the space's site: made in the space's folder if it isn't there, with an index.html if it has none; what's there is kept. */
@@ -51,15 +73,9 @@ export class Sites {
     return kind === "file" ? this.spaces.change(id, { settings: { siteFolder: DEFAULT_SITE_FOLDER } }) : undefined;
   }
 
-  /** Whether something on the space's machine can run a site's code. */
+  /** Whether something on the space's machine can serve a site and run its code. */
   private canHave(id: string): boolean {
-    try {
-      this.folders.siteRunner(id, DEFAULT_SITE_FOLDER);
-      return true;
-    } catch (e) {
-      if (e instanceof FolderError) return false;
-      throw e;
-    }
+    return this.folders.servesSite(id) !== undefined;
   }
 }
 

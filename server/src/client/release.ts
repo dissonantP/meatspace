@@ -3,4 +3,4 @@
  * CLIs did, or something was fixed there. `npm run release-client` raises it, and keeps what this release takes from the
  * server in ./releases, so later servers are tested against it (release.test.ts).
  */
-export const RELEASE = 2;
+export const RELEASE = 4;

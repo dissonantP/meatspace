@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { FolderError } from "../agents/registry";
-import { commandWork, type HostWork } from "../hosts/work";
+import { siteHere } from "../client/site-app";
 import { clientWork } from "../machines/testing";
 import { DocNotFoundError } from "../spaces/docs";
+import { localFiles } from "../spaces/space-files";
 import { CommandBusyError, stopCommands } from "./commands";
+import { type SiteRunner, siteRunner } from "./runner";
 
 afterEach(stopCommands);
 
@@ -30,12 +32,13 @@ async function linesOf(output: ReadableStream<Uint8Array>): Promise<Line[]> {
 const said = (lines: Line[], from: "stdout" | "stderr" = "stdout") => lines.map((l) => l[from] ?? "").join("");
 
 // The same runner serves a space here and, in the client, one on another machine.
-const kinds: [string, (root: string) => HostWork][] = [
-  ["here", () => commandWork([])],
-  ["on a machine with a client", (root) => clientWork([root])],
+const there = (root: string) => siteHere({ folders: [root], attachments: "/nonexistent" }, root, "site").runner;
+const kinds: [string, (root: string) => SiteRunner][] = [
+  ["here", (root) => siteRunner(localFiles(root), root, "site")],
+  ["on a machine with a client", there],
 ];
 
-describe.each(kinds)("a site's code %s", (_, workFor) => {
+describe.each(kinds)("a site's code %s", (_, runnerFor) => {
   function make(commands: object = {}) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "meatspace-runner-")));
     const put = (path: string, text: string) => {
@@ -43,7 +46,7 @@ describe.each(kinds)("a site's code %s", (_, workFor) => {
       writeFileSync(join(root, path), text);
     };
     put("site/commands.json", JSON.stringify(commands));
-    const site = workFor(root).site(root, "site");
+    const site = runnerFor(root);
     return { root, put, site };
   }
 
@@ -153,12 +156,11 @@ describe("on a machine with a client", () => {
   function make() {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "meatspace-runner-")));
     mkdirSync(join(root, "site/handlers"), { recursive: true });
-    const work = clientWork([root]);
-    return { root, work, files: work.files(root), site: work.site(root, "site") };
+    return { root, files: clientWork([root]).files(root), site: there(root) };
   }
 
   test("the server can't list a command, nor have a handler change what it couldn't itself", async () => {
-    const { root, work, files, site } = make();
+    const { root, files, site } = make();
     await expect(files.writeText("site/commands.json", "{}")).rejects.toThrow("only be changed on the machine");
     mkdirSync(join(root, ".git"));
     const code = 'export default ({ files }) => files.write(".git/config", "x");';
@@ -166,32 +168,7 @@ describe("on a machine with a client", () => {
     await expect(site.handler("h", new Request("http://m/x"), async () => {})).rejects.toThrow(
       "only be changed on the machine",
     );
-    await expect(work.site(tmpdir(), "x").command("x", input())).rejects.toThrow(FolderError);
-  });
-
-  test("a handler there gets no login, and can't flood its agent", async () => {
-    const { root, site } = make();
-    writeFileSync(
-      join(root, "site/handlers/h.js"),
-      `export default async ({ request, agent }) => {
-        if (request.method === "POST") for (let i = 0; i < 50; i++) await agent.send("hi");
-        return [...request.headers].map(([k]) => k);
-      };`,
-    );
-    const headers = { cookie: "a=b", authorization: "x", "x-forwarded-access-token": "x", "content-type": "a/b" };
-    const sent: string[] = [];
-    const run = (method: string) =>
-      site.handler("h", new Request("http://m/x", { method, headers }), async (text) => sent.push(text));
-    expect(await (await run("GET")).json()).toEqual(["content-type"]);
-    await expect(run("POST")).rejects.toThrow("at most");
-    expect(sent).toHaveLength(20);
-  });
-
-  test("handlers don't run on a Node that can't keep them off the network", async () => {
-    const { root, site } = make();
-    writeFileSync(join(root, "site/handlers/h.js"), "export default () => 1;");
-    const flags = vi.spyOn(process, "allowedNodeEnvironmentFlags", "get").mockReturnValue(new Set());
-    await expect(site.handler("h", new Request("http://m/x"), async () => {})).rejects.toThrow("Node 25");
-    flags.mockRestore();
+    const outside = () => siteHere({ folders: [root], attachments: "/nonexistent" }, tmpdir(), "x");
+    expect(outside).toThrow(FolderError);
   });
 });

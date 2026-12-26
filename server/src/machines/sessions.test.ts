@@ -1,25 +1,23 @@
-import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LoosestMode } from "@meatspace/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { HostAdmin } from "../agents/host-admin";
-import type { RemoteHostSettings } from "../agents/hosts";
+import type { AnyHostSettings } from "../agents/hosts";
 import { type AgentEvent, AgentManager, HostError } from "../agents/manager";
 import { Registry } from "../agents/registry";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { ClaudeSession } from "../client/agent-rules";
 import type { AgentStarters } from "../client/agents";
 import { saveClientConfig } from "../client/config";
-import { pair } from "../client/connect";
 import { run } from "../client/run";
 import { RoleStore } from "../roles/store";
 import { loadSettings } from "../settings";
-import { useMachines } from "./hosts";
+import { useHosts } from "./hosts";
 import { Machines } from "./machines";
+import { fakeBox } from "./testing/box";
 
 // A server and a client in one process, over a real connection, with the fake agent on the client.
 
@@ -33,7 +31,9 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function startServer(dir = temp(), port = 0, ssh: () => Record<string, RemoteHostSettings> = () => ({})) {
+async function startServer(dir = temp(), hosts?: Record<string, AnyHostSettings>) {
+  const settings = join(dir, "settings.json");
+  if (hosts) writeFileSync(settings, JSON.stringify({ hosts }));
   const activity = new ActivityLog(dir);
   const events: AgentEvent[] = [];
   const agents = new AgentManager({
@@ -47,20 +47,21 @@ async function startServer(dir = temp(), port = 0, ssh: () => Record<string, Rem
   });
   agents.on((e) => void events.push(e));
   const machines = new Machines(dir);
-  const apply = useMachines(machines, agents, { ssh });
-  const http = createServer((_, res) => res.end());
-  machines.listen(http);
-  http.listen(port, "127.0.0.1");
-  await once(http, "listening");
-  const at = (http.address() as { port: number }).port;
+  const apply = useHosts(machines, agents, { settings: () => loadSettings(dir).hosts });
+  const admin = new HostAdmin(
+    dir,
+    agents,
+    () => false,
+    undefined,
+    apply,
+    (host) => machines.tryNow(host),
+  );
   let stopped = false;
   const stop = async () => {
     if (stopped) return;
     stopped = true;
-    http.close();
     await agents.close();
     await machines.close();
-    http.closeAllConnections();
   };
   cleanups.push(stop);
   const chat = async (id: string, text: string, reply = `echo: ${text}`) => {
@@ -69,15 +70,15 @@ async function startServer(dir = temp(), port = 0, ssh: () => Record<string, Rem
     await waitFor(() => expect(agents.get(id)?.state).toBe("idle"));
   };
   const up = () => waitFor(() => expect(agents.hostInfo().find((h) => h.name === "box")?.connected).toBe(true));
-  return { dir, agents, machines, events, apply, port: at, url: `http://127.0.0.1:${at}`, stop, chat, up };
+  return { dir, agents, machines, events, admin, stop, chat, up };
 }
 type Server = Awaited<ReturnType<typeof startServer>>;
 
 /** The other machine: its folder for work, its agent's transcripts, and its client. */
-async function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions") {
-  const dirs = { config: temp(), work: temp(), agent: temp() };
-  const paired = await pair(server.url, server.machines.newCode("box").code);
-  saveClientConfig(dirs.config, { server: server.url, ...paired, folders: [dirs.work], terminals: false, loosestMode });
+function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions") {
+  const box = fakeBox();
+  const dirs = { config: box.dir, work: temp(), agent: temp() };
+  saveClientConfig(dirs.config, { folders: [dirs.work], terminals: false, loosestMode });
   const starters = (): AgentStarters => ({
     claude: {
       command: () => fakeAgentCommand(dirs.agent),
@@ -94,12 +95,13 @@ async function machine(server: Server, loosestMode: LoosestMode = "bypassPermiss
     cleanups.push(end);
     return end;
   };
-  return { ...dirs, start };
+  server.admin.save("box", { client: true, prefix: box.prefix });
+  return { ...dirs, prefix: box.prefix, start };
 }
 
 test("a session on the machine: start, chat, sleep and wake, and nowhere but in its folders", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
@@ -126,7 +128,7 @@ test("a session on the machine: start, chat, sleep and wake, and nowhere but in 
 
 test("a running turn goes on through a dropped connection, and nothing of it is lost or said twice", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
@@ -144,7 +146,7 @@ test("a running turn goes on through a dropped connection, and nothing of it is 
 
 test("the client restarting cuts its sessions off, and the next prompt loads them again", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   const end = box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
@@ -161,7 +163,7 @@ test("the client restarting cuts its sessions off, and the next prompt loads the
 
 test("background work there that ended with no word of it is ended by the machine's own transcript", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
@@ -184,7 +186,7 @@ test("background work there that ended with no word of it is ended by the machin
 
 test("a turn the usage limit cuts off there is marked, with its machine", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
@@ -194,20 +196,20 @@ test("a turn the usage limit cuts off there is marked, with its machine", async 
 
 test("the server restarting ends the agents of its earlier run, and the session goes on", async () => {
   const first = await startServer();
-  const box = await machine(first);
+  const box = machine(first);
   box.start();
   await first.up();
   const { id } = await first.agents.create(box.work, { host: "box" });
   await first.chat(id, "hello");
   await first.stop();
-  const again = await startServer(first.dir, first.port);
+  const again = await startServer(first.dir);
   await again.up();
   await again.chat(id, "back");
 });
 
 test("a session isn't offered a looser mode than its machine allows, starts in one it does, and can't be put in one", async () => {
   const server = await startServer();
-  const box = await machine(server, "default");
+  const box = machine(server, "default");
   box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box", mode: "bypassPermissions" });
@@ -220,7 +222,7 @@ test("a session isn't offered a looser mode than its machine allows, starts in o
 
 test("a file attached to a message is saved on the machine", async () => {
   const server = await startServer();
-  const box = await machine(server);
+  const box = machine(server);
   box.start();
   await server.up();
   const save = (name: string) =>
@@ -231,65 +233,64 @@ test("a file attached to a message is saved on the machine", async () => {
   expect(await save("../a b.txt")).not.toBe(path);
 });
 
-test("a host set up over SSH goes over to its client while it's paired, sessions and all, and back", async () => {
+test("a host set up over SSH goes over to its client, sessions and all, and back", async () => {
   const [work, agent] = [temp(), temp()];
   const { command, args } = fakeAgentCommand(agent);
-  const box = { command: [command, ...args], roots: [work] } as RemoteHostSettings;
-  const server = await startServer(undefined, undefined, () => ({ box }));
-  expect(server.apply("box")).toBe(true);
-  expect(server.apply("elsewhere")).toBe(false);
+  const ssh: AnyHostSettings = { command: [command, ...args], roots: [work] };
+  const server = await startServer(undefined, { box: ssh });
   const { id } = await server.agents.create(work, { host: "box" });
   await server.chat(id, "over ssh");
   await server.agents.prompt(id, "wait");
 
-  const paired = await pair(server.url, server.machines.newCode("box").code);
-  const dir = temp();
-  saveClientConfig(dir, { server: server.url, ...paired, folders: [work], terminals: false });
+  const box = fakeBox();
+  const pidFile = join(box.home, "pid");
+  saveClientConfig(box.dir, { folders: [work], terminals: false });
   const starters = (): AgentStarters => ({
     claude: {
-      command: () => fakeAgentCommand(agent),
+      command: () => ({
+        command: "sh",
+        args: ["-c", 'echo $$ > "$0"; exec "$@"', pidFile, command, ...args],
+      }),
       rules: { session: ClaudeSession, folders: () => [work], loosestMode: () => "auto" },
     },
   });
   const stop = new AbortController();
-  const running = run(dir, { log: () => undefined, signal: stop.signal, starters });
+  const running = run(box.dir, { log: () => undefined, signal: stop.signal, starters });
   cleanups.push(async () => {
     stop.abort();
     await running;
   });
+  server.admin.save("box", { client: true, prefix: box.prefix });
+  expect(loadSettings(server.dir).hosts.box).toEqual({ client: true, prefix: box.prefix });
   // The turn over SSH is cut off, to be resumed, rather than left on a process nothing asks any more.
   await waitFor(() => expect(server.events).toContainEqual({ type: "cut_off", id }));
   await server.up();
-  expect(server.agents.hostInfo()[1]).toMatchObject({ name: "box", client: true });
+  expect(server.agents.hostInfo()[1]).toMatchObject({ name: "box", client: true, prefix: box.prefix });
   await server.chat(id, "over the client");
 
-  server.machines.remove("box");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  server.admin.save("box", ssh);
+  // Two agents would go on with one session otherwise.
+  await waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+  expect(server.machines.list()).toEqual([]);
   expect(server.agents.hostInfo()[1]).not.toHaveProperty("client");
   await server.chat(id, "over ssh again");
 });
 
-test("a machine that was paired and never ran can be removed", async () => {
+test("a host whose client can't be reached says why, and is tried at once when it's checked", async () => {
   const server = await startServer();
-  await pair(server.url, server.machines.newCode("box").code);
-  server.machines.remove("box");
-  expect(server.machines.list()).toEqual([]);
-  expect(server.agents.hostInfo()).toHaveLength(1);
+  const box = machine(server);
+  await waitFor(() => expect(server.admin.list()[1]?.error).toContain("isn't running there"));
+  box.start();
+  expect((await server.admin.check("box")).host).toMatchObject({ connected: true, roots: [box.work] });
 });
 
-test("in Admin, changing or removing how a host is reached over SSH leaves its client in use", async () => {
-  const dir = temp();
-  const ssh: RemoteHostSettings = { command: ["true"], roots: ["/srv"] };
-  writeFileSync(join(dir, "settings.json"), JSON.stringify({ hosts: { box: ssh } }));
-  const server = await startServer(dir, 0, () => loadSettings(dir).hosts);
-  const admin = new HostAdmin(dir, server.agents, () => true, undefined, server.apply);
-  const box = await machine(server);
-  box.start();
+test("a host with a client is removed for good, and its client goes on", async () => {
+  const server = await startServer();
+  machine(server).start();
   await server.up();
-  expect(admin.save("box", { ...ssh, roots: ["/other"] })).toMatchObject({ client: true, roots: [box.work] });
-  admin.remove("box");
-  expect(loadSettings(dir).hosts).toEqual({});
-  expect(admin.list()[1]).toMatchObject({ name: "box", client: true, connected: true });
-  expect(() => admin.remove("box")).toThrow("remove it as a machine");
-  expect(admin.save("new", ssh)).not.toHaveProperty("client");
-  expect(() => admin.remove("new")).toThrow("spaces are on new");
+  server.admin.remove("box");
+  expect(server.admin.list()).toHaveLength(1);
+  expect(server.machines.list()).toEqual([]);
+  expect(readFileSync(join(server.dir, "machines.json"), "utf8")).not.toContain("box");
 });

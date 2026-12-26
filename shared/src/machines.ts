@@ -28,29 +28,29 @@ export const ClientStatus = z.object({
   /** Whether that machine allows terminals. */
   terminals: z.boolean(),
   loosestMode: LoosestMode.optional(),
-  /** Whether it updates itself while no agent runs there. */
-  autoUpdate: z.boolean().optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 
 /**
- * Another machine that runs the Meatspace client, as Admin shows it: whether its client is connected now, and what the
- * client last said of the machine. One whose client was removed stays while spaces are on it, with `paired` false.
+ * Another machine that runs the Meatspace client, as Admin shows it: whether it's connected now, why not if not, and
+ * what the client last said of the machine.
  */
 export const MachineInfo = z.object({
   name: HostId,
-  paired: z.boolean(),
   connected: z.boolean(),
-  /** Its client is too old for this server (or too new): it only says how it is, and isn't used until it's updated. */
-  needsUpdate: z.boolean().optional(),
-  /** This server has another release of the client than the machine runs. */
+  error: z.string().optional(),
+  /**
+   * What it takes for it to connect, if that's known: the client installed there, or again as it's from another version
+   * of Meatspace, or its client told to forget the other Meatspace it belongs to.
+   */
+  needs: z.enum(["install", "update", "forget"]).optional(),
+  /** Meatspace comes with another release of the client than the machine runs. */
   updateAvailable: z.boolean().optional(),
-  pairedAt: z.string().optional(),
   lastSeen: z.string().optional(),
   ...ClientStatus.omit({ release: true }).partial().shape,
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 
-/** A one-time code that pairs a client as the machine it was made for. */
-export const PairingCode = z.object({ code: z.string(), expiresAt: z.string() });
-export type PairingCode = z.infer<typeof PairingCode>;
+/** The machines with the client, and the script that installs it: a file on Meatspace's own machine. */
+export const MachineList = z.object({ machines: z.array(MachineInfo), installer: z.string() });
+export type MachineList = z.infer<typeof MachineList>;

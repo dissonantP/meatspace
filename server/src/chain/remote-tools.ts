@@ -2,6 +2,7 @@ import { QUIET_TOKEN, SpaceId, type SpaceNode } from "@meatspace/shared";
 import { z } from "zod";
 import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
+import { TASK_LIST_INSTRUCTIONS, taskListNews, taskListTool } from "./task-list";
 import { reportDescription, type Tool, type ToolsOptions } from "./tools";
 
 /** What the hooks send `turn_stopped`: the API error, from StopFailure. */
@@ -9,23 +10,27 @@ export const TurnStopped = { error: z.string().optional() };
 
 /** What each other host's agents have sent lately: one limit per host, as whoever controls it controls all of them. */
 const sent = new WeakMap<object, RateLimit>();
+/** The same for their task lists, which wake nobody: setting one often mustn't use up the messages. */
+const listsSet = new WeakMap<object, RateLimit>();
 
 /**
- * The tools of an agent on another host (`host`), which may be hostile: it can find agents, message them, report and
- * flag its own space, and nothing else. A list of its own rather than the full one filtered, so a tool added there
+ * The tools of an agent on another host (`host`), which may be hostile: it can find agents, message them, report, flag
+ * its own space and keep its task list, and nothing else. A list of its own rather than the full one filtered, so a tool added there
  * isn't given here by accident. `pending_briefing` and `turn_stopped` are there for the hooks every session has.
  */
 export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, host: string) {
-  const { chain, agents, spaces, spaceAgents, descriptions, prompts } = opts;
+  const { chain, agents, spaces, spaceAgents, descriptions, prompts, taskLists } = opts;
   const limit = sent.get(chain) ?? new RateLimit();
   sent.set(chain, limit);
+  const listLimit = listsSet.get(chain) ?? new RateLimit(120);
+  listsSet.set(chain, listLimit);
   const mine = () => {
     const session = agents.get(self());
     if (!session) throw new ChainError("this session is gone");
     return session;
   };
-  const within = () => {
-    if (!limit.allow(host)) throw new ChainError("too much from this machine just now: wait a few minutes");
+  const within = (of = limit) => {
+    if (!of.allow(host)) throw new ChainError("too much from this machine just now: wait a few minutes");
   };
   const ownSpace = () => {
     const id = mine().spaceId;
@@ -86,12 +91,19 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
       return { spaceId: space.id, needsYou };
     },
   );
-  // Workflows are for this machine's sessions, so there's nothing to tell again.
-  tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () => ({}));
+  taskListTool(tool, taskLists, mine, () => within(listLimit));
+  // Its space's task list is all it's told beside its prompts: workflows are for this machine's sessions.
+  const taskList = (hookEventName: string) => {
+    const additionalContext = taskListNews(taskLists, mine());
+    return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
+  };
+  tool("after_compaction", "Called by Meatspace's own hook after a compaction, not by you.", {}, () =>
+    taskList("SessionStart"),
+  );
   tool("pending_briefing", "Called by Meatspace's own hook when a turn starts, not by you.", {}, async () => {
     // Marks a turn Claude Code started itself, so that its stop ends it. There's never a briefing to give.
     await agents.autonomousBriefing(self());
-    return {};
+    return taskList("UserPromptSubmit");
   });
   tool("turn_stopped", "Called by Meatspace's own hook when a turn stops, not by you.", TurnStopped, (turn) => {
     agents.autonomousTurnStopped(self(), turn.error);
@@ -104,6 +116,7 @@ export const remoteInstructions = (host: string) =>
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not the one Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: flag that your space needs the user. Your own machine you use as usual.",
+    TASK_LIST_INSTRUCTIONS,
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",
   ].join("\n");

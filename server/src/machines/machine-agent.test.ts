@@ -1,17 +1,14 @@
-import { once } from "node:events";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import type { AgentStarters } from "../client/agents";
 import { saveClientConfig } from "../client/config";
-import { pair } from "../client/connect";
 import { run } from "../client/run";
 import { MachineAgent } from "./machine-agent";
 import { Machines } from "./machines";
+import { fakeBox } from "./testing/box";
 
 // An agent process on another machine, with the wire between them cut (rather than either side closing it).
 
@@ -26,27 +23,15 @@ afterEach(async () => {
 /** A machine whose agent is the node script `script`. */
 async function setup(script: string, prepare?: (params: Record<string, unknown>) => Record<string, unknown>) {
   const machines = new Machines(temp());
-  const http = createServer((_, res) => res.end());
-  machines.listen(http);
-  const sockets = new Set<Socket>();
-  http.on("connection", (s) => sockets.add(s));
-  http.listen(0, "127.0.0.1");
-  await once(http, "listening");
+  const box = fakeBox();
   const cut = async () => {
-    for (const s of sockets) s.destroy();
-    sockets.clear();
+    box.cut();
     await waitFor(() => expect(machines.connected("box")).toBe(false));
   };
-  cleanups.push(() => {
-    http.close();
-    for (const s of sockets) s.destroy();
-  });
-  const url = `http://127.0.0.1:${(http.address() as { port: number }).port}`;
-  const dir = temp();
+  const { dir } = box;
   const file = join(temp(), "agent.mjs");
   writeFileSync(file, script);
-  const paired = await pair(url, machines.newCode("box").code);
-  saveClientConfig(dir, { server: url, ...paired, folders: [dir], terminals: false });
+  saveClientConfig(dir, { folders: [dir], terminals: false });
   const starters = (): AgentStarters => ({
     claude: {
       command: () => ({ command: process.execPath, args: [file] }),
@@ -64,6 +49,8 @@ async function setup(script: string, prepare?: (params: Record<string, unknown>)
     stop.abort();
     await running;
   });
+  machines.set("box", box.prefix);
+  cleanups.push(() => machines.close());
   const up = () => waitFor(() => expect(machines.connected("box")).toBe(true));
   await up();
   const start = () => {

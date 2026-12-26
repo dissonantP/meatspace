@@ -1,5 +1,6 @@
-import { LOCAL_HOST, sitePath } from "@meatspace/shared";
-import { useEffect, useRef, useState } from "react";
+import { LOCAL_HOST, SITE_SANDBOX, sitePath } from "@meatspace/shared";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { usePaneZoom, zoomPane } from "../paneZoom";
 import { sitePageOf } from "../route";
 import type { Space } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
@@ -33,8 +34,9 @@ type SiteProps = {
 };
 
 /**
- * A site on another machine. The browser keeps its pages apart from the App (site/address.ts in the server), so what
- * page it's on can't be seen from here: there's no Back, and it opens at its index, or the page a link asked for.
+ * A site on another machine, which serves it: the permalink leads there. The browser keeps its pages apart from the App
+ * (site/address.ts in the server), so what page it's on can't be seen from here: there's no Back, and it opens at
+ * its index, or the page a link asked for.
  */
 function IsolatedSite({ space, hidden, page, onLeftPage }: SiteProps) {
   // Each arrival of a link, and Home, opens the frame anew: it can't be steered.
@@ -48,7 +50,7 @@ function IsolatedSite({ space, hidden, page, onLeftPage }: SiteProps) {
   const url = sitePath(space.id);
   return (
     <div className="ms-site" hidden={hidden}>
-      <div className="ms-site-bar">
+      <SiteBar>
         <IconButton
           name="home"
           label="Home"
@@ -65,19 +67,30 @@ function IsolatedSite({ space, hidden, page, onLeftPage }: SiteProps) {
           className="ghost"
           onClick={() => openFullScreen(url)}
         />
+      </SiteBar>
+      <div className="ms-site-view">
+        <iframe
+          key={`${space.siteFolder} ${opened.count}`}
+          className="ms-site-frame"
+          src={url + opened.page}
+          // Its machine says the same, unless it's hacked: then its page could take the whole App's place.
+          sandbox={SITE_SANDBOX}
+          title={`${space.name} site`}
+        />
       </div>
-      <iframe
-        key={`${space.siteFolder} ${opened.count}`}
-        className="ms-site-frame"
-        src={url + opened.page}
-        title={`${space.name} site`}
-      />
     </div>
   );
 }
 
+/** The address row over the site: part of the frame, so its text is the frame's size. */
+const SiteBar = ({ children }: { children: ReactNode }) => (
+  <div className="ms-site-bar ms-pane" {...usePaneZoom("frame")}>
+    {children}
+  </div>
+);
+
 const Permalink = ({ url }: { url: string }) => (
-  <a className="ms-site-permalink" href={url} target={fullScreenTarget()} rel="noopener">
+  <a className="ms-site-permalink" href={url} title={url} target={fullScreenTarget()} rel="noopener">
     {url}
   </a>
 );
@@ -98,7 +111,7 @@ function OwnSite({ space, hidden, page, onLeftPage }: SiteProps) {
   const url = sitePath(space.id);
   return (
     <div className="ms-site" hidden={hidden}>
-      <div className="ms-site-bar">
+      <SiteBar>
         <IconButton
           name="back"
           label="Back"
@@ -127,25 +140,40 @@ function OwnSite({ space, hidden, page, onLeftPage }: SiteProps) {
           className="ghost"
           onClick={() => frame.current?.contentWindow?.location.reload()}
         />
-      </div>
+      </SiteBar>
       {/* Pointed at another folder, it shows from the top again. */}
-      {src !== undefined && (
-        <iframe
-          key={space.siteFolder}
-          ref={frame}
-          className="ms-site-frame"
-          src={src}
-          title={`${space.name} site`}
-          onLoad={() => {
-            restore();
-            remember();
-            followLink();
-            trackBack(frame.current?.contentWindow, setCanBack);
-          }}
-        />
-      )}
+      <div className="ms-site-view">
+        {src !== undefined && (
+          <iframe
+            key={space.siteFolder}
+            ref={frame}
+            className="ms-site-frame"
+            src={src}
+            title={`${space.name} site`}
+            onLoad={() => {
+              restore();
+              remember();
+              followLink();
+              trackBack(frame.current?.contentWindow, setCanBack);
+              zoomFrom(frame.current?.contentWindow);
+            }}
+          />
+        )}
+      </div>
     </div>
   );
+}
+
+/** Ctrl/Cmd + − 0 pressed in the site's page zoom it as the space's content: the App never sees those keys. */
+function zoomFrom(win: Window | null | undefined) {
+  try {
+    win?.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented && zoomPane("content", e.key))
+        e.preventDefault();
+    });
+  } catch {
+    // It has gone to a page of another origin, which can't be listened to.
+  }
 }
 
 /** Keeps `set` true while the frame has an earlier entry of its own to go back to. */

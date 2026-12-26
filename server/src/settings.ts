@@ -1,8 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HostId, LOCAL_HOST, Pin, PromptId, RoleId, SkillOverrides, SpaceDefaults, SpaceId } from "@meatspace/shared";
+import {
+  HostId,
+  HttpsOrigin,
+  LOCAL_HOST,
+  Pin,
+  PromptId,
+  RoleId,
+  SkillOverrides,
+  SpaceDefaults,
+  SpaceId,
+} from "@meatspace/shared";
 import { z } from "zod";
-import { RemoteHostSettings } from "./agents/hosts";
+import { AnyHostSettings } from "./agents/hosts";
 import { DEFAULT_MODE } from "./agents/modes";
 import { writeJsonFile } from "./json-file";
 import { CLAUDE_USAGE_COMMAND } from "./usage/claude-usage";
@@ -26,7 +36,7 @@ export const Settings = z.object({
   hosts: z
     .record(
       HostId.refine((h) => h !== LOCAL_HOST, `${LOCAL_HOST} is this machine`),
-      RemoteHostSettings,
+      AnyHostSettings,
     )
     .default({}),
   /** The space whose agent agents are told to message about problems with the Meatspace tools. Left out, they aren't told to. */
@@ -40,6 +50,8 @@ export const Settings = z.object({
   spacesRoot: z.string().min(1).default("spaces"),
   /** More folders agents on this machine may work in, besides the projects folder and the spaces roots (absolute paths). */
   allowedFolders: z.array(z.string().startsWith("/")).default([]),
+  /** Other addresses whose pages may show Meatspace in a frame (Admin › App settings; see auth/embedding.ts). */
+  mayEmbed: z.array(HttpsOrigin).default([]),
   /**
    * Branch summaries and managers' briefings, written by a cheap model through the agent CLI the
    * user is logged into (never the API). The prompt goes on stdin; the reply on stdout is the text.

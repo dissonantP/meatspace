@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
+import { waitingForUser } from "./time-limit";
 
 /** Modes in which an agent's commands go through without asking. */
 const UNASKED_MODES = new Set(["auto", "bypassPermissions"]);
@@ -20,13 +21,14 @@ export const askOnPermissionCard =
   (agents: Pick<AgentManager, "get" | "askUser">): Approve =>
   (id, { title, commands }) => {
     if (UNASKED_MODES.has(agents.get(id)?.modes?.currentModeId ?? "")) return Promise.resolve(true);
-    return agents.askUser(id, {
+    const answer = agents.askUser(id, {
       toolCallId: `app-api-${randomUUID()}`,
       title,
       kind: "execute",
       status: "pending",
       content: commands.map((command) => ({ type: "content", content: { type: "text", text: codeBlock(command) } })),
     });
+    return waitingForUser(answer);
   };
 
 /** `command` as a sh code block, fenced longer than any run of backticks in it, so all of it shows as code. */

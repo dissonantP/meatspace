@@ -2,6 +2,7 @@ import { type ToggleEvent, useId, useRef, useState } from "react";
 import { useAnchored } from "../ui/anchor";
 import { Switch } from "../ui/Field";
 import { IconButton } from "../ui/Icon";
+import { Row } from "../ui/Row";
 import { useCollapseToolCalls } from "./ToolGroup";
 import { useShowTimestamps } from "./timestamps";
 import "./chat-options.css";
@@ -18,8 +19,8 @@ export function ChatOptionRows() {
   );
 }
 
-/** One button for the chat's view options, which open in a popover (a bottom sheet on a phone). */
-export function ChatOptions() {
+/** One button for the chat's view options and adding to its task list (which shows nothing while empty), which open in a popover (a bottom sheet on a phone). */
+export function ChatOptions({ onAddTask }: { onAddTask: () => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -45,6 +46,14 @@ export function ChatOptions() {
         onToggle={(e: ToggleEvent<HTMLDivElement>) => setOpen(e.newState === "open")}
       >
         <div className="ms-options-title">Chat options</div>
+        <Row
+          onOpen={() => {
+            card.current?.hidePopover();
+            onAddTask();
+          }}
+        >
+          Add to task list
+        </Row>
         <ChatOptionRows />
       </div>
     </>

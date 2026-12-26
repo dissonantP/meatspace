@@ -112,6 +112,11 @@
    it's what it was dragged to, the chat keeping at least what a space keeps beside the navigator. The
    percentages are of the space view, which the split and the header's tab row both span. */
 .ms-space {
+  /* The chat's width beside the pane by default, with the padding either side of it: in the content's letters,
+     worked out here in the frame's. The chat itself has no cap: with no room for the pane it fills the screen. */
+  --chat-col-w: calc(var(--content-w) * var(--content-zoom, 1) / var(--zoom, 1) + 2 * var(--sp-4));
+  /* The room the space needs before the pane shows. */
+  --split-min-w: calc(var(--chat-col-w) + var(--side-min-w));
   --side-span: clamp(var(--side-min-w), var(--side-w, calc(100% - var(--chat-col-w))), calc(100% - var(--space-min-w)));
 }
 .ms-space-side[hidden] {

@@ -192,6 +192,7 @@ test.describe("164 host Command follows the prefix", () => {
     await openHosts(page);
     await section(page).getByRole("button", { name: "Add host" }).click();
     const add = page.getByRole("dialog", { name: "Add host" });
+    await add.getByRole("radio", { name: /^No client/ }).check();
     const prefix = add.getByRole("textbox", { name: "Command prefix" });
     const command = add.getByRole("textbox", { name: "Command", exact: true });
     // Prefix comes before Command.
@@ -248,6 +249,7 @@ test.describe("164 host Command follows the prefix", () => {
     await openHosts(page);
     await section(page).getByRole("button", { name: "Add host" }).click();
     const add = page.getByRole("dialog", { name: "Add host" });
+    await add.getByRole("radio", { name: /^No client/ }).check();
     await add.getByRole("textbox", { name: "Name" }).fill(name);
     await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
     await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");

@@ -34,6 +34,7 @@
 }
 .ms-dialog h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-l);
   font-weight: 600;
   padding-bottom: var(--sp-4);

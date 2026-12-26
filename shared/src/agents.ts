@@ -1,6 +1,7 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import { DeliveredEntry, SpaceInboxEntry } from "./inbox";
+import { HttpsOrigin } from "./origin";
 import { RoleId } from "./roles";
 import { AbsolutePath, SpaceId } from "./spaces";
 
@@ -194,13 +195,31 @@ const CommandWords = z.array(z.string().min(1));
  * command there, if any (e.g. `ssh -T box`, for the folder browser and agent CLI detection), and the
  * absolute folders agents there may work in.
  */
-export const HostSettings = z.object({
+export const CommandHostSettings = z.object({
+  /** Not one with the client, which is another kind (below). */
+  client: z.literal(false).optional(),
   command: z
     .tuple([z.string().min(1, "a command is required")], { error: "a command is required" })
     .rest(z.string().min(1)),
   prefix: CommandWords.min(1).optional(),
   roots: z.array(AbsolutePath).min(1, "at least one folder is required"),
 });
+export type CommandHostSettings = z.infer<typeof CommandHostSettings>;
+
+/**
+ * A host that runs the Meatspace client: the prefix that runs a command there (e.g. `ssh box`), which Meatspace starts
+ * the way to the client with. What agents may do there is set on that machine.
+ */
+export const ClientHostSettings = z.object({
+  client: z.literal(true),
+  prefix: CommandWords.min(1, "a command prefix is required"),
+  /** Where the machine's own web server passes on its spaces' Sites. */
+  sitesAddress: HttpsOrigin.optional(),
+});
+export type ClientHostSettings = z.infer<typeof ClientHostSettings>;
+
+/** How another machine is reached. */
+export const HostSettings = z.discriminatedUnion("client", [ClientHostSettings, CommandHostSettings]);
 export type HostSettings = z.infer<typeof HostSettings>;
 
 /**
@@ -213,8 +232,9 @@ export const HostInfo = z.object({
   roots: z.array(z.string()),
   command: CommandWords.optional(),
   prefix: CommandWords.optional(),
-  /** It runs the Meatspace client, so it needs no command or prefix. */
+  /** It runs the Meatspace client, so it needs no command, and its folders are set there. */
   client: z.boolean().optional(),
+  sitesAddress: z.string().optional(),
   connected: z.boolean(),
   error: z.string().optional(),
 });

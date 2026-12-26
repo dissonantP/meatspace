@@ -1,158 +1,139 @@
-import { unwatchFile, watchFile } from "node:fs";
+import type { ChildProcess } from "node:child_process";
+import { chmodSync, unwatchFile, watchFile } from "node:fs";
+import type { Socket } from "node:net";
 import { isDeepStrictEqual } from "node:util";
-import { RefusedError } from "../machines/handshake";
-import { identityOf } from "../machines/keys";
-import { commandsRunning, stopCommands } from "../site/commands";
+import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
+import { answer } from "../machines/link";
 import { Agents } from "./agents";
 import { agentStarters, clientApp, clientRecords } from "./app";
-import { lookForUpdates } from "./auto-update";
-import { type ClientConfig, configFile, loadClientConfig } from "./config";
-import { serveOnce } from "./connect";
-import { takeLock } from "./lock";
+import { configFile, keepOwner, loadClientConfig, mayHave, ownerFile, ownerOf } from "./config";
+import { RELEASE } from "./release";
+import { ClientSites } from "./sites";
+import { listen } from "./socket";
 import { Terminals } from "./terminals";
 
-const FIRST_WAIT_MS = 1000;
-const LONGEST_WAIT_MS = 30_000;
 const LOOK_AT_CONFIG_MS = 1000;
-/** How long a new pairing may take to be written here, after the server has stopped knowing the old key. */
-const PAIRED_ANEW_MS = 3000;
-const TOO_OLD = "this client is too old for the server: run meatspace-client update";
+/** How long whoever connects gets to say who it is. */
+const HELLO_MS = 30_000;
 
 export type RunOptions = {
   log?: (line: string) => void;
-  /** Called with whether it's connected, on every change, and why not. */
-  onState?: (connected: boolean, error?: string) => void;
+  /** Called with whether Meatspace is connected, on every change. */
+  onState?: (connected: boolean) => void;
   signal?: AbortSignal;
   /** What runs the agents; tests pass a fake one. */
   starters?: typeof agentStarters;
+  /** Starts the process that serves the Sites; tests have one of their own. */
+  startSites?: () => ChildProcess;
 };
 
 /**
- * Stays connected to the server until `signal` aborts, whatever happens to the connection. A change to the config takes
- * effect at once. Returns only if stopped, unpaired, or told by the server that this machine was removed there.
+ * Works for the Meatspace that connects, until `signal` aborts, whatever happens to the connection: agents, terminals
+ * and Sites go on without it. A change to the config takes effect at once.
  */
 export async function run(
   dir: string,
-  { log = console.log, onState = () => undefined, signal, starters = agentStarters }: RunOptions = {},
+  { log = console.log, onState = () => undefined, signal, starters = agentStarters, startSites }: RunOptions = {},
 ): Promise<void> {
-  let config = loadClientConfig(dir);
-  if (!config) throw new Error("this machine isn't paired yet: get a command from Meatspace's Admin page");
-  let current = config;
-  // They go on through a change to the config, but belong to one pairing.
+  const first = loadClientConfig(dir);
+  if (!first) throw new Error("this machine isn't set up yet: get a command from Meatspace's Admin page");
+  let current = first;
+  chmodSync(dir, 0o700);
   const agents = new Agents(starters(() => current, dir));
   const terminals = new Terminals();
   const records = clientRecords(() => current, dir);
-  // However the client ends, its agents, terminals and commands end with it.
   const stopAll = () => {
     agents.stopAll();
     terminals.stopAll();
-    stopCommands();
   };
-  const unlock = await takeLock(dir);
+  const sites = new ClientSites(dir, () => current, log, startSites);
+  /** The connection in use. */
+  let used: Socket | undefined;
+  /** Ends it, for Meatspace to come back and find what's changed. */
+  const letGo = () => {
+    if (!used) return;
+    used.destroy();
+    used = undefined;
+    onState(false);
+  };
+
+  const serve = async (socket: Socket) => {
+    socket.on("error", () => socket.destroy());
+    const owner = ownerOf(dir);
+    sayClient(socket, { protocol: PROTOCOL, release: RELEASE, ...(owner && { for: owner }) });
+    const host = await hearHost(socket, HELLO_MS);
+    // One that only looked whether a client runs, or can't use this one.
+    if (!host) return;
+    if (!mayHave(dir, host.id)) return log("a Meatspace was refused: this machine isn't its own");
+    if (ownerOf(dir) === undefined) keepOwner(dir, host.id);
+    // The one before may be half dead, and is the same Meatspace's.
+    used?.destroy();
+    used = socket;
+    log("Meatspace is connected");
+    onState(true);
+    const app = clientApp(current, { agents, terminals, records, sites });
+    await answer(socket, app.fetch);
+    if (used !== socket) return;
+    used = undefined;
+    log("Meatspace's connection ended");
+    onState(false);
+  };
+
+  const close = await listen(dir, (socket) => {
+    serve(socket)
+      .catch((e) => log(`a connection was dropped: ${(e as Error).message}`))
+      .finally(() => socket.destroy());
+  });
+  // However the client ends, its agents and terminals end with it, as the Sites' process does by itself.
   process.on("exit", stopAll);
-  const over = new AbortController();
-  // While it's too old the server uses nothing here, nor can it end what it left open.
-  let tooOld = false;
-  const idle = () => tooOld || !(agents.openSessions || terminals.count || commandsRunning());
-  const tell = (connected: boolean, error?: string) => {
-    tooOld = error === TOO_OLD;
-    onState(connected, error);
-  };
-  lookForUpdates({ config: () => current, idle, log }, AbortSignal.any([over.signal, ...(signal ? [signal] : [])]));
-  try {
-    for (;;) {
-      const changed = new AbortController();
-      const look = () => {
-        try {
-          if (!isDeepStrictEqual(loadClientConfig(dir), current)) changed.abort();
-        } catch (e) {
-          // Edited by hand, or halfway through that: what was set before still holds.
-          log(`nothing it says has changed yet: ${(e as Error).message}`);
-        }
-      };
-      watchFile(configFile(dir), { interval: LOOK_AT_CONFIG_MS }, look);
-      const stop = AbortSignal.any([changed.signal, ...(signal ? [signal] : [])]);
-      try {
-        const removed = await stayConnected(current, clientApp(current, agents, terminals, records), {
-          log,
-          onState: tell,
-          signal: stop,
-        });
-        if (removed || signal?.aborted) return;
-      } finally {
-        unwatchFile(configFile(dir), look);
-      }
-      config = loadClientConfig(dir);
-      if (!config) return log("this machine was unpaired");
-      if (config.key !== current.key) stopAll();
+  const look = () => {
+    try {
+      const config = loadClientConfig(dir) ?? current;
+      if (isDeepStrictEqual(config, current)) return;
       if (!config.terminals) terminals.stopAll();
       // Sessions there are may be in a mode it no longer allows; they load again in one it does.
       if (config.loosestMode !== current.loosestMode) agents.stopAll();
       current = config;
-    }
-  } finally {
-    over.abort();
-    stopAll();
-    process.off("exit", stopAll);
-    unlock();
-  }
-}
-
-/** Connects, and connects again a little later each time, up to half a minute, until `signal` aborts; true if the machine was removed. */
-async function stayConnected(
-  config: ClientConfig,
-  app: ReturnType<typeof clientApp>,
-  { log, onState, signal }: Required<Omit<RunOptions, "starters">>,
-): Promise<boolean> {
-  const identity = identityOf(config.key);
-  let wait = FIRST_WAIT_MS;
-  let said = "";
-  while (!signal.aborted) {
-    let problem = "the connection ended";
-    let since = Number.POSITIVE_INFINITY;
-    let mustUpdate = false;
-    const onConnected = (old: boolean) => {
-      since = Date.now();
-      said = "";
-      mustUpdate = old;
-      log(`connected to ${config.server} as ${config.name}${old ? `, but ${TOO_OLD}` : ""}`);
-      onState(!old, old ? TOO_OLD : undefined);
-    };
-    const fetch = (req: Request) =>
-      mustUpdate && new URL(req.url).pathname !== "/status" ? new Response(TOO_OLD, { status: 503 }) : app.fetch(req);
-    try {
-      await serveOnce(config.server, identity, config.serverKey, fetch, onConnected, signal);
+      sites.update();
+      letGo();
     } catch (e) {
-      problem = (e as Error).message;
-      if (e instanceof RefusedError && e.reason === "unknown") {
-        await sleep(PAIRED_ANEW_MS, signal);
-        if (signal.aborted) return false;
-        onState(false, problem);
-        log(problem);
-        return true;
-      }
+      // Edited by hand, or halfway through that: what was set before still holds.
+      log(`nothing it says has changed yet: ${(e as Error).message}`);
     }
-    if (signal.aborted) break;
-    onState(false, problem);
-    // The same trouble is said once, not on every try.
-    if (problem !== said) log(`${problem}; trying again`);
-    said = problem;
-    // One that ends as soon as it's made isn't a good connection: another client may be using this machine's key.
-    if (Date.now() - since > LONGEST_WAIT_MS) wait = FIRST_WAIT_MS;
-    // Spread out, so many machines don't all come back in the same moment.
-    await sleep(wait * (0.5 + Math.random() / 2), signal);
-    wait = Math.min(wait * 2, LONGEST_WAIT_MS);
+  };
+  let owner: string | undefined;
+  const lookAtOwner = () => {
+    let now: string | undefined;
+    try {
+      now = ownerOf(dir);
+    } catch {
+      return;
+    }
+    if (owner !== undefined && now !== owner) {
+      // What the one before left here isn't the next one's.
+      stopAll();
+      sites.clear();
+      letGo();
+    }
+    owner = now;
+  };
+  try {
+    owner = ownerOf(dir);
+    // Only now that it's known to be the one client here; and not what a Meatspace left that has gone meanwhile.
+    if (owner === undefined) sites.clear();
+    else sites.update();
+    watchFile(configFile(dir), { interval: LOOK_AT_CONFIG_MS }, look);
+    watchFile(ownerFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtOwner);
+    if (!signal) await new Promise(() => undefined);
+    else if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+  } finally {
+    unwatchFile(configFile(dir), look);
+    unwatchFile(ownerFile(dir), lookAtOwner);
+    letGo();
+    close();
+    stopAll();
+    sites.stop();
+    process.off("exit", stopAll);
+    onState(false);
   }
-  return false;
 }
-
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done);
-  });

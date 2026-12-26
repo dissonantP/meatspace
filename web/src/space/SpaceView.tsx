@@ -6,6 +6,7 @@ import { Files } from "../files/Files";
 import { DiscardChanges } from "../flows/DiscardChanges";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
+import { usePaneZoom } from "../paneZoom";
 import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
 import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
@@ -100,6 +101,7 @@ function SpaceView(props: Props & { space: Space }) {
   const tab = tabOf(name);
   const panel = useId();
   const phone = usePhone();
+  const content = usePaneZoom("content");
   const section = useRef<HTMLElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const roomy = useAtLeast(section, probe);
@@ -143,6 +145,7 @@ function SpaceView(props: Props & { space: Space }) {
       setSideFiles({ space: target, place });
     });
   };
+  const [addingTask, setAddingTask] = useState(0);
   const [dropping, setDropping] = useState(false);
   const [siteOf, setSiteOf] = useState<string>();
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
@@ -183,7 +186,7 @@ function SpaceView(props: Props & { space: Space }) {
               onChange={(t) => (t === "tasks" && editor ? props.onWorkflow(editor) : onTab(t))}
               panel={panel}
             />
-            {tab === "chat" && <ChatOptions />}
+            {tab === "chat" && <ChatOptions onAddTask={() => setAddingTask((n) => n + 1)} />}
             <PanePicker
               spaces={spaces}
               current={space}
@@ -210,7 +213,7 @@ function SpaceView(props: Props & { space: Space }) {
             )}
           </div>
         </header>
-        <div className="ms-space-split">
+        <div className="ms-space-split ms-pane" {...content}>
           <div
             className="ms-space-body"
             data-tab={tab}
@@ -220,7 +223,7 @@ function SpaceView(props: Props & { space: Space }) {
             aria-labelledby={tabId(panel, tab)}
           >
             {tab !== "site" && !editing && (
-              <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} />
+              <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} addingTask={addingTask} />
             )}
             {/* Once open, the editor stays mounted (hidden) behind the other tabs, with its unsaved changes. */}
             {editor && (
@@ -352,6 +355,8 @@ type BodyProps = Omit<Props, "tab" | "files" | "workflow" | "onWorkflow" | "onWo
   tab: TabName;
   files: FilesPlace;
   onEditWorkflow: (id: string) => void;
+  /** See Chat. */
+  addingTask?: number;
 };
 
 /** What a tab shows. */
@@ -366,10 +371,20 @@ function TabBody({
   onTerminal,
   onNewSpace,
   onEditWorkflow,
+  addingTask,
 }: BodyProps) {
   switch (tab) {
     case "chat":
-      return <Chat key={space.id} space={space} onChange={spaces.refresh} spaceOf={spaces.space} routeTo={routeTo} />;
+      return (
+        <Chat
+          key={space.id}
+          addingTask={addingTask}
+          space={space}
+          onChange={spaces.refresh}
+          spaceOf={spaces.space}
+          routeTo={routeTo}
+        />
+      );
     case "subspaces":
       return (
         <Subspaces space={space} subspaces={spaces.childrenOf(space.id)} routeTo={routeTo} onNewSpace={onNewSpace} />

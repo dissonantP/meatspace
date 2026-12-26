@@ -1,11 +1,12 @@
 #!/bin/sh
-# Installs the Meatspace client on this machine, as you and not as root, and connects it to a Meatspace server:
+# Installs the Meatspace client on another machine, as you and not as root. `npm run build` puts the client itself in it
+# (scripts/pack-client.ts), which makes server/dist/meatspace-client.sh. Run that from the machine Meatspace is on:
 #
-#   curl -fsSL https://<server>/machines/install.sh | sh -s -- https://<server> [--folder <folder>]... [--terminals | --no-terminals]
+#   ssh <machine> sh -s -- [--folder <folder>]... [--terminals | --no-terminals] < server/dist/meatspace-client.sh
 #
-# It asks for the code Meatspace shows in Admin, Hosts. Running it again updates the client and keeps the pairing, as
-# `meatspace-client update` does. Everything goes in ~/.local/share/meatspace-client, with its own Node, but for the
-# command in ~/.local/bin, the settings in ~/.config/meatspace-client and the service.
+# Running it again updates the client, and without a folder keeps what's set there. It asks nothing. Everything goes in
+# ~/.local/share/meatspace-client, with its own Node, but for the command in ~/.local/bin, the settings in
+# ~/.config/meatspace-client and the service.
 set -eu
 
 NODE=26.15.1
@@ -58,14 +59,21 @@ install_node() {
   mv "$NEW/$name" "$DATA/node-$NODE"
 }
 
+# The client, as scripts/pack-client.ts packs it.
+packed() {
+  cat <<'END_OF_CLIENT'
+@CLIENT@
+END_OF_CLIENT
+}
+
 install_client() {
-  say "Getting the client from $SERVER"
   mkdir "$NEW/client"
-  fetch "$SERVER/machines/client.tar.gz" -o "$NEW/client.tar.gz"
-  tar -xzf "$NEW/client.tar.gz" -C "$NEW/client" 2>/dev/null ||
-    fail "$SERVER didn't send the client. If it's behind a login proxy, that has to let /machines/ through."
+  packed > "$NEW/client.b64"
+  # macOS called it -D for a long time.
+  { base64 -d < "$NEW/client.b64" 2>/dev/null || base64 -D < "$NEW/client.b64"; } > "$NEW/client.tar.gz"
+  tar -xzf "$NEW/client.tar.gz" -C "$NEW/client"
   BUILD=$(cat "$NEW/client/build")
-  case $BUILD in '' | *[!0-9a-f]*) fail "What $SERVER sent isn't a Meatspace client." ;; esac
+  case $BUILD in '' | *[!0-9a-f]*) fail "There's no client in this script: it has to be the one npm run build makes." ;; esac
   if [ ! -d "$DATA/versions/$BUILD" ]; then
     say "Getting Claude and Codex (a few minutes)"
     (cd "$NEW/client" && PATH="$DATA/node-$NODE/bin:$PATH" npm ci --cache "$NEW/npm" --omit=dev --ignore-scripts --no-audit --no-fund --no-progress --no-update-notifier --loglevel=error)
@@ -82,12 +90,16 @@ install_client() {
     mkdir -p "$DATA/versions"
     mv "$NEW/client" "$DATA/versions/$BUILD"
   fi
-  [ -z "$GET_ONLY" ] || return 0
   ln -s "versions/$BUILD" "$NEW/current"
   # In one step, so there's always one to start; mv would put it in the folder the old link leads to.
   "$DATA/node-$NODE/bin/node" -e 'fs.renameSync(process.argv[1], process.argv[2])' "$NEW/current" "$DATA/current"
   mkdir -p "$BIN"
-  printf '#!/bin/sh\nexec "%s/current/bin/node" "%s/current/client/main.js" "$@"\n' "$DATA" "$DATA" > "$NEW/command"
+  # With the folders used here, as Meatspace starts it without the user's own settings.
+  cat > "$NEW/command" <<END
+#!/bin/sh
+export MEATSPACE_CLIENT_DIR="\${MEATSPACE_CLIENT_DIR:-$CONFIG}" XDG_DATA_HOME="${DATA%/meatspace-client}"
+exec "$DATA/current/bin/node" "$DATA/current/client/main.js" "\$@"
+END
   chmod 755 "$NEW/command"
   mv "$NEW/command" "$BIN/meatspace-client"
 }
@@ -97,51 +109,25 @@ remove_leftovers() {
   for old in "$DATA"/new.*; do [ "$old" = "$NEW" ] || rm -rf "$old"; done
 }
 
-ask_code() {
-  CODE=${MEATSPACE_CODE-}
-  [ -z "$CODE" ] || return 0
-  if ! (: </dev/tty) 2>/dev/null; then
-    [ -n "$PAIRED" ] && return 0
-    fail "Run this in a terminal: it asks for the code Meatspace shows."
-  fi
-  if [ -n "$PAIRED" ]; then printf 'Code from Meatspace (Enter to keep the pairing this machine has): ' >/dev/tty
-  else printf 'Code from Meatspace: ' >/dev/tty; fi
-  read -r CODE </dev/tty
-  [ -n "$CODE$PAIRED" ] || fail "Without the code this machine can't be connected."
-}
-
 main() {
   [ "$(id -u)" != 0 ] || fail "Run this as yourself, not as root: the client can do what the account it runs as can."
-  SERVER=${1-}
-  case $SERVER in
-    https://* | http://localhost | http://localhost:* | http://127.0.0.1 | http://127.0.0.1:*) ;;
-    *) fail "Give the server's address, as in: sh -s -- https://meatspace.example.com" ;;
-  esac
-  SERVER=${SERVER%/}
-  shift
-  UPDATE=
-  GET_ONLY=
-  # Every client there is updates itself with these, in this order: see server/src/machines/handshake.ts.
-  if [ "${1-}" = --update ]; then UPDATE=1; shift; fi
-  if [ "${1-}" = --get-only ]; then GET_ONLY=1; shift; fi
   # Now rather than after the downloads.
   flag=
+  # Taken from the front and put back at the end, with a ~/ that no shell on the way expanded.
   for arg in "$@"; do
-    [ "$flag" != --folder ] || [ -d "$arg" ] || fail "There's no folder $arg here: make it first, or give another."
+    shift
+    if [ "$flag" = --folder ]; then
+      case $arg in "~") arg=$HOME ;; "~/"*) arg=$HOME/${arg#??} ;; esac
+      [ -d "$arg" ] || fail "There's no folder $arg here: make it first, or give another."
+    fi
+    set -- "$@" "$arg"
     flag=$arg
   done
-  for tool in curl tar; do command -v $tool >/dev/null || fail "This needs $tool."; done
+  for tool in curl tar base64; do command -v $tool >/dev/null || fail "This needs $tool."; done
   PLATFORM=$(platform)
   DATA=${XDG_DATA_HOME:-$HOME/.local/share}/meatspace-client
   BIN=$HOME/.local/bin
-  PAIRED=
-  [ ! -f "${MEATSPACE_CLIENT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/meatspace-client}/config.json" ] || PAIRED=1
-  CODE=
-  [ -n "$UPDATE" ] || ask_code
-  # Only pairing sets these, so they aren't passed over in silence.
-  if [ -z "$CODE" ] && [ $# != 0 ]; then
-    fail "Folders and terminals are set with a new code, or here with meatspace-client folders and meatspace-client terminals. To only update: meatspace-client update"
-  fi
+  CONFIG=${MEATSPACE_CLIENT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/meatspace-client}
 
   mkdir -p "$DATA"
   NEW=$(mktemp -d "$DATA/new.XXXXXX")
@@ -150,17 +136,13 @@ main() {
   remove_leftovers
   install_node
   install_client
-  [ -z "$GET_ONLY" ] || return 0
-  if [ -n "$CODE" ]; then printf '%s\n' "$CODE" | "$BIN/meatspace-client" pair "$SERVER" "$@"; fi
+  if [ $# != 0 ] || [ ! -f "$CONFIG/config.json" ]; then "$BIN/meatspace-client" setup "$@"; fi
   "$BIN/meatspace-client" service install
   say ""
   "$BIN/meatspace-client" status
-  if [ -z "$UPDATE" ]; then
-    say "" "Agents here can be put in any permission mode up to Auto; meatspace-client loosest-mode changes that." \
-      "Updates wait for you to run meatspace-client update. With meatspace-client auto-update on it updates itself when nothing runs here, which lets the server supply what runs on this machine."
-  fi
-  case :$PATH: in *":$BIN:"*) ;; *) say "" "The command is $BIN/meatspace-client; $BIN isn't on your PATH." ;; esac
+  say ""
+  say "Agents here can be put in any permission mode up to the loosest one above; $BIN/meatspace-client changes that and the rest."
 }
 
-# Last, so nothing runs until all of it is here.
-main "$@"
+# Last, so nothing runs until all of it is here; and what runs can't take this script's own rest for its input.
+main "$@" </dev/null

@@ -29,11 +29,16 @@ const AgentDefinition = z.object({
   model: z.string().optional(),
 });
 
+const Digits = z.string().regex(/^\d+$/);
+
 const ClaudeOptions = z.object({
   env: z.object({
     MEATSPACE: z.string(),
     MEATSTICK: z.string(),
-    CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: z.string().regex(/^\d+$/),
+    CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: Digits,
+    MCP_TOOL_TIMEOUT: Digits.optional(),
+    CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: Digits.optional(),
+    CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: Digits.optional(),
   }),
   settings: z
     .object({ skillOverrides: z.record(z.string(), z.string()).optional(), hooks: Hooks.optional() })

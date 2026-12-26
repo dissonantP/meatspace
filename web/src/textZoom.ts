@@ -50,7 +50,7 @@ export function installTextZoom() {
   window.addEventListener("keydown", (e) => {
     // The terminal zooms its own text.
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || inTerminal(e)) return;
-    // In the navigator or the space view the key zooms that pane alone; elsewhere (the top bar, a dialog) it zooms the whole App.
+    // The key zooms the pane last touched, the frame or the content; with nothing touched yet, and in Admin, the whole App.
     if (zoomActivePane(e.key)) return e.preventDefault();
     const size = zoomKey(currentTextSize(), e.key);
     if (!size) return;

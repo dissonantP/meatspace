@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { type AgentCliId, HostSettings } from "@meatspace/shared";
+import { type AgentCliId, ClientHostSettings, CommandHostSettings } from "@meatspace/shared";
 import { z } from "zod";
 import { commandWork, type HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
@@ -16,11 +16,21 @@ import type { AgentCommand } from "./runtime";
  * The adapter uses that host's `claude` login and keeps its transcripts there. Commands run with
  * `prefix` are refused on a host without one.
  */
-export const RemoteHostSettings = HostSettings.extend({
+export const RemoteHostSettings = CommandHostSettings.extend({
   /** Its own sleep timeout, if it differs from the top-level `sleepAfterMinutes`. */
   sleepAfterMinutes: z.number().positive().optional(),
 });
 export type RemoteHostSettings = z.infer<typeof RemoteHostSettings>;
+
+/** One that runs the Meatspace client, reached through its `prefix` (see ../machines). */
+export const MachineHostSettings = ClientHostSettings.extend({
+  sleepAfterMinutes: RemoteHostSettings.shape.sleepAfterMinutes,
+});
+export type MachineHostSettings = z.infer<typeof MachineHostSettings>;
+
+/** Any host in settings.json. */
+export const AnyHostSettings = z.discriminatedUnion("client", [MachineHostSettings, RemoteHostSettings]);
+export type AnyHostSettings = z.infer<typeof AnyHostSettings>;
 
 /** A host as the agent manager uses it: how to start its adapter, and where its agents may work. */
 export type Host = {
@@ -34,6 +44,8 @@ export type Host = {
   work?: HostWork;
   /** What runs a command on it, for one that's reached that way (see RemoteHostSettings.prefix). */
   prefix?: CommandPrefix;
+  /** Where the Sites on it are, for one with a client (see ClientHostSettings). */
+  sitesAddress?: string;
   /** The working folder `path` names, if it's allowed on this host (else FolderError). */
   resolveFolder(path: string): string;
   /** Overrides the sleep check's idle time for this host's sessions. */
@@ -43,6 +55,8 @@ export type Host = {
 /** A machine with a Meatspace client, as the agents need it (see ../machines). */
 export type Machine = {
   connected(): boolean;
+  /** Why it isn't connected, if that's known. */
+  error?(): string | undefined;
   /** Runs an agent CLI's adapter there. */
   spawn(cli: AgentCliId): AgentProcess;
   /** How Codex there is spoken to, if it has it. */
@@ -81,22 +95,28 @@ export function remoteHost({
     roots,
     ...(prefix && { prefix, work: commandWork(prefix) }),
     resolveFolder: (path) => resolveRemoteFolder(path, roots),
-    ...(sleepAfterMinutes ? { sleepAfterMs: sleepAfterMinutes * 60_000 } : {}),
+    ...sleepAfter(sleepAfterMinutes),
   };
 }
 
+const sleepAfter = (minutes?: number) => (minutes ? { sleepAfterMs: minutes * 60_000 } : {});
+
 /**
  * A host with a Meatspace client: `folders` are the ones its own settings allow, as it last said, and it checks each
- * folder itself. `ssh` is how the host was set up before it had one, which it goes back to without it.
+ * folder itself.
  */
-export function machineHost(machine: Machine, folders: readonly string[], ssh?: RemoteHostSettings): Host {
-  const { prefix, sleepAfterMs } = ssh ? remoteHost(ssh) : ({} as Partial<Host>);
+export function machineHost(
+  machine: Machine,
+  folders: readonly string[],
+  { prefix, sitesAddress, sleepAfterMinutes }: Omit<MachineHostSettings, "client">,
+): Host {
   return {
     machine,
     work: machine.work,
     roots: folders,
-    ...(prefix && { prefix }),
-    ...(sleepAfterMs && { sleepAfterMs }),
+    prefix,
+    ...(sitesAddress && { sitesAddress }),
+    ...sleepAfter(sleepAfterMinutes),
     resolveFolder: (path) => resolveRemoteFolder(path, folders),
   };
 }

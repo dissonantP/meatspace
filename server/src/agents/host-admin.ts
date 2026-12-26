@@ -1,10 +1,19 @@
-import type { HostCheck, HostInfo, HostSettings } from "@meatspace/shared";
-import { LOCAL_HOST } from "@meatspace/shared";
+import {
+  ClientHostSettings,
+  CommandHostSettings,
+  type HostCheck,
+  type HostInfo,
+  type HostSettings,
+  LOCAL_HOST,
+} from "@meatspace/shared";
 import { editSettings, loadSettings } from "../settings";
 import type { DetectClis } from "./clis";
 import { HostError } from "./host-exec";
-import { type RemoteHostSettings, remoteHost } from "./hosts";
+import { remoteHost } from "./hosts";
 import { type AgentManager, ConflictError, NotFoundError } from "./manager";
+
+/** What HostSettings has, of either kind. */
+const SETTINGS = new Set(Object.keys({ ...ClientHostSettings.shape, ...CommandHostSettings.shape }));
 
 /**
  * Admin › Hosts: the other hosts, kept in settings.json's `hosts` and changed while the server
@@ -18,8 +27,13 @@ export class HostAdmin {
     private readonly spacesOn: (host: string) => boolean,
     /** Finds the agent CLIs on a host. */
     private readonly detect: DetectClis = (work) => work.clis(),
-    /** Sets a host that may have a Meatspace client to how it's reached now; false if there's nothing to reach it by. */
-    private readonly apply: (host: string) => boolean = () => false,
+    /** Sets a host to how its settings are now, or lets it go once it has none. */
+    private readonly apply: (host: string) => void = (host) => {
+      const settings = loadSettings(configDir).hosts[host];
+      if (settings && !settings.client) agents.setHost(host, remoteHost(settings));
+    },
+    /** Tries now to reach a host that has the client, rather than when that's next due. */
+    private readonly tryNow: (host: string) => Promise<void> = async () => undefined,
   ) {}
 
   list(): HostInfo[] {
@@ -35,31 +49,29 @@ export class HostAdmin {
     if (onlyNew && this.agents.hostNames().includes(name)) throw new ConflictError(`there's already a host ${name}`);
     editSettings(this.configDir, (raw) => {
       const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;
-      const { prefix: _, ...kept } = hosts[name] ?? {};
-      raw.hosts = { ...hosts, [name]: { ...kept, ...settings } };
+      // All of the old way it's reached goes, whichever that was.
+      const kept = Object.entries(hosts[name] ?? {}).filter(([key]) => !SETTINGS.has(key));
+      raw.hosts = { ...hosts, [name]: { ...Object.fromEntries(kept), ...settings } };
     });
-    if (!this.apply(name))
-      this.agents.setHost(name, remoteHost(loadSettings(this.configDir).hosts[name] as RemoteHostSettings));
+    this.apply(name);
     return this.info(name);
   }
 
-  /** Removes the host; refused while a space or an agent session is on it, unless a client reaches it by itself. */
+  /** Removes the host; refused while a space or an agent session is on it. */
   remove(name: string) {
-    const { client } = this.info(name);
-    if (client && !loadSettings(this.configDir).hosts[name])
-      throw new ConflictError(`${name} is reached by its client: remove it as a machine`);
-    if (!client && this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
-    if (!client) this.agents.removeHost(name);
+    this.info(name);
+    if (this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
+    this.agents.removeHost(name);
     editSettings(this.configDir, (raw) => {
       const { [name]: _, ...rest } = (raw.hosts ?? {}) as Record<string, unknown>;
       raw.hosts = rest;
     });
-    // Its client stays: that's removed as a machine.
-    if (client) this.apply(name);
+    this.apply(name);
   }
 
   /** Starts the host's agent process if it isn't running and, once it runs, finds its agent CLIs. */
   async check(name: string): Promise<HostCheck> {
+    await this.tryNow(name);
     await this.agents.reach(name).catch((e) => {
       if (!(e instanceof HostError)) throw e;
     });

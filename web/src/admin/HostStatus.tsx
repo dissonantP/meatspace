@@ -3,7 +3,7 @@ import { StatusMark } from "../ui/StatusMark";
 
 /** A host's status in words: connected, not connected (with why, if it failed), or not checked yet. */
 export const hostStatusText = (host: HostInfo) =>
-  host.connected ? "Connected" : host.error ? "Not connected" : "Not checked";
+  host.connected ? "Connected" : host.error ? "Not connected" : host.client ? "Connecting…" : "Not checked";
 
 /** A host's status in a row's leading slot. */
 export function HostStatus({ host }: { host: HostInfo }) {

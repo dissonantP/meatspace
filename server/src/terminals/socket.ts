@@ -133,8 +133,6 @@ function sameOrigin(req: IncomingMessage): boolean {
 export interface TerminalSocketGate {
   /** Whether the request carries a valid login (false is 401). */
   loggedIn(req: IncomingMessage): Promise<boolean>;
-  /** Whether something else answers upgrades at this path, so they aren't refused here. */
-  elsewhere?(pathname: string): boolean;
 }
 
 /** Serve terminal sockets on `server`'s upgrade requests. */
@@ -150,7 +148,6 @@ export function attachTerminalSockets(
     socket.on("error", () => socket.destroy());
     const path = upgradePath(req);
     if (path === null) return reject(socket, "400 Bad Request");
-    if (gate.elsewhere?.(path)) return;
     if (!PATH.test(path)) return reject(socket, "404 Not Found");
     // A missing Origin is refused too: browsers always send it on a WebSocket.
     if (!sameOrigin(req)) return reject(socket, "403 Forbidden");

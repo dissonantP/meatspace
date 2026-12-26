@@ -71,7 +71,8 @@
   --sc-slate: #8a95a5;
 
   /* Type. Sizes scale with --u, which phones and coarse pointers raise. */
-  /* --u is the size unit: --u-base (raised on phones) times a pane's own zoom (--zoom, set inline on a .ms-pane). */
+  /* --u is the size unit: --u-base (raised on phones) times the zoom of the frame or the
+     content (--zoom, set inline; paneZoom.ts). */
   --u-base: 1rem;
   --font: "Archivo Variable", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, monospace;
@@ -124,8 +125,6 @@
   --content-w: 72ch;
   /* A table stops here, columns at set widths, left-aligned. */
   --table-w: 820px;
-  /* The chat's width beside the pane by default, with the padding either side of it. The chat itself has no cap: with no room for the pane it fills the screen. */
-  --chat-col-w: calc(var(--content-w) + 2 * var(--sp-4));
   /* Admin: its section list, and a section's content, capped at about 44rem. */
   --admin-list-w: calc(14 * var(--u));
   --admin-w: calc(44 * var(--u));
@@ -140,46 +139,30 @@
   --pane-pick-results-max-h: 60vh;
   /* An editor that grows with its text stops at most of the screen's height. */
   --editor-max-h: 60vh;
-  /* Files › Docs: the docs tree's width, and the least height of a doc's text, so all of it takes a click. */
-  --docs-tree-w: calc(11 * var(--u));
-  --docs-tree-min-w: calc(6 * var(--u));
+  /* Files › Docs: the most of the docs tree's width, and the least height of a doc's text, so all of it takes a click. */
   --docs-tree-max-w: 50%;
   --doc-min-h: 40vh;
   /* An image in the file viewer stays within the screen. */
   --file-image-max-h: 70vh;
-  /* A task's box sits in the middle of its first line. */
-  --task-box-top: calc((1lh - var(--icon)) / 2);
   /* Between turns in the chat, more than between paragraphs in one. */
   --chat-gap: 20px;
   /* Tool, thinking and inbox rows in the chat are shorter than other rows, so a run of calls takes little room. */
-  /* The composer's box grows to about 8 lines, then scrolls; less in a short window (a phone's keyboard up), so the chat keeps room. */
-  --composer-max-h: min(calc(8lh + 2 * var(--row-wrap-pad)), 30dvh);
-  /* The chat's queue opens to about 5 entries, then scrolls. */
-  --queue-max-h: calc(5 * var(--row-h));
   /* Blocked subspaces over the composer: room for a card, leaving the chat above it. */
   --blocked-max-h: 50dvh;
   /* A tool call's output grows to about 20 lines, then scrolls. */
   --tool-out-max-h: 20lh;
-  /* How far a list in Markdown is indented. */
-  --md-indent: calc(1.25 * var(--u));
 
   /* The most of a breadcrumb its last ancestor takes, so the ones before it keep some room. */
   --crumb-last-max-w: 50%;
-  /* The least a squeezed crumb keeps: a letter and its ellipsis. */
-  --crumb-min-w: calc(2 * var(--u));
-
-  /* How far a scrolled tab strip fades out at the side with more tabs. */
-  --tabs-fade: calc(1.5 * var(--u));
 
   /* The navigator: its default width (room for its three modes' names and What's new's count, more
-     on a wide screen), how narrow it gets, the room it leaves the space view, its edge's grab zone. */
-  --nav-w: clamp(calc(18 * var(--u)), 16vw, calc(24 * var(--u)));
-  --nav-min-w: calc(6 * var(--u));
-  --space-min-w: calc(20 * var(--u));
-  /* The pane beside the chat: how narrow it gets, and the room the space needs before it shows (the
-     chat's column, its padding and the pane). */
-  --side-min-w: calc(36 * var(--u));
-  --split-min-w: calc(var(--chat-col-w) + var(--side-min-w));
+     on a wide screen), how narrow it gets, the room it leaves the space view, its edge's grab zone. None grows with a
+     zoom, which would take the room from the content. */
+  --nav-w: clamp(calc(18 * var(--u-base)), 16vw, calc(24 * var(--u-base)));
+  --nav-min-w: calc(6 * var(--u-base));
+  --space-min-w: calc(20 * var(--u-base));
+  /* The pane beside the chat: how narrow it gets. */
+  --side-min-w: calc(36 * var(--u-base));
   --grab: var(--sp-3);
 
   color: var(--fg);
@@ -187,9 +170,9 @@
 }
 
 /*
- * The tokens derived from --u. A pane that zooms on its own (.ms-pane: the navigator and the space view, task 350) sets
- * --zoom, and this rule runs on it too, so every size inside it scales together; custom properties resolve where they are
- * declared, so they have to be declared again there.
+ * The tokens derived from --u. The App's root has the frame's zoom, and a .ms-pane in it (a space's content, a Site's
+ * address row) sets its own --zoom, and this rule runs on it too, so every size inside it scales together; custom
+ * properties resolve where they are declared, so they have to be declared again there.
  */
 .ms,
 .ms-pane {
@@ -223,6 +206,23 @@
   --switch-h: var(--u);
   /* How far the working dot's ring spreads. */
   --spinner: calc(0.75 * var(--u));
+  /* A task's box sits in the middle of its first line. */
+  --task-box-top: calc((1lh - var(--icon)) / 2);
+  /* The composer's box grows to about 8 lines, then scrolls; less in a short window (a phone's keyboard up), so the chat keeps room. */
+  --composer-max-h: min(calc(8lh + 2 * var(--row-wrap-pad)), 30dvh);
+  /* The chat's queue opens to about 5 entries, then scrolls. */
+  --queue-max-h: calc(5 * var(--row-h));
+  /* The open task list: about 8 lines, as its entries wrap. */
+  --tasks-max-h: min(40dvh, calc(8 * var(--row-h)));
+  /* Files › Docs: the docs tree's width. */
+  --docs-tree-w: calc(11 * var(--u));
+  --docs-tree-min-w: calc(6 * var(--u));
+  /* How far a list in Markdown is indented. */
+  --md-indent: calc(1.25 * var(--u));
+  /* The least a squeezed crumb keeps: a letter and its ellipsis. */
+  --crumb-min-w: calc(2 * var(--u));
+  /* How far a scrolled tab strip fades out at the side with more tabs. */
+  --tabs-fade: calc(1.5 * var(--u));
   font: var(--fw) var(--fs) / var(--lh) var(--font);
 }
 
@@ -255,4 +255,12 @@
   --chip-fg: oklch(from var(--sc) clamp(0, calc((0.62 - l) * 1000), 1) 0 h);
   /* Shorter than the row, so there is a gap above and below it; both scale with the text size. */
   --chip-gap: calc(0.1875 * var(--u));
+}
+
+/* The width of the pane beside the chat, a length once worked out: the strip over it is in the frame's letters and
+   the pane in the content's, and both have to be as wide (space/space.css). */
+@property --side-span {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
 }

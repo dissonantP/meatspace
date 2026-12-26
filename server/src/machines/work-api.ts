@@ -13,7 +13,6 @@ import {
 import { z } from "zod";
 import { EndedTasks } from "../agents/async-tasks";
 import { FolderError } from "../agents/registry";
-import { CommandBusyError } from "../site/commands";
 import { DocExistsError, DocNotFoundError, StaleDocError } from "../spaces/docs";
 import { NotTextError } from "../spaces/files";
 import { TerminalRequestError } from "../terminals/backend";
@@ -52,7 +51,6 @@ const KINDS: Record<string, new (message: string) => Error> = {
   stale: StaleDocError,
   "not-text": NotTextError,
   terminal: TerminalRequestError,
-  busy: CommandBusyError,
 };
 
 export function failureOf(e: unknown): Failure {

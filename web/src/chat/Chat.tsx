@@ -39,6 +39,7 @@ import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
 import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkList";
+import { TaskList } from "./TaskList";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
@@ -64,9 +65,14 @@ export function Chat(props: ChatProps) {
   );
 }
 
-type ChatProps = { space: Space; onChange: () => Promise<void> } & Pick<QueueProps, "spaceOf" | "routeTo">;
+type ChatProps = {
+  space: Space;
+  onChange: () => Promise<void>;
+  /** Changes each time you ask to add to the task list, from the chat's options. */
+  addingTask?: number;
+} & Pick<QueueProps, "spaceOf" | "routeTo">;
 
-function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
+function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -127,6 +133,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
     space.state !== "blocked" &&
     !space.offlineHost &&
     !space.loginRequired;
+  const busy = session?.state === "running" || !!session?.background;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop target only; the paperclip attaches by keyboard
     <div
@@ -200,7 +207,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       <Composer
         spaceId={space.id}
         name={space.name}
-        busy={session?.state === "running" || !!session?.background}
+        busy={busy}
         session={session}
         commands={commands}
         remote={(space.host ?? LOCAL_HOST) !== LOCAL_HOST}
@@ -219,6 +226,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         <SessionWorkList spaceId={space.id} sessionWork={sessionWork} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
+        <TaskList spaceId={space.id} working={(busy || working) && !down} adding={addingTask} />
       </Composer>
       {talking && (
         <ConversationMode

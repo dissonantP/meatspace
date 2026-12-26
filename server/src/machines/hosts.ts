@@ -3,8 +3,8 @@ import type { AgentCli } from "../agents/cli/cli";
 import { codexCli } from "../agents/cli/codex";
 import { clientMachine } from "../agents/cli/codex-machine";
 import { limitedTo } from "../agents/cli/loosest";
-import { type Machine, machineHost, type RemoteHostSettings, remoteHost } from "../agents/hosts";
-import { type AgentManager, ConflictError, NotFoundError } from "../agents/manager";
+import { type AnyHostSettings, type Machine, type MachineHostSettings, machineHost, remoteHost } from "../agents/hosts";
+import type { AgentManager } from "../agents/manager";
 import { MachineAgent } from "./machine-agent";
 import type { Machines } from "./machines";
 import { machineRecords, machineWork } from "./work";
@@ -16,6 +16,7 @@ const machineOf = (machines: Machines, name: string, codex: AgentCli | undefined
   work: machineWork(machines, name),
   records: machineRecords(machines, name),
   connected: () => machines.connected(name),
+  error: () => machines.error(name),
   spawn: (cli) => new MachineAgent(machines, name, cli),
   async attach(spaceId, file, body) {
     const at = `/attachments/${spaceId}?name=${encodeURIComponent(file)}`;
@@ -24,54 +25,47 @@ const machineOf = (machines: Machines, name: string, codex: AgentCli | undefined
 });
 
 /**
- * Makes each machine that has a client one of the hosts agents run on, now and as machines come and go. One that's
- * also set up over SSH runs its agents through its client while it's paired, and over SSH again once it isn't. Returns
- * what sets a host to how it's reached now, for when its settings change; false if no machine or SSH host has the name.
+ * Keeps the hosts agents run on as `settings` has them: one with a client is connected to and stays so, any other is
+ * reached by its command. Returns what sets a host to how its settings are now, for when they change; one that isn't in
+ * them any more is let go.
  */
-export function useMachines(
+export function useHosts(
   machines: Machines,
   agents: AgentManager,
   {
-    ssh = () => ({}),
+    settings,
     codexInstructions = () => "",
     onChange = () => undefined,
   }: {
-    /** The hosts set up over SSH, as they are now. */
-    ssh?: () => Record<string, RemoteHostSettings>;
+    settings: () => Record<string, AnyHostSettings>;
     /** What a Codex session is told about Meatspace. */
     codexInstructions?: () => string;
     onChange?: () => void;
-  } = {},
-): (name: string) => boolean {
+  },
+): (name: string) => void {
+  const setMachine = (name: string, host: MachineHostSettings) => {
+    const there = machines.codex(name);
+    const codex = there && codexCli(clientMachine(there), codexInstructions);
+    agents.setHost(name, machineHost(machineOf(machines, name, codex), machines.folders(name), host));
+  };
+  /** As last applied: what's in the file by now may be halfway through an edit. */
+  const applied = new Map<string, AnyHostSettings | undefined>();
   const apply = (name: string) => {
-    const info = machines.list().find((m) => m.name === name);
-    const over = ssh()[name];
-    if (info && (info.paired || !over)) {
-      const there = machines.codex(name);
-      const codex = there && codexCli(clientMachine(there), codexInstructions);
-      agents.setHost(name, machineHost(machineOf(machines, name, codex), info.folders ?? [], over));
-    } else if (over) agents.setHost(name, remoteHost(over));
-    else return false;
-    return true;
+    const host = settings()[name];
+    applied.set(name, host);
+    if (host?.client) setMachine(name, host);
+    else if (host) agents.setHost(name, remoteHost(host));
+    machines.set(name, host?.client ? host.prefix : undefined);
   };
-  const update = (name: string) => {
-    if (!apply(name)) {
-      try {
-        agents.removeHost(name);
-      } catch (e) {
-        // Its sessions are still listed, so it stays, offline; or it never connected, so it wasn't there.
-        if (!(e instanceof ConflictError || e instanceof NotFoundError)) throw e;
-      }
-    }
-  };
-  for (const { name } of machines.list()) update(name);
   machines.on("change", (name) => {
-    update(name);
-    if (!machines.has(name)) return;
+    const host = applied.get(name);
+    if (!host?.client || !machines.has(name)) return;
+    setMachine(name, host);
     agents
       .machineChanged(name)
       .catch((e) => console.error(`machine ${name}:`, e.message))
       .finally(onChange);
   });
+  for (const name of Object.keys(settings())) apply(name);
   return apply;
 }

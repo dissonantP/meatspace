@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { writeJsonFile } from "../json-file";
 import { BUILD } from "./build";
 import { dataDir } from "./install";
 
@@ -25,7 +26,7 @@ export type ServiceSettings = {
 const unitWord = (word: string) =>
   `"${word.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("\n", "\\n")}"`;
 
-/** It starts with the machine and again if it fails, but not once it ends by itself: the machine was unpaired. */
+/** It starts with the machine and again if it fails, but not once it ends by itself: its settings can't be used. */
 export const systemdUnit = ({ command, env }: ServiceSettings) => `[Unit]
 Description=Meatspace client
 StartLimitIntervalSec=0
@@ -37,6 +38,8 @@ ${Object.entries(env)
   .join("\n")}
 Restart=on-failure
 RestartSec=5
+# What a Site or an agent runs may be ended for its memory; the rest goes on.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -60,21 +63,57 @@ export const launchAgent = ({ command, env, log }: ServiceSettings) => `<?xml ve
 </dict></plist>
 `;
 
+type Env = Record<string, string | undefined>;
+
 /**
- * This shell's PATH, so the service finds the programs the user does; last, the client's own Node, Claude and Codex,
- * for a machine without them. `current` moves with an update.
+ * What a terminal of the user's has set: started over SSH, the installer gets almost nothing of it. Their own shell is
+ * asked, whichever that is, between marks as it may print things of its own; if it doesn't answer, only what's set here counts.
  */
-function servicePath(): string {
-  const own = join(dataDir(), "current", "bin");
-  const now = (process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin").split(":").filter((dir) => dir && dir !== own);
-  return [...new Set(now), own].join(":");
+export function shellEnv(shell = userInfo().shell || process.env.SHELL || "/bin/sh"): Env {
+  const mark = `meatspace-${process.pid}`;
+  const { stdout } = spawnSync(shell, ["-ilc", `echo ${mark}; env; echo ${mark}`], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 10_000,
+    killSignal: "SIGKILL",
+  });
+  const lines = stdout?.split(`${mark}\n`)[1]?.split("\n") ?? [];
+  return Object.fromEntries(
+    lines.flatMap((line) =>
+      /^\w+=/.test(line) ? [[line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]] : [],
+    ),
+  );
 }
 
-/** Where the agent CLIs keep their logins and settings, if it isn't the usual place. */
-const agentFolders = () =>
-  Object.fromEntries(
-    ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+/**
+ * The user's PATH, so the service finds the programs they do; last, the client's own Node, Claude and Codex, for a
+ * machine without them. `current` moves with an update.
+ */
+export function servicePath(theirs: Env, own = join(dataDir(), "current", "bin")): string {
+  const now = [theirs.PATH, process.env.PATH, "/usr/local/bin:/usr/bin:/bin"].flatMap((path) => path?.split(":") ?? []);
+  return [...new Set(now.filter((dir) => dir && dir !== own)), own].join(":");
+}
+
+const savedFile = (dir: string) => join(dir, "service.json");
+
+/** Where the agent CLIs keep their logins and settings, if it isn't the usual place: as set here, or in the user's shell, or before. */
+function agentFolders(dir: string, theirs: Env): Record<string, string> {
+  let before: Env = {};
+  try {
+    before = JSON.parse(readFileSync(savedFile(dir), "utf8"));
+  } catch {
+    // The first time.
+  }
+  const names = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+  const folders = Object.fromEntries(
+    names.flatMap((name) => {
+      const folder = process.env[name] || theirs[name] || before[name];
+      return folder ? [[name, folder]] : [];
+    }),
   );
+  writeJsonFile(savedFile(dir), folders);
+  return folders;
+}
 
 const say = (command: string, args: string[]) => spawnSync(command, args, { encoding: "utf8" });
 
@@ -114,10 +153,16 @@ async function startOnMac(file: string) {
 export async function installService(dir: string) {
   if (!BUILD) throw new Error("only an installed client can be a service");
   const current = join(dataDir(), "current");
+  const theirs = shellEnv();
   const settings: ServiceSettings = {
     command: [join(current, "bin", "node"), join(current, "client", "main.js"), "run"],
-    // The folders as they are in this shell, which the service may not be told.
-    env: { PATH: servicePath(), MEATSPACE_CLIENT_DIR: dir, XDG_DATA_HOME: dirname(dataDir()), ...agentFolders() },
+    // The folders as they are here, which the service may not be told.
+    env: {
+      PATH: servicePath(theirs),
+      MEATSPACE_CLIENT_DIR: dir,
+      XDG_DATA_HOME: dirname(dataDir()),
+      ...agentFolders(dir, theirs),
+    },
     log: join(homedir(), "Library", "Logs", "meatspace-client.log"),
   };
   const file = onMac ? plistFile() : unitFile();
@@ -128,7 +173,7 @@ export async function installService(dir: string) {
   // Without it the service ends when the user logs out. It can need an administrator, so its failing is only said.
   if (say("loginctl", ["enable-linger", userInfo().username]).status !== 0)
     console.log(
-      `This machine is connected only while you're logged in to it. To change that: sudo loginctl enable-linger ${userInfo().username}`,
+      `The client runs only while you're logged in to this machine. To change that: sudo loginctl enable-linger ${userInfo().username}`,
     );
   must("systemctl", "--user", "daemon-reload");
   must("systemctl", "--user", "enable", UNIT);

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
-import { launchAgent, RELOAD, systemdUnit } from "./service";
+import { launchAgent, RELOAD, servicePath, shellEnv, systemdUnit } from "./service";
 
 const root = resolve(import.meta.dirname, "../../..");
 const settings = {
@@ -31,15 +31,35 @@ test("a machine's agent CLIs are the ones the server has", () => {
   expect(pins("server/package.json")).toMatchObject(pins("deploy/client/package.json"));
 });
 
-test("the install script reads as sh, and refuses root, and a server it can't trust, before doing anything", () => {
+test("the install script reads as sh, and refuses root and a folder that isn't there before doing anything", () => {
   const script = join(root, "deploy/client/install.sh");
   execFileSync("sh", ["-n", script]);
   const home = mkdtempSync(join(tmpdir(), "client-home-"));
   const run = (...args: string[]) =>
-    spawnSync("sh", [script, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
-  expect(run().stderr).toContain("Give the server's address");
-  expect(run("http://example.com").stderr).toContain("Give the server's address");
+    spawnSync("sh", ["-s", "--", ...args], {
+      encoding: "utf8",
+      input: readFileSync(script),
+      env: { PATH: process.env.PATH, HOME: home },
+    });
+  expect(run("--folder", "~/nope").stderr).toContain(`There's no folder ${home}/nope here`);
   expect(execFileSync("ls", ["-A", home]).toString()).toBe("");
+});
+
+test("the service gets what the user's own shell has set, past what that shell prints itself", () => {
+  const dir = mkdtempSync(join(tmpdir(), "client-shell-"));
+  const shell = join(dir, "shell");
+  writeFileSync(
+    shell,
+    `#!/bin/sh\necho "Welcome, PATH=/not-this"\nexport PATH="/theirs:$PATH" CLAUDE_CONFIG_DIR=/their/claude\nshift\neval "$1"\n`,
+  );
+  chmodSync(shell, 0o755);
+  const theirs = shellEnv(shell);
+  expect(theirs.CLAUDE_CONFIG_DIR).toBe("/their/claude");
+  const path = servicePath(theirs, "/own/bin").split(":");
+  expect([path[0], path.at(-1), new Set(path).size]).toEqual(["/theirs", "/own/bin", path.length]);
+  // One that can't be asked.
+  expect(shellEnv(join(dir, "none"))).toEqual({});
+  expect(servicePath({}, "/own/bin")).toContain("/usr/bin");
 });
 
 test("on a Mac the new service is loaded once the old one is gone, and again if macOS isn't ready", () => {

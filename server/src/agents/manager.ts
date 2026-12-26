@@ -72,6 +72,14 @@ export const isSessionGone = (e: unknown) =>
   e instanceof Error &&
   e.cause instanceof acp.RequestError &&
   e.cause.code === acp.RequestError.resourceNotFound().code;
+/**
+ * Whether a prompt failed because the session's own CLI process died (killed when memory ran out, say) while the adapter
+ * it runs under goes on: the adapter says so to the turn that was running, and knows no such session from then on. Or,
+ * if it can't tell that the process died, it keeps the session but says to every prompt that it has ended.
+ */
+const isCliGone = (e: Error) =>
+  (e instanceof acp.RequestError && e.code === acp.RequestError.resourceNotFound().code) ||
+  /process exited unexpectedly|session has ended/.test(e.message);
 /** A permission mode the session doesn't offer, or that the agent refused. */
 /** A permission mode or model the agent doesn't offer, or refused. */
 export class SessionOptionError extends Error {}
@@ -236,7 +244,7 @@ export class AgentManager {
   hostInfo(): HostInfo[] {
     return this.hostNames().map((name) => {
       const error = this.hostError(name);
-      const { roots, command, prefix, machine } = this.host(name);
+      const { roots, command, prefix, machine, sitesAddress } = this.host(name);
       return {
         name,
         roots: [...roots],
@@ -244,6 +252,7 @@ export class AgentManager {
         ...(name !== LOCAL_HOST && command && { command: [command.command, ...command.args] }),
         ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
+        ...(sitesAddress && { sitesAddress }),
         connected: this.isUp(name),
         ...(error ? { error } : {}),
       };
@@ -1091,6 +1100,7 @@ export class AgentManager {
           this.setState(live, "idle");
           return this.waitForLogin(id, { text: textOf(prompt), fromUser, update });
         }
+        if (isCliGone(e)) return void this.crash(id, loaded, "the session's agent process died");
         live.addError(e.message);
         const limit = limitError(e);
         if (limit) this.markCutOff(id, live, limit.resetsAt);
@@ -1760,7 +1770,7 @@ export class AgentManager {
     const { machine } = this.host(host);
     if (!machine) return;
     if (!machine.connected()) {
-      this.clientGone.set(host, `${host}'s client isn't connected`);
+      this.clientGone.set(host, machine.error?.() ?? `${host}'s client isn't connected`);
       return;
     }
     if (this.isUp(host)) return;
@@ -2104,37 +2114,53 @@ export class AgentManager {
     this.up.delete(key);
     const crash = { at: new Date(this.now()).toISOString() };
     const crashed: AgentEvent[] = [];
-    for (const [id, { live, tools, host: on, cli: ran }] of this.live) {
-      if (on !== host || ran !== cli) continue;
-      void tools?.dispose();
+    for (const [id, loaded] of this.live) {
+      if (loaded.host !== host || loaded.cli !== cli) continue;
       if (lost) {
-        this.unloadLost(id, live);
+        void loaded.tools?.dispose();
+        this.unloadLost(id, loaded.live);
         crashed.push({ type: "cut_off", id });
         continue;
       }
-      crashed.push({ type: "crashed", id, reason, running: live.session.state === "running" });
-      this.opts.record(id, { type: "session_crashed", reason });
-      live.clear();
-      // Its modes went with the process; a reload gets them again.
-      live.setSession({
-        ...live.session,
-        state: "dead",
-        error: reason,
-        crash,
-        modes: undefined,
-        model: undefined,
-        background: undefined,
-        backgroundWork: undefined,
-      });
-      this.dead.set(id, { error: reason, crash });
-      this.lastInput.delete(id);
-      this.background.delete(id);
-      this.backgroundInfo.delete(id);
-      this.subagents.delete(id);
-      this.live.delete(id);
+      crashed.push(this.markCrashed(id, loaded, reason, crash));
       void status.then((exit) => this.addExitStatus(id, crash, exit));
     }
     for (const e of crashed) this.emit(e);
+  }
+
+  /** One session's own process died, while the one that hosts it goes on with the others. */
+  private async crash(id: string, loaded: Loaded, reason: string) {
+    // First what the adapter may still hold of it, or a wake could be given that.
+    await loaded.runtime.closeSession(id).catch(() => undefined);
+    // It was closed meanwhile, or crashed with the adapter.
+    if (this.live.get(id) !== loaded) return;
+    this.emit(this.markCrashed(id, loaded, reason, { at: new Date(this.now()).toISOString() }));
+  }
+
+  /** Makes a loaded session dead, until it's reopened; gives the event to emit. */
+  private markCrashed(id: string, { live, tools }: Loaded, reason: string, crash: { at: string }): AgentEvent {
+    void tools?.dispose();
+    const running = live.session.state === "running";
+    this.opts.record(id, { type: "session_crashed", reason });
+    live.clear();
+    // Its modes went with the process; a reload gets them again.
+    live.setSession({
+      ...live.session,
+      state: "dead",
+      error: reason,
+      crash,
+      modes: undefined,
+      model: undefined,
+      background: undefined,
+      backgroundWork: undefined,
+    });
+    this.dead.set(id, { error: reason, crash });
+    this.lastInput.delete(id);
+    this.background.delete(id);
+    this.backgroundInfo.delete(id);
+    this.subagents.delete(id);
+    this.live.delete(id);
+    return { type: "crashed", id, reason, running };
   }
 
   /**

@@ -79,7 +79,7 @@
   color: var(--muted);
 }
 /* Anything in a panel that isn't a row (a field, an editor) keeps the rows' text inset; a dialog keeps its own place. */
-.ms-admin-panel > :not(header, .ms-row, dialog) {
+.ms-admin-panel > :not(header, .ms-row, .ms-origins, dialog) {
   margin: var(--sp-2) var(--sp-4);
 }
 
@@ -186,6 +186,8 @@
   color: var(--muted);
 }
 .ms-md.ms-copy pre {
+  box-sizing: border-box;
+  min-height: calc(var(--row-h) + 2 * var(--sp-1));
   padding-right: var(--row-h);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -319,4 +321,31 @@
   .ms-skill-vis {
     width: calc(6 * var(--u));
   }
+}
+
+/* A field and its Add button on one line, over the old App's `main form` row. */
+.ms form.ms-add-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.ms-add-row > .ms-field {
+  flex: 1;
+  min-width: 0;
+}
+/* Clear of the field's label, so it lines up with the input. */
+.ms-add-row > button {
+  flex: none;
+  margin-top: calc(var(--fs-s) * var(--lh) + var(--sp-1));
+}
+
+/* Addresses, whole: which one it is can be in the last letters. */
+.ms-origins > .ms-row {
+  height: auto;
+  min-height: var(--row-h);
+}
+.ms-origins .ms-row-text {
+  padding-block: var(--row-wrap-pad);
+  line-height: var(--lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

@@ -16,6 +16,7 @@ import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
 import { spaceIsRemote } from "./agents/off-machine";
 import { agentRoutes } from "./agents/routes";
+import { framedOnlyBy, type MayEmbed, mayEmbedRoutes } from "./auth/embedding";
 import { requireSession, usersOnly } from "./auth/middleware";
 import { type AuthRouteOptions, authRoutes } from "./auth/routes";
 import type { ScriptToken } from "./auth/script-token";
@@ -36,15 +37,14 @@ import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
-import { clientDownloads } from "./machines/downloads";
 import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
+import type { MachineSites } from "./machines/sites";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
 import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
-import { SiteAddresses } from "./site/address";
-import { siteApiRoutes, siteRoutes, siteViewRoutes } from "./site/routes";
+import { siteApiRoutes, siteRoutes } from "./site/routes";
 import { Sites } from "./site/sites";
 import type { SpaceAgents } from "./spaces/agent";
 import { spaceAgentRoutes } from "./spaces/agent-routes";
@@ -56,6 +56,7 @@ import type { SpacesRoot } from "./spaces/root";
 import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
 import { scriptRoutes } from "./spaces/script-routes";
 import type { SpaceStore } from "./spaces/store";
+import { type TaskLists, taskListRoutes } from "./spaces/task-list";
 import { speechRoutes } from "./speech/routes";
 import type { TimingLog } from "./speech/timings";
 import type { Transcriber } from "./speech/transcriber";
@@ -77,6 +78,9 @@ const fromBrowser =
   (c, next) =>
     c.req.header("origin") || c.req.header("sec-fetch-site") ? check(c, next) : next();
 
+/** Beside the built server: scripts/pack-client.ts makes it. */
+const CLIENT_INSTALLER = join(import.meta.dirname, "meatspace-client.sh");
+
 /** Builds the HTTP app. Each feature module mounts its routes under /api. */
 export function createApp({
   auth,
@@ -93,10 +97,12 @@ export function createApp({
   hosts,
   spacesRoot,
   allowedFolders,
+  mayEmbed,
   skillOverrides,
   resumeAfterLimit,
   pins,
   machines,
+  machineSites,
   activity,
   instructions,
   terminals,
@@ -112,6 +118,7 @@ export function createApp({
   notifications,
   usage,
   spaceUsage,
+  taskLists,
   system,
   speech,
   speechTimings,
@@ -139,6 +146,8 @@ export function createApp({
   hosts?: HostAdmin;
   spacesRoot?: SpacesRoot;
   allowedFolders?: AllowedFolders;
+  /** Left out by tests that don't use it: then nothing else may embed Meatspace. */
+  mayEmbed?: MayEmbed;
   /** Left out by tests that don't use it. */
   skillOverrides?: SkillOverridesSetting;
   /** Left out by tests that don't use it. */
@@ -147,6 +156,7 @@ export function createApp({
   pins?: PinsSetting;
   /** Left out by tests that don't use them. */
   machines?: Machines;
+  machineSites?: Pick<MachineSites, "address">;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -171,6 +181,8 @@ export function createApp({
   usage?: () => Promise<import("@meatspace/shared").Usage>;
   /** Each space's share of the weekly usage; left out by tests that don't use it. */
   spaceUsage?: SpaceUsage;
+  /** The spaces' task lists; left out by tests that don't use them. */
+  taskLists?: TaskLists;
   /** The task manager's readings; left out by tests that don't use them. */
   system?: System;
   /** Speech to text for conversation mode; left out by tests that don't use it. */
@@ -183,10 +195,10 @@ export function createApp({
 }) {
   const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
-  const siteServing = sites && spaceAgents && servesSites(sites, auth, spaceAgents);
   const approve = askOnPermissionCard(agents);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
   const app = new Hono()
+    .use(framedOnlyBy(() => mayEmbed?.now() ?? []))
     // SameSite=Strict still lets same-site pages (other ports on this host) post forms; check their origin.
     .use("/api/*", fromBrowser(csrf()))
     .route("/api", authApi.open)
@@ -254,16 +266,18 @@ export function createApp({
     )
     .route("/api/spaces", sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id)) : new Hono())
     .route("/api/spaces", spaceSummaries ? spaceSummaryRoutes(spaceSummaries) : new Hono())
+    .route("/api/spaces", taskLists ? taskListRoutes(taskLists) : new Hono())
     .route("/api/spaces", spaceUsage ? spaceUsageRoutes(spaceUsage) : new Hono())
     .route("/api/reporting", reporting ? reportingRoutes(reporting) : new Hono())
     .route("/api/settings/space-defaults", spaceDefaults ? spaceDefaultsRoutes(spaceDefaults) : new Hono())
     .route("/api/settings/allowed-folders", allowedFolders ? allowedFoldersRoutes(allowedFolders) : new Hono())
+    .route("/api/settings/may-embed", mayEmbed ? mayEmbedRoutes(mayEmbed) : new Hono())
     .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
-    .route("/api/machines", machines ? machineRoutes(machines) : new Hono())
+    .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),
@@ -288,11 +302,16 @@ export function createApp({
     // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.
     .use("/site/*", fromBrowser(csrf()))
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
-    .route("/site", siteServing?.pages ?? new Hono())
-    // Those on other machines, at addresses that are given out behind the login.
-    .route("/site-view", siteServing?.views ?? new Hono())
-    // What another machine installs before it's paired.
-    .route("/machines", clientDownloads());
+    .route(
+      "/site",
+      sites && spaceAgents
+        ? siteRoutes(
+            sites,
+            async (id, host) => machineSites?.address(id, host),
+            (id, text) => spaceAgents.promptFromSite(id, text),
+          )
+        : new Hono(),
+    );
   // The workflow editor's page, which its sandboxed frame loads.
   if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
@@ -301,12 +320,6 @@ export function createApp({
     app.get("*", serveStatic({ root: webDist, path: "index.html" }));
   }
   return app;
-}
-
-function servesSites(sites: Sites, auth: Auth, agents: SpaceAgents) {
-  const addresses = new SiteAddresses(() => auth.secret);
-  const send = (id: string, text: string, host: string) => agents.promptFromSite(id, text, host);
-  return { pages: siteRoutes(sites, addresses, send), views: siteViewRoutes(sites, addresses, send) };
 }
 
 /** The UI's index.html, which shows the login page, as a 401; without the UI, just the 401. */

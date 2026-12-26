@@ -30,7 +30,12 @@ export const hostRoutes = (hosts: HostAdmin) =>
       if (e instanceof ConflictError) return c.json({ error: e.message }, 409);
       throw e;
     })
-    .get("/", (c) => c.json(hosts.list()))
+    // Why there's no connection can be another machine's own words, which agents aren't given as if they were ours.
+    .get("/", (c) =>
+      c.json(
+        hosts.list().map((h) => (h.error && c.get("agentSession") ? { ...h, error: "it can't be reached now" } : h)),
+      ),
+    )
     // `If-None-Match: *` only adds: a host of that name already there is a 409.
     .put("/:name", usersOnly, withBody(HostSettings), (c) =>
       c.json(

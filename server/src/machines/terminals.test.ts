@@ -1,17 +1,16 @@
-import { EventEmitter, once } from "node:events";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, realpathSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { loadClientConfig, saveClientConfig } from "../client/config";
-import { pair } from "../client/connect";
 import { run } from "../client/run";
 import { TerminalRequestError } from "../terminals/backend";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { Machines } from "./machines";
 import { TerminalsEverywhere } from "./terminals";
+import { fakeBox } from "./testing/box";
 import { machineWork } from "./work";
 
 vi.setConfig({ testTimeout: 40_000 });
@@ -25,24 +24,17 @@ afterEach(async () => {
 /** A server and the client of the machine `box`, over a real connection; the space `s` is on it, and `other` isn't. */
 async function setup(hostOf = (id: string): string | undefined => ({ s: "box", other: "local" })[id]) {
   const machines = new Machines(temp());
-  const http = createServer((_, res) => res.end());
-  machines.listen(http);
-  http.listen(0, "127.0.0.1");
-  await once(http, "listening");
-  cleanups.push(() => {
-    http.close();
-    http.closeAllConnections();
-  });
-  const url = `http://127.0.0.1:${(http.address() as { port: number }).port}`;
-  const [dir, work] = [temp(), temp()];
-  const paired = await pair(url, machines.newCode("box").code);
-  saveClientConfig(dir, { server: url, ...paired, folders: [work], terminals: true });
+  const [box, work] = [fakeBox(), temp()];
+  const { dir } = box;
+  saveClientConfig(dir, { folders: [work], terminals: true });
   const stop = new AbortController();
   const running = run(dir, { log: () => undefined, signal: stop.signal, starters: () => ({}) });
   cleanups.push(async () => {
     stop.abort();
     await running;
   });
+  machines.set("box", box.prefix);
+  cleanups.push(() => machines.close());
   const up = () => waitFor(() => expect(machines.connected("box")).toBe(true));
   await up();
   const terminals = new TerminalsEverywhere(new FakeTerminalBackend(), machines, hostOf);

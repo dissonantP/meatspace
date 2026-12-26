@@ -22,6 +22,8 @@ test("the service step renders the unit for the Pi's network and config", () => 
   expect(unit).toContain("Environment=MEATSPACE_ALLOWED_SOURCE=10.200.252.2");
   expect(unit).toContain(`Environment=MEATSPACE_CONFIG=${join(dir, "config")}`);
   expect(unit).toContain(`Environment=MEATSPACE_NODE=${process.execPath}`);
+  // Or one agent killed for memory would take the server and every other agent with it.
+  expect(unit).toContain("\nOOMPolicy=continue\n");
   expect(unit).not.toMatch(/@[A-Z]+@/);
   expect(run("check", "service").status).toBe(0);
 });

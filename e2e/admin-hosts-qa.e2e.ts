@@ -36,6 +36,7 @@ const hostRow = (page: Page, name: string) => section(page).getByRole("button", 
 async function addHost(page: Page, name: string, command: string, roots: string) {
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
+  await add.getByRole("radio", { name: /^No client/ }).check();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command", exact: true }).fill(command);
   await add.getByRole("textbox", { name: "Roots" }).fill(roots);

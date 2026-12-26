@@ -73,11 +73,6 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
   expect((await request(`/site/${space.id}/handlers/deploy`, { method: "POST" })).status).toBe(204);
   expect(spaceAgents.queueOf(space.id)).toMatchObject([{ kind: "user", text: "Deploy the preview" }]);
 
-  // The permalink is behind the login; another machine's Site has its address outside it.
+  // The permalink is behind the login.
   expect((await app.request(`/site/${space.id}/`)).status).toBe(401);
-  const outside = await app.request(`/site-view/${space.id}/key/`);
-  expect([outside.status, await outside.text()]).toEqual([
-    403,
-    "this address doesn't work any more: open the site again",
-  ]);
 });

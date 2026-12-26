@@ -114,7 +114,7 @@ export function makeServer(
   const prompts = new ReportingPrompts(dirs.config);
   const summarizer = new SummarizerSetting(dirs.config);
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
-  const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates } =
+  const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates, taskLists } =
     agentsWithChain({
       registry: new Registry(dirs.config),
       roles,
@@ -189,6 +189,7 @@ export function makeServer(
     subscriptions,
     spaceSummaries,
     descriptions,
+    taskLists,
     reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
     tasks,
     notifications,

@@ -1,6 +1,6 @@
 {
-  "release": 2,
-  "protocol": 1,
+  "release": 4,
+  "protocol": 3,
   "methods": [
     "$/cancel_request",
     "_session/steering",
@@ -219,132 +219,73 @@
       "required": ["id", "spaceId", "name", "cwd", "cols", "rows"],
       "additionalProperties": false
     },
-    "site runs": {
+    "sites": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
-        "root": {
+        "key": {
           "type": "string",
-          "format": "starts_with",
-          "pattern": "^\\/.*"
+          "pattern": "^[0-9a-f]{64}$"
         },
-        "site": {
-          "type": "string",
-          "minLength": 1
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": ["root", "site", "name"],
-      "additionalProperties": false
-    },
-    "site handler request": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string",
-          "format": "uri"
-        },
-        "method": {
-          "type": "string"
-        },
-        "headers": {
+        "sites": {
+          "maxItems": 10000,
           "type": "array",
           "items": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string"
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
               },
-              {
-                "type": "string"
+              "root": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "starts_with",
+                "pattern": "^\\/.*"
+              },
+              "site": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
               }
-            ],
-            "items": false,
-            "minItems": 2,
-            "maxItems": 2
+            },
+            "required": ["space", "root", "site"],
+            "additionalProperties": false
           }
-        },
-        "body": {
-          "type": "string",
-          "format": "base64",
-          "contentEncoding": "base64",
-          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
         }
       },
-      "required": ["url", "method", "headers"],
+      "required": ["key", "sites"],
       "additionalProperties": false
     },
-    "site handler answer": {
+    "site messages": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "messages": {
-          "maxItems": 20,
-          "type": "array",
-          "items": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "space": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "text": {
             "type": "string",
             "maxLength": 100000
           }
         },
-        "answer": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "error": {
-                  "type": "string"
-                },
-                "kind": {
-                  "type": "string"
-                }
-              },
-              "required": ["error"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "status": {
-                  "type": "integer",
-                  "minimum": 200,
-                  "maximum": 599
-                },
-                "headers": {
-                  "type": "array",
-                  "items": {
-                    "type": "array",
-                    "prefixItems": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ],
-                    "items": false,
-                    "minItems": 2,
-                    "maxItems": 2
-                  }
-                },
-                "body": {
-                  "type": "string",
-                  "format": "base64",
-                  "contentEncoding": "base64",
-                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
-                }
-              },
-              "required": ["status", "headers", "body"],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": ["messages", "answer"],
-      "additionalProperties": false
+        "required": ["n", "id", "space", "text"],
+        "additionalProperties": false
+      }
     },
     "failure": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1490,6 +1431,18 @@
                           "type": "string"
                         },
                         "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": {
+                          "type": "string",
+                          "pattern": "^\\d+$"
+                        },
+                        "MCP_TOOL_TIMEOUT": {
+                          "type": "string",
+                          "pattern": "^\\d+$"
+                        },
+                        "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": {
+                          "type": "string",
+                          "pattern": "^\\d+$"
+                        },
+                        "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": {
                           "type": "string",
                           "pattern": "^\\d+$"
                         }

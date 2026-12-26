@@ -26,7 +26,7 @@ function tokenNames(): string[] {
   const names = new Set<string>();
   for (const sheet of document.styleSheets) {
     for (const rule of sheet.cssRules) {
-      if (!(rule instanceof CSSStyleRule) || rule.selectorText !== ".ms") continue;
+      if (!(rule instanceof CSSStyleRule) || !rule.selectorText.split(", ").includes(".ms")) continue;
       for (const prop of rule.style) if (prop.startsWith("--")) names.add(prop);
     }
   }
@@ -702,7 +702,7 @@ export function Components() {
       </Section>
       <Section title="Options popover">
         <div className="cp-line">
-          Chat options <ChatOptions />
+          Chat options <ChatOptions onAddTask={() => {}} />
         </div>
       </Section>
       <Section title="Icons">

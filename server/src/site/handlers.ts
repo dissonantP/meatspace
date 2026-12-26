@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { ended, started } from "./processes";
 
 /**
  * What a handler can do beyond answering its request, all of it done here in the server: read,
@@ -33,9 +34,10 @@ export const SITE_HOWTO =
 /** What's different for a site on another machine, whose pages have an origin of their own (see address.ts). */
 export const ISOLATED_SITE_HOWTO =
   " This machine isn't Meatspace's own, so the site's pages are kept apart: they have no cookies or localStorage (using it throws), can't " +
-  "call Meatspace's API or embed its chat, and the permalink leads to a longer address that changes. So link and fetch within the site by " +
+  "call Meatspace's API or embed its chat, and the permalink leads to a longer address, on another host, that changes. So link and fetch within the site by " +
   "relative paths, never the permalink's, and keep what a page must remember in a file, through a handler. A link to anything else needs " +
-  'target="_blank". A handler sees only the request\'s content type, accept headers and user agent, and can send 20 messages at most; ' +
+  'target="_blank". A handler sees only the request\'s content type, accept headers and user agent, and can send 20 messages at most, ' +
+  "which reach you as the site's, not the user's; " +
   "of its answer's headers only the usual ones get through (content type and disposition, caching, location), not your own.";
 
 const CALLS: unknown[] = ["read", "write", "list", "send"] satisfies (keyof HandlerSpace)[];
@@ -91,6 +93,8 @@ export async function runHandler(site: string, file: string, request: Request, s
   );
   const send = (m: ToHandler) => child.connected && child.send(m);
   running.add(child);
+  started(child.pid);
+  child.once("exit", () => ended(child.pid));
   const end = () => {
     child.kill();
     running.delete(child);

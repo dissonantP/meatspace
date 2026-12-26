@@ -17,11 +17,6 @@ export class AgentSessions {
   /** The line it's in the middle of, as it came. */
   private partial: string[] = [];
 
-  /** How many are open. One that's being opened counts. */
-  get count() {
-    return this.open.size + [...this.asked.values()].filter(({ method }) => OPENS.has(method)).length;
-  }
-
   modeOf(session: string) {
     return this.open.get(session);
   }

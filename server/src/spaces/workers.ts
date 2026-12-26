@@ -36,7 +36,7 @@ export type SpaceWorkersOptions = {
   agents: AgentManager;
   chain: Chain;
   roles: RoleStore;
-  /** How long start waits for the worker before answering that it's still starting (ms); a tool call that takes a minute times out. */
+  /** How long start waits for the worker before answering that it's still starting (ms); on other machines Claude gives a tool call a minute. */
   patience?: number;
 };
 

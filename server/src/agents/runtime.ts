@@ -38,6 +38,16 @@ function explainRequestError(e: unknown): never {
   throw e;
 }
 
+/**
+ * This Node with an adapter's `script`, as a process named "meatspace-agent" (at most 15 characters): one adapter runs
+ * every session of its CLI, so tools like earlyoom have to tell it from any other "node-MainThread". Set from inside, as
+ * node names its main thread itself, over --title's.
+ */
+export const adapterCommand = (script: string): AgentCommand => ({
+  command: process.execPath,
+  args: ["--import", 'data:text/javascript,process.title="meatspace-agent"', script],
+});
+
 /** The pinned claude-agent-acp adapter, run with this Node. It uses the local `claude` login. */
 export function claudeAdapterCommand(): AgentCommand {
   const require = createRequire(import.meta.url);
@@ -45,7 +55,7 @@ export function claudeAdapterCommand(): AgentCommand {
   const pkg: { bin: Record<string, string> } = require(pkgPath);
   const bin = pkg.bin["claude-agent-acp"];
   if (!bin) throw new Error("claude-agent-acp has no claude-agent-acp bin");
-  return { command: process.execPath, args: [join(dirname(pkgPath), bin)] };
+  return adapterCommand(join(dirname(pkgPath), bin));
 }
 
 /** The machine an agent ran on came back without it: its client, or the machine, was restarted. */

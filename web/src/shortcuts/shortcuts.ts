@@ -14,7 +14,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   { label: "Close dialog or menu", keys: [["Esc"]] },
   {
-    label: "Text size of the pane you last clicked",
+    label: "Text size of the content, or of the menus and tabs, whichever you last clicked",
     keys: [
       ["Ctrl", "+"],
       ["Ctrl", "−"],

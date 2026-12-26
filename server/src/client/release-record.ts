@@ -2,8 +2,8 @@ import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { CodexInfo } from "@meatspace/shared";
 import { z } from "zod";
 import { AgentState, Started } from "../machines/agents-api";
-import { PROTOCOL } from "../machines/handshake";
-import { HandlerAnswer, HandlerRequest, Runs } from "../machines/site-api";
+import { PROTOCOL } from "../machines/hello";
+import { SiteMessages, SitesThere } from "../machines/sites-api";
 import { MachineTerminal, MachineTerminalChange, MachineTerminalRequest } from "../machines/terminals-api";
 import { Failure, FILES, RECORDS, WORK } from "../machines/work-api";
 import { METHODS, OPTIONS } from "./agent-input";
@@ -30,9 +30,8 @@ const exchanged = (): Record<string, z.ZodType> => ({
   "terminal request": MachineTerminalRequest,
   "terminal change": MachineTerminalChange,
   terminal: MachineTerminal,
-  "site runs": Runs,
-  "site handler request": HandlerRequest,
-  "site handler answer": HandlerAnswer,
+  sites: SitesThere,
+  "site messages": SiteMessages,
   failure: Failure,
   ...calls("work", WORK),
   ...calls("files", FILES),

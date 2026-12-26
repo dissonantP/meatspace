@@ -14,6 +14,7 @@ const ICONS: Record<InboxKind, IconName> = {
   user: "send",
   script: "send",
   workflow: "layers",
+  site: "globe",
 };
 
 /**

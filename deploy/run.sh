@@ -32,4 +32,5 @@ export PATH="$(dirname "$node"):$HOME/.local/bin:$PATH"
 # outlives the server; best-effort, Terminals just report an error if it can't start.
 "$HOME/.local/bin/hc" server start >/dev/null 2>&1 || true
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec "$node" --enable-source-maps server/dist/main.js
+# The name is what tools like earlyoom know a process by; only the deployed server has it, not one run for a test.
+exec "$node" --title=meatspace --enable-source-maps server/dist/main.js

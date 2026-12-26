@@ -14,9 +14,12 @@ beforeAll(() => {
 }, 60_000);
 
 /** Starts the bundled server on `configDir` and waits until it listens. */
-async function startBundle(configDir: string): Promise<{ child: ChildProcess; base: string; output: () => string }> {
+async function startBundle(
+  configDir: string,
+  nodeArgs: string[] = [],
+): Promise<{ child: ChildProcess; base: string; output: () => string }> {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const child = spawn(process.execPath, ["--enable-source-maps", join(server, "dist/main.js")], {
+  const child = spawn(process.execPath, [...nodeArgs, "--enable-source-maps", join(server, "dist/main.js")], {
     env: {
       ...process.env,
       MEATSPACE_CONFIG: configDir,
@@ -52,6 +55,21 @@ test("the bundled server starts and answers", async () => {
     child.kill();
   }
 }, 30_000);
+
+// By that name earlyoom can be told to spare it (deploy/run.sh starts it so).
+test.runIf(process.platform === "linux")(
+  "started with a title, the server's process goes by it",
+  async () => {
+    expect(readFileSync(join(server, "../deploy/run.sh"), "utf8")).toContain('exec "$node" --title=meatspace ');
+    const { child } = await startBundle(await makeTestConfig(), ["--title=meatspace"]);
+    try {
+      expect(readFileSync(`/proc/${child.pid}/comm`, "utf8")).toBe("meatspace\n");
+    } finally {
+      child.kill();
+    }
+  },
+  30_000,
+);
 
 /** Every file under `dir` with its bytes, by path relative to `dir`. */
 function snapshot(dir: string, at = dir): Record<string, string> {

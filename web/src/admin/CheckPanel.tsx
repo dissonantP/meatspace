@@ -3,15 +3,25 @@ import { useState } from "react";
 import { errorText } from "../api";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { StatusMark } from "../ui/StatusMark";
 import { CliRow } from "./CliRow";
 import { HostStatus, hostStatusText } from "./HostStatus";
 import { checkHost } from "./hosts";
+
+export type Status = { text: string; tone: "ok" | "bad" | "unknown" };
+
+type Props = {
+  host: HostInfo;
+  /** More than the host itself says of how it's doing. */
+  status?: Status;
+  beforeCheck?: () => Promise<void>;
+};
 
 /**
  * The host's status, with Check: it starts the host's agent if it isn't running and finds its
  * agent CLIs, which it lists once it has run.
  */
-export function CheckPanel({ host, beforeCheck }: { host: HostInfo; beforeCheck?: () => Promise<void> }) {
+export function CheckPanel({ host, status, beforeCheck }: Props) {
   const [checked, setChecked] = useState<HostCheck>();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string>();
@@ -32,14 +42,14 @@ export function CheckPanel({ host, beforeCheck }: { host: HostInfo; beforeCheck?
   return (
     <div className="ms-host-check">
       <Row
-        icons={<HostStatus host={shown} />}
+        icons={status ? <StatusMark tone={status.tone} label={status.text} /> : <HostStatus host={shown} />}
         actions={
           <button type="button" disabled={checking} onClick={() => void check()}>
             {checking ? "Checking…" : "Check"}
           </button>
         }
       >
-        {hostStatusText(shown)}
+        {status?.text ?? hostStatusText(shown)}
       </Row>
       {shown.error && <ErrorState message={shown.error} />}
       {checked?.clis.map((cli) => (

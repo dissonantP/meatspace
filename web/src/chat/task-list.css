@@ -1,0 +1,64 @@
+/* The space's task list, right above the message box (TaskList.tsx). Only tokens. */
+/* In a short window (a phone's keyboard up) the open entries give way before the message box does. */
+.ms-tasks {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* An entry wraps, so it can always be read whole; its buttons stay on the first line. */
+.ms-task .ms-row {
+  height: auto;
+  align-items: flex-start;
+}
+.ms-task .ms-row-text {
+  padding: var(--row-wrap-pad) 0;
+  line-height: var(--lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Whether it's now or next, in words: tapping it switches. One width, so the entries line up. */
+.ms-task .ms-task-status {
+  flex: none;
+  width: calc(2.75 * var(--u));
+  height: var(--row-h);
+  padding: 0;
+  font-size: var(--fs-s);
+}
+.ms-task[data-doing] .ms-task-status {
+  color: var(--st-working);
+}
+/* Inside the scrolling list, which would cut an outer ring off. */
+.ms-task button:focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+/* One line: what it leads with gives way, so how much is next always shows. */
+.ms-tasks > .ms-row {
+  flex-shrink: 0;
+}
+.ms-tasks > .ms-row .ms-row-text {
+  display: flex;
+  gap: var(--sp-2);
+  padding-left: 0;
+}
+.ms-tasks-first {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-tasks-meta {
+  flex: none;
+  color: var(--muted);
+}
+/* A long list scrolls, so the chat and the message box keep their room. */
+.ms-tasks-entries {
+  min-height: 0;
+  max-height: var(--tasks-max-h);
+  overflow-y: auto;
+}
+/* Room for an entry being edited, whole, with those either side. */
+.ms-tasks-entries:has(.ms-message-box) {
+  max-height: calc(var(--composer-max-h) + 3 * var(--row-h) + 4 * var(--sp-1));
+}
+.ms-tasks .ms-message-box {
+  margin: var(--sp-1) 0;
+}

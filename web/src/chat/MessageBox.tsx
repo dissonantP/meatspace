@@ -23,7 +23,7 @@ type Props = {
   autoFocus?: boolean;
   disabled?: boolean;
   /** More attributes for the text, such as the picker it controls. */
-  textarea?: Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, "aria-controls" | "aria-activedescendant">;
+  textarea?: Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, "aria-controls" | "aria-activedescendant" | "maxLength">;
   /** What shows in the frame over the text, such as attached files. */
   above?: ReactNode;
   /** Buttons before the text, on its row (e.g. attach). */

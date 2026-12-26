@@ -17,6 +17,19 @@ export const idleCompactMinTokens = (windowSize = DEFAULT_CONTEXT_WINDOW) =>
   String(Math.round(windowSize * IDLE_COMPACT_SHARE));
 
 /**
+ * Claude Code's own limits on a call of our tools, which would fail it after 60 seconds, or 5 minutes without news of it,
+ * and move it to the background after 2: all off, as our server has its own (../../agent-api/time-limit.ts).
+ * They can't be set for our tools alone: a call to another MCP server that hangs goes on too, until the user stops it, unless that
+ * server has a `timeout` of its own.
+ */
+const TOOL_TIMES = {
+  // It has no "none": a day.
+  MCP_TOOL_TIMEOUT: String(24 * 60 * 60_000),
+  CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0",
+  CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+};
+
+/**
  * What the claude-agent-acp adapter is told about a session beyond ACP, as SDK options:
  * - `MEATSPACE=1` in its environment, on any host, so instructions (a CLAUDE.md, skills) can tell
  *   they run inside Meatspace and use its tools rather than a terminal multiplexer's. The adapter
@@ -25,6 +38,7 @@ export const idleCompactMinTokens = (windowSize = DEFAULT_CONTEXT_WINDOW) =>
  * - its role, if any, as Claude Code's main-thread agent (the SDK's `agent` and `agents` options,
  *   like `claude --agent`), which uses the role's prompt and tools.
  * - `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`: 40% of the session's context window (`windowSize`, if known).
+ * - `TOOL_TIMES`, so a call of our tools can take as long as it needs.
  * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
  *   and project's settings), so Meatspace's own config decides which skills a session sees.
  * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
@@ -43,7 +57,12 @@ export function sessionMeta(
   windowSize?: number,
   readable?: readonly string[],
 ) {
-  const env = { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize) };
+  const env = {
+    MEATSPACE: "1",
+    MEATSTICK: "1",
+    CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize),
+    ...TOOL_TIMES,
+  };
   const hooks = tools
     ? {
         UserPromptSubmit: [

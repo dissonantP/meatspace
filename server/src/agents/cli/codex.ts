@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ASYNC_TASKS_CAPABILITY_META, type TurnChange, turnChange } from "../async-tasks";
-import type { AgentCommand, SessionRole } from "../runtime";
+import { type AgentCommand, adapterCommand, type SessionRole } from "../runtime";
 import { type AgentCli, CONTEXT_MARK } from "./cli";
 import { ASK_PROFILE, codexHome } from "./codex-home";
 import type { CodexMachine } from "./codex-machine";
@@ -56,8 +56,7 @@ export function codexAdapterCommand(folders: Parameters<typeof codexHome>[0]): A
   const bin = pkg.bin["codex-acp"];
   if (!bin) throw new Error("codex-acp has no codex-acp bin");
   return {
-    command: process.execPath,
-    args: [join(dirname(pkgPath), bin)],
+    ...adapterCommand(join(dirname(pkgPath), bin)),
     env: codexEnv(process.env, codexHome(folders, process.env)),
   };
 }

@@ -25,6 +25,13 @@ import { fakeAgentCommand } from "./testing/fake";
 
 // End to end through the HTTP API, against the fake ACP agent (one small process at a time).
 
+/** So a call of our tools isn't given up by Claude Code while the server still works on it. */
+const TOOL_TIMES = {
+  MCP_TOOL_TIMEOUT: "86400000",
+  CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0",
+  CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+};
+
 const auth = await makeTestAuth();
 const cookie = await generateSignedCookie(SESSION_COOKIE, String(Date.now() + 600_000), auth.secret);
 
@@ -531,6 +538,59 @@ test("the context window usage the agent reports shows in the session and is kep
   await reopened.close();
 });
 
+test("an agent the kernel kills (out of memory) is a crash like any other: the server goes on, and a wake brings it back", async () => {
+  const server = makeServer();
+  const [killed, other] = [await createSession(server), await createSession(server)];
+  await server.post(`/sessions/${killed.id}/prompt`, { text: "killed" });
+  const list = async () => (await server.call("/sessions").then((r) => r.json())) as AgentSession[];
+  await vi.waitFor(async () => {
+    // They share the process that was killed.
+    for (const { state, crash } of await list())
+      expect({ state, crash }).toEqual({ state: "dead", crash: { at: expect.any(String), signal: "SIGKILL" } });
+  });
+  expect(server.activity.events(killed.id).map((e) => e.type)).toContain("session_crashed");
+
+  for (const { id } of [killed, other]) {
+    expect((await server.post(`/sessions/${id}/wake`)).status).toBeLessThan(300);
+    const chat = await watch(server, id);
+    await chat.until(idle);
+    await server.post(`/sessions/${id}/prompt`, { text: "back" });
+    await chat.until((v) => texts(v).includes("agent: echo: back") && idle(v));
+    await chat.close();
+  }
+});
+
+test("one session's own process killed, in a turn or between two: only that one crashes, and a wake brings it back", async () => {
+  const server = makeServer();
+  const [killed, other] = [await createSession(server), await createSession(server)];
+  const states = async () =>
+    Object.fromEntries(
+      ((await server.call("/sessions").then((r) => r.json())) as AgentSession[]).map(({ id, state }) => [id, state]),
+    );
+  const say = async (id: string, text: string) => {
+    const ends = () =>
+      server.activity.events(id).filter((e) => e.type === "turn_end" || e.type === "session_crashed").length;
+    const before = ends();
+    expect((await server.post(`/sessions/${id}/prompt`, { text })).status).toBe(202);
+    await vi.waitFor(() => expect(ends()).toBe(before + 1));
+  };
+  const crashedAndWoken = async () => {
+    expect(await states()).toEqual({ [killed.id]: "dead", [other.id]: "idle" });
+    expect((await server.post(`/sessions/${killed.id}/wake`)).status).toBe(200);
+    expect(await states()).toEqual({ [killed.id]: "idle", [other.id]: "idle" });
+  };
+  await say(killed.id, "cli killed");
+  await crashedAndWoken();
+  // Nothing tells of one that died while idle, until the next prompt.
+  await say(killed.id, "cli killed after");
+  await say(killed.id, "anyone there?");
+  await crashedAndWoken();
+  await say(killed.id, "back");
+  await say(other.id, "still here");
+  const crashes = server.activity.events(killed.id).filter((e) => e.type === "session_crashed");
+  expect(crashes).toHaveLength(2);
+});
+
 test("activity log: every kind of event, per session and merged, kept across a crash and a restart", async () => {
   const server = makeServer();
   const activity = async (path: string, srv = server) => {
@@ -724,7 +784,7 @@ test("sessions start from a role, each its own instance, and keep its settings a
     meta: {
       claudeCode: {
         options: {
-          env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" },
+          env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000", ...TOOL_TIMES },
           agent: "reviewer",
           agents: {
             reviewer: {
@@ -762,7 +822,9 @@ test("sessions start from a role, each its own instance, and keep its settings a
   expect(await setup(restarted, plain.id)).toEqual({
     meta: {
       claudeCode: {
-        options: { env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" } },
+        options: {
+          env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000", ...TOOL_TIMES },
+        },
       },
     },
     mode: "auto",
@@ -799,7 +861,7 @@ test("skill overrides go to every session as flag settings, again when it is loa
   overrides = {};
   const plain = await createSession(makeServer(server.dirs, undefined, () => overrides));
   expect(sessionMeta(undefined, {})._meta.claudeCode.options).toEqual({
-    env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000" },
+    env: { MEATSPACE: "1", MEATSTICK: "1", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "400000", ...TOOL_TIMES },
   });
   expect(plain.id).toBeDefined();
 });

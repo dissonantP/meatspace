@@ -30,16 +30,28 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--mono);
-  font-size: var(--fs-s);
+  font-size: var(--fs);
 }
 .ms .ms-site-permalink:is(:hover, :focus-visible) {
   color: var(--fg);
   text-decoration: underline;
 }
-.ms-site-frame {
+/* The page follows the content's zoom: laid out in as much more or less room, then scaled to fit, which needs
+   nothing from it. */
+.ms-site-view {
+  position: relative;
   flex: 1;
   min-height: 0;
-  width: 100%;
+  overflow: clip;
+}
+.ms-site-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% / var(--zoom, 1));
+  height: calc(100% / var(--zoom, 1));
+  transform: scale(var(--zoom, 1));
+  transform-origin: 0 0;
   border: 0;
   /* A page that sets no colors of its own looks as it does in its own tab, not in the App's scheme. */
   color-scheme: light;

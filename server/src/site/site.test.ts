@@ -6,7 +6,6 @@ import { describe, expect, test } from "vitest";
 import { commandWork } from "../hosts/work";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
-import { SiteAddresses } from "./address";
 import { siteRoutes } from "./routes";
 import { Sites } from "./sites";
 
@@ -30,9 +29,13 @@ async function makeSite() {
   const sent: string[] = [];
   const app = new Hono().route(
     "/site",
-    siteRoutes(sites, new SiteAddresses(() => "secret"), async (id, text) => {
-      sent.push(`${id}: ${text}`);
-    }),
+    siteRoutes(
+      sites,
+      async () => undefined,
+      async (id, text) => {
+        sent.push(`${id}: ${text}`);
+      },
+    ),
   );
   const get = (path: string, init?: RequestInit) => app.request(`/site/${space.id}/${path}`, init);
   const handler = (name: string, source: string) => {

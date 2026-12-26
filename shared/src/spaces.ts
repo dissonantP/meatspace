@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HttpsOrigin } from "./origin";
 import { CronSchedule } from "./schedule";
 
 /** Home's id. Home is the root space: it always exists and can't be moved or deleted. */
@@ -130,6 +131,10 @@ export type SpacesRootSetting = z.infer<typeof SpacesRootSetting>;
 export const AllowedFoldersSetting = z.object({ folders: z.array(z.string().min(1, "type a folder path")) });
 export type AllowedFoldersSetting = z.infer<typeof AllowedFoldersSetting>;
 
+/** The other addresses whose pages may show Meatspace in a frame. */
+export const MayEmbedSetting = z.object({ origins: z.array(HttpsOrigin).max(50) });
+export type MayEmbedSetting = z.infer<typeof MayEmbedSetting>;
+
 /** One space, as stored: its place in the tree is its parent and its position among its siblings. */
 export const Space = z.object({
   id: SpaceId,
@@ -204,9 +209,6 @@ export type CreateSiteRequest = z.infer<typeof CreateSiteRequest>;
 
 /** Where a space's site is served: its permalink, with the page's path after it. */
 export const sitePath = (spaceId: string, page = "") => `/site/${spaceId}/${page}`;
-
-/** Where the pages of a site on another machine are served, apart from everything else; its permalink leads there. */
-export const siteViewPath = (spaceId: string, token: string, page = "") => `/site-view/${spaceId}/${token}/${page}`;
 
 export const WriteSpaceDocRequest = z.object({ text: z.string() });
 export type WriteSpaceDocRequest = z.infer<typeof WriteSpaceDocRequest>;

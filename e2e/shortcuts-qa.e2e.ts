@@ -109,7 +109,7 @@ test("the listed text size keys work while the list is open", async ({ page }) =
   await page.evaluate(() => localStorage.removeItem("meatspace.textSize"));
   await page.keyboard.press("Shift+Slash");
   await expect(dialog(page)).toBeVisible();
-  const size = () => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+  const size = () => dialog(page).evaluate((e) => getComputedStyle(e).fontSize);
   const before = await size();
   await page.keyboard.press("Control+Equal");
   await expect.poll(size).not.toBe(before);

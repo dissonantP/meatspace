@@ -1,43 +1,55 @@
 import { mkdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { LoosestMode } from "@meatspace/shared";
 import { writeJsonFile } from "../json-file";
 import { BUILD } from "./build";
-import { clientDir, forgetServer, loadClientConfig, realFolders, saveClientConfig } from "./config";
-import { connectUrl, pair } from "./connect";
-import { removeOldVersions, uninstall, update } from "./install";
-import { isRunning } from "./lock";
+import {
+  addressOf,
+  type ClientConfig,
+  clientDir,
+  forget,
+  loadClientConfig,
+  realFolders,
+  saveClientConfig,
+} from "./config";
+import { removeOldVersions, uninstall } from "./install";
 import { RELEASE } from "./release";
 import { run } from "./run";
 import { installService, removeService, serviceState } from "./service";
+import { serveSites } from "./sites-process";
+import { attach, isRunning } from "./socket";
 
-// The Meatspace client: connects this machine to a Meatspace server on another one.
+// The Meatspace client: what a Meatspace on another machine works with on this one.
 
-const USAGE = `meatspace-client: connects this machine to a Meatspace server
+const USAGE = `meatspace-client: lets a Meatspace on another machine work on this one
 
-  status              what it's paired with, and whether it's connected
+  status              whether Meatspace is connected, and what's allowed here
   folders [<folder>]...
                       the folders spaces here may use, or a new list of them
   terminals on|off    allow terminals here, or not
   loosest-mode ask|accept-edits|auto|bypass
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
-  auto-update on|off  update by itself when nothing runs here (off at first): that lets the
-                      server supply what runs on this machine, whenever it has something new
-  update              get the client the server has now; ends the agents running here, whose
-                      sessions go on when they're next used
-  pair <address> [--folder <folder>]... [--terminals | --no-terminals]
-                      pair with a server, with the code it shows (Admin, Hosts), typed in or on
-                      stdin. Spaces may use only the folders given (those it had, or ~/meatspace, if none)
-  unpair              forget the server; remove the machine there too
+  sites-listen <address>:<port>
+                      where Sites are served on this machine, for its web server to pass on
+                      (127.0.0.1:8466 at first): one of its addresses, never all
+  forget              let another Meatspace have this machine: it belongs to the first that
+                      connected, which can't have it again for ten minutes. Ends what runs here
   uninstall           take the client off this machine, with its settings
+
+Used by the installer, the service and Meatspace itself:
+
+  setup [--folder <folder>]... [--terminals | --no-terminals]
+                      what's allowed here at first: the folders given, or ~/meatspace
   service install|remove
                       start it with this account and keep it running, or stop that
-  run                 stay connected (what the service runs)`;
+  run                 what the service runs
+  sites               what serves the Sites, started by the above
+  attach              what Meatspace starts here, over SSH say, to reach it`;
 
 /** Permission modes as Meatspace names them to the user. */
 const MODES: Record<string, LoosestMode> = {
@@ -48,9 +60,9 @@ const MODES: Record<string, LoosestMode> = {
 };
 const nameOfMode = (mode: LoosestMode) => Object.keys(MODES).find((name) => MODES[name] === mode);
 
-function paired(dir: string) {
+function settings(dir: string) {
   const config = loadClientConfig(dir);
-  if (!config) throw new Error("this machine isn't paired yet");
+  if (!config) throw new Error("this machine isn't set up yet: meatspace-client setup");
   return config;
 }
 
@@ -76,26 +88,24 @@ async function main(argv: string[]) {
   const dir = clientDir();
   if (values.help || !command) return console.log(USAGE);
   switch (command) {
-    case "pair": {
-      const [server] = args;
-      if (!server) throw new Error("pair needs the server's address");
-      connectUrl(server);
-      const code = await askCode();
+    case "attach":
+      await attach(dir);
+      // Its stdin may stay open for as long as the connection to this machine does.
+      process.exit();
+      break;
+    case "setup": {
       const old = loadClientConfig(dir);
       if (!values.folder && !old) mkdirSync(join(homedir(), "meatspace"), { recursive: true });
       const folders = realFolders(values.folder ?? old?.folders ?? [join(homedir(), "meatspace")]);
       const terminals = !values["no-terminals"] && (values.terminals ?? old?.terminals ?? true);
-      const pairing = await pair(server, code);
-      // The rest as it was set here, or as it is at first.
-      saveClientConfig(dir, { ...old, server: new URL(server).origin, ...pairing, folders, terminals });
-      return console.log(`paired with ${server} as ${pairing.name}`);
+      return saveClientConfig(dir, { ...old, folders, terminals });
     }
     case "run": {
       const stop = new AbortController();
       for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(s, () => stop.abort());
       let tidy = !BUILD;
-      const onState = (connected: boolean, error?: string) => {
-        writeJsonFile(stateFile(dir), { connected, at: new Date().toISOString(), error });
+      const onState = (connected: boolean) => {
+        writeJsonFile(stateFile(dir), { connected, at: new Date().toISOString() } satisfies State);
         if (tidy || !connected) return;
         // Once it works, and is known to be the only one that runs.
         tidy = true;
@@ -109,53 +119,47 @@ async function main(argv: string[]) {
         loadClientConfig(dir);
       } catch (e) {
         // Ended well, so the service doesn't start it again and again.
-        const why = `${(e as Error).message}\nOnce that's put right: meatspace-client service install`;
-        console.error(why);
-        return onState(false, why);
+        return console.error(`${(e as Error).message}\nOnce that's put right: meatspace-client service install`);
       }
-      await run(dir, { signal: stop.signal, onState });
-      return stop.signal.aborted ? onState(false, "it was stopped") : undefined;
+      return run(dir, { signal: stop.signal, onState });
     }
     case "status": {
       const config = loadClientConfig(dir);
-      if (!config) return console.log("not paired");
-      console.log(`server:    ${config.server}, as ${config.name}`);
+      if (!config) return console.log("not set up");
       console.log(`connected: ${await connection(dir)}`);
       console.log(`folders:   ${config.folders.join(", ")}`);
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
-      console.log(`updates:   ${config.autoUpdate ? "by itself" : "with meatspace-client update"}`);
+      console.log(`Sites:     ${await sitesState(config)}`);
       console.log(`service:   ${serviceState()}`);
       return console.log(`release:   ${RELEASE}${BUILD ? ` (${BUILD})` : ", not an installed one"}`);
     }
     case "terminals":
-      return saveClientConfig(dir, { ...paired(dir), terminals: isOn(command, args[0]) });
-    case "auto-update":
-      return saveClientConfig(dir, { ...paired(dir), autoUpdate: isOn(command, args[0]) });
+      return saveClientConfig(dir, { ...settings(dir), terminals: isOn(command, args[0]) });
     case "loosest-mode": {
       const loosestMode = MODES[args[0] ?? ""];
       if (!loosestMode) throw new Error(`loosest-mode ${Object.keys(MODES).join(", ")}`);
-      return saveClientConfig(dir, { ...paired(dir), loosestMode });
+      return saveClientConfig(dir, { ...settings(dir), loosestMode });
     }
     case "folders": {
-      const config = paired(dir);
+      const config = settings(dir);
       if (args.length) saveClientConfig(dir, { ...config, folders: realFolders(args) });
       return console.log((args.length ? realFolders(args) : config.folders).join("\n"));
     }
-    case "unpair":
-      return forgetServer(dir);
-    case "update": {
-      const config = loadClientConfig(dir);
-      if (!config) throw new Error("this machine isn't paired, so there's no server to update from");
-      return update(config.server);
-    }
+    case "sites-listen":
+      return saveClientConfig(dir, { ...settings(dir), sitesListen: args[0] ?? "" });
+    case "sites":
+      return serveSites();
+    case "forget":
+      return forget(dir);
     case "uninstall":
       return uninstall(dir);
     case "service":
       if (args[0] === "install") {
-        const started = new Date().toISOString();
         await installService(dir);
-        return untilConnected(dir, started);
+        // So a status right after says how it is, not how it was a moment before it started.
+        for (let i = 0; i < 40 && !(await isRunning(dir)); i++) await sleep(250);
+        return;
       }
       if (args[0] === "remove") return removeService();
       throw new Error("service install, or service remove");
@@ -164,18 +168,7 @@ async function main(argv: string[]) {
   }
 }
 
-/** The pairing code, typed in or on stdin: not on the command line, which others here can see. */
-async function askCode(): Promise<string> {
-  const lines = createInterface({ input: process.stdin });
-  if (process.stdin.isTTY) process.stdout.write("Code from Meatspace: ");
-  for await (const line of lines) {
-    lines.close();
-    return line;
-  }
-  throw new Error("pair needs the code Meatspace shows");
-}
-
-type State = { connected: boolean; at: string; error?: string };
+type State = { connected: boolean; at: string };
 
 /** What the client last wrote; undefined if it hasn't run. */
 function lastState(dir: string): State | undefined {
@@ -186,22 +179,26 @@ function lastState(dir: string): State | undefined {
   }
 }
 
-/** Gives the service just started a while to connect, so the `status` after an install says how it went. */
-async function untilConnected(dir: string, started: string) {
-  for (let i = 0; i < 60; i++) {
-    const last = lastState(dir);
-    if (last?.connected && last.at >= started) return;
-    await sleep(250);
-  }
+/** Whether Meatspace is connected. */
+async function connection(dir: string): Promise<string> {
+  if (!(await isRunning(dir))) return "no: the client isn't running";
+  const last = lastState(dir);
+  if (!last)
+    return "no: Meatspace hasn't connected yet. Its Admin, Hosts is where this machine is added, and says what's wrong";
+  return last.connected ? `yes, since ${last.at}` : `no, since ${last.at}`;
 }
 
-/** Whether the client is connected. */
-async function connection(dir: string): Promise<string> {
-  const last = lastState(dir);
-  if (!last) return "no: the client hasn't run yet";
-  if (!(await isRunning(dir))) return `no: the client isn't running${last.error ? ` (${last.error})` : ""}`;
-  return last.connected ? `yes, since ${last.at}` : `no: ${last.error}`;
-}
+/** Whether Sites are served, which they are while spaces here have any. */
+const sitesState = ({ sitesListen }: ClientConfig) =>
+  new Promise<string>((resolve) => {
+    const socket = connect(addressOf(sitesListen));
+    socket.setTimeout(2000, () => socket.destroy(new Error("no answer")));
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(`at http://${sitesListen}`);
+    });
+    socket.once("error", () => resolve(`none now (they'd be at http://${sitesListen})`));
+  });
 
 main(process.argv.slice(2)).catch((e: Error) => {
   console.error(e.message);

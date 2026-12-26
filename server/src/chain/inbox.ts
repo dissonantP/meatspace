@@ -53,6 +53,11 @@ export class InboxStore {
     return this.entries.filter((e) => e.to === to && !e.deliveredAt && e.kind === "briefing");
   }
 
+  /** Whether the message `idThere` from a Site on `host` has come before. */
+  hasFrom(host: string, idThere: string): boolean {
+    return this.entries.some((e) => e.idThere === idThere && e.fromHost === host);
+  }
+
   add(entry: Omit<InboxEntry, "id" | "createdAt">): InboxEntry {
     const added = InboxEntry.parse({ ...entry, id: randomUUID(), createdAt: new Date().toISOString() });
     this.entries = [...this.entries, added];

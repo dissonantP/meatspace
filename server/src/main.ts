@@ -32,6 +32,7 @@ import { ResumeElsewhere } from "./agents/resume-elsewhere";
 import { claudeAdapterCommand } from "./agents/runtime";
 import { readTranscript } from "./agents/transcripts";
 import { createApp } from "./app";
+import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
 import { Auth } from "./auth/store";
@@ -49,10 +50,10 @@ import { lifecycle } from "./health/lifecycle";
 import { RestartWait } from "./health/restart-wait";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
-import { useMachines } from "./machines/hosts";
+import { useHosts } from "./machines/hosts";
 import { DisconnectedError } from "./machines/link";
 import { Machines } from "./machines/machines";
-import { MACHINES_PATH } from "./machines/path";
+import { MachineSites } from "./machines/sites";
 import { TerminalsEverywhere } from "./machines/terminals";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
@@ -62,6 +63,7 @@ import { migrateRoles } from "./roles/migrate";
 import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
 import { loadSettings } from "./settings";
+import { Sites } from "./site/sites";
 import { AllowedFolders } from "./spaces/allowed-folders";
 import { newSpaceSettings, putHomeOnReadyCli, SpaceDefaultsSetting } from "./spaces/defaults";
 import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
@@ -89,6 +91,11 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException, origin) => {
   console.error(origin, e);
   process.exit(1);
 });
+
+// Started with node's --title (deploy/run.sh), the process goes by that name, but node then calls its main thread
+// "node-MainThread", which is the name ps, top and earlyoom see. Setting the title again names the thread too.
+const { title } = process;
+if (process.execArgv.some((arg) => arg.startsWith("--title="))) process.title = title;
 
 const config = loadConfig();
 dropOwnSettings();
@@ -165,8 +172,8 @@ const summarize = commandSummarizer(
     return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
   },
 );
-const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates } = agentsWithChain(
-  {
+const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates, taskLists } =
+  agentsWithChain({
     registry: new Registry(dataDir),
     projectsDir: join(config.claudeDir, "projects"),
     transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
@@ -191,7 +198,10 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
         attachments: join(config.dataDir, "attachments"),
       }),
     },
-    hosts: Object.fromEntries(Object.entries(settings.hosts).map(([name, host]) => [name, remoteHost(host)])),
+    hosts: Object.fromEntries(
+      // Those with a client come below (useHosts).
+      Object.entries(settings.hosts).flatMap(([name, host]) => (host.client ? [] : [[name, remoteHost(host)]])),
+    ),
     activity,
     summarize: (...args) =>
       summarize(...args).catch((e) => {
@@ -205,19 +215,23 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
     supportSpaceId: settings.supportSpaceId,
     spaces: { store: spaces, folders: spaceFolders },
     api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
-  },
-);
+  });
 const usageElsewhere = new UsageElsewhere(
   () => agents.list(),
   async (host, ids) => agents.recordsOn(host).tokensUsed(ids),
 );
-// Other machines' clients, which connect here (see machines/machines.ts).
-const machines = new Machines(
-  config.configDir,
-  (name) => spaces.hosts().has(name) || agents.list().some((s) => s.host === name),
-);
-const applyHost = useMachines(machines, agents, {
-  ssh: () => loadSettings(config.configDir).hosts,
+// Other machines' clients, which this connects to (see machines/machines.ts).
+const machines = new Machines(config.configDir);
+const sites = new Sites(spaces, spaceFolders);
+const machineSites = new MachineSites({
+  machines,
+  on: (machine) => sites.on(machine),
+  secret: () => auth.secret,
+  addressOf: (machine) => agents.hostInfo().find(({ name }) => name === machine)?.sitesAddress,
+  deliver: (machine, message) => spaceAgents.messageFromSite(machine, message),
+});
+const applyHost = useHosts(machines, agents, {
+  settings: () => loadSettings(config.configDir).hosts,
   codexInstructions,
   onChange: () => checkHosts(),
 });
@@ -385,6 +399,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     () =>
       void agents
         .close()
+        .then(() => machineSites.close())
         .then(() => machines.close())
         .finally(() => process.exit(0)),
   );
@@ -437,9 +452,17 @@ const app = createApp({
   spaces: { store: spaces, folders: spaceFolders },
   spaceAgents,
   spaceDefaults,
-  hosts: new HostAdmin(config.configDir, agents, (host) => spaces.hosts().has(host), detect, applyHost),
+  hosts: new HostAdmin(
+    config.configDir,
+    agents,
+    (host) => spaces.hosts().has(host),
+    detect,
+    applyHost,
+    (host) => machines.tryNow(host),
+  ),
   spacesRoot,
   allowedFolders,
+  mayEmbed: new MayEmbed(config.configDir),
   skillOverrides,
   resumeAfterLimit,
   pins,
@@ -447,6 +470,7 @@ const app = createApp({
   instructions,
   terminals,
   machines,
+  machineSites,
   subscriptions,
   spaceSummaries,
   descriptions,
@@ -454,6 +478,7 @@ const app = createApp({
   tasks,
   notifications,
   usage: readShownUsage,
+  taskLists,
   spaceUsage: new SpaceUsage(
     (id) => {
       const ids = spaces.subtree(id);
@@ -507,8 +532,6 @@ const server = serve(
 );
 const terminalSockets = attachTerminalSockets(server, terminals, {
   loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret),
-  elsewhere: (path) => path === MACHINES_PATH,
 });
-machines.listen(server);
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents, restartWait);

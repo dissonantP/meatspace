@@ -26,7 +26,12 @@ Environment=MEATSPACE_CONFIG=@CONFIG@
 # Only the server gets SIGTERM: it marks each session's log (server_stopping) and then kills the agents itself, so an
 # agent's exit is never logged as a crash first (which made a restart's cut-off turns and background work look finished).
 KillMode=mixed
-Restart=on-failure
+# When memory runs out and the kernel kills one agent's process, only that one ends (as a crash). By default systemd would
+# stop the whole service, with every agent.
+OOMPolicy=continue
+# always, not on-failure: earlyoom ends the server with SIGTERM, which it handles by exiting 0, so systemd
+# would call that a clean stop. `systemctl --user stop` still keeps it down.
+Restart=always
 RestartSec=2s
 
 [Install]

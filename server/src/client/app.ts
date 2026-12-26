@@ -12,11 +12,20 @@ import { attachmentRoutes, attachmentsFolder } from "./attachments";
 import type { ClientConfig } from "./config";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
+import { type ClientSites, sitesRoutes } from "./sites";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
 
 /** Everything the server can ask of this machine. A request that isn't here is a 404. */
-export const clientApp = (config: ClientConfig, agents: Agents, terminals: Terminals, records: MachineRecords) =>
+export const clientApp = (
+  config: ClientConfig,
+  {
+    agents,
+    terminals,
+    records,
+    sites,
+  }: { agents: Agents; terminals: Terminals; records: MachineRecords; sites: ClientSites },
+) =>
   new Hono()
     .get("/status", (c) =>
       c.json({
@@ -25,13 +34,13 @@ export const clientApp = (config: ClientConfig, agents: Agents, terminals: Termi
         folders: config.folders,
         terminals: config.terminals,
         loosestMode: config.loosestMode,
-        autoUpdate: config.autoUpdate,
       } satisfies ClientStatus),
     )
     .get("/codex", (c) => c.json(codexInfo(claudeFolder()) satisfies CodexInfo))
     .route("/agents", agentRoutes(agents))
     .route("/terminals", terminalRoutes(terminals, config))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
+    .route("/sites", sitesRoutes(sites))
     .route("/work", workRoutes(config.folders, attachmentsFolder(), records));
 
 /** Claude Code's own folder here, whose CLAUDE.md and skills Codex follows too. */

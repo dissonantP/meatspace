@@ -1,26 +1,26 @@
 import { HostId, type HostInfo, type HostSettings, LOCAL_HOST } from "@meatspace/shared";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { errorText } from "../api";
 import { useAutosavedFile } from "../ui/autosave";
 import { DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
-import { RadioOptions, TextArea } from "../ui/Field";
+import { RadioOptions, TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { CheckPanel } from "./CheckPanel";
 import {
+  clientSettings,
   FOLDERS,
   fromHostDraft,
   getHost,
   type HostDraft,
-  lines,
   newHostDraft,
   saveHost,
   toHostDraft,
   withPrefix,
 } from "./hosts";
-import { AddMachine, HostName, MachineDialog } from "./MachineDialog";
+import { MachineDialog } from "./MachineDialog";
 import { splitWords } from "./shellWords";
 
 type Props = {
@@ -31,98 +31,140 @@ type Props = {
 };
 
 /**
- * A host's dialog: Add host connects or creates one; one reached by a command saves as you edit it; this machine and one
- * with the Meatspace client show theirs.
+ * A host's dialog: Add host creates one; one reached by a command saves as you edit it; this machine and one with the
+ * Meatspace client show theirs. How a host is reached can be changed, with its spaces kept.
  */
 export function HostDialog({ host, onDelete, onClose }: Props) {
-  // An SSH host moving over to the client, or a machine being paired again: its folders so far.
-  const [connecting, setConnecting] = useState<readonly string[]>();
-  if (!host) return <NewHost onClose={onClose} />;
-  if (connecting) return <AddMachine name={host.name} roots={connecting} onClose={onClose} />;
-  if (host.client)
+  /** The host's connection is being changed. */
+  const [changing, setChanging] = useState(false);
+  /** The host as it was just saved. */
+  const [saved, setSaved] = useState<HostInfo>();
+  const shown = saved ?? host;
+  const onSaved = (h: HostInfo) => {
+    // One reached by a command is done; one with a client may still need it installed.
+    if (!h.client) return onClose();
+    // The folders it had are what its client is offered.
+    setSaved({ ...h, roots: h.roots.length ? h.roots : (shown?.roots ?? []) });
+    setChanging(false);
+  };
+  const change = (now: HostInfo) => {
+    setSaved(now);
+    setChanging(true);
+  };
+  if (!shown || changing)
+    return <ConnectHost host={shown} onSaved={onSaved} onClose={shown ? () => setChanging(false) : onClose} />;
+  if (shown.client)
+    return <MachineDialog host={shown} onChangeWay={change} onDelete={() => onDelete(shown)} onClose={onClose} />;
+  if (shown.name === LOCAL_HOST)
     return (
-      <MachineDialog
-        host={host}
-        onConnect={() => setConnecting(host.roots)}
-        onDelete={() => onDelete(host)}
-        onClose={onClose}
-      />
-    );
-  if (host.name === LOCAL_HOST)
-    return (
-      <Dialog title={host.name} onClose={onClose}>
+      <Dialog title={shown.name} onClose={onClose}>
         <fieldset className="ms-field ms-host-roots">
           <legend>{FOLDERS}</legend>
-          {host.roots.map((r) => (
+          {shown.roots.map((r) => (
             <div key={r}>
               <Icon name="dir" />
               <code>{r}</code>
             </div>
           ))}
         </fieldset>
-        <CheckPanel host={host} />
+        <CheckPanel host={shown} />
       </Dialog>
     );
-  return <EditHost host={host} onConnect={setConnecting} onDelete={onDelete} onClose={onClose} />;
+  return <EditHost host={shown} onChangeWay={change} onDelete={onDelete} onClose={onClose} />;
 }
 
 const WAYS = [
   { value: "client", label: "Meatspace client" },
-  { value: "command", label: "SSH or another command" },
+  { value: "command", label: "No client (only Claude, no Sites)" },
 ];
 
-function NewHost({ onClose }: { onClose: () => void }) {
+type ConnectProps = { host?: HostInfo | undefined; onSaved: (host: HostInfo) => void; onClose: () => void };
+
+/** How a new host, or `host` from now on, is reached. */
+function ConnectHost({ host, onSaved, onClose }: ConnectProps) {
+  // One without the client is changed in its own dialog, unless it's to have one.
   const [way, setWay] = useState("client");
-  const [name, setName] = useState("");
-  const ways = <RadioOptions label="Connected by" options={WAYS} value={way} onChange={setWay} />;
-  return way === "client" ? (
-    <AddMachine name={name} onName={setName} onClose={onClose}>
-      {ways}
-    </AddMachine>
-  ) : (
-    <NewCommandHost name={name} onName={setName} onClose={onClose}>
-      {ways}
-    </NewCommandHost>
-  );
-}
-
-type NewProps = { name: string; onName: (name: string) => void; children: ReactNode; onClose: () => void };
-
-function NewCommandHost({ name, onName, children, onClose }: NewProps) {
-  const [draft, setDraft] = useState(newHostDraft);
-  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState(host?.name ?? "");
+  const [draft, setDraft] = useState(() => (host ? toHostDraft(host) : newHostDraft));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const settings = fromHostDraft(draft);
+  const settings = way === "client" ? clientSettings(draft) : fromHostDraft(draft);
   const badName = !!name && !HostId.safeParse(name).success;
-  const create = async () => {
+  const save = async () => {
     if (!settings) return;
-    setCreating(true);
+    setSaving(true);
     setError(undefined);
     try {
-      await saveHost(name, settings, true);
-      onClose();
+      onSaved(await saveHost(name, settings, !host));
     } catch (e) {
       setError(errorText(e));
-      setCreating(false);
+      setSaving(false);
     }
   };
   return (
     <Dialog
-      title="Add host"
-      primary={creating ? "Adding…" : "Add"}
-      primaryDisabled={creating || !name || badName || !settings}
-      onPrimary={() => void create()}
+      title={host ? `Connection to ${host.name}` : "Add host"}
+      primary={saving ? "Saving…" : host ? "Save" : "Add"}
+      primaryDisabled={saving || !name || badName || !settings}
+      onPrimary={() => void save()}
       onClose={onClose}
     >
-      {children}
-      <HostName value={name} onChange={onName} />
-      <HostFields draft={draft} onChange={setDraft} />
+      <RadioOptions label="On that machine" options={WAYS} value={way} onChange={setWay} />
+      {!host && <HostName value={name} onChange={setName} />}
+      {way === "client" ? (
+        <>
+          <PrefixField label={`Command to reach ${name || "it"}`} draft={draft} onChange={setDraft} />
+          <p className="ms-dialog-text">
+            Meatspace connects with this and can't answer questions. For SSH, use a key, and connect once by hand first.
+          </p>
+        </>
+      ) : (
+        <HostFields draft={draft} onChange={setDraft} />
+      )}
       {error && <ErrorState message={error} />}
     </Dialog>
   );
 }
 
-function EditHost({ host, onConnect, onDelete, onClose }: Required<Props> & { onConnect: (roots: string[]) => void }) {
+/** A new host's name, always lower case, as phones start a field with a capital. */
+function HostName({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  return (
+    <TextField
+      label="Name"
+      required
+      autoCapitalize="none"
+      spellCheck={false}
+      invalid={!!value && !HostId.safeParse(value).success}
+      value={value}
+      onChange={(e) => onChange(e.target.value.trim().toLowerCase())}
+    />
+  );
+}
+
+type FieldProps = { label: string; draft: HostDraft; onChange: (d: HostDraft) => void };
+
+/** The prefix, all that a host with the client needs. */
+const PrefixField = ({ label, draft, onChange }: FieldProps) => (
+  <TextArea
+    label={label}
+    mono
+    required
+    autoCapitalize="none"
+    spellCheck={false}
+    placeholder="ssh myhost"
+    aria-invalid={!splitWords(draft.prefix) || undefined}
+    className="ms-lines"
+    value={draft.prefix}
+    onChange={(e) => onChange(withPrefix(draft, e.target.value))}
+  />
+);
+
+type EditProps = Required<Props> & {
+  /** Given the host as it's edited. */
+  onChangeWay: (host: HostInfo) => void;
+};
+
+function EditHost({ host, onChangeWay, onDelete, onClose }: EditProps) {
   const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: () => getHost(host.name),
     // Only a valid draft is saved.
@@ -142,9 +184,11 @@ function EditHost({ host, onConnect, onDelete, onClose }: Required<Props> & { on
           <DeleteButton onClick={remove} />
           <button
             type="button"
-            onClick={() => void flush().finally(() => onConnect(draft ? lines(draft.roots) : host.roots))}
+            onClick={() =>
+              void flush().finally(() => onChangeWay({ ...(file ?? host), ...(draft && fromHostDraft(draft)) }))
+            }
           >
-            Move to client
+            Change connection
           </button>
           {draft && <SaveStatus state={state} />}
         </>
@@ -166,11 +210,13 @@ function EditHost({ host, onConnect, onDelete, onClose }: Required<Props> & { on
 
 /** The prefix, then the agent command, which follows the prefix until it's edited, then the roots. */
 function HostFields({ draft, onChange }: { draft: HostDraft; onChange: (d: HostDraft) => void }) {
-  const field = (key: keyof HostDraft, label: string, required = false) => (
+  const field = (key: "prefix" | "command" | "roots", label: string, required = false) => (
     <TextArea
       label={label}
       mono
       required={required}
+      autoCapitalize="none"
+      spellCheck={false}
       // A command line with a quote left open.
       aria-invalid={(key !== "roots" && !splitWords(draft[key])) || undefined}
       className="ms-lines"

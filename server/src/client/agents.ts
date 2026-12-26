@@ -118,10 +118,6 @@ class RunningAgent {
     }
   }
 
-  get openSessions() {
-    return this.exit ? 0 : this.sessions.count;
-  }
-
   state(): AgentState {
     return { sent: this.output.end, ...(this.exit && { exit: this.exit }) };
   }
@@ -156,11 +152,6 @@ export class Agents {
     return this.running.get(id);
   }
 
-  /** How many sessions are open here. One that sleeps isn't. */
-  get openSessions() {
-    return [...this.running.values()].reduce((n, agent) => n + agent.openSessions, 0);
-  }
-
   stop(id: string) {
     this.running.get(id)?.stop();
     this.running.delete(id);
@@ -179,6 +170,10 @@ export const agentRoutes = (agents: Agents) =>
     .onError((e, c) => {
       if (e instanceof RangeError || e instanceof z.ZodError) return c.json({ error: e.message }, 400);
       throw e;
+    })
+    .delete("/", (c) => {
+      agents.stopAll();
+      return c.body(null, 204);
     })
     .post("/:cli", withQuery(z.object({ run: z.string().min(1).max(100) })), (c) => {
       const started = agents.start(c.req.param("cli") as AgentCliId, c.var.query.run);

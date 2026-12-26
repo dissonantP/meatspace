@@ -1,5 +1,5 @@
 import { type SpaceInboxEntry, withoutQuietToken } from "@meatspace/shared";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { Link } from "../Link";
@@ -9,8 +9,8 @@ import { Count } from "../ui/Count";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { EditBox } from "./EditBox";
 import { senderName, senderSpace } from "./inboxEntries";
-import { MessageBox } from "./MessageBox";
 import "./queue.css";
 
 export type QueueProps = {
@@ -73,7 +73,8 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
         <div className="ms-queue-entries">
           {entries.map((entry, i) =>
             entry.id === editing ? (
-              <EditEntry
+              <EditBox
+                label="Edit message"
                 key={entry.id}
                 text={entry.text}
                 onSave={(text) => act(agent.editQueued(entry.id, text).then(() => setEditing(undefined)))}
@@ -98,7 +99,8 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
             // The server has it: edit or cancel it now, without waiting for the stream to list it.
             if (id && id === editing)
               return (
-                <EditEntry
+                <EditBox
+                  label="Edit message"
                   key={m.key}
                   text={m.text}
                   onSave={(text) => act(agent.editQueued(id, text).then(() => setEditing(undefined)))}
@@ -195,39 +197,5 @@ function Entry({
         </>
       )}
     </Row>
-  );
-}
-
-/** The entry's text in a message box; Enter on a desktop, Ctrl/Cmd-Enter or Save saves it, Esc or Discard leaves it as it was. */
-function EditEntry({
-  text: was,
-  onSave,
-  onClose,
-}: {
-  text: string;
-  onSave: (text: string) => void;
-  onClose: () => void;
-}) {
-  const [text, setText] = useState(was);
-  const blank = !text.trim();
-  const ref = useRef<HTMLDivElement>(null);
-  // Its buttons in view, in a queue that scrolls.
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div ref={ref}>
-      <MessageBox
-        label="Edit message"
-        value={text}
-        onChange={setText}
-        onSubmit={() => !blank && onSave(text)}
-        onEscape={onClose}
-        autoFocus
-      >
-        <IconButton name="x" label="Discard" className="ghost" onClick={onClose} />
-        <IconButton name="check" label="Save" className="primary" type="submit" disabled={blank} />
-      </MessageBox>
-    </div>
   );
 }

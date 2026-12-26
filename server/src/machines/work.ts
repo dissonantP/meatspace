@@ -2,7 +2,6 @@ import type { HostWork } from "../hosts/work";
 import type { SpaceFiles } from "../spaces/space-files";
 import { type AnswerLimits, DisconnectedError, readAnswer } from "./link";
 import type { Machines } from "./machines";
-import { machineSite } from "./site";
 import { type Api, asHere, errorOf, FILES, type MachineRecords, type Outcome, RECORDS, WORK } from "./work-api";
 
 /** A folder's docs or a file's text, and a worktree of a big repo. */
@@ -72,7 +71,7 @@ export function machineWork(machines: Machines, name: string): HostWork {
     readDocs: async (folders) => forEach(folders, await ask.readDocs(folders)),
     // The roots are the client's own to know.
     listFolders: (_, path) => ask.listFolders(path),
-    site: (root, site) => machineSite(machines, name, root, site),
+    sites: "there",
     shell: async (cwd) => ({ cwd, machine: { name } }),
     login: (cli) => ({ cwd: "~", machine: { name, login: cli } }),
   };

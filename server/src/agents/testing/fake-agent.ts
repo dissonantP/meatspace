@@ -25,6 +25,9 @@
  *   model set through `session/set_config_option` and the mode set through `session/set_mode`.
  * - `compacts`: reports a finished compaction.
  * - `crash`: exits at once.
+ * - `killed`: is killed, as by the kernel when memory runs out.
+ * - `cli killed`: only this session's own process is, during the turn (as the Claude adapter reports it), or with
+ *   `cli killed after` once it's over.
  * - `quiet`: replies with a message flagged `<nothing-new/>`.
  * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read.
  * - `cat <path>`: replies with the file's text, as an agent reading an attachment would.
@@ -283,6 +286,15 @@ acp
     record({ sessionUpdate: "user_message_chunk", messageId: randomUUID(), content: { type: "text", text: prompt } });
 
     if (text === "crash") process.exit(1);
+    if (text === "killed") process.kill(process.pid, "SIGKILL");
+    if (text.startsWith("cli killed")) {
+      setups.delete(sessionId);
+      if (text.endsWith("after")) return { stopReason: "end_turn" };
+      throw acp.RequestError.internalError(
+        undefined,
+        "The Claude Agent process exited unexpectedly. Please start a new session.",
+      );
+    }
     // The level this turn runs at.
     if (text === "effort") {
       await say(`effort ${efforts.get(sessionId) ?? "high"}`);

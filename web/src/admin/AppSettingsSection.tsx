@@ -7,12 +7,13 @@ import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, TEXT_SIZES, useTextSize }
 import { Select } from "../ui/Field";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
+import { EmbeddingPanel } from "./EmbeddingPanel";
 import { Panel } from "./Panel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
 import { UsageLimitPanel } from "./UsageLimitPanel";
 
-/** Admin › App settings: text size, fonts and color scheme (kept per device), and resuming after the usage limit. */
+/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, and who may embed Meatspace. */
 export function AppSettingsSection() {
   return (
     <>
@@ -20,6 +21,7 @@ export function AppSettingsSection() {
       <FontPanel />
       <SchemePanel />
       <UsageLimitPanel />
+      <EmbeddingPanel />
     </>
   );
 }

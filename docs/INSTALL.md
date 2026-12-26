@@ -120,40 +120,88 @@ Talking to an agent and hearing its replies (the headphones button by the messag
 scripts/install-speech.sh
 ```
 
-It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame.
+It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame, and its address on the list in Admin › App settings, "Websites that may embed Meatspace".
 
 ## Other machines (optional)
 
-Spaces can live on other machines too: their agents, files, terminals and Sites. Each one runs the Meatspace client, which connects out to your Meatspace and stays connected, so nothing listens on that machine and Meatspace needs no login there.
+Spaces can live on other machines too: their agents, files, terminals and Sites. Each one runs the Meatspace client as a service, and Meatspace connects to it over SSH, or any other command that runs commands there. So Meatspace has to be able to reach the machine; the machine never connects to Meatspace.
 
-First, that machine has to reach your Meatspace over https (`tailscale serve` above does that). If a login proxy sits in front, let these two paths through without its login, as each has a check of its own ([Security](SECURITY.md#the-meatspace-client)):
+You need, on Linux or a Mac:
 
-- `/machines/`: the client's download and its connection, a WebSocket.
-- `/site-view/`: the Sites of spaces on those machines.
+- SSH from Meatspace's machine to the other one with a key, as the account Meatspace runs as. Connect once by hand (`ssh myhost`) so its host key is known, as Meatspace never answers a question.
+- On the other machine `curl`, `tar`, `base64` and about 1 GB of disk. The client brings its own Node, Claude Code and Codex, and uses your own ones if they're on your `PATH`.
 
-Then, on Linux or a Mac:
+Then:
 
-1. In Admin › Hosts, choose Add host. Give the machine a name and the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
-2. Run the command it shows on that machine, as yourself and not as root. It needs `curl` and `tar`, and about 1 GB of disk: it brings its own Node, Claude Code and Codex, and uses your own ones if they're on your `PATH`.
-3. Paste the code when it asks. The page says Connected once it is.
+1. In Admin › Hosts, choose Add host. Give the machine a name and the command that runs others on it, e.g. `ssh myhost`.
+2. Enter the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
+3. Run the command it shows on Meatspace's own machine, as the account Meatspace runs as. It installs the client on the other one, as the account you connect to and not as root. The page says Connected once it is.
 4. Log in to Claude or Codex there: run `claude` or `codex` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
 
-It runs as a service of your account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in.
+The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
+
+To update it, run the command Admin › Hosts shows when there's an update. Running agents end, and their sessions go on when they're next used.
 
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 - `meatspace-client status`: whether it's connected, and what it allows.
 - `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
-- `meatspace-client update`: gets the client your Meatspace has now. Admin › Hosts says when there's another one. Running agents end, and their sessions go on when they're next used.
-- `meatspace-client auto-update on`: updates by itself while no agent or terminal runs there, or once it's too old for your Meatspace to use. Off at first, because it lets your Meatspace supply what runs on that machine.
+- `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
+- `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
 Its log is `journalctl --user -u meatspace-client`, or `~/Library/Logs/meatspace-client.log` on a Mac.
 
+### Sites on the machine
+
+The client serves the Sites of the spaces there itself, and your browser opens them on that machine directly. For that the machine needs a web server with https and an address your browser can reach, such as `sites.example.com`. One address does for all its spaces.
+
+1. Have the web server pass everything at that address on to `http://127.0.0.1:8466`, with its path as it is. In Traefik, in a file of its dynamic configuration:
+
+   ```yaml
+   http:
+     routers:
+       meatspace-sites:
+         rule: Host(`sites.example.com`)
+         entryPoints: [websecure]
+         service: meatspace-sites
+         tls: {}
+     services:
+       meatspace-sites:
+         loadBalancer:
+           servers:
+             - url: http://127.0.0.1:8466
+   ```
+
+2. Enter `https://sites.example.com` in Admin › Hosts, on that machine, as the address of its Sites.
+
+The client checks each request itself, by a key in the address, so the web server needs no login for it. A login of its own there works too if it lets your browser through in a frame.
+
+Pick an address outside the domain of any login cookie you use, that of a login proxy in front of Meatspace above all. If that proxy's cookie is for `example.com`, the browser sends it to `sites.example.com` as well, and the other machine could use it. Another domain than Meatspace's own is best, as to the browser everything under one domain is the same site.
+
+If the web server runs in Docker, `127.0.0.1` is its own container. With Docker Desktop, use `http://host.docker.internal:8466` in the rule. On Linux, have the client listen at the address the machine has in the web server's Docker network, and use that in the rule too:
+
+```
+docker network inspect <network> --format '{{(index .IPAM.Config 0).Gateway}}'
+~/.local/bin/meatspace-client sites-listen 172.18.0.1:8466
+```
+
+A firewall on the machine may have to let the container in. Anything that can reach that address can then talk to the client, other containers included, and the key in a Site's address is what keeps them out ([Security](SECURITY.md#the-meatspace-client)). So choose the narrowest address that works; the client refuses to listen on all of them.
+
+### Limit the SSH key (optional)
+
+Give Meatspace a key of its own for the machine, and put this in front of it in that machine's `~/.ssh/authorized_keys`, on the same line:
+
+```
+command="~/.local/bin/meatspace-client attach",restrict ssh-ed25519 AAAA…
+```
+
+The key then opens the client and nothing else, so what the machine allows holds for everything done with that key. That's only worth something with `meatspace-client terminals off`, as a terminal can run anything. Install the client first, and use another key to update it.
+
 ### Over SSH instead
 
-A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host, connected by SSH or another command, with:
+A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host and choose No client, with:
 
 - a command that starts the adapter there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost claude-agent-acp`.
 - a prefix that runs other commands there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost`. It's used for the folder browser and terminals.
@@ -161,11 +209,12 @@ A machine can also be reached over SSH, or any command that gives a shell on it.
 
 Use key-based SSH, since the command must never prompt. Then use the host's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
 
-To move such a machine to the client, open it in Admin › Hosts and choose Move to client. It keeps its name, so its spaces and their sessions stay. Deleting the client later gives SSH back.
+To move such a machine to the client, or back, open it in Admin › Hosts and choose Change connection. It keeps its name, so its spaces and their sessions stay.
 
 ## Troubleshooting
 
 - **The page loads but every request is dropped:** `MEATSPACE_ALLOWED_SOURCE` is set to an address your browser doesn't connect from.
 - **First run says an agent CLI isn't ready:** `claude --version` and `claude auth status` must work in the environment the server runs in; under a service that has a smaller `PATH` than your shell.
 - **Terminals tab is empty or errors:** herdr-core isn't running or its socket isn't where the server looks (`MEATSPACE_HC_SOCKET`).
-- **`meatspace-client` can't get the client, or doesn't connect:** `curl -I https://<your Meatspace>/machines/install.sh` on that machine has to answer 200. A redirect to a login page means the proxy doesn't let `/machines/` through.
+- **A Site on another machine doesn't show:** `meatspace-client status` there says where the client serves its Sites. Once a space there has one, `curl https://sites.example.com` has to answer "There's no Site at this address"; anything else comes from the web server or on the way to it.
+- **A machine doesn't connect:** Admin › Hosts says why. The same by hand, as the account Meatspace runs as: `ssh -o BatchMode=yes myhost '~/.local/bin/meatspace-client status'` has to answer without asking anything.

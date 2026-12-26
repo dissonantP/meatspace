@@ -177,21 +177,19 @@
   min-width: 0;
 }
 
-/* What's new's count on the sidebar toggle, at its corner, so it shows with the navigator closed; room for it before the pins. */
+/* What's new's count on the sidebar toggle, after its icon, so it shows with the navigator closed; the button is as wide as both. */
 .ms-nav-toggle {
-  position: relative;
   margin-right: var(--sp-3);
+}
+.ms-topbar > .ms-nav-toggle:has(> .ms-count) {
+  gap: var(--sp-2);
+  width: auto;
+  padding: 0 var(--sp-3);
 }
 /* Tucked in beside the toggle; the toggle's margin is its gap. */
 .ms-nav-toggle + .ms-nav-search {
   margin-left: calc(-1 * var(--sp-2));
   margin-right: var(--sp-3);
-}
-.ms-nav-toggle > .ms-count {
-  position: absolute;
-  top: calc(-1 * var(--sp-1));
-  right: calc(-1 * var(--sp-2));
-  pointer-events: none;
 }
 
 /* A phone fits few pins: tighter ones, shorter names and narrower buttons beside them. */
@@ -202,14 +200,14 @@
   .ms-topbar > .icon {
     width: var(--icon-narrow);
   }
-  .ms-pin .ms-pin-open {
+  .ms-pin .ms-pin-open,
+  .ms-topbar > .ms-nav-toggle:has(> .ms-count) {
     padding: 0 var(--sp-2);
   }
   .ms-pin .ms-pin-name {
-    max-width: calc(var(--pin-name-max) / 2);
-    font-size: var(--fs-s);
+    max-width: calc(var(--pin-name-max) * 0.58);
   }
-  /* With pins to fit, search is left to the sidebar, and the toggle keeps only its count's room. */
+  /* With pins to fit, search is left to the sidebar, and the toggle has less room after it. */
   .ms-topbar:has(.ms-pins) .ms-nav-search {
     display: none;
   }

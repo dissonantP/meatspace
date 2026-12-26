@@ -40,6 +40,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   // A command that fails at once.
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
+  await add.getByRole("radio", { name: /^No client/ }).check();
   await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command", exact: true }).fill("false");
@@ -161,6 +162,7 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
   await openSection(page, "Hosts");
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
+  await add.getByRole("radio", { name: /^No client/ }).check();
   const command = add.getByRole("textbox", { name: "Command", exact: true });
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");

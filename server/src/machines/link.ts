@@ -2,14 +2,12 @@ import http2 from "node:http2";
 import type { Socket } from "node:net";
 import { pipeline, Readable, Transform, Writable } from "node:stream";
 import { getRequestListener } from "@hono/node-server";
-import { createWebSocketStream, type WebSocket } from "ws";
 import type { z } from "zod";
 import { HostError } from "../agents/host-exec";
-import { closeNow, keepAlive } from "../net/web-sockets";
 import { socketPair } from "./socket-pair";
 
-// Once both sides know each other, the WebSocket carries HTTP/2 with the server asking and the client answering,
-// though it was the client that connected. The client has no way to ask the server for anything.
+// After the first two lines (./hello.ts) the connection carries HTTP/2 with the server asking and the client answering.
+// The client has no way to ask the server for anything.
 
 /** How much can be on its way before the other side has to answer: Node's own 64 KB makes big files slow over a distance. */
 const WINDOW_BYTES = 4 * 1024 * 1024;
@@ -24,23 +22,38 @@ const CUT_OFF = http2.constants.NGHTTP2_CANCEL;
 export type AnswerLimits = { bytes: number; ms: number };
 const SHORT: AnswerLimits = { bytes: 256 * 1024, ms: 15_000 };
 
-/**
- * A socket whose other end is the WebSocket, for HTTP/2 to run on (see ./socket-pair.ts); either one's end is the
- * other's. The WebSocket's messages wait until it's there.
- */
-async function socketOver(ws: WebSocket): Promise<Socket> {
-  const stream = createWebSocketStream(ws);
-  // Its errors: the socket closes after them, which is what counts.
-  stream.on("error", () => undefined);
+/** Both directions to a client, and what ends them at once. */
+export type Wire = { input: Readable; output: Writable; end: () => void };
+
+/** A socket whose other end is the wire, for HTTP/2 to run on (see ./socket-pair.ts); either one's end is the other's. */
+async function socketOver({ input, output, end }: Wire): Promise<Socket> {
   const [near, far] = await socketPair();
-  const end = () => {
+  const over = () => {
     far.destroy();
-    stream.destroy();
-    ws.terminate();
+    end();
   };
-  pipeline(stream, far, end);
-  pipeline(far, stream, end);
+  pipeline(input, far, over);
+  pipeline(far, output, over);
   return near;
+}
+
+/** How often a quiet connection is pinged. One that says nothing until the next time is dead. */
+const PING_MS = 20_000;
+
+/** Calls `end` once the other side has stopped answering, which nothing else would notice for a long time. */
+function keepAlive(session: http2.Http2Session, socket: Socket, end: () => void) {
+  let heard = -1;
+  let waiting = false;
+  const timer = setInterval(() => {
+    if (session.destroyed) return;
+    // Behind a lot of data a ping's answer can be late, and that data is as good a sign.
+    if (waiting && socket.bytesRead === heard) return end();
+    heard = socket.bytesRead;
+    waiting = session.ping(() => {
+      waiting = false;
+    });
+  }, PING_MS);
+  session.once("close", () => clearInterval(timer));
 }
 
 /**
@@ -64,12 +77,15 @@ export class AnswerError extends HostError {
   }
 }
 
+/** What another machine says, on one line and without what a terminal would act on. */
+export const plain = (text: string) => text.replace(/\p{Cc}+/gu, " ");
+
 /** The `error` in an answer, if that's what it is, and its `kind`. */
 function said(text: string): { error?: string; kind?: string } {
   try {
     const { error, kind } = JSON.parse(text);
     if (typeof error !== "string") return {};
-    return { error: error.slice(0, 500), ...(typeof kind === "string" && { kind }) };
+    return { error: plain(error.slice(0, 500)), ...(typeof kind === "string" && { kind }) };
   } catch {
     return {};
   }
@@ -102,15 +118,14 @@ export class Link {
   readonly closed: Promise<void>;
 
   private constructor(
-    private readonly ws: WebSocket,
+    private readonly end: () => void,
     private readonly session: http2.ClientHttp2Session,
   ) {
     this.closed = new Promise((resolve) => session.once("close", resolve));
   }
 
-  static async over(ws: WebSocket): Promise<Link> {
-    keepAlive(ws);
-    const socket = await socketOver(ws);
+  static async over(wire: Wire): Promise<Link> {
+    const socket = await socketOver(wire);
     const session = http2.connect("http://client", {
       createConnection: () => socket,
       settings: { initialWindowSize: WINDOW_BYTES, enablePush: false },
@@ -119,13 +134,15 @@ export class Link {
     session.once("connect", () => session.setLocalWindowSize(WINDOW_BYTES * 4));
     session.on("error", () => undefined);
     endFirst(socket, () => session.destroy(new DisconnectedError("the connection ended"), CUT_OFF));
-    return new Link(ws, session);
+    const link = new Link(wire.end, session);
+    keepAlive(session, socket, () => link.close());
+    return link;
   }
 
   close() {
     // The user cut it off: nothing more goes either way, whatever the client does about the close.
     this.session.destroy(new DisconnectedError("the connection ended"), CUT_OFF);
-    closeNow(this.ws);
+    this.end();
   }
 
   /** Lets the requests there are finish, for a moment, and closes. */
@@ -151,7 +168,8 @@ export class Link {
 
   /** As the global fetch: the body and the answer's body both stream, and at the same time. */
   async fetch(path: string, { method = "GET", body, headers = {}, signal }: LinkRequest = {}): Promise<Response> {
-    if (this.session.destroyed) throw new DisconnectedError("the machine's client isn't connected");
+    if (this.session.closed || this.session.destroyed)
+      throw new DisconnectedError("the machine's client isn't connected");
     signal?.throwIfAborted();
     const source = body === undefined ? undefined : new Response(body);
     const type = source?.headers.get("content-type");
@@ -197,30 +215,23 @@ function whole(req: http2.ClientHttp2Stream): Readable {
   return body;
 }
 
-/** The client's end: answers with `fetch` until the socket closes. `onReady`: the server can ask now. */
-export async function answer(
-  ws: WebSocket,
-  fetch: (req: Request) => Response | Promise<Response>,
-  onReady: () => void = () => undefined,
-): Promise<void> {
-  const closed = new Promise<void>((resolve) => ws.once("close", () => resolve()));
-  keepAlive(ws);
-  try {
-    const listener = getRequestListener(fetch, { overrideGlobalObjects: false });
-    const server = http2.createServer(
-      { settings: { initialWindowSize: WINDOW_BYTES }, maxSessionMemory: SESSION_MB },
-      listener,
-    );
-    const socket = await socketOver(ws);
-    server.on("session", (session) => {
-      session.setLocalWindowSize(WINDOW_BYTES * 4);
-      endFirst(socket, () => session.destroy());
-    });
-    server.on("sessionError", () => undefined);
-    server.emit("connection", socket);
-    onReady();
-    await closed;
-  } finally {
-    ws.terminate();
-  }
+/** The client's end: answers with `fetch` until the socket closes. */
+export async function answer(socket: Socket, fetch: (req: Request) => Response | Promise<Response>): Promise<void> {
+  const closed = new Promise<void>((resolve) => {
+    if (socket.destroyed) resolve();
+    else socket.once("close", () => resolve());
+  });
+  const listener = getRequestListener(fetch, { overrideGlobalObjects: false });
+  const server = http2.createServer(
+    { settings: { initialWindowSize: WINDOW_BYTES }, maxSessionMemory: SESSION_MB },
+    listener,
+  );
+  server.on("session", (session) => {
+    session.setLocalWindowSize(WINDOW_BYTES * 4);
+    endFirst(socket, () => session.destroy());
+    keepAlive(session, socket, () => socket.destroy());
+  });
+  server.on("sessionError", () => undefined);
+  server.emit("connection", socket);
+  await closed;
 }

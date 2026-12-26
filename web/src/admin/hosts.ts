@@ -28,9 +28,9 @@ export const checkHost = async (name: string) =>
 
 /**
  * A host's settings as its dialog edits them: the command and prefix each as a command line (see
- * splitWords), the roots one folder per line.
+ * splitWords), the roots one folder per line, and where its Sites are, if it has the client.
  */
-export type HostDraft = { command: string; prefix: string; roots: string };
+export type HostDraft = { command: string; prefix: string; roots: string; sitesAddress: string };
 
 /** The lines of a field with one thing on each. */
 export const lines = (text: string) =>
@@ -40,16 +40,17 @@ export const lines = (text: string) =>
     .filter(Boolean);
 
 export const toHostDraft = (h: HostInfo): HostDraft => ({
-  command: joinWords(h.command ?? []),
+  command: h.command ? joinWords(h.command) : defaultCommand(joinWords(h.prefix ?? [])),
   prefix: joinWords(h.prefix ?? []),
   roots: h.roots.join("\n"),
+  sitesAddress: h.sitesAddress ?? "",
 });
 
 /** The agent command a host with `prefix` gets unless it's set: the claude-agent-acp adapter run through the prefix. */
 const defaultCommand = (prefix: string) => `${prefix.trim()} claude-agent-acp`.trimStart();
 
 /** A new host's draft: no prefix yet, so the bare adapter. */
-export const newHostDraft: HostDraft = { command: defaultCommand(""), prefix: "", roots: "" };
+export const newHostDraft: HostDraft = { command: defaultCommand(""), prefix: "", roots: "", sitesAddress: "" };
 
 /** The draft with its prefix changed: a command that was the old prefix's default follows it, an edited one stays. */
 export const withPrefix = (d: HostDraft, prefix: string): HostDraft => ({
@@ -66,6 +67,16 @@ export function fromHostDraft(d: HostDraft): HostSettings | undefined {
     // An unclosed quote fails the check.
     prefix: prefix?.length === 0 ? undefined : (prefix ?? [""]),
     roots: lines(d.roots),
+  });
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** The settings the draft says for a host with the client, if they're valid. The rest is set on its machine. */
+export function clientSettings({ prefix, sitesAddress }: HostDraft): HostSettings | undefined {
+  const parsed = HostSettings.safeParse({
+    client: true,
+    prefix: splitWords(prefix),
+    sitesAddress: sitesAddress.trim() || undefined,
   });
   return parsed.success ? parsed.data : undefined;
 }

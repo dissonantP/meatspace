@@ -17,6 +17,8 @@ import {
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { isRemote, RateLimit } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
+import type { Delivered } from "../machines/sites";
+import type { SiteMessage } from "../machines/sites-api";
 import type { SpaceStore } from "./store";
 import type { SpaceUpdates } from "./updates";
 
@@ -219,14 +221,29 @@ export class SpaceAgents {
     }
   }
 
+  /** What a handler of a Site on this machine tells its space's agent, as the user's own message: they clicked. */
+  async promptFromSite(spaceId: string, text: string) {
+    return this.prompt(spaceId, text, { onlyOn: LOCAL_HOST });
+  }
+
   /**
-   * What a Site's handler tells its space's agent, as the user's own message: they clicked. A Site on another machine is
-   * that machine's word, so it reaches only an agent there, and only so often.
+   * What a handler of a Site on `host` tells its space's agent. It's that machine's word, not the user's, so it goes in
+   * the inbox, reaches only an agent there, and only so often. One that came before isn't delivered again; one for a
+   * space that isn't there any more is dropped.
    */
-  async promptFromSite(spaceId: string, text: string, host: string) {
-    if (host !== LOCAL_HOST && !this.fromSites.allow(host))
-      throw new ConflictError(`the Sites on ${host} have sent too many messages: try again in a few minutes`);
-    return this.prompt(spaceId, text, { onlyOn: host });
+  async messageFromSite(host: string, { id, space, text }: SiteMessage): Promise<Delivered> {
+    if (this.opts.chain.hasFrom(host, id)) return "taken";
+    const { spaces } = this.opts;
+    if (!spaces.has(space) || (spaces.get(space).settings.host ?? LOCAL_HOST) !== host) return "dropped";
+    try {
+      if (!this.fromSites.allow(host)) throw new ConflictError(`the Sites on ${host} have sent too many messages`);
+      const entry = { from: null, kind: "site", fromHost: host, idThere: id, text } as const;
+      await this.post(space, entry, (agent) => mustBeOn(host, agent));
+      return "taken";
+    } catch (e) {
+      console.error(`a message from the Site of ${space} on ${host} waits:`, (e as Error).message);
+      return "later";
+    }
   }
 
   /** A message from the script `sender` to the space's agent's inbox, like an agent's message_agent (see post). */
@@ -236,13 +253,18 @@ export class SpaceAgents {
 
   /**
    * Puts an entry in the space's agent's inbox: delivered between its turns, starting its agent in the space's own
-   * saved settings if there's none. The entry.
+   * saved settings if there's none, unless `check` throws. The entry.
    */
-  async post(spaceId: string, entry: Omit<Parameters<Chain["send"]>[0], "to">): Promise<InboxEntry> {
+  async post(
+    spaceId: string,
+    entry: Omit<Parameters<Chain["send"]>[0], "to">,
+    check: (agent: AgentSession) => void = () => undefined,
+  ): Promise<InboxEntry> {
     this.opts.spaces.get(spaceId);
     const preamble = this.takePreamble(spaceId);
     try {
       const session = await this.start(spaceId);
+      check(session);
       return this.opts.chain.send({
         ...entry,
         to: session.id,

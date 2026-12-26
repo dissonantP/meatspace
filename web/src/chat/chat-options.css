@@ -13,6 +13,9 @@
   font-size: var(--fs-s);
   color: var(--muted);
 }
+.ms-chat-options .ms-row {
+  border-bottom: 0;
+}
 /* A switch row: the label at the start, its switch at the end, the whole row the tap target. */
 .ms-chat-options .ms-switch-row {
   align-self: stretch;

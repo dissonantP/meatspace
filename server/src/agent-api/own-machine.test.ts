@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOME_SPACE_ID, Space } from "@meatspace/shared";
@@ -224,28 +225,40 @@ test("a Site's message goes to an agent on the Site's own machine only, and so d
   const { s, task, far, peer } = await setup();
   const attach = () =>
     s.call(`/spaces/${far.id}/attachments`, { method: "POST", body: { name: "a.txt", data: "aGk=" } });
-  await s.spaceAgents.promptFromSite(far.id, "clicked", "box");
+  const from = (space: string, text: string, id: string = randomUUID()) =>
+    s.spaceAgents.messageFromSite("box", { n: 1, id, space, text });
+  const id = randomUUID();
+  expect(await from(far.id, "clicked", id)).toBe("taken");
   await until(() => s.agents.lastMessage(peer)?.includes("clicked"), "delivered on its own machine");
   await s.idle(peer);
+  // As that machine's word, not the user's; and once.
+  const fromSites = () => s.inbox.of(peer).filter((e) => e.kind === "site");
+  expect(fromSites()).toMatchObject([{ fromHost: "box", from: null }]);
+  expect(await from(far.id, "clicked", id)).toBe("taken");
+  expect(fromSites()).toHaveLength(1);
+  // For a space that's gone, or isn't on that machine.
+  expect(await from(randomUUID(), "hi")).toBe("dropped");
+  expect(await from(task.id, "hi")).toBe("dropped");
 
   // The space's Site is this machine's now, and its agent still the other's.
   mkdirSync(join(s.dirs.projects, "moved"));
   const settings = { host: "local", folder: { kind: "existing", path: join(s.dirs.projects, "moved") } };
   expect((await s.call(`/spaces/${far.id}`, { method: "PATCH", body: { settings } })).status).toBe(200);
-  await expect(s.spaceAgents.promptFromSite(far.id, "from here", "local")).rejects.toThrow("agent is still on box");
+  await expect(s.spaceAgents.promptFromSite(far.id, "from here")).rejects.toThrow("agent is still on box");
   expect((await attach()).status).toBe(409);
 
   // The other way round: a page over there can't speak to the agent here.
   const toBox = { host: "box", folder: { kind: "existing", path: far.settings.folder?.path } };
   const moved = await s.call(`/spaces/${task.id}`, { method: "PATCH", body: { settings: toBox } });
   expect(moved.status, await moved.clone().text()).toBe(200);
-  await expect(s.spaceAgents.promptFromSite(task.id, "from there", "box")).rejects.toThrow("agent is still on local");
+  expect(await from(task.id, "from there")).toBe("later");
 });
 
 test("the Sites on another machine can say only so much", async () => {
   const { s, far, peer } = await setup();
   const allow = vi.spyOn(RateLimit.prototype, "allow").mockReturnValue(false);
-  await expect(s.spaceAgents.promptFromSite(far.id, "again", "box")).rejects.toThrow("too many messages");
+  const message = { n: 1, id: randomUUID(), space: far.id, text: "again" };
+  expect(await s.spaceAgents.messageFromSite("box", message)).toBe("later");
   expect(allow).toHaveBeenCalledWith("box");
   allow.mockRestore();
   expect(s.state(peer)).toBe("idle");

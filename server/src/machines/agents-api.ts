@@ -9,9 +9,12 @@ import { z } from "zod";
 //   POST   /agents/<cli>/<id>/ack?received=…  what the server has of its output
 //   GET    /agents/<cli>/<id>           how it is
 //   DELETE /agents/<cli>/<id>           ends it
+//   DELETE /agents                      ends all, as the server lets the machine go
+
+export const AGENTS = "/agents";
 
 export const agentPath = (cli: AgentCliId, id?: string, action?: "io" | "ack") =>
-  ["/agents", cli, id, action].filter(Boolean).join("/");
+  [AGENTS, cli, id, action].filter(Boolean).join("/");
 
 export const Started = z.object({ id: z.string() });
 export type Started = z.infer<typeof Started>;

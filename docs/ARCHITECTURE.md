@@ -16,15 +16,15 @@ Tests use Vitest; lint and formatting use Biome. Both are configured once at the
 
 ## Other machines
 
-A space can live on another machine, which is reached in one of two ways: over SSH (agents, files and terminals only), or by the Meatspace client running there, which is the way being built on.
+A space can live on another machine, always by a command the server runs, such as `ssh`. Either that starts each thing there (agents, files and terminals only), or it connects to the Meatspace client running there, which is the way being built on.
 
-- The client (`server/src/client/`, bundled to one file of its own) is the server's code running on the machine: the same modules for folders, files, repos, Sites and agent CLIs. It connects out to `/machines/connect` and keeps that WebSocket open; the server speaks HTTP/2 over it, always asking, never asked (`server/src/machines/`).
+- The client (`server/src/client/`, bundled to one file of its own) is the server's code running on the machine: the same modules for folders, files, repos, Sites and agent CLIs. It's a service there. The server runs `meatspace-client attach` on the machine, which joins its input and output to the service's socket, and speaks HTTP/2 over that, always asking, never asked (`server/src/machines/`).
 - The rest of the server doesn't know where a space is. `Host` (`agents/hosts.ts`) gives each host's work with folders and files, its agent processes and its terminals; behind it is this machine, SSH or a client.
 - An agent process on a machine outlives a dropped connection: both streams are kept until the other side has them, and taken up again. It ends with the client, or when another run of the server starts one.
-- Sites there are served through the client at an address of their own, which keeps their pages from acting as the user.
+- The client serves the Sites there itself, from a process of its own, at the address the user gave that machine; the server only tells it which there are and sends the browser there. What their handlers tell agents waits at the client until the server has taken it (`server/src/machines/sites.ts`).
 - Every machine is assumed hacked by the server, and the server by the client: what each allows the other is in [[docs/SECURITY|SECURITY]], "The Meatspace client".
-- Versions: the handshake and `/status` never change; `PROTOCOL` (`machines/handshake.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
-- `npm run build` packs the client for machines to get from `/machines/` (`scripts/pack-client.ts`); `deploy/client/install.sh` installs it there.
+- Versions: the first line each side says and `/status` never change; `PROTOCOL` (`machines/hello.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
+- `npm run build` packs the client and `deploy/client/install.sh` into one script, `server/dist/meatspace-client.sh`, which the user gives to a shell on the machine (`scripts/pack-client.ts`).
 
 ## Instructions
 

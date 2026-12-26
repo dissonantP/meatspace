@@ -13,6 +13,7 @@ const KIND_LABELS: Record<InboxKind, string> = {
   task_output: "Task output",
   script: "Script",
   workflow: "Workflow",
+  site: "Site",
 };
 
 /** The space whose agent an entry is from (or, for a report Meatspace posted, is about), if it's listed. */

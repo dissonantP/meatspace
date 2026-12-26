@@ -39,10 +39,6 @@ export class Terminals {
     return this.held.get(id);
   }
 
-  get count() {
-    return this.held.size;
-  }
-
   stopAll() {
     for (const { pty } of this.held.values()) pty.kill();
     this.held.clear();

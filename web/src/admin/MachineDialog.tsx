@@ -1,21 +1,20 @@
-import { HostId, type HostInfo, type MachineInfo, type PairingCode } from "@meatspace/shared";
+import type { HostInfo, HostSettings, MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
-import { errorText } from "../api";
 import { modeName } from "../roles";
+import { useAutosavedFile } from "../ui/autosave";
 import { DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
-import { Switch, TextArea, TextField } from "../ui/Field";
+import { TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { CodeBlock } from "../ui/Markdown";
-import { Row } from "../ui/Row";
+import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { StatusMark } from "../ui/StatusMark";
-import { clock, when } from "../ui/time";
-import { CheckPanel } from "./CheckPanel";
-import { FOLDERS, lines, useHosts } from "./hosts";
-import { clientAddress, installCommand, newCode, useMachines } from "./machines";
+import { when } from "../ui/time";
+import { CheckPanel, type Status } from "./CheckPanel";
+import { clientSettings, FOLDERS, getHost, type HostDraft, lines, saveHost, toHostDraft } from "./hosts";
+import { installCommand, useMachines } from "./machines";
 
-/** Text to copy to the other machine: a label over it, and a button that copies it. */
+/** A command to copy: a label over it, and a button that copies it. */
 function ToCopy({ label, text }: { label: string; text: string }) {
   return (
     <div className="ms-field">
@@ -29,282 +28,123 @@ function ToCopy({ label, text }: { label: string; text: string }) {
   );
 }
 
-type AddProps = {
-  name: string;
-  /** Given for a new machine, whose name can be typed; otherwise it's an SSH host moving over, or a machine paired again. */
-  onName?: (name: string) => void;
-  /** Its folders so far. */
-  roots?: readonly string[];
-  /** Above the fields, e.g. the choice of how to reach the machine. */
-  children?: ReactNode;
+type Props = {
+  host: HostInfo;
+  /** Changes how it's reached; given the host with the folders its machine allows. */
+  onChangeWay: (host: HostInfo) => void;
+  onDelete: () => void;
   onClose: () => void;
 };
 
-/** Connects a machine through the Meatspace client: what it's called and may do, then the command and the code for it. */
-export function AddMachine({ name, onName, roots = [], children, onClose }: AddProps) {
-  const { value: machines, error: listError } = useMachines();
-  const { list: hosts, error: hostsError } = useHosts();
-  const machine = machines?.find((m) => m.name === name);
-  const [address, setAddress] = useState(() =>
-    // This browser's own localhost is another machine's too, so it's no address to suggest.
-    window.location.protocol === "https:" ? window.location.origin : "",
-  );
-  const [addressLeft, setAddressLeft] = useState(false);
-  const [folders, setFolders] = useState(roots.join("\n"));
-  const [chosen, setTerminals] = useState<boolean>();
-  const terminalsWereOff = !onName && machine?.terminals === false;
-  const terminals = chosen ?? !terminalsWereOff;
-  const [code, setCode] = useState<PairingCode>();
-  const [making, setMaking] = useState(false);
-  const [error, setError] = useState<string>();
-  /** When the machine was last paired before the code was made. */
-  const [before, setBefore] = useState<string>();
-  const badName = !!name && !HostId.safeParse(name).success;
-  // Its code would take the name over from the machine that has it.
-  const taken = !!onName && !code && !!hosts?.some((h) => h.name === name);
-  const server = clientAddress(address);
-  const problem = error ?? listError ?? hostsError;
-
-  const make = async () => {
-    setMaking(true);
-    setError(undefined);
-    try {
-      const made = await newCode(name);
-      setBefore(machine?.pairedAt);
-      setCode(made);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setMaking(false);
-    }
-  };
-
-  if (code && server) {
-    const paired = machine?.pairedAt !== before ? machine : undefined;
-    const expired = !paired && Date.now() > Date.parse(code.expiresAt);
-    return (
-      <Dialog
-        title={`Connect ${name}`}
-        onClose={onClose}
-        footer={
-          !paired && (
-            <button type="button" onClick={() => setCode(undefined)}>
-              Back
-            </button>
-          )
-        }
-      >
-        {paired?.connected ? (
-          <CheckPanel host={{ name, roots: paired.folders ?? [], client: true, connected: true }} />
-        ) : (
-          <>
-            {!expired && (
-              <>
-                <ToCopy
-                  label={`1. Run this on ${name}, as your normal user, not root`}
-                  text={installCommand(server, { folders: lines(folders), terminals, terminalsWereOff })}
-                />
-                <ToCopy label="2. Paste this code when it asks. Installing then takes a few minutes" text={code.code} />
-              </>
-            )}
-            <Waiting paired={!!paired} code={code} expired={expired} making={making} onNewCode={() => void make()} />
-          </>
-        )}
-        {problem && <ErrorState message={problem} />}
-      </Dialog>
+/**
+ * A machine that runs the Meatspace client: how it's doing, how the client gets there, where its Sites are, and what's
+ * set on the machine itself.
+ */
+export function MachineDialog({ host, onChangeWay, onDelete, onClose }: Props) {
+  const { value, error, refresh } = useMachines();
+  const machine = value?.machines.find((m) => m.name === host.name);
+  const { file, loadError, draft, setDraft, state, reload, flush } = useAutosavedFile({
+    load: () => getHost(host.name),
+    // Only a valid draft is saved.
+    save: (d: HostDraft) => saveHost(host.name, clientSettings(d) as HostSettings),
+    toDraft: toHostDraft,
+    valid: (d) => !!clientSettings(d),
+  });
+  // Saved first, so what shows next has the edit.
+  const change = () =>
+    void flush().finally(() =>
+      onChangeWay({
+        ...(file ?? host),
+        ...(draft && clientSettings(draft)),
+        roots: machine?.folders ?? host.roots,
+      }),
     );
-  }
-  return (
-    <Dialog
-      title={onName ? "Add host" : `Connect ${name}`}
-      primary={making ? "Making the code…" : "Next"}
-      primaryDisabled={making || !name || badName || taken || !server || !machines || !hosts}
-      onPrimary={() => void make()}
-      onClose={onClose}
-    >
-      {children}
-      {onName && (
-        <HostName
-          value={name}
-          onChange={onName}
-          error={taken ? `There's already a host ${name}. Open it to connect it again.` : undefined}
-        />
-      )}
-      <TextField
-        label={`Meatspace address, as ${name || "that machine"} reaches it`}
-        required
-        inputMode="url"
-        autoCapitalize="none"
-        spellCheck={false}
-        placeholder="https://"
-        value={address}
-        error={addressLeft && address && !server ? "Enter an https:// address" : undefined}
-        onBlur={() => setAddressLeft(true)}
-        onChange={(e) => setAddress(e.target.value)}
-      />
-      <TextArea
-        label={`${FOLDERS}, one per line`}
-        mono
-        autoCapitalize="none"
-        spellCheck={false}
-        className="ms-lines"
-        placeholder="~/meatspace"
-        value={folders}
-        onChange={(e) => setFolders(e.target.value)}
-      />
-      <Switch label="Allow terminals" checked={terminals} onChange={setTerminals} />
-      {problem && <ErrorState message={problem} />}
-    </Dialog>
-  );
-}
-
-/** A new host's name, always lower case, as phones start a field with a capital. */
-export function HostName({
-  value,
-  onChange,
-  error,
-}: {
-  value: string;
-  onChange: (name: string) => void;
-  error?: string | undefined;
-}) {
-  return (
-    <TextField
-      label="Name"
-      required
-      autoCapitalize="none"
-      spellCheck={false}
-      invalid={!!value && !HostId.safeParse(value).success}
-      {...(error && { error })}
-      value={value}
-      onChange={(e) => onChange(e.target.value.trim().toLowerCase())}
-    />
-  );
-}
-
-/** Whether the machine has paired yet with `code`, and a new code once that one is too old. */
-function Waiting({
-  paired,
-  code,
-  expired,
-  making,
-  onNewCode,
-}: {
-  paired: boolean;
-  code: PairingCode;
-  expired: boolean;
-  making: boolean;
-  onNewCode: () => void;
-}) {
-  const text = paired
-    ? "Paired. Connecting…"
-    : expired
-      ? "The code expired"
-      : `Waiting. The code expires at ${clock(new Date(code.expiresAt))}`;
-  return (
-    <div role="status">
-      <Row
-        icons={<StatusMark tone={expired ? "bad" : "unknown"} label={text} />}
-        actions={
-          expired && (
-            <button type="button" disabled={making} onClick={onNewCode}>
-              New code
-            </button>
-          )
-        }
-      >
-        {text}
-      </Row>
-    </div>
-  );
-}
-
-/** A machine that runs the Meatspace client: how it's doing, and what's set on the machine itself. */
-export function MachineDialog({
-  host,
-  onConnect,
-  onDelete,
-  onClose,
-}: {
-  host: HostInfo;
-  /** Pairs it again, e.g. after it was set up anew. */
-  onConnect: () => void;
-  onDelete: () => void;
-  onClose: () => void;
-}) {
-  const { value: machines, error, refresh } = useMachines();
-  const machine = machines?.find((m) => m.name === host.name);
   return (
     <Dialog
       title={host.name}
-      onClose={onClose}
+      onClose={() => void flush().finally(onClose)}
       footer={
-        machine && (
-          <>
-            <DeleteButton onClick={onDelete} />
-            <button type="button" onClick={onConnect}>
-              {machine.paired ? "Pair again" : "Connect"}
-            </button>
-          </>
-        )
+        <>
+          <DeleteButton onClick={() => void flush().finally(onDelete)} />
+          <button type="button" onClick={change}>
+            Change connection
+          </button>
+          {draft && <SaveStatus state={state} />}
+        </>
       }
     >
       {error && <ErrorState message={error} onRetry={refresh} />}
-      {machine ? <MachineFacts host={host} machine={machine} /> : !error && <LoadingState />}
+      {value && machine ? (
+        <MachineFacts host={host} machine={machine} installer={value.installer}>
+          {loadError && <ErrorState message={loadError} onRetry={reload} />}
+          {draft && <SitesAddress name={host.name} draft={draft} onChange={setDraft} />}
+        </MachineFacts>
+      ) : (
+        !error && <LoadingState />
+      )}
     </Dialog>
   );
 }
 
-/** What to do about the machine's client, over the command that does it. */
-function updateLabel({ name, needsUpdate, autoUpdate }: MachineInfo) {
-  if (needsUpdate)
-    return autoUpdate
-      ? `Spaces on ${name} are offline until it updates itself. To do it now, run this there`
-      : `Spaces on ${name} are offline until you update it. Run this there`;
-  return autoUpdate
-    ? `Update available. ${name} installs it when nothing runs there. To do it now, run this there. Running agents stop, and go on when next used`
-    : `Update available. Run this on ${name}. Agents running there stop, and go on when next used`;
+/** How the machine is doing, in a few words and a mark. What a new one still needs isn't a failure. */
+function statusOf({ name, connected, error, needs, folders }: MachineInfo): Status {
+  if (connected) return { text: "Connected", tone: "ok" };
+  if (!error) return { text: "Connecting…", tone: "unknown" };
+  if (needs === "update") return { text: "Needs an update", tone: "bad" };
+  if (needs === "install" && !folders) return { text: "Waiting for the client to be installed", tone: "unknown" };
+  return { text: folders ? "Not connected" : `Can't connect to ${name}`, tone: "bad" };
 }
 
-function MachineFacts({ host, machine }: { host: HostInfo; machine: MachineInfo }) {
-  const { name, paired, connected, needsUpdate, updateAvailable, lastSeen, folders = [] } = machine;
-  const { terminals, loosestMode, autoUpdate } = machine;
-  if (!paired)
-    return (
-      <p className="ms-dialog-text">The client was removed. Spaces on {name} are offline until you connect it again.</p>
-    );
+/** The client's own command, as typed on the machine: it may not be on the PATH there. */
+const CLIENT = "~/.local/bin/meatspace-client";
+
+type FactsProps = { host: HostInfo; machine: MachineInfo; installer: string; children: ReactNode };
+
+/** `children` is what's set here rather than on the machine; it shows once the client is there. */
+function MachineFacts({ host, machine, installer, children }: FactsProps) {
+  const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode } = machine;
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
-  const lately = lastSeen ? `Last connected ${when(lastSeen)}` : "It hasn't connected yet";
-  const offline = { error: needsUpdate ? `Its client is too old. ${lately}` : lately };
+  const prefix = host.prefix ?? [];
+  const status = statusOf(machine);
+  // What the status says already, and what comes next is right below it.
+  const said = needs === "update" || status.tone === "unknown";
+  const install = !connected && (needs === "install" || (!folders && !!error && needs === undefined));
   // As the machine last said; nothing until it has.
   const facts = [
+    !connected && lastSeen && ["Last connected", when(lastSeen)],
     terminals !== undefined && ["Terminals", terminals ? "On" : "Off"],
     loosestMode && ["Loosest permission mode", modeName(loosestMode)],
-    autoUpdate !== undefined && [
-      "Updates",
-      autoUpdate ? "By itself, when nothing runs there" : "Only when you run the update",
-    ],
-  ].filter((fact) => fact !== false && fact !== undefined);
+  ].filter((fact) => !!fact);
   return (
     <>
-      <CheckPanel host={{ ...known, connected, ...(!connected && offline) }} />
-      {(needsUpdate || updateAvailable) && (
-        <ToCopy label={updateLabel(machine)} text="~/.local/bin/meatspace-client update" />
+      <CheckPanel host={{ ...known, connected, ...(error && !said && { error }) }} status={status} />
+      {needs === "forget" && (
+        <ToCopy label={`To use it with this Meatspace, run on ${name}`} text={`${CLIENT} forget`} />
       )}
-      {folders.length > 0 && (
-        <fieldset className="ms-field ms-host-roots">
-          <legend>{FOLDERS}</legend>
-          {folders.map((f) => (
-            <div key={f}>
-              <Icon name="dir" />
-              <code>{f}</code>
-            </div>
-          ))}
-        </fieldset>
-      )}
-      {facts.length > 0 && (
+      {install && <Install prefix={prefix} installer={installer} folders={folders ?? host.roots} />}
+      {(needs === "update" || (connected && updateAvailable)) && (
         <>
+          <p className="ms-dialog-text">
+            {needs === "update"
+              ? `Spaces on ${name} are offline until its client is updated.`
+              : "An update of its client is available."}{" "}
+            Agents there stop for it, and go on when next used.
+          </p>
+          <ToCopy label={RUN_HERE} text={installCommand(prefix, installer)} />
+        </>
+      )}
+      {!install && folders && (
+        <>
+          <fieldset className="ms-field ms-host-roots">
+            <legend>{FOLDERS}</legend>
+            {folders.map((f) => (
+              <div key={f}>
+                <Icon name="dir" />
+                <code>{f}</code>
+              </div>
+            ))}
+          </fieldset>
           <dl className="ms-facts">
             {facts.map(([label, value]) => (
               <Fragment key={label}>
@@ -313,12 +153,62 @@ function MachineFacts({ host, machine }: { host: HostInfo; machine: MachineInfo 
               </Fragment>
             ))}
           </dl>
-          <p className="ms-dialog-text">
-            {!connected && "As of when it last connected. "}To change these or the folders, run{" "}
-            <code>~/.local/bin/meatspace-client</code> on {name}. It lists the commands.
-          </p>
+          <ToCopy label={`To change these, run on ${name}`} text={CLIENT} />
+          {children}
         </>
       )}
+    </>
+  );
+}
+
+type SitesAddressProps = { name: string; draft: HostDraft; onChange: (d: HostDraft) => void };
+
+/** Where the browser finds the Sites of the spaces there. */
+const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
+  <>
+    <TextField
+      label="Address of its Sites"
+      type="url"
+      inputMode="url"
+      autoCapitalize="none"
+      spellCheck={false}
+      placeholder="https://sites.example.com"
+      invalid={!clientSettings(draft)}
+      value={draft.sitesAddress}
+      onChange={(e) => onChange({ ...draft, sitesAddress: e.target.value })}
+    />
+    <p className="ms-dialog-text">
+      Where your browser opens the Sites of spaces on {name}: https, without a path. Only needed if they have Sites. A
+      reverse proxy there has to forward it to the client, at <code>127.0.0.1:8466</code> unless you changed that. See
+      “Sites on the machine” in <code>docs/INSTALL.md</code>.
+    </p>
+  </>
+);
+
+/** Where the installer's command is run: it uses the SSH key and known machines that Meatspace connects with. */
+const RUN_HERE = "Run on the machine Meatspace runs on (local), as the same account";
+
+type InstallProps = { prefix: readonly string[]; installer: string; folders: readonly string[] };
+
+/** The command that puts the client on a machine, with the folders its spaces may use, `folders` at first. */
+function Install({ prefix, installer, folders: before }: InstallProps) {
+  const [folders, setFolders] = useState(before.join("\n"));
+  return (
+    <>
+      <TextArea
+        label={`${FOLDERS}, one per line. They have to exist`}
+        mono
+        autoCapitalize="none"
+        spellCheck={false}
+        className="ms-lines"
+        placeholder="~/meatspace, made if this is empty"
+        value={folders}
+        onChange={(e) => setFolders(e.target.value)}
+      />
+      <ToCopy
+        label={`To install the client: ${RUN_HERE[0]?.toLowerCase()}${RUN_HERE.slice(1)}. Takes a few minutes`}
+        text={installCommand(prefix, installer, lines(folders))}
+      />
     </>
   );
 }

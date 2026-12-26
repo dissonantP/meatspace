@@ -11,7 +11,6 @@ import { checkVersionOf, followed } from "../spaces/docs";
 import { fileIn } from "../spaces/files";
 import { localFiles, type SpaceFiles } from "../spaces/space-files";
 import { versionOf } from "../version";
-import { siteWorkRoutes } from "./site";
 
 // The server may be hacked, or talked into something, so nothing here takes its word for a path.
 
@@ -184,7 +183,7 @@ const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.liter
 
 /** The requests in ../machines/work-api.ts. */
 export function workRoutes(folders: readonly string[], attachments: string, records: MachineRecords) {
-  const { work, files, allowed } = workHere(folders, attachments);
+  const { work, files } = workHere(folders, attachments);
   /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
   async function answer(
     c: Context,
@@ -208,7 +207,6 @@ export function workRoutes(folders: readonly string[], attachments: string, reco
       const { root, path, follow } = c.var.query;
       return files(root).fileResponse(path, c.req.method, {}, follow !== undefined);
     })
-    .route("/site", siteWorkRoutes(allowed, files))
     .post("/files/:call", (c) => {
       const name = c.req.param("call");
       const call = named(FILES, name);

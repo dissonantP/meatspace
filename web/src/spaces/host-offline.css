@@ -12,7 +12,6 @@
   min-width: 0;
   max-width: 50%;
   margin-left: var(--sp-4);
-  font-size: var(--fs-s);
   font-weight: var(--fw);
   white-space: nowrap;
 }
