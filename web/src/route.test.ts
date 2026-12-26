@@ -12,6 +12,8 @@ describe("routes", () => {
     { view: "space", space: "web-ui", tab: "settings" },
     { view: "tracker" },
     { view: "tracker", space: "web-ui", nav: { mode: "pinned" } },
+    { view: "daily" },
+    { view: "daily", day: "2026-12-24", nav: { mode: "pinned" } },
     { view: "home", nav: { mode: "folders" } },
     { view: "home", nav: { mode: "pinned" } },
     { view: "space", space: "web-ui", tab: "subspaces" },
@@ -57,6 +59,7 @@ describe("routes", () => {
   });
   it("send anything unknown home", () => {
     expect(parse("/nope")).toEqual({ view: "home" });
+    expect(parse("/daily/2026-13-40")).toEqual({ view: "daily" });
   });
 });
 

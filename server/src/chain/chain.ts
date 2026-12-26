@@ -1,4 +1,11 @@
-import { type AgentSession, type InboxEntry, type InboxKind, inboxPromptStart, LOCAL_HOST } from "@meatspace/shared";
+import {
+  type AgentSession,
+  type InboxEntry,
+  type InboxKind,
+  inboxPromptStart,
+  LOCAL_HOST,
+  sentByUser,
+} from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
 import { type AgentEvent, type AgentManager, ConflictError, HostError, NotFoundError } from "../agents/manager";
 import { agentName, isRemote } from "../agents/off-machine";
@@ -126,32 +133,50 @@ export class Chain {
 
   /**
    * Prompts `to` with the user's `text`; with `steer`, into the turn that's running now. If its host can't be reached, or (with `queue`) a turn is
-   * running, the message waits in its inbox instead, and that entry is returned.
+   * running, the message waits in its inbox instead, and that entry is returned. `wrote`: what they wrote, if `text` has
+   * more on top. `by`: an agent sent it as the user would (through the App's API): it goes by the inbox, as that agent's.
    */
   async fromUser(
     to: string,
     text: string,
-    { queue = false, skipBriefing = false, steer = false, fast = false } = {},
+    {
+      queue = false,
+      skipBriefing = false,
+      steer = false,
+      fast = false,
+      wrote = text,
+      by,
+    }: {
+      queue?: boolean;
+      skipBriefing?: boolean;
+      steer?: boolean;
+      fast?: boolean;
+      wrote?: string;
+      by?: string | undefined;
+    } = {},
   ): Promise<InboxEntry | undefined> {
+    const entry = {
+      to,
+      from: by ?? null,
+      kind: "user" as const,
+      text,
+      ...(wrote !== text && { wrote }),
+      ...(skipBriefing && { skipBriefing }),
+      ...(fast && { fast }),
+    };
+    if (by) return this.send({ ...entry, steer });
     try {
       // Into the running turn; if none is (it ended meanwhile), it goes as a prompt.
       if (
         steer &&
         this.opts.agents.get(to)?.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: true }))
+        (await this.opts.agents.steer(to, text, { fromUser: true, wrote }))
       )
         return;
-      await this.opts.agents.prompt(to, text, { fromUser: true, skipBriefing, fast });
+      await this.opts.agents.prompt(to, text, { fromUser: true, wrote, skipBriefing, fast });
     } catch (e) {
       if (!(e instanceof HostError || (queue && e instanceof ConflictError))) throw e;
-      return this.send({
-        to,
-        from: null,
-        kind: "user",
-        text,
-        ...(skipBriefing && { skipBriefing }),
-        ...(fast && { fast }),
-      });
+      return this.send(entry);
     }
   }
 
@@ -174,6 +199,7 @@ export class Chain {
     from: string | null;
     kind: InboxKind;
     text: string;
+    wrote?: string;
     about?: string;
     subscription?: string;
     task?: string;
@@ -200,8 +226,7 @@ export class Chain {
       this.opts.inbox.settle(from);
     }
     const sender = from ? this.opts.agents.get(from) : undefined;
-    if (entry.kind === "user" || entry.byUser)
-      this.opts.agents.userWrote(entry.to, whatUserDid(entry), { waiting: true });
+    if (sentByUser(entry)) this.opts.agents.userWrote(entry.to, whatUserDid(entry), { waiting: true });
     // Kept on the entry, so it's still labelled if the sender is gone by the time it's delivered.
     const asks = entry.asks ?? (from ? this.asksOf(from) : []);
     const added = this.opts.inbox.add({
@@ -424,26 +449,29 @@ export class Chain {
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);
     try {
-      const sentByUser = entry.kind === "user" || entry.byUser === true;
-      const fromUser = sentByUser || entry.showInWhatsNew === true;
+      const byUser = sentByUser(entry);
+      // An agent's own note to itself (after the restart it asked for) carries on its last turn.
+      const continues = entry.kind === "user" && entry.from === to;
+      const fromUser = byUser || entry.showInWhatsNew === true;
       // Other agents' work is news too, but not a briefing alone, nor Meatspace's note that a child
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
       const text = this.promptFor(entry, to);
       // What the user sent is an ask of its own, bar a task of theirs made for an earlier one.
-      const asks = entry.asks ?? (sentByUser ? [entry.id] : []);
+      const asks = entry.asks ?? (byUser ? [entry.id] : []);
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
       const steered =
         steering &&
         session.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: sentByUser, wrote: whatUserDid(entry), asks }));
+        (await this.opts.agents.steer(to, text, { fromUser: byUser, wrote: whatUserDid(entry), asks }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
           update,
-          sentByUser,
+          sentByUser: byUser,
+          continues,
           wrote: whatUserDid(entry),
-          byAgent: entry.from !== null,
+          byAgent: entry.from !== null && !continues,
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
           fast: entry.fast,
@@ -479,7 +507,7 @@ export class Chain {
    * of the prompt, so nothing in it can pose as Meatspace after it.
    */
   private promptFor(entry: InboxEntry, to: string): string {
-    // The user's own message, sent while the agent's host was offline, goes as they wrote it.
+    // The user's own message goes as they wrote it, and so does one an agent sent as they would.
     if (entry.kind === "user") return entry.text;
     const who = (id: string) => describe(this.opts.agents.get(id), id);
     const fromManager = entry.from !== null && entry.from === this.managerOf(to);
@@ -528,8 +556,13 @@ const describe = (session: AgentSession | undefined, id: string) =>
 export type Hold = { changed: () => void; release: () => void };
 
 /** Whether an entry goes to its agent even during a hold (see Chain.hold). */
-const passesHold = (e: InboxEntry) => e.kind === "user" || e.kind === "task" || e.byUser === true;
+const passesHold = (e: InboxEntry) => sentByUser(e) || e.kind === "task";
 
 /** What the user did by an entry of theirs: wrote its text, or ran the workflow or task it's from. */
-const whatUserDid = ({ kind, text, taskName }: Pick<InboxEntry, "kind" | "text" | "taskName">) =>
-  kind === "user" ? text : `(The user ran: ${taskName ?? kind})`;
+const whatUserDid = ({
+  kind,
+  text,
+  wrote = text,
+  taskName,
+}: Pick<InboxEntry, "kind" | "text" | "wrote" | "taskName">) =>
+  kind === "user" ? wrote : `(The user ran: ${taskName ?? kind})`;

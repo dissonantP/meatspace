@@ -120,7 +120,7 @@ export function boardOf(
     }
   }
   for (const { entry, space: id } of waiting) {
-    if (entry.kind !== "user" || (space && id !== space)) continue;
+    if (entry.kind !== "user" || entry.from || (space && id !== space)) continue;
     board.queued.push({
       key: `entry:${entry.id}`,
       title: titleOf(entry),

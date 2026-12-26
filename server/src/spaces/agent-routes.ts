@@ -59,7 +59,7 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
           throw new HTTPException(403, {
             message: "only the user can start an agent in a different permission mode than yours",
           });
-        const waiting = await spaceAgents.prompt(space(c), text, { skipBriefing, steer, fast });
+        const waiting = await spaceAgents.prompt(space(c), text, { skipBriefing, steer, fast, by: caller });
         return waiting ? c.json(waiting, 202) : c.body(null, 202);
       })
       .post("/:id/attachments", bodyLimit({ maxSize: 40 * 1024 * 1024 }), withBody(AttachRequest), async (c) =>
@@ -96,8 +96,9 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
       .get("/:id/agent/events", (c) =>
         sessionEvents(c, agents, agentId(c), (send) => spaceAgents.watchInbox(space(c), send)),
       )
-      // What waits for the agent: edit a message's text, or take it back out.
-      .patch("/:id/agent/queue/:entry", withBody(SpacePrompt), async (c) => {
+      // What waits for the agent: edit a message's text (not for agents, who would put words in the sender's mouth), or
+      // take it back out.
+      .patch("/:id/agent/queue/:entry", usersOnly, withBody(SpacePrompt), async (c) => {
         const { text } = c.var.body;
         spaceAgents.editQueued(space(c), c.req.param("entry"), text);
         return c.body(null, 204);

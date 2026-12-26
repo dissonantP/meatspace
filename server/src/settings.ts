@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DayEnd,
   HostId,
   HttpsOrigin,
   LOCAL_HOST,
@@ -23,6 +24,8 @@ export const Settings = z.object({
   sleepAfterMinutes: z.number().positive().default(30),
   /** Resume agents whose turn the usage limit cut off, once it resets (Admin › App settings). */
   resumeAfterLimit: z.boolean().default(false),
+  /** The hour the user's day ends at, for Daily goals (Admin › App settings): midnight unless set. */
+  dayEndsAt: DayEnd.shape.hour.default(0),
   /** The spaces' tabs pinned to the row at the top, in its order (see spaces/pins.ts). */
   pins: z.array(Pin).default([]),
   /** How often the sleep check runs (it also tries inbox deliveries to unreachable hosts again, and the hosts spaces are on); at most what setInterval can take (2^31 - 1 ms, about 24 days). */

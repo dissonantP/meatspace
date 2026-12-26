@@ -44,6 +44,16 @@ The user's requests across all spaces, one card each (`server/src/requests/`). I
 - `<config>/data/requests.json` has the cards and the asks. A finished card outlives its space. A card keeps which machine's agent wrote its title: an agent on another one isn't given it, unless the user reworded it or sends feedback on it.
 - The board is at `/tracker`, one space's at `/tracker/<spaceId>`.
 
+## Daily goals
+
+The user's todos, and an entry for each past day (`server/src/daily/`, `/api/daily`, the page `/daily`).
+
+- A todo has the day it's for and the day it was done. Nothing moves it at night: an open one counts as today's from its day on.
+- When the day ends (midnight, or the hour set in Admin, App settings), every past day still missing an entry is written. The summarizer is asked twice, so agents' work can't end up in what the user did: once with the messages the user wrote and what each was answering, once with the agents' log. A part that fails is tried again an hour later, and one the user corrected is never written over.
+- The activity log keeps what the user wrote in a prompt of theirs (`wrote`), as typed. Prompts an agent sends through the API aren't marked as theirs, and answers given on another machine's Site are left out, as an agent's message there could pose as one.
+- `<config>/data/daily.json` has the todos and entries, `<config>/data/daily/<day>.json` the user's messages of that day.
+- Agents on this machine read it with the `daily_goals` tool, by day or by plain text search. It isn't given to agents on other machines, and only the user can change it.
+
 ## Activity log
 
 Everything agents do is recorded as it happens in `<config>/data/log/<session id>.jsonl`, one JSON event per line: sessions created (with their role), loaded, put to sleep, woken and crashed, prompts, whole agent messages and thoughts (streamed chunks merged), turn ends, tool calls (status changes, with input and output cut short), permission requests and questions with their answers, permission mode changes (by us or by the agent), and errors. The event types are our own (`ActivityEvent` in `shared/src/activity.ts`), versioned, rather than raw ACP updates. History replayed on `session/load` isn't logged again. `server/src/activity/` is the only writer; the agent manager records through one function, and a failed write is reported on stderr rather than stopping the agent. Each event has a per-session `seq` and a log-wide `pos`, both in write order. Nothing is pruned yet.

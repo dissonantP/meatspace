@@ -4,6 +4,7 @@ import { here, href, isRestored, isShellRoute, navigate, parse, type Route, rest
 import type { Spaces } from "../spaces/spaces";
 
 const KEY = "meatspace.place";
+const SPACE_KEY = "meatspace.lastSpace";
 
 /** Where the App opens when there's nowhere to come back to. */
 const HOME: Route = { view: "space", space: HOME_SPACE_ID };
@@ -24,6 +25,9 @@ export function useLastPlace(route: Route, spaces: Spaces) {
     try {
       // Without a link's Site page: reopened, the site comes back to where it was left, scroll and all.
       localStorage.setItem(KEY, href(route.view === "space" ? { ...route, page: undefined } : route));
+      if (route.view !== "space") return;
+      // This window's own, and for one that has none yet, any window's.
+      for (const store of [sessionStorage, localStorage]) store.setItem(SPACE_KEY, route.space);
     } catch {}
   }, [route, unknown, gone]);
 }
@@ -39,6 +43,15 @@ export function restoreLastPlace() {
 
 /** Where you last were in the App's spaces, or Home. */
 export const lastPlace = (): Route => parse(lastAddress());
+
+/** The chat of the space you were last in, or Home's if it's gone. */
+export function lastChat(spaces: Spaces): Route {
+  let last: string | null = null;
+  try {
+    last = sessionStorage.getItem(SPACE_KEY) ?? localStorage.getItem(SPACE_KEY);
+  } catch {}
+  return last && spaces.space(last) ? { view: "space", space: last } : HOME;
+}
 
 function lastAddress() {
   try {

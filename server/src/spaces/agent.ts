@@ -56,6 +56,8 @@ type PromptOptions = {
   fast?: boolean;
   /** The machine its agent has to be on. */
   onlyOn?: string;
+  /** The agent that sent it, if the user didn't. */
+  by?: string | undefined;
 };
 
 /** Fails unless the space's agent is on `host`: it stays where it started when the space moves. */
@@ -108,6 +110,7 @@ export class SpaceAgents {
       }
       await this.prompt(spaceId, "Meatspace restarted you at your request, as your turn ended. Carry on.", {
         skipBriefing: true,
+        by: id,
       });
     } catch (e) {
       console.error(`restart of ${spaceId} at its agent's request:`, e);
@@ -184,13 +187,13 @@ export class SpaceAgents {
   }
 
   /**
-   * Sends the user's message to the space's agent, starting it first if there's none; the inbox
+   * Sends the user's message (or that of the agent `by`, sent as the App does) to the space's agent, starting it first if there's none; the inbox
    * entry if it waits. A crashed agent is refused here rather than queued: it takes nothing until it's restarted.
    */
   async prompt(
     spaceId: string,
     text: string,
-    { skipBriefing = false, steer = false, fast = false, onlyOn }: PromptOptions = {},
+    { skipBriefing = false, steer = false, fast = false, onlyOn, by }: PromptOptions = {},
   ): Promise<InboxEntry | undefined> {
     if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
     this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
@@ -204,6 +207,8 @@ export class SpaceAgents {
           skipBriefing,
           steer,
           fast,
+          wrote: text,
+          by,
         });
       // An agent with no transcript to load is replaced by a new conversation (see the constructor): the message goes there.
       return await send(session.id).catch(async (e) => {

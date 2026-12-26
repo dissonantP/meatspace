@@ -2,6 +2,7 @@ import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
+import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
 import type { FlowStore } from "../flows/store";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
@@ -28,7 +29,7 @@ import { makeTools } from "./tools";
  * The agent manager with the chain of command on top: every session gets the meatspace tools,
  * prompts get the briefings of the subscriptions delivered on them, `chain` delivers inboxes once
  * started (`chain.start()`), and `subscriptions` deliver the rest once started (and `scheduler`
- * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `taskLists` their task lists, `tracker` the user's requests; agents start workers as child spaces through the tools.
+ * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `taskLists` their task lists, `tracker` the user's requests, `daily` their todos and past days; agents start workers as child spaces through the tools.
  */
 export function agentsWithChain(
   opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context"> & {
@@ -43,6 +44,8 @@ export function agentsWithChain(
     inputChars: number;
     scheduler: Scheduler;
     dataDir: string;
+    /** The hour the user's day ends at. */
+    dayEnd: DailyGoalsOptions["dayEnd"];
     /** The user's workflows, for the get_workflow tool; left out by tests that don't use it. */
     flows?: FlowStore;
     spaces: { store: SpaceStore; folders: SpaceFolders };
@@ -61,7 +64,9 @@ export function agentsWithChain(
   descriptions: SpaceDescriptions;
   updates: SpaceUpdates;
   taskLists: TaskLists;
+  briefings: Briefings;
   tracker: Tracker;
+  daily: DailyGoals;
 } {
   const {
     inbox,
@@ -72,6 +77,7 @@ export function agentsWithChain(
     inputChars,
     scheduler,
     dataDir,
+    dayEnd,
     spaces,
     flows,
     api,
@@ -104,6 +110,7 @@ export function agentsWithChain(
           descriptions,
           taskLists,
           tracker,
+          daily,
           api,
           supportSpaceId,
         },
@@ -152,7 +159,9 @@ export function agentsWithChain(
     inputChars,
     record,
     dataDir,
+    dailyReadTo: () => daily.readTo(),
   });
+  const daily = new DailyGoals({ activity, briefings, scheduler, summarize, inputChars, dataDir, dayEnd });
   const spaceSummaries = new SpaceSummaries({ spaces: spaces.store, activity, briefings, descriptions, dataDir });
   const subscriptions = new Subscriptions({
     spaces: spaces.store,
@@ -205,9 +214,11 @@ export function agentsWithChain(
     subscriptions,
     spaceAgents,
     spaceSummaries,
+    briefings,
     descriptions,
     updates,
     taskLists,
     tracker,
+    daily,
   };
 }

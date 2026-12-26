@@ -7,6 +7,9 @@ import { isPhone } from "../ui/phone";
 import { useExpanded } from "./expansion";
 import { useNavFilter } from "./filter";
 
+/** A page of the App's own that takes the open space's place. */
+export type AppPage = "tracker" | "daily";
+
 const WIDTH_KEY = "meatspace.navigatorWidth";
 const OPEN_KEY = "meatspace.navigatorOpen";
 
@@ -57,13 +60,19 @@ function useJumpToSearch(setOpen: (open: boolean) => void) {
  * Whether the navigator is open (remembered except on a phone) and its width (remembered). Its mode is in the URL, so reload
  * and Back keep it; changing it replaces the history entry rather than adding one. An address
  * with no place for the navigator opens Folders. On a phone the
- * navigator and the open space (or the tracker) take turns: opening one shows it, and with none open the
+ * navigator and the open space (or one of the App's pages) take turns: opening one shows it, and with none open the
  * navigator shows. Ctrl-K shows the navigator and focuses its search. Folders mode's expanded spaces and its filter are remembered.
  */
 export function useNavigator(route: Route) {
-  // What the navigator takes turns with on a phone: the open space, or the tracker (by its path, which no space id is).
+  // What the navigator takes turns with on a phone: the open space, or one of the App's pages (by its path, which no space id is).
   const opened =
-    route.view === "space" ? route.space : route.view === "tracker" ? `/tracker/${route.space ?? ""}` : undefined;
+    route.view === "space"
+      ? route.space
+      : route.view === "tracker"
+        ? `/tracker/${route.space ?? ""}`
+        : route.view === "daily"
+          ? "/daily"
+          : undefined;
   const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
   const [width, setWidthState] = useState(savedWidth);
@@ -121,8 +130,8 @@ export function useNavigator(route: Route) {
     if (isPhone()) setOpen(false);
   };
 
-  const openTracker = () => {
-    navigate({ view: "tracker", nav: { mode } });
+  const openPage = (view: AppPage) => {
+    navigate({ view, nav: { mode } });
     if (isPhone()) setOpen(false);
   };
 
@@ -136,7 +145,7 @@ export function useNavigator(route: Route) {
     mode,
     setMode,
     openSpace,
-    openTracker,
+    openPage,
     routeTo,
     width,
     setWidth,

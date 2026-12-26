@@ -1,4 +1,4 @@
-import { SpaceId, sitePath } from "@meatspace/shared";
+import { Day, SpaceId, sitePath } from "@meatspace/shared";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 /**
@@ -46,7 +46,7 @@ const pageAt = (r: { tab?: string; page?: string }) =>
   r.tab === "site" ? r.page?.slice(r.page.split(/[?#]/, 1)[0]?.length) : undefined;
 
 /**
- * Where you are, as the URL says it: Home, a space on one of its tabs, the tracker, Admin, or Debug. Admin with no section shows
+ * Where you are, as the URL says it: Home, a space on one of its tabs, the tracker, the daily goals, Admin, or Debug. Admin with no section shows
  * its first one (a phone shows the list of sections on its own).
  */
 export type Route =
@@ -71,6 +71,8 @@ export type Route =
     }
   /** The tracker: of all spaces, or of one. */
   | { view: "tracker"; space?: string; nav?: NavPlace }
+  /** The daily goals: today, or another day. */
+  | { view: "daily"; day?: Day; nav?: NavPlace }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
   | { view: "admin"; section?: string; item?: string }
   | { view: "debug" };
@@ -116,9 +118,9 @@ export function siteRoute(link: string, origin = globalThis.location?.origin ?? 
 }
 
 /** A view of the App's own shell, which the navigator sits beside. */
-export type ShellRoute = Extract<Route, { view: "home" | "space" | "tracker" }>;
+export type ShellRoute = Extract<Route, { view: "home" | "space" | "tracker" | "daily" }>;
 export const isShellRoute = (r: Route): r is ShellRoute =>
-  r.view === "home" || r.view === "space" || r.view === "tracker";
+  r.view === "home" || r.view === "space" || r.view === "tracker" || r.view === "daily";
 
 /** The route with the navigator at `nav`; a view outside the App's shell becomes Home. */
 export const withNav = (r: Route, nav: NavPlace): Route => (isShellRoute(r) ? { ...r, nav } : { view: "home", nav });
@@ -147,6 +149,10 @@ export function parse(path: string): Route {
     }
     case "tracker":
       return { view: "tracker", ...(rest[0] && { space: dec(rest[0]) }), ...(nav && { nav }) };
+    case "daily": {
+      const day = Day.safeParse(rest[0]).data;
+      return { view: "daily", ...(day && { day }), ...(nav && { nav }) };
+    }
     case "admin":
       return rest[0]
         ? { view: "admin", section: dec(rest[0]), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
@@ -176,6 +182,8 @@ export function href(r: Route): string {
     }
     case "tracker":
       return `/tracker${r.space ? `/${enc(r.space)}` : ""}${navQuery(r.nav)}`;
+    case "daily":
+      return `/daily${r.day ? `/${r.day}` : ""}${navQuery(r.nav)}`;
     case "admin":
       return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
     case "debug":
@@ -239,9 +247,9 @@ export function keepingNav(to: Route): Route {
   return nav && isShellRoute(to) && !to.nav ? { ...to, nav } : to;
 }
 
-/** Where a link to a space (`/s/<spaceId>`) or the tracker (`/tracker`, `/tracker/<spaceId>`) goes in the App. Undefined for any other. */
+/** Where a link to a space (`/s/<spaceId>`) the tracker (`/tracker`, `/tracker/<spaceId>`) or the daily goals (`/daily`, `/daily/<day>`) goes in the App. Undefined for any other. */
 export const appRoute = (link: string): Route | undefined =>
-  /^\/(s\/|tracker(?=[/?#]|$))/.test(link) ? parse(link) : undefined;
+  /^\/(s\/|(tracker|daily)(?=[/?#]|$))/.test(link) ? parse(link) : undefined;
 
 /** A click that isn't asking the browser for a new tab or window. */
 export const isPlainClick = (e: {

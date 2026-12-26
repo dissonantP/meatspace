@@ -3,6 +3,7 @@ import "./activity-toasts.css";
 import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { Admin } from "../admin/Admin";
+import { Daily } from "../daily/Daily";
 import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
 import { useNavigator } from "../navigator/useNavigator";
@@ -27,7 +28,7 @@ import { useSpaceLink } from "./spaceLink";
 import { useSpaceTabs } from "./spaceTabs";
 import { TopBar } from "./TopBar";
 
-/** The App: the top bar over the navigator and the open space or the tracker, or over Admin, over the status bar. */
+/** The App: the top bar over the navigator and the open space, the tracker or the daily goals, or over Admin, over the status bar. */
 export function Shell({ route, onError }: { route: Route; onError: (e: unknown) => void }) {
   const polled = useSpaces(onError);
   const notice = useServerNotice(polled.lost);
@@ -87,7 +88,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                   data={spaces}
                   open={open}
                   openPin={openPin}
-                  tracking={route.view === "tracker"}
+                  page={route.view === "tracker" || route.view === "daily" ? route.view : undefined}
                   nav={nav}
                   actions={actions}
                 />
@@ -95,6 +96,8 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
             >
               {route.view === "tracker" ? (
                 <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />
+              ) : route.view === "daily" ? (
+                <Daily spaces={spaces} day={route.day} />
               ) : (
                 <OpenSpace
                   spaces={spaces}

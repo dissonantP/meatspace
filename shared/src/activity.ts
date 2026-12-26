@@ -32,7 +32,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   /**
    * `steering`: sent into the turn that was running, not as a turn of its own. `answersUser`: the user
    * sent it (or it carries on a turn of theirs), so the reply always shows.
-   * `byAgent`: another agent did.
+   * `byAgent`: another agent did. `wrote`: what the user wrote or did, if they sent it, without what Meatspace put on top;
+   * prompts logged before 2026-12-26 don't have it.
    */
   z.object({
     type: z.literal("prompt"),
@@ -40,6 +41,7 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     steering: z.boolean().optional(),
     answersUser: z.boolean().optional(),
     byAgent: z.boolean().optional(),
+    wrote: z.string().optional(),
   }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
   z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),

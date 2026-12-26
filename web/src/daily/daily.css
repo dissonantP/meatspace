@@ -1,0 +1,244 @@
+/* The daily goals (Daily.tsx): a day, and the calendar it's picked in. Only tokens. */
+.ms-daily-back {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 100%;
+  padding: 0 var(--sp-5);
+}
+
+.ms-daily-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+.ms-daily-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--daily-cal-w);
+  min-height: 100%;
+}
+.ms-daily-day {
+  min-width: 0;
+  max-width: calc(var(--content-w) + 2 * var(--daily-pad));
+}
+.ms-daily-day,
+.ms-daily-cal {
+  --daily-pad: calc(1.25 * var(--u));
+  padding: var(--daily-pad);
+}
+.ms-daily-cal {
+  border-left: var(--bw) solid var(--border);
+}
+/* The calendar goes under the day where they don't both fit. */
+@container (max-width: 44rem) {
+  .ms-daily-cols {
+    display: block;
+  }
+  .ms-daily-cal {
+    border-left: 0;
+    border-top: var(--bw) solid var(--border);
+  }
+  .ms-daily-cal > * {
+    max-width: calc(1.25 * var(--daily-cal-w));
+  }
+}
+
+/* As tall as the month's row, beside it. */
+.ms-daily h1 {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-l);
+  font-weight: var(--fw-bold);
+}
+.ms-daily h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+}
+.ms-daily p {
+  margin: 0;
+  color: var(--muted);
+}
+.ms-daily ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-daily-day > section > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-5);
+}
+.ms-daily-day > section {
+  margin-bottom: calc(1.5 * var(--u));
+}
+
+/* Text changed in place: it looks like text until it's pointed at or typed in. */
+.ms-daily-day textarea {
+  display: block;
+  field-sizing: content;
+  resize: none;
+  background: none;
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .ms-daily-day textarea:hover {
+    border-color: var(--border);
+  }
+}
+.ms-daily-day textarea:focus-visible {
+  border-color: var(--border-strong);
+}
+/* An entry's words line up with its heading. */
+.ms-daily-day > section > textarea {
+  margin: 0 calc(-1 * (var(--sp-3) + var(--bw)));
+  width: calc(100% + 2 * (var(--sp-3) + var(--bw)));
+  max-width: none;
+}
+
+.ms-todo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  column-gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-todo > small {
+  padding: var(--row-wrap-pad) 0;
+}
+/* Where a todo's text field has its words. */
+.ms-tick + span {
+  padding: var(--row-wrap-pad) calc(var(--sp-3) + var(--bw));
+}
+.ms-todo > small {
+  font-size: var(--fs);
+  color: var(--muted);
+}
+.ms-todo > textarea {
+  min-height: var(--row-h);
+  padding-block: calc(var(--row-wrap-pad) - var(--bw));
+}
+.ms-todo[data-done] > textarea {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+/* The note goes under the text where a line is short. */
+@container (max-width: 30rem) {
+  .ms-todo {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .ms-todo > small {
+    grid-area: 2 / 2;
+    padding: 0 0 var(--sp-3) calc(var(--sp-3) + var(--bw));
+  }
+  .ms-todo > small:empty {
+    display: none;
+  }
+  .ms-todo > button {
+    grid-area: 1 / 3;
+  }
+}
+
+.ms-tick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--row-h);
+  height: var(--row-h);
+}
+.ms-tick::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: calc(1.125 * var(--u));
+  height: calc(1.125 * var(--u));
+  border: var(--bw-mark) solid var(--muted);
+}
+.ms-tick[data-done]::before {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.ms-tick > .i {
+  grid-area: 1 / 1;
+  z-index: 1;
+  color: var(--bg);
+  pointer-events: none;
+}
+/* The checkbox takes the whole slot, over the box drawn for it. */
+.ms-tick > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ms-tick:has(:focus-visible)::before {
+  outline: var(--bw-mark) solid var(--fg);
+  outline-offset: var(--bw-mark);
+}
+
+.ms-todo-add > input {
+  height: calc(var(--row-h) + 2 * var(--sp-3));
+  padding-left: calc(var(--row-h) + 2 * var(--sp-3) + var(--bw));
+  background: none;
+  border-width: 0 0 var(--bw);
+  border-color: var(--border);
+}
+
+.ms-daily-agents {
+  padding: var(--daily-pad);
+  background: var(--panel);
+  border: var(--bw) solid var(--border);
+}
+.ms-daily-day > .ms-daily-agents > textarea {
+  margin-bottom: calc(-1 * (var(--sp-2) + var(--bw)));
+  color: var(--muted);
+}
+
+.ms-daily-cal > header {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--sp-4);
+}
+.ms-daily-cal h2 {
+  flex: 1;
+  margin: 0;
+}
+.ms-daily-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sp-1);
+  text-align: center;
+}
+.ms-daily-grid > abbr {
+  color: var(--muted);
+  text-decoration: none;
+}
+.ms-daily-grid > button {
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  color: var(--muted);
+  border-color: transparent;
+}
+.ms-daily-grid > button[data-filled] {
+  color: var(--fg);
+  background: var(--raised);
+  border-color: var(--border);
+}
+.ms-daily-grid > button[aria-current] {
+  border-color: var(--fg);
+}
+.ms-daily-grid > button[aria-pressed="true"] {
+  color: var(--hl-fg);
+  font-weight: var(--fw-bold);
+  background: var(--hl);
+}
+.ms-daily-cal > p {
+  margin-top: var(--sp-5);
+}

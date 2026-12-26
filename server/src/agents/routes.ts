@@ -75,7 +75,7 @@ export const agentRoutes = (agents: AgentManager, inbox: InboxStore, chain?: Cha
       const { text, queue, skipBriefing } = c.var.body;
       const id = c.req.param("id");
       const waiting = chain
-        ? await chain.fromUser(id, text, { queue, skipBriefing })
+        ? await chain.fromUser(id, text, { queue, skipBriefing, by: c.get("agentSession") })
         : await agents.prompt(id, text, { fromUser: true, skipBriefing });
       return waiting ? c.json(waiting, 202) : c.body(null, 202);
     })
@@ -123,7 +123,10 @@ export const agentRoutes = (agents: AgentManager, inbox: InboxStore, chain?: Cha
     .get("/sessions/:id/commands", (c) => c.json(agents.commands(c.req.param("id"))))
     .post("/sessions/:id/commands/:name", withBody(RunCommandRequest), async (c) => {
       const { args } = c.var.body;
-      await agents.runCommand(c.req.param("id"), c.req.param("name"), args, { fromUser: true });
+      await agents.runCommand(c.req.param("id"), c.req.param("name"), args, {
+        fromUser: !c.get("agentSession"),
+        byAgent: !!c.get("agentSession"),
+      });
       return c.body(null, 202);
     });
 

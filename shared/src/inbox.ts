@@ -49,6 +49,8 @@ export const InboxEntry = z.object({
   /** For a task's prompt, whether the turn it's delivered in gives its space new updates. */
   showInWhatsNew: z.boolean().optional(),
   text: z.string(),
+  /** For the user's own message with a space's preamble on top: what they wrote. */
+  wrote: z.string().optional(),
   createdAt: z.iso.datetime(),
   /** When it was delivered; absent while it waits. */
   deliveredAt: z.iso.datetime().optional(),
@@ -64,6 +66,10 @@ export const InboxEntry = z.object({
 export type InboxEntry = z.infer<typeof InboxEntry>;
 
 export const InboxEntryList = z.array(InboxEntry);
+
+/** Whether the user sent it. A `user` entry with a sender is a plain prompt an agent sent as the App does (through its API). */
+export const sentByUser = ({ kind, from, byUser }: Pick<InboxEntry, "kind" | "from" | "byUser">) =>
+  (kind === "user" && from === null) || byUser === true;
 
 /**
  * An entry for a space's agent as its chat shows it: waiting, in the Queued row, or delivered, as a

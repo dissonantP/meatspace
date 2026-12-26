@@ -22,6 +22,7 @@ import { fakeAgentCommand } from "../../agents/testing/fake";
 import { createApp } from "../../app";
 import { SESSION_COOKIE } from "../../auth/session";
 import { makeTestAuth } from "../../auth/testing";
+import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
 import { FlowStore } from "../../flows/store";
 import { notificationsFor } from "../../notify";
@@ -117,6 +118,7 @@ export function makeServer(
   const {
     agents,
     chain,
+    briefings,
     summaries,
     subscriptions,
     spaceAgents,
@@ -125,7 +127,9 @@ export function makeServer(
     updates,
     taskLists,
     tracker,
+    daily,
   } = agentsWithChain({
+    dayEnd: new DayEndSetting(dirs.config),
     registry: new Registry(dirs.config),
     roles,
     flows,
@@ -202,6 +206,7 @@ export function makeServer(
     descriptions,
     taskLists,
     tracker,
+    daily,
     reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
     tasks,
     notifications,
@@ -297,7 +302,9 @@ export function makeServer(
     spaceAgents,
     agents,
     chain,
+    briefings,
     tracker,
+    daily,
     roles,
     summaries,
     subscriptions,

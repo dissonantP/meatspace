@@ -29,6 +29,8 @@ import type { SpaceSummaries } from "./chain/space-summaries";
 import { spaceSummaryRoutes } from "./chain/space-summary-routes";
 import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
+import type { DailyGoals } from "./daily/daily";
+import { dailyRoutes } from "./daily/routes";
 import { flowEditorRoutes } from "./flows/editor";
 import { flowRoutes } from "./flows/routes";
 import { runnableWorkflow, spaceSession, spaceWorkflowRoutes } from "./flows/run";
@@ -122,6 +124,7 @@ export function createApp({
   spaceUsage,
   taskLists,
   tracker,
+  daily,
   system,
   speech,
   speechTimings,
@@ -187,6 +190,8 @@ export function createApp({
   /** The spaces' task lists; left out by tests that don't use them. */
   taskLists?: TaskLists;
   tracker?: Tracker;
+  /** Left out by tests that don't use it. */
+  daily?: DailyGoals;
   /** The task manager's readings; left out by tests that don't use them. */
   system?: System;
   /** Speech to text for conversation mode; left out by tests that don't use it. */
@@ -294,6 +299,7 @@ export function createApp({
         ? requestRoutes({ tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks })
         : new Hono(),
     )
+    .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())
     .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.asksOf(id) ?? []) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())

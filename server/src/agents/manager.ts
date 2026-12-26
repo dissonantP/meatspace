@@ -914,7 +914,7 @@ export class AgentManager {
       sentByUser?: boolean;
       /** Another agent sent it. */
       byAgent?: boolean;
-      /** What the user did, if they didn't write `text` themselves (they ran a workflow, say). */
+      /** What the user wrote or did, if `text` isn't just that (they ran a workflow, say). */
       wrote?: string;
       /** Runs this turn at low effort; see `atLowEffort`. */
       fast?: boolean;
@@ -981,7 +981,13 @@ export class AgentManager {
     const answersUser = (sentByUser ?? fromUser) || !!cutOff?.answersUser;
     const byAgent = fromAgent || !!cutOff?.byAgent;
     loaded.live.addUserMessage(prompt, false, answersUser, byAgent);
-    this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }), ...(byAgent && { byAgent }) });
+    this.opts.record(id, {
+      type: "prompt",
+      text,
+      ...(answersUser && { answersUser }),
+      ...(byAgent && { byAgent }),
+      ...((sentByUser ?? fromUser) && { wrote }),
+    });
     briefing?.accept();
     if (handover) {
       this.opts.registry.update(id, { handover: undefined });
@@ -1102,7 +1108,7 @@ export class AgentManager {
     if (!(await loaded.runtime.steer(id, prompt))) return false;
     this.touch(id);
     loaded.live.addUserMessage(prompt, true, fromUser);
-    this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true }) });
+    this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true, wrote }) });
     asks ??= fromUser ? [randomUUID()] : [];
     if (fromUser) this.userWrote(id, wrote, { ask: asks[0] });
     this.emit({ type: "steered", id, asks });
@@ -1452,11 +1458,11 @@ export class AgentManager {
   }
 
   /** Runs one of the session's slash commands: the prompt `/name args`. Wakes a sleeping session first. */
-  async runCommand(id: string, name: string, args = "", { fromUser = false } = {}) {
+  async runCommand(id: string, name: string, args = "", { fromUser = false, byAgent = false } = {}) {
     this.refuseCrashedSpaceAgent(id);
     await this.open(id);
     if (!this.isCommand(id, `/${name}`)) throw new NotFoundError(`no command /${name}`);
-    await this.prompt(id, args.trim() ? `/${name} ${args.trim()}` : `/${name}`, { fromUser });
+    await this.prompt(id, args.trim() ? `/${name} ${args.trim()}` : `/${name}`, { fromUser, byAgent });
   }
 
   /**

@@ -75,7 +75,12 @@ export class InboxStore {
 
   /** Replaces the text of an entry still waiting. */
   edit(id: string, text: string) {
-    this.entries = this.entries.map((e) => (e.id === id && !e.deliveredAt ? { ...e, text } : e));
+    this.entries = this.entries.map((e) => {
+      if (e.id !== id || e.deliveredAt) return e;
+      if (e.wrote === undefined) return { ...e, text };
+      const onTop = e.text.slice(0, e.text.length - e.wrote.length);
+      return { ...e, text, wrote: text.startsWith(onTop) ? text.slice(onTop.length) : text };
+    });
     this.save();
   }
 

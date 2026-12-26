@@ -43,6 +43,7 @@ import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, type Summarizer, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
 import { dropOwnSettings, loadConfig } from "./config";
+import { DayEndSetting } from "./daily/day-end";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
 import { FlowStore } from "./flows/store";
@@ -194,7 +195,9 @@ const {
   updates,
   taskLists,
   tracker,
+  daily,
 } = agentsWithChain({
+  dayEnd: new DayEndSetting(config.configDir),
   registry: new Registry(dataDir),
   projectsDir: join(config.claudeDir, "projects"),
   transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
@@ -500,6 +503,7 @@ const app = createApp({
   usage: readShownUsage,
   taskLists,
   tracker,
+  daily,
   spaceUsage: new SpaceUsage(
     (id) => {
       const ids = spaces.subtree(id);

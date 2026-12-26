@@ -221,6 +221,8 @@
   --docs-tree-w: calc(11 * var(--u));
   /* The tracker: the least a column gets before the board scrolls sideways. */
   --board-col-w: calc(14 * var(--u));
+  /* The daily goals' calendar. */
+  --daily-cal-w: calc(18 * var(--u));
   --docs-tree-min-w: calc(6 * var(--u));
   /* How far a list in Markdown is indented. */
   --md-indent: calc(1.25 * var(--u));

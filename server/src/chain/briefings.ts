@@ -35,6 +35,8 @@ export type BriefingsOptions = {
   record: RecordActivity;
   /** Where the roll-ups are kept. */
   dataDir: string;
+  /** The time up to which Daily goals has read what closed; left out, nothing is kept for it. */
+  dailyReadTo?: () => string | undefined;
 };
 
 /** A session in a scope, and where it is: its space's path. */
@@ -286,12 +288,20 @@ export class Briefings {
     return [inside, inside];
   }
 
-  /** What changed in `scope` since `cursor`, for `watcher`, from the log; undefined if nothing did. */
-  changes(watcher: string, scope: SubscriptionScope, cursor: BriefingCursor): Found | undefined {
+  /**
+   * What changed in `scope` since `cursor`, for `watcher`, from the log; undefined if nothing did. With `until`, what
+   * agents did only up to then, those that closed later included.
+   */
+  changes(
+    watcher: string,
+    scope: SubscriptionScope,
+    cursor: BriefingCursor,
+    until?: BriefingCursor,
+  ): Found | undefined {
     const resolved = this.resolve(watcher, scope);
     const inside = scope.kind === "space" ? this.insideOf(scope.spaceId) : undefined;
     const members = [...resolved.members, ...(inside ? this.closedMembers(watcher, ...inside, cursor) : [])];
-    const changes = this.diff(watcher, members, cursor);
+    const changes = this.diff(watcher, members, cursor, until);
     const closed = inside ? this.closedLines(watcher, ...inside, cursor) : [];
     return changes.length || closed.length ? { resolved, changes, closed } : undefined;
   }
@@ -451,8 +461,10 @@ export class Briefings {
    */
   prune(readFloor: (spaceId: string) => BriefingCursor | undefined) {
     const { spaces } = this.opts;
+    const dailyReadTo = this.opts.dailyReadTo?.();
     this.closures.prune(
       (e) =>
+        (dailyReadTo === undefined || dailyReadTo >= e.at) &&
         this.readers(e).every((id) => {
           const reader = readFloor(id)?.at;
           const cut = this.rollups.get(id)?.cut.at;
@@ -624,12 +636,15 @@ export class Briefings {
    */
   private async summarize(
     audience: string,
-    { changes, rolls = [], closed = [] }: Found,
+    found: Found,
     what: string,
     withFacts: boolean,
   ): Promise<string | undefined> {
-    const prompt = this.opts.prompts.get("briefing");
-    const head = briefingHead(prompt, audience, what, withFacts);
+    return this.summarizeLog(briefingHead(this.opts.prompts.get("briefing"), audience, what, withFacts), found);
+  }
+
+  /** What the summarizer writes on the news of `found`, asked as `head` says; undefined as for `summarize`. */
+  async summarizeLog(head: string, { changes, rolls = [], closed = [] }: Found): Promise<string | undefined> {
     const lines = changes
       .flatMap((c) => {
         const who = `${c.place.join(" / ")}, agent ${agentName(c.session)}`;

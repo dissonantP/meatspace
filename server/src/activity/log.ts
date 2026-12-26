@@ -41,6 +41,8 @@ export class ActivityLog {
   /** The last pos written, overall and per session. */
   private pos = 0;
   private readonly lastPos = new Map<string, number>();
+  /** When the log starts, if there's anything in it. */
+  private start?: string;
   /** Sessions whose file may end in half a line (after a failed write or a crash): the next write starts a fresh one. */
   private readonly torn = new Set<string>();
   private readonly open = new Map<string, { role: "agent" | "thought"; messageId?: string | null; text: string }>();
@@ -53,6 +55,8 @@ export class ActivityLog {
       const events = this.events(id);
       this.seqs.set(id, events.at(-1)?.seq ?? 0);
       for (const e of events) this.pos = Math.max(this.pos, e.pos);
+      const first = events[0]?.ts;
+      if (first && first < (this.start ?? "~")) this.start = first;
       this.lastPos.set(id, Math.max(0, ...events.map((e) => e.pos)));
       const text = readFileSync(this.file(id), "utf8");
       if (text && !text.endsWith("\n")) this.torn.add(id);
@@ -75,6 +79,11 @@ export class ActivityLog {
   /** The pos of the last event written: the session's, or the whole log's without one (0 if none). */
   last(sessionId?: string): number {
     return sessionId === undefined ? this.pos : (this.lastPos.get(sessionId) ?? 0);
+  }
+
+  /** The time of the log's first event, if there is one. */
+  first(): string | undefined {
+    return this.start;
   }
 
   /**
@@ -146,6 +155,7 @@ export class ActivityLog {
     this.seqs.set(sessionId, seq);
     this.pos = pos;
     this.lastPos.set(sessionId, pos);
+    this.start ??= event.ts;
   }
 
   /** The ids that have a log: sessions, and tasks as `task-<id>`. */

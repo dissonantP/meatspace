@@ -1,3 +1,4 @@
+import { HOME_SPACE_ID } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers, summarized, until } from "./testing/server";
 
@@ -100,4 +101,15 @@ test("a close by the user, by another agent, or without a report keeps its own l
   expect(reply).toContain("Team / Task: space closed by agent Other");
   expect(reply).toContain("Team / Third: space closed by agent Team");
   expect(reply).toContain("- closed 1 worker space.");
+}, 30_000);
+
+test("what an agent did up to a moment is still found when its space closed after it", async () => {
+  const s = makeServer();
+  const { task, worker } = await s.spaceTeam();
+  const start = { pos: 0, at: new Date(0).toISOString() };
+  await s.ask(worker, "last work");
+  const until = s.briefings.snapshot();
+  expect((await del(s, task.id)).status).toBe(204);
+  const found = s.briefings.changes("user", { kind: "space", spaceId: HOME_SPACE_ID }, start, until);
+  expect(found?.changes.map((c) => c.session.id)).toContain(worker);
 }, 30_000);
