@@ -1,9 +1,43 @@
-/* The space's task list, right above the message box (TaskList.tsx). Only tokens. */
+/* The space's task list, a strip joined to the top of the message box (TaskList.tsx). Only tokens. */
 /* In a short window (a phone's keyboard up) the open entries give way before the message box does. */
-.ms-tasks {
+.ms-tasklist {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  /* Squeezed, the open entries give way, never the one line. */
+  min-height: calc(var(--row-h) + var(--bw));
+  /* Clear of the chat above, and no gap to the box below (the composer's own is taken back). */
+  margin: var(--sp-4) 0 calc(-1 * var(--sp-2));
+  font-size: var(--fs-s);
+  background: var(--panel);
+  /* The box's outline, carried up around the strip; the box's top edge divides the two. */
+  border: var(--bw) solid var(--border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.ms-tasklist:has(> .ms-state) {
+  min-height: calc(2 * var(--row-h) + var(--bw));
+}
+.ms-tasklist > .ms-state {
+  padding-left: var(--sp-4);
+}
+/* The outline changes with the box's: focused, or off. */
+.ms-tasklist:has(~ .ms-message-box:focus-within) {
+  border-color: var(--fg);
+}
+.ms-tasklist:has(~ .ms-message-box textarea:disabled) {
+  border-color: var(--border);
+}
+/* No hairline doubling the box's top edge. */
+.ms-tasklist > .ms-row:last-child,
+.ms-tasklist-entries > .ms-row:last-child,
+.ms-tasklist-entries > .ms-task:last-child > .ms-row {
+  border-bottom: 0;
+}
+/* A row's hover fill is the strip's own, so it takes the next one up. */
+@media (hover: hover) {
+  .ms-tasklist .ms-row:where(:has(.ms-row-open)):hover {
+    background: var(--raised);
+  }
 }
 /* An entry wraps, so it can always be read whole; its buttons stay on the first line. */
 .ms-task .ms-row {
@@ -32,33 +66,42 @@
   outline-offset: calc(-1 * var(--bw-mark));
 }
 /* One line: what it leads with gives way, so how much is next always shows. */
-.ms-tasks > .ms-row {
+.ms-tasklist > .ms-row {
   flex-shrink: 0;
 }
-.ms-tasks > .ms-row .ms-row-text {
+.ms-tasklist > .ms-row .ms-row-text {
+  /* The whole width, so the chevron sits at the strip's end. */
+  flex: 1;
   display: flex;
   gap: var(--sp-2);
   padding-left: 0;
 }
-.ms-tasks-first {
+.ms-tasklist-name {
+  flex: none;
+  margin-right: var(--sp-3);
+  font-weight: var(--fw-bold);
+}
+.ms-tasklist-first {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ms-tasks-meta {
+.ms-tasklist-meta {
   flex: none;
   color: var(--muted);
 }
 /* A long list scrolls, so the chat and the message box keep their room. */
-.ms-tasks-entries {
+.ms-tasklist-entries {
   min-height: 0;
   max-height: var(--tasks-max-h);
   overflow-y: auto;
 }
 /* Room for an entry being edited, whole, with those either side. */
-.ms-tasks-entries:has(.ms-message-box) {
+.ms-tasklist-entries:has(.ms-message-box) {
   max-height: calc(var(--composer-max-h) + 3 * var(--row-h) + 4 * var(--sp-1));
 }
-.ms-tasks .ms-message-box {
-  margin: var(--sp-1) 0;
+/* The box an entry is edited in reads like any other: inset from the strip's outline, at the usual size. */
+.ms-tasklist .ms-message-box {
+  margin: var(--sp-1) var(--sp-2);
+  font-size: var(--fs);
 }

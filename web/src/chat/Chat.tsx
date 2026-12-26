@@ -215,6 +215,7 @@ function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProp
         onTalk={speech && (!url || session) ? () => setTalking({ mark: readFrom(items) }) : undefined}
         onSent={() => void onChange()}
         onSending={setSending}
+        tasks={<TaskList spaceId={space.id} working={(busy || working) && !down} adding={addingTask} />}
         onSend={(...args: Parameters<typeof sent.send>) => {
           setSentCount((n) => n + 1);
           return sent.send(...args);
@@ -224,7 +225,6 @@ function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProp
         <SessionWorkList spaceId={space.id} sessionWork={sessionWork} session={session} />
         <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
         <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
-        <TaskList spaceId={space.id} working={(busy || working) && !down} adding={addingTask} />
       </Composer>
       {talking && (
         <ConversationMode

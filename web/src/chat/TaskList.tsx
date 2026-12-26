@@ -27,7 +27,7 @@ export function summaryOf(entries: TaskEntry[], working: boolean) {
 }
 
 /**
- * The space's task list, right above the message box: one row with what the agent works on now and how much is next,
+ * The space's task list, a strip joined to the top of the message box: one row with what the agent works on now and how much is next,
  * which opens to the entries, each of which you can edit, mark as now or next, or remove. Nothing while it's empty,
  * until `adding` changes: that opens it on a new entry. Only while the agent is `working` does it say "Now";
  * otherwise it says how old the list is.
@@ -124,27 +124,27 @@ export function TaskList({ spaceId, working, adding }: { spaceId: string; workin
   if (box && !inPlace) rows.push(box);
 
   return (
-    <section className="ms-tasks" aria-label="Task list">
+    <section className="ms-tasklist" aria-label="Task list">
       <Row
-        icons={<Icon name={open ? "down" : "right"} />}
+        icons={<Icon name="tasks" />}
+        actions={<Icon name={open ? "down" : "right"} />}
         onOpen={toggle}
         expanded={open}
-        title={summary ? summary.text : "Task list"}
+        title={summary?.text}
       >
-        {summary ? (
+        <span className="ms-tasklist-name">Tasks</span>
+        {summary && (
           <>
-            {summary.label && <span className="ms-tasks-meta">{summary.label}</span>}
-            <span className="ms-tasks-first">{summary.text}</span>
-            {summary.rest && <span className="ms-tasks-meta">· {summary.rest}</span>}
-            {!working && value?.updatedAt && <span className="ms-tasks-meta">· {agoOf(value.updatedAt)}</span>}
+            {summary.label && <span className="ms-tasklist-meta">{summary.label}</span>}
+            <span className="ms-tasklist-first">{summary.text}</span>
+            {summary.rest && <span className="ms-tasklist-meta">· {summary.rest}</span>}
+            {!working && value?.updatedAt && <span className="ms-tasklist-meta">· {agoOf(value.updatedAt)}</span>}
           </>
-        ) : (
-          "Task list"
         )}
       </Row>
       {error && <ErrorState message={error} onDismiss={() => setError(undefined)} />}
       {open && (
-        <div className="ms-tasks-entries">
+        <div className="ms-tasklist-entries">
           {rows}
           {!editing && (
             <Row icons={<Icon name="plus" />} onOpen={() => setEditing({ text: "" })} muted>
