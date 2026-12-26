@@ -144,6 +144,7 @@ export class Chain {
       skipBriefing = false,
       steer = false,
       fast = false,
+      conversation = false,
       wrote = text,
       by,
     }: {
@@ -151,6 +152,7 @@ export class Chain {
       skipBriefing?: boolean;
       steer?: boolean;
       fast?: boolean;
+      conversation?: boolean;
       wrote?: string;
       by?: string | undefined;
     } = {},
@@ -163,6 +165,7 @@ export class Chain {
       ...(wrote !== text && { wrote }),
       ...(skipBriefing && { skipBriefing }),
       ...(fast && { fast }),
+      ...(conversation && { conversation }),
     };
     if (by) return this.send({ ...entry, steer });
     try {
@@ -170,10 +173,10 @@ export class Chain {
       if (
         steer &&
         this.opts.agents.get(to)?.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: true, wrote }))
+        (await this.opts.agents.steer(to, text, { fromUser: true, wrote, conversation }))
       )
         return;
-      await this.opts.agents.prompt(to, text, { fromUser: true, wrote, skipBriefing, fast });
+      await this.opts.agents.prompt(to, text, { fromUser: true, wrote, skipBriefing, fast, conversation });
     } catch (e) {
       if (!(e instanceof HostError || (queue && e instanceof ConflictError))) throw e;
       return this.send(entry);
@@ -212,6 +215,7 @@ export class Chain {
     byUser?: boolean;
     skipBriefing?: boolean;
     fast?: boolean;
+    conversation?: boolean;
     /** The asks it's about (default: those its sender's turn is about). */
     asks?: string[];
     /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
@@ -463,7 +467,12 @@ export class Chain {
       const steered =
         steering &&
         session.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: byUser, wrote: whatUserDid(entry), asks }));
+        (await this.opts.agents.steer(to, text, {
+          fromUser: byUser,
+          wrote: whatUserDid(entry),
+          conversation: entry.conversation,
+          asks,
+        }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
@@ -475,6 +484,7 @@ export class Chain {
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
           fast: entry.fast,
+          conversation: entry.conversation,
           asks,
         });
       this.unreachable.delete(to);

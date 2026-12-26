@@ -1,9 +1,12 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { rebuild } from "../rebuild";
+import { lostTasks } from "../resume";
 import { fakeAgentCommand, makeTestAgents } from "../testing/fake";
 import { claudeCli } from "./claude";
 import { CONTEXT_MARK } from "./cli";
+import { codexTurnChange } from "./codex";
 
 const stops: (() => unknown)[] = [];
 afterEach(() => Promise.all(stops.splice(0).map((stop) => stop())));
@@ -11,7 +14,10 @@ afterEach(() => Promise.all(stops.splice(0).map((stop) => stop())));
 /** A session of a CLI without hooks; the fake agent echoes what reached it. */
 async function setup() {
   const test = makeTestAgents(
-    (dir) => ({ cli: { ...claudeCli, id: "codex", needsContext: true }, command: fakeAgentCommand(dir) }),
+    (dir) => ({
+      cli: { ...claudeCli, id: "codex", needsContext: true, turnChange: codexTurnChange },
+      command: fakeAgentCommand(dir),
+    }),
     { context: { prompt: () => "WORKFLOWS\n", compacted: () => "REMINDER" } },
   );
   const { agents, activity, dir } = test;
@@ -56,4 +62,16 @@ test("a turn run again after a login keeps its context", async () => {
   rmSync(join(dir, "logged-out"));
   agents.loginRestored("local", "codex");
   await expect.poll(() => said("agent").at(-1)).toContain("WORKFLOWS");
+});
+
+test("a turn Codex started by itself is over in the log too, so a restart doesn't count it as cut off", async () => {
+  const { agents, activity, id } = await setup();
+  const turnLines = () => activity.events(id).flatMap((e) => (e.type === "background_task" ? [e.state] : []));
+  await agents.prompt(id, "own turn");
+  await expect.poll(turnLines).toEqual(["running", "completed"]);
+  const started = activity.events(id).findIndex((e) => e.type === "background_task");
+  expect(rebuild(activity.events(id).slice(0, started + 1)).turn.own).toBeDefined();
+  expect(agents.get(id)?.state).toBe("idle");
+  expect(rebuild(activity.events(id)).turn.current).toBeUndefined();
+  expect(lostTasks(activity.events(id))).toEqual([]);
 });

@@ -54,6 +54,7 @@ type PromptOptions = {
   skipBriefing?: boolean;
   steer?: boolean;
   fast?: boolean;
+  conversation?: boolean;
   /** The machine its agent has to be on. */
   onlyOn?: string;
   /** The agent that sent it, if the user didn't. */
@@ -193,7 +194,7 @@ export class SpaceAgents {
   async prompt(
     spaceId: string,
     text: string,
-    { skipBriefing = false, steer = false, fast = false, onlyOn, by }: PromptOptions = {},
+    { skipBriefing = false, steer = false, fast = false, conversation = false, onlyOn, by }: PromptOptions = {},
   ): Promise<InboxEntry | undefined> {
     if (this.of(spaceId)?.state === "dead") throw new ConflictError("the agent crashed: restart it first");
     this.taking.set(spaceId, (this.taking.get(spaceId) ?? 0) + 1);
@@ -207,6 +208,7 @@ export class SpaceAgents {
           skipBriefing,
           steer,
           fast,
+          conversation,
           wrote: text,
           by,
         });

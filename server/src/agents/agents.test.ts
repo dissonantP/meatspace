@@ -20,6 +20,7 @@ import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { idleCompactMinTokens, sessionMeta } from "./cli/claude";
 import { AgentManager } from "./manager";
+import { rebuild } from "./rebuild";
 import { Registry } from "./registry";
 import { fakeAgentCommand } from "./testing/fake";
 
@@ -653,10 +654,10 @@ test("activity log: every kind of event, per session and merged, kept across a c
   expect(summary(log)).toEqual([
     { type: "session_created", cwd: session.cwd },
     { type: "mode_change", modeId: "auto", by: "client" },
-    { type: "prompt", text: "hello", answersUser: true, wrote: "hello" },
+    { type: "prompt", text: "hello", answersUser: true, wrote: "hello", fromUser: true, update: true },
     { type: "message", role: "agent", text: "echo: hello" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "tool", answersUser: true, wrote: "tool" },
+    { type: "prompt", text: "tool", answersUser: true, wrote: "tool", fromUser: true, update: true },
     { type: "tool_call", toolCallId, title: "Run ls", kind: "execute", status: "pending" },
     {
       type: "permission_request",
@@ -672,7 +673,7 @@ test("activity log: every kind of event, per session and merged, kept across a c
     { type: "tool_call", toolCallId, status: "completed" },
     { type: "message", role: "agent", text: "permission: allow" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "ask", answersUser: true, wrote: "ask" },
+    { type: "prompt", text: "ask", answersUser: true, wrote: "ask", fromUser: true, update: true },
     {
       type: "question_request",
       requestId: question.requestId,
@@ -683,11 +684,11 @@ test("activity log: every kind of event, per session and merged, kept across a c
     { type: "message", role: "agent", text: 'answer: {"action":"accept","content":{"db":"pg"}}' },
     { type: "turn_end", stopReason: "end_turn" },
     { type: "mode_change", modeId: "plan", by: "client" },
-    { type: "prompt", text: "leave plan", answersUser: true, wrote: "leave plan" },
+    { type: "prompt", text: "leave plan", answersUser: true, wrote: "leave plan", fromUser: true, update: true },
     { type: "mode_change", modeId: "default", by: "agent" },
     { type: "message", role: "agent", text: "ok" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "crash", answersUser: true, wrote: "crash" },
+    { type: "prompt", text: "crash", answersUser: true, wrote: "crash", fromUser: true, update: true },
     { type: "session_crashed", reason: expect.stringMatching(/exited|connection closed/) },
     { type: "session_loaded" },
     { type: "mode_change", modeId: "default", by: "client" },
@@ -1100,6 +1101,98 @@ test("housekeeping updates after a bare notice's start don't count as work (rest
   await chat.until(idle);
   expect(activityTypes(server, session.id).filter((t) => t === "background_task")).toHaveLength(2);
   await chat.close();
+});
+
+/** A session, with a check that its log alone gives the turn it's in and its background work (task 436). */
+async function rebuildable() {
+  const server = makeServer();
+  const session = await createSession(server);
+  const { id } = session;
+  const chat = await watch(server, id);
+  const prompt = (text: string) => server.post(`/sessions/${id}/prompt`, { text });
+  /** What the log gives, once it's checked against what the session shows. */
+  const fromLog = () => {
+    const { turn, work } = rebuild(server.activity.events(id));
+    const shown = server.agents.get(id);
+    expect(work.shown).toEqual({ background: shown?.background, backgroundWork: shown?.backgroundWork });
+    expect(turn.hooked).toBe(!!shown?.ownTurn);
+    expect(turn.current !== undefined && turn.current.kind !== "hook").toBe(shown?.state === "running");
+    return turn.current;
+  };
+  return { server, id, chat, prompt, fromLog };
+}
+
+test("the log alone gives the turn a session is in and its background work", async () => {
+  const { server, id, chat, prompt, fromLog } = await rebuildable();
+
+  await prompt("wait");
+  await chat.until((v) => v.session?.state === "running");
+  expect(fromLog()).toEqual({ kind: "prompted", fromUser: true, update: true, fast: false, stopped: false });
+  await server.post(`/sessions/${id}/cancel`);
+  await chat.until(idle);
+  expect(fromLog()).toBeUndefined();
+
+  await prompt("limit");
+  await chat.until((v) => v.items.some(({ item }) => item.kind === "error") && idle(v));
+  expect(fromLog()).toBeUndefined();
+
+  await prompt("monitor");
+  await chat.until((v) => idle(v) && v.session?.background === 1);
+  await prompt("subagent");
+  await chat.until((v) => idle(v) && v.session?.background === 2);
+  expect(fromLog()).toBeUndefined();
+
+  // A turn only its hook tells of.
+  await server.agents.autonomousBriefing(id);
+  expect(fromLog()).toEqual({ kind: "hook" });
+  server.agents.autonomousTurnStopped(id);
+  expect(fromLog()).toBeUndefined();
+
+  // One seen from its task, that its hook tells of too.
+  await prompt("stuck turn");
+  await chat.until((v) => texts(v).includes("agent: stuck turn") && v.session?.state === "running");
+  await expect.poll(() => rebuild(server.activity.events(id)).turn.own?.taskId).toBe("turn9");
+  await server.agents.autonomousBriefing(id);
+  expect(fromLog()).toMatchObject({ kind: "own", taskId: "turn9", hooked: true });
+  server.agents.autonomousTurnStopped(id);
+  expect(fromLog()).toBeUndefined();
+
+  // Stop ends the background work.
+  await server.post(`/sessions/${id}/cancel`);
+  await chat.until((v) => idle(v) && v.session?.background === undefined);
+  expect(fromLog()).toBeUndefined();
+
+  // Asleep, nothing of it is left.
+  await server.post(`/sessions/${id}/sleep`);
+  await chat.until(asleep);
+  expect(fromLog()).toBeUndefined();
+  await chat.close();
+});
+
+test("the log alone gives the turn run again after a login, and what a crash left", async () => {
+  const { server, id, chat, prompt, fromLog } = await rebuildable();
+  // A turn that failed for the login is over; the session sleeps, and a login wakes it to run the turn again.
+  const loggedOut = join(server.dirs.transcripts, "logged-out");
+  writeFileSync(loggedOut, "");
+  await prompt("wait");
+  await expect.poll(() => server.agents.hostsWaitingForLogin().size).toBe(1);
+  expect(fromLog()).toBeUndefined();
+  await server.post(`/sessions/${id}/sleep`);
+  await chat.until(asleep);
+  rmSync(loggedOut);
+  server.agents.loginRestored("local");
+  await chat.until((v) => v.session?.state === "running");
+  expect(fromLog()).toMatchObject({ kind: "prompted", fromUser: true, update: true });
+  await server.post(`/sessions/${id}/cancel`);
+  await chat.until(idle);
+
+  await prompt("crash");
+  await chat.until((v) => v.session?.state === "dead");
+  expect(fromLog()).toBeUndefined();
+  await chat.close();
+  await server.agents.open(id);
+  await prompt("wait");
+  expect(fromLog()).toMatchObject({ kind: "prompted" });
 });
 
 test("a sleeping session is shown without waking it, wakes by command or on a prompt, and keeps its history", async () => {

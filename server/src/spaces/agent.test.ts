@@ -15,6 +15,7 @@ import {
 import { generateSignedCookie } from "hono/cookie";
 import { afterEach, expect, test, vi } from "vitest";
 import { claudeCli } from "../agents/cli/claude";
+import { CONTEXT_MARK } from "../agents/cli/cli";
 import { fakeAgentCommand, makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
@@ -485,4 +486,26 @@ test("the Debug Spaces view's flow: the tree from Home, and each space's agent w
   expect((await s.agentOf(child))?.spaceId).toBe(child.id);
   expect((await s.call(`/${parent.id}`, { method: "DELETE" })).status).toBe(204);
   expect((await s.call(`/${child.id}/agent`)).status).toBe(404);
+});
+
+test("a message said in conversation mode tells the agent so, also after waiting its turn (task 456)", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "typed" });
+  await s.until(space, (a) => a.state === "idle");
+  expect(await s.reply(space, "typed")).not.toContain("conversation mode");
+  await s.post(`/${space.id}/agent/prompt`, { text: "wait" });
+  await s.post(`/${space.id}/agent/prompt`, { text: "spoken", conversation: true });
+  await s.post(`/${space.id}/agent/cancel`, {});
+  await s.until(space, (a) => a.state === "idle");
+  expect(await s.reply(space, "spoken")).toContain("conversation mode");
+});
+
+test("a replayed context block isn't shown in a Claude chat (task 456)", () => {
+  const chunk = (text: string) => ({
+    sessionId: "s",
+    update: { sessionUpdate: "user_message_chunk" as const, content: { type: "text" as const, text } },
+  });
+  expect(claudeCli.update(chunk(`${CONTEXT_MARK}note`))).toBeUndefined();
+  expect(claudeCli.update(chunk("hello"))).toBeDefined();
 });

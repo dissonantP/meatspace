@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ASYNC_TASKS_CAPABILITY_META, type TurnChange, turnChange } from "../async-tasks";
 import { type AgentCommand, adapterCommand, type SessionRole } from "../runtime";
-import { type AgentCli, CONTEXT_MARK } from "./cli";
+import { type AgentCli, isContext } from "./cli";
 import { ASK_PROFILE, codexHome } from "./codex-home";
 import type { CodexMachine } from "./codex-machine";
 
@@ -148,9 +148,7 @@ function update(
   own: Skills,
   askMode: string,
 ): acp.SessionNotification | undefined {
-  // A replayed prompt's context blocks aren't shown, as when it was sent.
-  if (update.sessionUpdate === "user_message_chunk" && update.content.type === "text")
-    if (update.content.text.startsWith(CONTEXT_MARK)) return undefined;
+  if (isContext({ sessionId, update })) return undefined;
   if (update.sessionUpdate === "config_option_update")
     return { sessionId, update: { ...update, configOptions: configOptions(update.configOptions) ?? [] } };
   if (update.sessionUpdate === "current_mode_update")
@@ -191,7 +189,7 @@ function promptText(text: string, skills: Skills) {
 type ThreadStatus = { _meta?: { codex?: { threadStatus?: { type?: string } } } | null };
 
 /** Codex says when its thread works: that's the only sign of a turn it starts itself (an answer that came late, say). */
-function codexTurnChange(u: { sessionUpdate: string }, open: string | undefined): TurnChange | undefined {
+export function codexTurnChange(u: { sessionUpdate: string }, open: string | undefined): TurnChange | undefined {
   if (u.sessionUpdate !== "session_info_update") return turnChange(u, open);
   const type = (u as ThreadStatus)._meta?.codex?.threadStatus?.type;
   if (type === "active") return open ? undefined : { type: "start", taskId: `codex-turn-${Date.now()}` };

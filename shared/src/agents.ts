@@ -299,6 +299,8 @@ export const PromptRequest = z.object({
    * at whatever the running turn is on.
    */
   fast: z.boolean().optional(),
+  /** Said in conversation mode: the agent is told so with the message (see CONVERSATION_NOTE). */
+  conversation: z.boolean().optional(),
 });
 export type PromptRequest = z.infer<typeof PromptRequest>;
 

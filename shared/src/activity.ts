@@ -33,7 +33,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
    * `steering`: sent into the turn that was running, not as a turn of its own. `answersUser`: the user
    * sent it (or it carries on a turn of theirs), so the reply always shows.
    * `byAgent`: another agent did. `wrote`: what the user wrote or did, if they sent it, without what Meatspace put on top;
-   * prompts logged before 2026-12-26 don't have it.
+   * prompts logged before 2026-12-26 don't have it. `fromUser`, `update`, `fast`: what its turn was started for (see
+   * PromptedFor in server/src/agents/turn.ts), not logged before 436.
    */
   z.object({
     type: z.literal("prompt"),
@@ -42,11 +43,20 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     answersUser: z.boolean().optional(),
     byAgent: z.boolean().optional(),
     wrote: z.string().optional(),
+    fromUser: z.boolean().optional(),
+    update: z.boolean().optional(),
+    fast: z.boolean().optional(),
   }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
   z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),
   /** A turn ended, with ACP's stop reason. */
   z.object({ type: z.literal("turn_end"), stopReason: z.string() }),
+  /** The agent started a turn by itself, as its hook said. The log may say no more of it than this and its `turn_over`. */
+  z.object({ type: z.literal("own_turn") }),
+  /** The turn is over though the agent didn't say so with a `turn_end`: the prompt failed, or the turn had only a hook. */
+  z.object({ type: z.literal("turn_over") }),
+  /** The last prompt, which failed for an expired login, runs again; its fields are as the prompt's. */
+  z.object({ type: z.literal("turn_retry"), fromUser: z.boolean(), update: z.boolean() }),
   /**
    * Background work (a command run in the background, a Monitor, a wakeup): started (`running`, with
    * what it is) or ended. `lost`: a restart killed it, and the resumed agent was told.
@@ -59,6 +69,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     description: z.string().optional(),
     /** A `stopped` that the user asked for (Stop on an idle session), as opposed to the agent reporting one. */
     byUser: z.boolean().optional(),
+    /** The background agent that a launch started, or resumed. */
+    agentId: z.string().optional(),
   }),
   /** Meatspace began to stop: whatever background work ends after this was killed by the stop, not finished. */
   z.object({ type: z.literal("server_stopping") }),

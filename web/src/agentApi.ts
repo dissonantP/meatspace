@@ -40,11 +40,12 @@ export function spaceAgentApi(spaceId: string) {
   const base = `/api/spaces/${encodeURIComponent(spaceId)}/agent`;
   return {
     /** Starts the agent if the space has none; waits in its inbox while it works. `skipBriefing`: see PromptRequest. */
-    prompt: (text: string, { skipBriefing = false, fast = false } = {}) =>
+    prompt: (text: string, { skipBriefing = false, fast = false, conversation = false } = {}) =>
       postJson(`${base}/prompt`, {
         text,
         ...(skipBriefing && { skipBriefing }),
         ...(fast && { fast }),
+        ...(conversation && { conversation }),
       } satisfies PromptRequest),
     cancel: () => api(`${base}/cancel`, { method: "POST" }),
     /** A fresh agent takes over from the space's, with nothing of its conversation. */

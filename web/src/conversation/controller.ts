@@ -103,7 +103,6 @@ export class Conversation {
   private parked = false;
   /** What's being read, to take up again. */
   private current?: { text: string; ask?: string; reply?: boolean };
-  private saidBackground = false;
   private troubled = new Set<string>();
   private side: Promise<unknown> = Promise.resolve();
   private round = 0;
@@ -195,14 +194,7 @@ export class Conversation {
     const asks = this.queue.findIndex((q) => q.ask);
     this.queue.splice(asks < 0 ? this.queue.length : asks, 0, ...fresh);
     // What the agent does next is heard of, whatever was cancelled before.
-    if (newTurn) {
-      this.paused = false;
-      this.saidBackground = false;
-    }
-    if (!seen.busy && seen.background && !this.saidBackground && !this.open()) {
-      this.saidBackground = true;
-      this.queue.push({ text: "Background work is still running. Tap to talk." });
-    }
+    if (newTurn) this.paused = false;
     // A tone, while the microphone is open, for what will be read after.
     if (fresh.length && this.phase === "listening") this.io.chime();
     this.ask();
@@ -334,7 +326,8 @@ export class Conversation {
     this.timing.unsent();
     this.draft.drop();
     this.draft = this.blank();
-    this.queue = [{ text: "Cancelled." }];
+    // What arrived meanwhile is still to be read.
+    this.queue = [{ text: "Cancelled." }, ...this.queue.filter((q) => !q.ask)];
     this.paused = true;
     this.held = false;
     this.set("waiting");

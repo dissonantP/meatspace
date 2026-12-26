@@ -16,6 +16,12 @@ export type SessionSetup = {
 /** Marks a block of a prompt as Meatspace's context rather than what was said, so it isn't shown in the chat. */
 export const CONTEXT_MARK = "[Meatspace context, not the user]\n";
 
+/** A replayed prompt's context block, which isn't shown, as when it was sent. */
+export const isContext = ({ update }: acp.SessionNotification) =>
+  update.sessionUpdate === "user_message_chunk" &&
+  update.content.type === "text" &&
+  update.content.text.startsWith(CONTEXT_MARK);
+
 /**
  * What's particular to one agent CLI's ACP adapter. ACP is the one interface to every agent; this is all of
  * what differs between them, so the rest of Meatspace sees one shape: the `effort` config option and Claude

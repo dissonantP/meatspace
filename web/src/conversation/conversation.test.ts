@@ -153,6 +153,7 @@ describe("turns", () => {
     c.observe({ ...seen, background: true });
     await settle();
     expect(io.record).not.toHaveBeenCalled();
+    expect(io.say).toHaveBeenCalledTimes(1);
     // A gap between turns that's shorter than the wait.
     c.observe(seen);
     await vi.advanceTimersByTimeAsync(SETTLE_MS - 100);
@@ -165,6 +166,16 @@ describe("turns", () => {
     c.observe(seen);
     await vi.advanceTimersByTimeAsync(100);
     expect(phase()).toBe("listening");
+  });
+
+  it("still reads what arrived while you were recording, after a discard", async () => {
+    c.observe({ ...seen, busy: true });
+    c.tap();
+    await tick();
+    c.observe({ ...seen, news: [{ id: "1", text: "It's done.", reply: true }] });
+    c.cancel();
+    await tick();
+    expect(io.say).toHaveBeenCalledWith("It's done.", expect.any(Function));
   });
 
   it("sends what you said on a tap, and waits for its turn", async () => {

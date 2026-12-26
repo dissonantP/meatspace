@@ -43,7 +43,7 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
     space.id,
     seen,
     async (text) => {
-      await spaceAgentApi(space.id).prompt(text, { fast });
+      await spaceAgentApi(space.id).prompt(text, { fast, conversation: true });
       onSent();
     },
     talk,

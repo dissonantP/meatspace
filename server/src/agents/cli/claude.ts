@@ -1,7 +1,7 @@
 import type { SkillOverrides } from "@meatspace/shared";
 import { ASYNC_TASKS_CAPABILITY_META, turnChange } from "../async-tasks";
 import type { ServedTools, SessionRole } from "../runtime";
-import type { AgentCli } from "./cli";
+import { type AgentCli, isContext } from "./cli";
 
 /** Idle compaction (the adapter's) only runs above this share of a session's context window. */
 export const IDLE_COMPACT_SHARE = 0.4;
@@ -126,6 +126,6 @@ export const claudeCli: AgentCli = {
   agentModeId: (modeId) => modeId,
   permissionOptions: (options) => options,
   startMode: (modeId) => modeId,
-  update: (notification) => notification,
+  update: (notification) => (isContext(notification) ? undefined : notification),
   turnChange,
 };

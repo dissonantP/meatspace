@@ -60,6 +60,8 @@ export const InboxEntry = z.object({
   skipBriefing: z.boolean().optional(),
   /** For the user's own message: its turn runs at low effort (see PromptRequest). */
   fast: z.boolean().optional(),
+  /** For the user's own message: it was said in conversation mode (see PromptRequest). */
+  conversation: z.boolean().optional(),
   /** The user's messages it's about, by their asks' ids: how the tracker follows a request from agent to agent. */
   asks: z.array(z.string()).optional(),
 });

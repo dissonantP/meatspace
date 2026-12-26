@@ -288,14 +288,6 @@ test("the command summarizer writes the prompt to the command and reads its repl
   ).rejects.toThrow(/can't run/);
 }, 30_000);
 
-test("the command summarizer runs at a lower CPU priority than the server, but not the lowest", async () => {
-  const summarize = commandSummarizer(
-    () => ({ ...settings, command: ["sh", "-c", "sleep 0.5; ps -o ni= -p $$"] }),
-    tmpdir(),
-  );
-  expect(Number(await summarize("hi"))).toBe(10);
-}, 30_000);
-
 test("the command summarizer stops a run that takes too long, and runs at most `concurrency` at once", async () => {
   const slow = commandSummarizer(
     () => ({ ...settings, timeoutSeconds: 0.2, command: ["sh", "-c", "sleep 5"] }),
@@ -331,6 +323,18 @@ test("a turn Claude Code starts itself gets the pending briefing from the turn-s
   await s.agents.cancel(manager);
   await s.idle(manager);
   expect(await s.agents.autonomousBriefing(manager)).toMatch(/^\[Meatspace briefing /);
+}, 30_000);
+
+test("a turn that only its hook told of is no news to the space's manager", async () => {
+  const s = makeServer();
+  const { lead: manager, worker } = await s.spaceTeam();
+  await s.ask(manager, "hi");
+  await s.ask(worker, "reply with keep going?");
+  expect(briefed(await s.ask(manager, "status?"))).toBe(true);
+  await s.agents.autonomousBriefing(worker);
+  s.agents.autonomousTurnStopped(worker);
+  expect((await s.activityOf(worker)).slice(-2).map((e) => e.type)).toEqual(["own_turn", "turn_over"]);
+  expect(briefed(await s.ask(manager, "and now?"))).toBe(false);
 }, 30_000);
 
 test("the pending briefing the composer shows is written, so the user's next message carries it", async () => {

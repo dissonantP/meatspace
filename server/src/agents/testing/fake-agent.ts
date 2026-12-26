@@ -375,6 +375,18 @@ acp
       }, 50);
       return { stopReason: "end_turn" };
     }
+    // Like codex-acp: a turn Codex starts by itself right after, seen only from its thread's status.
+    if (text === "own turn") {
+      await say(text);
+      const status = (type: string) =>
+        client.notify(acp.methods.client.session.update, {
+          sessionId,
+          update: { sessionUpdate: "session_info_update", _meta: { codex: { threadStatus: { type } } } },
+        });
+      setTimeout(() => void status("active"), 50);
+      setTimeout(() => void status("idle"), 400);
+      return { stopReason: "end_turn" };
+    }
     // Like codex-acp after `/compact` (not part of the SDK's schema, so it's sent unchecked).
     if (text === "compacts") {
       const update = { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" };

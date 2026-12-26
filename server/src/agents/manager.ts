@@ -23,16 +23,7 @@ import type { HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
 import type { RoleStore } from "../roles/store";
 import { activityOf } from "./activity";
-import {
-  type BackgroundTask,
-  backgroundAgentOf,
-  backgroundSubagentOf,
-  endedAmong,
-  endedSubagentIds,
-  endedTaskIds,
-  finishedSubagents,
-  SUBAGENT_TASK_TYPE,
-} from "./async-tasks";
+import { type BackgroundTask, backgroundTaskOf, endedAmong } from "./async-tasks";
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
@@ -40,6 +31,7 @@ import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog, timedCh
 import { HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
+import { type Loaded, ManagedSession, type PreparedBriefing } from "./managed-session";
 import { DEFAULT_MODE } from "./modes";
 import { isRemote, RateLimit } from "./off-machine";
 import { type AgentProcess, spawnAgent } from "./process";
@@ -56,6 +48,7 @@ import {
 import { LiveSession, type TurnEnd } from "./session";
 import { withFreshModels } from "./shared-models";
 import { copyTranscript } from "./transcripts";
+import type { OwnTurn, PromptedFor, PromptedTurn } from "./turn";
 
 /** A request the session can't take in its current state, e.g. a prompt while a turn is running. */
 export class ConflictError extends Error {}
@@ -211,38 +204,25 @@ export class AgentManager {
   private readonly starts = new Map<string, AbortController>();
   private readonly hosts: Map<string, Host>;
   private closed = false;
-  /** Loaded sessions (and ones loading), by id, each with the process that hosts it. */
-  private readonly live = new Map<string, Loaded>();
-  private readonly loading = new Map<string, Promise<LiveSession>>();
-  /** Why and when sessions died, until they're reopened. */
-  private readonly dead = new Map<string, Pick<AgentSession, "error" | "crash">>();
-  /**
-   * Sessions put to sleep (or shown while asleep), kept so their watchers stay on them, with
-   * their close in the agent, which a wake waits for.
-   */
-  private readonly sleeping = new Map<string, { live: LiveSession; closed: Promise<void> }>();
-  /** When each loaded session last had input (created, loaded, prompted, answered) or ended a turn, by `now`. */
-  private readonly lastInput = new Map<string, number>();
+  /** What's known of each session that was loaded, shown or prompted since the start, by id, until it's ended. */
+  private readonly sessions = new Map<string, ManagedSession>();
   private readonly now: () => number;
   private readonly listeners = new Set<(e: AgentEvent) => void>();
-  /** The briefing each session's next prompt will carry, being written or written (see prepareBriefing). */
-  private readonly prepared = new Map<
-    string,
-    { briefing?: Briefing; done: boolean; written: Promise<Briefing | undefined>; previous?: Briefing }
-  >();
-  /** Sessions whose next prompt's briefing is being written: another prompt is refused meanwhile. */
-  private readonly briefing = new Set<string>();
-  /** Sessions running a turn of one of our prompts, whose briefing (if any) went with it. */
-  private readonly prompting = new Set<string>();
-  /**
-   * Sessions being loaded to be shown (after a restart), or shown while crashed, showing their chat
-   * from the activity log meanwhile; a load takes this view over.
-   */
-  private readonly previews = new Map<string, LiveSession>();
-
   constructor(private readonly opts: AgentManagerOptions) {
     this.now = opts.now ?? Date.now;
     this.hosts = new Map([...Object.entries(opts.hosts ?? {}), [LOCAL_HOST, localHost(opts.command, opts.roots)]]);
+  }
+
+  /** What's known of the session, from now on if it's the first time. */
+  private managed(id: string): ManagedSession {
+    const s = this.sessions.get(id) ?? new ManagedSession(id);
+    this.sessions.set(id, s);
+    return s;
+  }
+
+  /** The sessions that are loaded, or loading. */
+  private allLoaded(): { s: ManagedSession; loaded: Loaded }[] {
+    return [...this.sessions.values()].flatMap((s) => (s.loaded ? [{ s, loaded: s.loaded }] : []));
   }
 
   /** The hosts agents can run on, by name; the local one first. */
@@ -325,7 +305,8 @@ export class AgentManager {
 
   /** The text of the session's last agent message, if it's shown (loaded or asleep after a load). */
   lastMessage(id: string): string | undefined {
-    return (this.live.get(id)?.live ?? this.sleeping.get(id)?.live)?.lastAgentText();
+    const s = this.sessions.get(id);
+    return (s?.loaded?.live ?? s?.asleep?.live)?.lastAgentText();
   }
 
   list(): AgentSession[] {
@@ -384,7 +365,8 @@ export class AgentManager {
         message: `the turn waiting for the login failed: ${(e as Error).message}`,
       });
     }
-    const loaded = this.live.get(id);
+    const s = this.managed(id);
+    const { loaded } = s;
     if (loaded?.live.session.state === "idle") {
       // The turn that failed never got its context through, so it's all told again.
       if (this.cliFor(loaded.cli).needsContext) this.workflowsTold(id).set(undefined);
@@ -394,7 +376,9 @@ export class AgentManager {
       ];
       const { answersUser, byAgent } = this.lastTurn(id);
       loaded.live.startTurn(answersUser, byAgent);
-      this.runTurn(id, loaded, prompt, retry.fromUser, retry.update ?? retry.fromUser);
+      const { fromUser, update = fromUser } = retry;
+      this.opts.record(id, { type: "turn_retry", fromUser, update });
+      this.runTurn(s, loaded, prompt, { fromUser, update, fast: false });
     } else
       this.opts.record(id, { type: "error", message: "the turn waiting for the login didn't run: the agent was busy" });
   }
@@ -465,12 +449,12 @@ export class AgentManager {
   }
 
   private stateOf(id: string): AgentSession | undefined {
-    const live = this.live.get(id)?.live ?? this.sleeping.get(id)?.live;
+    const s = this.sessions.get(id);
+    const live = s?.loaded?.live ?? s?.asleep?.live;
     if (live) return live.session;
     const record = this.opts.registry.get(id);
     if (!record) return undefined;
-    const dead = this.dead.get(id);
-    if (dead) return { ...toSession(record, "dead"), ...dead };
+    if (s?.dead) return { ...toSession(record, "dead"), ...s.dead };
     return toSession(record, record.asleep ? "asleep" : "idle");
   }
 
@@ -615,7 +599,7 @@ export class AgentManager {
     // A session id is ours to identify it by only if it's new (another host's agent could reuse one). Another
     // host's must also look like one, as it names logs and files here, and not be an ended session's or a task's.
     const unfit = isRemote({ host }) && (!SESSION_ID.test(id) || !!this.opts.history?.(id).length);
-    if (unfit || this.opts.registry.get(id) || this.live.has(id)) {
+    if (unfit || this.opts.registry.get(id) || this.sessions.get(id)?.loaded) {
       void runtime.closeSession(id).catch(() => undefined);
       void tools?.dispose();
       throw new HostError(`host ${host} returned a session id that is taken or malformed`);
@@ -644,7 +628,7 @@ export class AgentManager {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
     });
-    this.live.set(id, { live, runtime, tools, host, cli });
+    this.managed(id).loaded = { live, runtime, tools, host, cli };
     this.touch(id);
     await this.startIn(live, runtime, mode);
     if (modelAsked) await this.startOn(live, runtime, modelAsked);
@@ -672,7 +656,7 @@ export class AgentManager {
    * it's recorded, shown, and applied when the session next loads. False if it's loaded or loading.
    */
   private setUnloaded(id: string, what: "mode" | "model" | "effort", value: string): boolean {
-    if (this.live.has(id) || this.loading.has(id)) return false;
+    if (this.isLoaded(id)) return false;
     const session = this.get(id);
     if (!session) throw new NotFoundError(`no session ${id}`);
     const offered =
@@ -684,9 +668,16 @@ export class AgentManager {
     return true;
   }
 
+  /** Whether it's loaded, or loading. */
+  private isLoaded(id: string): boolean {
+    const s = this.sessions.get(id);
+    return !!s?.loaded || !!s?.loading;
+  }
+
   /** Updates the view of an unloaded session, if it's being shown, from its record. */
   private refreshShown(id: string) {
-    const shown = this.sleeping.get(id)?.live ?? this.previews.get(id);
+    const s = this.sessions.get(id);
+    const shown = s?.asleep?.live ?? s?.preview;
     const record = this.opts.registry.get(id);
     if (!shown || !record) return;
     const { modes, model, effort } = toSession(record, shown.session.state);
@@ -704,7 +695,7 @@ export class AgentManager {
     for (const record of this.opts.registry.list()) {
       const { id } = record;
       if ((record.host ?? LOCAL_HOST) !== host || cliOf(record) !== cliOf(source)) continue;
-      if (this.live.has(id) || this.loading.has(id)) continue;
+      if (this.isLoaded(id)) continue;
       const offered = withFreshModels(record, fresh);
       if (!offered || isDeepStrictEqual(offered, record.offered)) continue;
       this.opts.registry.update(id, { offered });
@@ -773,7 +764,7 @@ export class AgentManager {
       const after = await runtime.setModel(id, value);
       // The new model may offer other thinking levels (or none).
       // In a fast turn the new model is still on low: the session's own level is what's put back, if it has it.
-      const own = this.live.get(id)?.lowered ? live.session.effort?.current : undefined;
+      const own = this.sessions.get(id)?.loaded?.lowered ? live.session.effort?.current : undefined;
       const effort = after.effort?.options.some((o) => o.value === own)
         ? { ...after.effort, current: own as string }
         : after.effort;
@@ -826,26 +817,22 @@ export class AgentManager {
    * a prompt, a command, a delivery or a wake, which take this view over.
    */
   view(id: string): Promise<LiveSession> {
-    const sleeping = this.sleeping.get(id);
-    if (sleeping) return Promise.resolve(sleeping.live);
-    const shown = this.previews.get(id) ?? this.live.get(id)?.live;
+    const known = this.sessions.get(id);
+    const shown = known?.asleep?.live ?? known?.preview ?? known?.loaded?.live;
     if (shown) return Promise.resolve(shown);
     const record = this.opts.registry.get(id);
     if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
-    const dead = this.dead.get(id);
-    if (dead) {
+    const s = this.managed(id);
+    if (s.dead) {
       // A crashed one is shown as it is, from its log, until it's restarted: the restart takes this view over.
       const live = this.shownFromLog(record, "dead");
-      live.setSession({ ...live.session, ...dead });
-      this.previews.set(id, live);
+      live.setSession({ ...live.session, ...s.dead });
+      s.preview = live;
       return Promise.resolve(live);
     }
     const live = this.shownFromLog(record, record.asleep ? "asleep" : "idle");
-    if (record.asleep && !this.loading.has(id)) {
-      this.sleeping.set(id, { live, closed: Promise.resolve() });
-      return Promise.resolve(live);
-    }
-    this.previews.set(id, live);
+    if (record.asleep && !s.loading) s.asleep = { live, closed: Promise.resolve() };
+    else s.preview = live;
     return Promise.resolve(live);
   }
 
@@ -855,13 +842,14 @@ export class AgentManager {
    * back once it's reachable.
    */
   private refuseCrashedSpaceAgent(id: string) {
-    if (this.dead.has(id) && this.opts.registry.get(id)?.spaceId)
+    if (this.sessions.get(id)?.dead && this.opts.registry.get(id)?.spaceId)
       throw new ConflictError("the agent crashed: restart it first");
   }
 
   /** Whether a crashed session is being restarted: loaded again after its agent process died. */
   restarting(id: string): boolean {
-    return this.loading.has(id) && this.dead.has(id);
+    const s = this.sessions.get(id);
+    return !!s?.loading && !!s.dead;
   }
 
   /** Wakes a sleeping session, or restarts a crashed one (any other is just loaded if it isn't). */
@@ -874,13 +862,14 @@ export class AgentManager {
    * one). Concurrent opens share one load.
    */
   open(id: string): Promise<LiveSession> {
-    const inProgress = this.loading.get(id);
-    if (inProgress) return inProgress;
-    const loaded = this.live.get(id);
-    if (loaded) return Promise.resolve(loaded.live);
-    const load = this.load(id).finally(() => this.loading.delete(id));
-    this.loading.set(id, load);
-    return load;
+    if (!this.opts.registry.get(id)) return Promise.reject(new NotFoundError(`no session ${id}`));
+    const s = this.managed(id);
+    if (s.loading) return s.loading;
+    if (s.loaded) return Promise.resolve(s.loaded.live);
+    s.loading = this.load(s).finally(() => {
+      s.loading = undefined;
+    });
+    return s.loading;
   }
 
   /**
@@ -905,6 +894,7 @@ export class AgentManager {
       byAgent: fromAgent = false,
       wrote = text,
       fast = false,
+      conversation = false,
       asks,
     }: {
       fromUser?: boolean;
@@ -918,6 +908,8 @@ export class AgentManager {
       wrote?: string;
       /** Runs this turn at low effort; see `atLowEffort`. */
       fast?: boolean;
+      /** The user said it in conversation mode, which the agent is told. */
+      conversation?: boolean | undefined;
       /** The asks its turn is about (see AgentEvent); the user's own message gets a new one if there's none. */
       asks?: string[] | undefined;
     } = {},
@@ -934,14 +926,15 @@ export class AgentManager {
       this.waitForLogin(id);
       throw new LoginRequiredError("the agent CLI isn't logged in");
     }
+    const s = this.managed(id);
     const brief = !skipBriefing && !this.isCommand(id, text);
     const idle = () => {
       const loaded = this.loaded(id);
       if (loaded.live.session.state !== "idle") throw new ConflictError(`session is ${loaded.live.session.state}`);
-      if (this.briefing.has(id)) throw new ConflictError("session is taking another prompt");
+      if (s.briefing) throw new ConflictError("session is taking another prompt");
       // Claude Code is in a turn of its own that we haven't seen start: a prompt now would be folded into it
       // without a turn of its own. The user's message goes anyway; anything else waits for that turn's end.
-      if (loaded.live.hookTurn && !fromUser) throw new ConflictError("session is in a turn Claude Code started");
+      if (s.turn.current && !fromUser) throw new ConflictError("session is in a turn Claude Code started");
       return loaded;
     };
     let briefing: Briefing | undefined;
@@ -949,30 +942,29 @@ export class AgentManager {
       if (fromUser) {
         // The user's message never waits for a briefing: it goes with the one that's ready; with none (a quick send,
         // a slow summarizer, a restart) it goes at once with the plain facts from the log, so the chip still clears.
-        briefing = this.takeReady(id);
+        briefing = this.takeReady(s);
         if (!briefing) {
-          this.prepared.delete(id);
+          s.prepared = undefined;
           briefing = await this.plainBriefing(id);
         }
       } else {
         // Refused before the briefing is written, if it would be after; and kept awake meanwhile.
         idle();
         this.touch(id);
-        this.briefing.add(id);
+        s.briefing = true;
         try {
           // What's written ahead may predate what this prompt's turn is about (an inbox briefing, say): a fresh one is written.
-          if (this.prepared.get(id)?.done) this.prepared.delete(id);
+          if (s.prepared?.done) s.prepared = undefined;
           briefing = await this.prepareBriefing(id);
-          this.prepared.delete(id);
+          s.prepared = undefined;
         } finally {
-          this.briefing.delete(id);
+          s.briefing = false;
         }
       }
     }
     // No await between the state check and `running`, so a second prompt is refused.
     const loaded = idle();
-    if (fromUser) loaded.live.hookTurn = false;
-    const context = this.contextFor(loaded, id, text);
+    const context = [...this.contextFor(loaded, id, text), ...conversationBlocks(conversation)];
     const handover = text.startsWith("/") ? undefined : loaded.live.session.handover;
     if (handover) text = `${handover}\n\n${text}`;
     if (briefing?.text) text = `${briefing.text}\n\n${text}`;
@@ -987,6 +979,9 @@ export class AgentManager {
       ...(answersUser && { answersUser }),
       ...(byAgent && { byAgent }),
       ...((sentByUser ?? fromUser) && { wrote }),
+      ...(fromUser && { fromUser }),
+      ...(update && { update }),
+      ...(fast && { fast }),
     });
     briefing?.accept();
     if (handover) {
@@ -997,10 +992,7 @@ export class AgentManager {
       asks ??= [randomUUID()];
       this.userWrote(id, wrote, { ask: asks[0] });
     }
-    this.runTurn(id, loaded, [...context, ...prompt], fromUser, update, {
-      fast,
-      asks: asks ?? (continues ? undefined : []),
-    });
+    this.runTurn(s, loaded, [...context, ...prompt], { fromUser, update, fast }, asks ?? (continues ? undefined : []));
   }
 
   /** The user's message is with the agent, or waits for it. */
@@ -1033,7 +1025,7 @@ export class AgentManager {
 
   /** Puts `text` into the running turn as context; kept for the next prompt if none takes it. */
   private async addContext(id: string, text: string) {
-    const loaded = this.live.get(id);
+    const loaded = this.sessions.get(id)?.loaded;
     if (!loaded) return;
     const taken = await loaded.runtime.steer(id, [contextBlock(text)]).catch(() => false);
     if (!taken) loaded.context = [loaded.context, text].filter(Boolean).join("\n\n");
@@ -1054,22 +1046,21 @@ export class AgentManager {
   }
 
   /**
-   * Runs `turn`, at low effort if it's `fast`, then puts the session's own effort back. Only the running
+   * Runs `turn` with `run`, at low effort if it's `fast`, then puts the session's own effort back. Only the running
    * session is told: nothing records or shows the low level, so a restart or a reload comes back on the
    * session's own. If putting it back fails, the next turn tries again first.
    */
-  private async atLowEffort(id: string, loaded: Loaded, fast: boolean, turn: () => Promise<acp.StopReason>) {
+  private async atLowEffort(id: string, loaded: Loaded, turn: PromptedTurn, run: () => Promise<acp.StopReason>) {
     const { live, runtime } = loaded;
     const { effort } = live.session;
-    loaded.stopped = false;
-    const lower = fast && effort?.current !== "low" && !!effort?.options.some((o) => o.value === "low");
+    const lower = turn.fast && effort?.current !== "low" && !!effort?.options.some((o) => o.value === "low");
     if (lower) {
       loaded.lowered = true;
       await runtime.setEffort(id, "low").catch((e: Error) => live.addError(`fast mode didn't take: ${e.message}`));
     } else await this.restoreEffort(id, loaded);
     try {
       // Stopped before the prompt went, when the agent had no turn yet to stop.
-      return loaded.stopped ? "cancelled" : await turn();
+      return turn.stopped ? "cancelled" : await run();
     } finally {
       if (lower) await this.restoreEffort(id, loaded);
     }
@@ -1099,13 +1090,18 @@ export class AgentManager {
   async steer(
     id: string,
     text: string,
-    { fromUser = false, wrote = text, asks }: { fromUser?: boolean; wrote?: string; asks?: string[] | undefined } = {},
+    {
+      fromUser = false,
+      wrote = text,
+      conversation = false,
+      asks,
+    }: { fromUser?: boolean; wrote?: string; conversation?: boolean | undefined; asks?: string[] | undefined } = {},
   ): Promise<boolean> {
     const loaded = this.loaded(id);
     this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "running") return false;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
-    if (!(await loaded.runtime.steer(id, prompt))) return false;
+    if (!(await loaded.runtime.steer(id, [...conversationBlocks(conversation), ...prompt]))) return false;
     this.touch(id);
     loaded.live.addUserMessage(prompt, true, fromUser);
     this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true, wrote }) });
@@ -1117,25 +1113,24 @@ export class AgentManager {
 
   /** Runs a turn with `prompt`, already shown and recorded as the user's message. */
   private runTurn(
-    id: string,
+    s: ManagedSession,
     loaded: Loaded,
     prompt: acp.ContentBlock[],
-    fromUser: boolean,
-    update: boolean,
-    { fast = false, asks }: { fast?: boolean; asks?: string[] | undefined } = {},
+    what: PromptedFor,
+    asks?: string[] | undefined,
   ) {
+    const { id } = s;
+    const { fromUser, update } = what;
     const { live, runtime } = loaded;
     this.touch(id);
     const lastPromptAt = new Date(this.now()).toISOString();
     this.opts.registry.update(id, { lastPromptAt, limit: undefined });
+    const turn = s.turn.startPrompted(what);
     live.setSession({ ...live.session, lastPromptAt, state: "running", error: undefined });
     this.emit({ type: "turn_start", id, ...(asks && { asks }) });
-    this.prompting.add(id);
     const run = () => runtime.prompt(id, prompt);
-    const turn = fast || loaded.lowered ? this.atLowEffort(id, loaded, fast, run) : run();
-    const settle = () => this.prompting.delete(id);
-    turn.then(settle, settle);
-    turn.then(
+    const ran = turn.fast || loaded.lowered ? this.atLowEffort(id, loaded, turn, run) : run();
+    ran.then(
       (stopReason) => {
         // An agent that was ended mid-turn is gone: nothing more to record.
         if (!this.opts.registry.get(id)) return;
@@ -1144,25 +1139,30 @@ export class AgentManager {
         if (this.opts.brief && this.opts.briefAhead !== false) void this.prepareBriefing(id);
         // Idle time counts from the end of a turn, so a long one isn't slept as soon as it ends.
         this.touch(id);
-        this.reapEnded(live, id);
+        this.reapEnded(s, live);
         if (stopReason !== "end_turn" && stopReason !== "cancelled") live.addError(`turn stopped: ${stopReason}`);
-        if (live.session.state !== "running") return;
+        if (s.turn.current !== turn) return;
+        s.turn.end();
         const ended = live.endTurn(stopReason);
         this.setState(live, "idle");
         this.emit({ type: "turn_end", id, stopReason, fromUser, update, ...ended });
       },
       (e: Error) => {
         // A dead process has already marked the session dead.
-        if (live.session.state !== "running") return;
-        // The turn runs again once the CLI is logged in; until then it isn't over.
+        if (s.turn.current !== turn) return;
+        // This turn is over; its prompt runs again, as a new one, once the CLI is logged in.
         if (isAuthRequired(e)) {
+          this.opts.record(id, { type: "turn_over" });
+          s.turn.end();
           this.setState(live, "idle");
           return this.waitForLogin(id, { text: textOf(prompt), fromUser, update });
         }
-        if (isCliGone(e)) return void this.crash(id, loaded, "the session's agent process died");
+        if (isCliGone(e)) return void this.crash(s, loaded, "the session's agent process died");
         live.addError(e.message);
         const limit = limitError(e);
         if (limit) this.markCutOff(id, live, limit.resetsAt);
+        this.opts.record(id, { type: "turn_over" });
+        s.turn.end();
         live.endTurn("error");
         this.setState(live, "idle");
         this.emit({ type: "turn_end", id, stopReason: `error: ${e.message}`, fromUser, update });
@@ -1176,26 +1176,22 @@ export class AgentManager {
    */
   async refreshBriefing(id: string, { force = false } = {}): Promise<void> {
     if (!this.opts.brief || !this.opts.registry.get(id) || (!force && this.opts.briefAhead === false)) return;
-    const current = this.prepared.get(id);
+    const s = this.managed(id);
+    const current = s.prepared;
     if (current && !current.done) await current.written;
     // Another refresh got there first while this one waited: its briefing is as fresh.
-    const now = this.prepared.get(id);
+    const now = s.prepared;
     if (now !== current) return void (await now?.written);
     // The one that's ready stays, for a message that comes while the new one is written.
-    this.prepared.delete(id);
+    s.prepared = undefined;
     await this.prepareBriefing(id, current?.done ? current.briefing : current?.previous);
   }
 
   /** Starts writing the session's next briefing, unless it already is; resolves with it. */
   prepareBriefing(id: string, previous?: Briefing): Promise<Briefing | undefined> {
-    const have = this.prepared.get(id);
-    if (have) return have.written;
-    const entry: {
-      briefing?: Briefing;
-      done: boolean;
-      written: Promise<Briefing | undefined>;
-      previous?: Briefing;
-    } = { done: false, written: Promise.resolve(undefined), previous };
+    const s = this.managed(id);
+    if (s.prepared) return s.prepared.written;
+    const entry: PreparedBriefing = { done: false, written: Promise.resolve(undefined), previous };
     entry.written = this.opts.brief!(id)
       .catch((e: Error) => {
         this.opts.record(id, { type: "error", message: `briefing failed: ${e.message}` });
@@ -1206,7 +1202,7 @@ export class AgentManager {
         entry.done = true;
         return briefing;
       });
-    this.prepared.set(id, entry);
+    s.prepared = entry;
     return entry.written;
   }
 
@@ -1215,9 +1211,9 @@ export class AgentManager {
    * It's kept for that message, and nothing is accepted. None if it couldn't be written.
    */
   nextBriefing(id: string): Promise<Briefing | undefined> {
-    const have = this.prepared.get(id);
+    const s = this.managed(id);
     // One with no text was written before there was anything to show, or threw: it's written again.
-    if (have?.done && !have.briefing?.text) this.prepared.delete(id);
+    if (s.prepared?.done && !s.prepared.briefing?.text) s.prepared = undefined;
     return this.prepareBriefing(id);
   }
 
@@ -1230,13 +1226,13 @@ export class AgentManager {
   }
 
   /** The briefing written ahead for the session, if it's ready (even one with nothing to say: accepting it moves the cursor); taking it clears it. */
-  private takeReady(id: string): Briefing | undefined {
-    const have = this.prepared.get(id);
+  private takeReady(s: ManagedSession): Briefing | undefined {
+    const have = s.prepared;
     if (!have) return undefined;
     // A newer one still being written: the user's message doesn't wait for it, and goes with the one before.
     const ready = have.done ? have.briefing : have.previous;
     if (!have.done && !ready) return undefined;
-    this.prepared.delete(id);
+    s.prepared = undefined;
     return ready;
   }
 
@@ -1246,11 +1242,14 @@ export class AgentManager {
    * Nothing if the turn is one of our prompts', which carried or skipped it, or another prompt is taking it.
    */
   async autonomousBriefing(id: string): Promise<string | undefined> {
-    if (this.prompting.has(id) || this.briefing.has(id)) return undefined;
-    const live = this.loadedLive(id);
-    if (live) live.hookTurn = true;
+    const s = this.sessions.get(id);
+    if (s?.turn.current?.kind === "prompted" || s?.briefing) return undefined;
+    if (s?.loaded && !s.turn.hooked) {
+      this.opts.record(id, { type: "own_turn" });
+      s.turn.hookRan();
+    }
     if (!this.opts.brief) return undefined;
-    this.briefing.add(id);
+    if (s) s.briefing = true;
     try {
       const briefing = await this.opts.brief(id).catch((e: Error) => {
         this.opts.record(id, { type: "error", message: `briefing failed: ${e.message}` });
@@ -1258,10 +1257,10 @@ export class AgentManager {
       });
       if (!briefing?.text) return undefined;
       briefing.accept();
-      this.prepared.delete(id);
+      if (s) s.prepared = undefined;
       return briefing.text;
     } finally {
-      this.briefing.delete(id);
+      if (s) s.briefing = false;
     }
   }
 
@@ -1271,28 +1270,31 @@ export class AgentManager {
    * `error`: it died instead, on an API error such as the usage limit (its StopFailure hook).
    */
   autonomousTurnStopped(id: string, error?: string) {
-    const live = this.loadedLive(id);
-    if (!live || this.prompting.has(id)) return;
+    const s = this.sessions.get(id);
+    const live = s?.loaded?.live;
+    const turn = s?.turn.current;
+    if (!s || !live || turn?.kind === "prompted") return;
     if (error) this.noteSelfTurnFailed(id, live);
-    else if (live.hookTurn) this.clearLimitCutOff(id);
+    else if (s.turn.hooked) this.clearLimitCutOff(id);
+    if (!turn) return;
     const stopReason = error ? `error: ${error}` : "end_turn";
-    if (error && (live.autonomousTask || live.hookTurn)) live.addError(`turn stopped: ${error}`);
+    if (error) live.addError(`turn stopped: ${error}`);
     // A turn seen starting (a "stopped" notice on load, say) has no start hook to have marked it, yet this is its end too.
-    if (live.autonomousTask) {
-      this.opts.record(id, {
-        type: "background_task",
-        taskId: live.autonomousTask,
-        state: error ? "failed" : "completed",
-      });
-      return this.endAutonomousTurn(id, live, stopReason);
+    if (turn.kind === "own") {
+      return this.endOwnTurn(s, live, turn, stopReason);
     }
-    if (!live.hookTurn) return;
-    live.hookTurn = false;
+    this.endHookTurn(s);
     if (live.session.state === "idle" && this.mayTakeTurn(live)) {
-      this.reapEnded(live, id);
+      this.reapEnded(s, live);
       const ended = live.endTurn(stopReason);
       this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...ended });
     }
+  }
+
+  /** Ends a turn that only its hook told of, in the log too: nothing else there says it's over. */
+  private endHookTurn(s: ManagedSession) {
+    this.opts.record(s.id, { type: "turn_over" });
+    s.turn.end();
   }
 
   /** A turn Claude Code started itself failed: on the usage limit if that's what the agent last said. */
@@ -1347,7 +1349,7 @@ export class AgentManager {
   }
 
   private loadedLive(id: string): LiveSession | undefined {
-    return this.live.get(id)?.live;
+    return this.sessions.get(id)?.loaded?.live;
   }
 
   /** Cancels the running turn; its waiting requests (permissions, questions) resolve as cancelled. */
@@ -1358,34 +1360,32 @@ export class AgentManager {
     this.refuseDisconnected(loaded.host);
     const { live, runtime } = loaded;
     this.touch(id);
-    if (live.session.state !== "running" && !live.hookTurn) {
+    const s = this.managed(id);
+    const turn = s.turn.current;
+    if (!turn) {
       // Stop is also how the user clears a wait on background work that will never report back.
-      this.clearBackground(live, id);
+      this.clearBackground(s, live);
       return;
     }
     live.cancelPending();
-    loaded.stopped = true;
+    if (turn.kind === "prompted") turn.stopped = true;
     await runtime.cancel(id);
     // A turn Claude Code started by itself may never end (the adapter reports no end for a cancel of it, or
     // lost it in a restart), and nothing else would end it: a stop is its end.
-    const turn = live.autonomousTask;
-    if (turn) {
-      // Closed in the log too, so a restart doesn't count it as cut off.
-      this.opts.record(id, { type: "background_task", taskId: turn, state: "stopped" });
-      this.endAutonomousTurn(id, live, "cancelled");
-    }
-    live.hookTurn = false;
-    this.clearBackground(live, id);
+    const { current } = s.turn;
+    if (current?.kind === "own") {
+      this.endOwnTurn(s, live, current, "cancelled");
+    } else if (current?.kind === "hook") this.endHookTurn(s);
+    this.clearBackground(s, live);
   }
 
   /** Ends the tracked background work of a session: the user stopped it, or it can no longer report. */
-  private clearBackground(live: LiveSession, id: string) {
-    const tasks = this.background.get(id);
-    for (const taskId of tasks ?? [])
-      this.opts.record(id, { type: "background_task", taskId, state: "stopped", byUser: true });
-    this.background.delete(id);
-    this.backgroundInfo.delete(id);
-    this.subagents.delete(id);
+  private clearBackground(s: ManagedSession, live: LiveSession) {
+    for (const taskId of s.work.running) {
+      const change: BackgroundTask = { type: "background_task", taskId, state: "stopped", byUser: true };
+      this.opts.record(s.id, change);
+      s.work.apply(change);
+    }
     if (live.session.background) live.setSession({ ...live.session, background: undefined, backgroundWork: undefined });
   }
 
@@ -1470,11 +1470,11 @@ export class AgentManager {
    * waits on the user's answer isn't working: that can take all night.
    */
   atWork(): { id: string; doing: string }[] {
-    return [...new Set([...this.loading.keys(), ...this.live.keys()])].flatMap((id) => {
-      const live = this.loadedLive(id);
-      if (!live || this.loading.has(id) || this.briefing.has(id)) return [{ id, doing: "starting" }];
-      if ((live.session.state === "running" || live.hookTurn) && !live.hasPending) return [{ id, doing: "a turn" }];
-      return this.background.get(id)?.size ? [{ id, doing: "background work" }] : [];
+    return [...this.sessions.values()].flatMap(({ id, loaded, loading, briefing, turn, work }) => {
+      if (!loaded && !loading) return [];
+      if (!loaded || loading || briefing) return [{ id, doing: "starting" }];
+      if (turn.current && !loaded.live.hasPending) return [{ id, doing: "a turn" }];
+      return work.running.length ? [{ id, doing: "background work" }] : [];
     });
   }
 
@@ -1486,19 +1486,19 @@ export class AgentManager {
   async sleepIdle(idleMs: number): Promise<string[]> {
     const now = this.now();
     // Another machine may not have answered at the turn's end. What it says now counts at the next check.
-    for (const [id, { live }] of this.live)
-      if (isRemote(live.session) && live.session.state === "idle") this.reapEnded(live, id);
-    const idle = [...this.live]
+    for (const { s, loaded } of this.allLoaded())
+      if (isRemote(loaded.live.session) && loaded.live.session.state === "idle") this.reapEnded(s, loaded.live);
+    const idle = this.allLoaded()
       .filter(
-        ([id, { live, host }]) =>
-          !this.loading.has(id) &&
+        ({ s, loaded: { live, host } }) =>
+          !s.loading &&
           live.session.state === "idle" &&
           this.hosts.get(host)?.machine?.connected() !== false &&
           !live.hasPending &&
-          !this.background.get(id)?.size &&
-          now - (this.lastInput.get(id) ?? now) >= (this.host(host).sleepAfterMs ?? idleMs),
+          !s.work.running.length &&
+          now - (s.lastInput ?? now) >= (this.host(host).sleepAfterMs ?? idleMs),
       )
-      .map(([id]) => id);
+      .map(({ s }) => s.id);
     await Promise.all(idle.map((id) => this.sleep(id)));
     return idle;
   }
@@ -1521,9 +1521,9 @@ export class AgentManager {
    * is a conflict; one that isn't loaded (asleep already, or never opened) is left as it is.
    */
   async sleepNow(id: string): Promise<AgentSession> {
-    const loaded = this.live.get(id);
+    const { loaded, loading } = this.sessions.get(id) ?? {};
     if (!loaded) {
-      if (this.loading.has(id)) throw new ConflictError("the session is still loading");
+      if (loading) throw new ConflictError("the session is still loading");
       const session = this.get(id);
       if (!session) throw new NotFoundError(`no session ${id}`);
       return session;
@@ -1540,20 +1540,15 @@ export class AgentManager {
    * `asleep`) until a wake or a prompt loads it again; the registry remembers it's asleep.
    */
   private async sleep(id: string) {
-    const loaded = this.live.get(id);
-    if (!loaded) return;
-    const { live, runtime, tools } = loaded;
+    const s = this.sessions.get(id);
+    if (!s?.loaded) return;
+    const { live, runtime, tools } = s.loaded;
     // Everything up to the close is synchronous, so no prompt gets in between.
-    this.live.delete(id);
-    this.lastInput.delete(id);
-    this.background.delete(id);
-    this.backgroundInfo.delete(id);
-    this.subagents.delete(id);
+    // A turn of Claude Code's own goes with its process.
+    s.unload();
     // Its modes go with the process; a wake gets them again.
     // Its modes and models stay shown as they were; picking one now applies on the next load.
     this.recordOffered(live);
-    // A turn of Claude Code's own goes with its process; a wake reuses this object.
-    live.hookTurn = false;
     live.setSession({ ...live.session, state: "asleep", background: undefined, backgroundWork: undefined });
     this.opts.registry.update(id, { asleep: true });
     this.opts.record(id, { type: "session_slept" });
@@ -1561,7 +1556,7 @@ export class AgentManager {
       .closeSession(id)
       .catch((e: Error) => live.addError(`closing failed: ${e.message}`))
       .then(() => tools?.dispose());
-    this.sleeping.set(id, { live, closed });
+    s.asleep = { live, closed };
     await closed;
   }
 
@@ -1572,13 +1567,15 @@ export class AgentManager {
    */
   async end(id: string, { replacedBy }: { replacedBy?: string } = {}) {
     if (!this.opts.registry.get(id)) throw new NotFoundError(`no session ${id}`);
-    await this.loading.get(id)?.catch(() => undefined);
+    await this.sessions.get(id)?.loading?.catch(() => undefined);
     if (!this.opts.registry.get(id)) return;
     const was = this.get(id) as AgentSession;
-    const loaded = this.live.get(id);
-    const shown = loaded?.live ?? this.sleeping.get(id)?.live ?? this.previews.get(id);
+    const s = this.managed(id);
+    const { loaded } = s;
+    const shown = loaded?.live ?? s.asleep?.live ?? s.preview;
     const running = loaded?.live.session.state === "running";
-    for (const map of [this.live, this.sleeping, this.previews, this.dead, this.lastInput]) map.delete(id);
+    s.unload();
+    this.sessions.delete(id);
     this.opts.registry.remove(id);
     this.opts.record(id, { type: "session_ended" });
     if (shown) {
@@ -1597,12 +1594,12 @@ export class AgentManager {
   async close() {
     this.closed = true;
     // Marks the log first: background work the kill ends was lost to the stop, and a restart tells the agent so.
-    for (const id of this.live.keys()) this.opts.record(id, { type: "server_stopping" });
+    for (const { s } of this.allLoaded()) this.opts.record(s.id, { type: "server_stopping" });
     for (const start of this.starts.values()) start.abort();
     const starting = [...this.runtimes.values()];
     this.runtimes.clear();
     this.up.clear();
-    for (const { runtime } of this.live.values()) runtime.kill();
+    for (const { loaded } of this.allLoaded()) loaded.runtime.kill();
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
   }
 
@@ -1628,10 +1625,11 @@ export class AgentManager {
     return cwd;
   }
 
-  private async load(id: string): Promise<LiveSession> {
+  private async load(s: ManagedSession): Promise<LiveSession> {
+    const { id } = s;
     let record = this.opts.registry.get(id);
     if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
-    const asleep = this.sleeping.get(id);
+    const { asleep } = s;
     const waking = !!asleep || !!record.asleep;
     // A wake can't start until the agent has finished closing the session.
     await asleep?.closed;
@@ -1643,9 +1641,9 @@ export class AgentManager {
     const runtime = await this.ensureRuntime(host, cli);
     // Watchers of a sleeping session (or of its chat shown while loading) stay on it: it starts a
     // new epoch, still asleep until loaded.
-    this.sleeping.delete(id);
-    const preview = this.previews.get(id);
-    this.previews.delete(id);
+    s.asleep = undefined;
+    const { preview } = s;
+    s.preview = undefined;
     // Its watchers see the loaded chat (with its mode and model put back) in one step, not the
     // chat from the log cleared first and the agent's defaults on the way.
     (asleep?.live ?? preview)?.hold();
@@ -1658,7 +1656,7 @@ export class AgentManager {
       // A new registration each load: the old one, if any, went with its close or its process.
       tools = this.serveTools(runtime, host, () => id);
       // Registered before loading, so the replayed updates reach it.
-      this.live.set(id, { live, runtime, tools, host, cli });
+      s.loaded = { live, runtime, tools, host, cli };
       await live.replay(
         async () => {
           const { modes, model, effort } = await runtime.loadSession(
@@ -1691,14 +1689,14 @@ export class AgentManager {
       if (record.model) await this.startOn(live, runtime, record.model);
       if (record.effort) await this.startEffort(live, runtime, record.effort);
       // The process can die while the mode is set (startIn keeps going): then it's already dead.
-      if (this.live.get(id)?.live !== live) throw new Error(live.session.error ?? "the agent process died");
+      if (s.loaded?.live !== live) throw new Error(live.session.error ?? "the agent process died");
       live.release();
       this.recordOffered(live);
       this.shareModels(id, record.host ?? LOCAL_HOST);
       if (asleep) this.setState(live, "idle");
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (this.live.get(id)?.live === live) this.live.delete(id);
+      if (s.loaded?.live === live) s.unload();
       // If the agent did load it, don't leave its Claude process running.
       void runtime
         .closeSession(id)
@@ -1709,12 +1707,12 @@ export class AgentManager {
         // Back to the chat from the log: the failed load cleared it, or replayed only part of it.
         live.restart(toSession(record, "asleep")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
         live.setSession({ ...toSession(record, "asleep"), error: message });
-        this.sleeping.set(id, { live, closed: Promise.resolve() });
+        s.asleep = { live, closed: Promise.resolve() };
       } else if (preview) {
         // Its watchers keep the chat from the log, with why it couldn't load; or, waiting for a
         // login, as it was, for the load after the login to take over.
         live.restart(toSession(record, "idle")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
-        if (isAuthRequired(e)) this.previews.set(id, live);
+        if (isAuthRequired(e)) s.preview = live;
         else live.setSession({ ...toSession(record, "dead"), error: message });
       }
       live.release();
@@ -1724,7 +1722,7 @@ export class AgentManager {
       // broken, takes no more messages silently and can be restarted. A login or an offline host is waited out instead.
       if (!waking && !isAuthRequired(e) && !(e instanceof HostError)) {
         const crash = { at: new Date(this.now()).toISOString() };
-        this.dead.set(id, { error: message, crash });
+        s.dead = { error: message, crash };
         this.opts.record(id, { type: "session_crashed", reason: message });
         this.emit({ type: "crashed", id, reason: message, running: false, ...(isSessionGone(e) && { gone: true }) });
       } else if (waking && isSessionGone(e)) {
@@ -1733,7 +1731,7 @@ export class AgentManager {
       }
       throw e;
     }
-    this.dead.delete(id);
+    s.dead = undefined;
     this.emit({ type: "ready", id });
     return live;
   }
@@ -1790,15 +1788,16 @@ export class AgentManager {
   }
 
   private loaded(id: string): Loaded {
-    if (this.sleeping.has(id)) throw new ConflictError("session is asleep");
-    const loaded = this.live.get(id);
-    if (!loaded || this.loading.has(id)) throw new ConflictError("session is not loaded");
+    const { loaded, loading, asleep } = this.sessions.get(id) ?? {};
+    if (asleep) throw new ConflictError("session is asleep");
+    if (!loaded || loading) throw new ConflictError("session is not loaded");
     return loaded;
   }
 
   /** Records input to the session now, which keeps it awake. */
   private touch(id: string) {
-    this.lastInput.set(id, this.now());
+    const s = this.sessions.get(id);
+    if (s) s.lastInput = this.now();
   }
 
   private setState(live: LiveSession, state: SessionState, error?: string) {
@@ -1925,13 +1924,14 @@ export class AgentManager {
 
   /** The loaded session `id`, if it's on `host` and runs on `cli`. */
   private liveOn(host: string, cli: AgentCliId, id: string): LiveSession | undefined {
-    const loaded = this.live.get(id);
+    const loaded = this.sessions.get(id)?.loaded;
     return loaded?.host === host && loaded.cli === cli ? loaded.live : undefined;
   }
 
   private onUpdate(host: string, cli: AgentCliId, sessionId: string, update: acp.SessionUpdate) {
     const live = this.liveOn(host, cli, sessionId);
     if (!live) return;
+    const s = this.managed(sessionId);
     if (!live.isReplaying && isCompacted(update) && this.cliFor(cli).needsContext) {
       const text = this.opts.context?.compacted(sessionId);
       if (text) void this.addContext(sessionId, text);
@@ -1939,8 +1939,8 @@ export class AgentManager {
     // Replayed history was logged when it happened.
     const activity = live.isReplaying ? undefined : activityOf(update, !!live.session.modes, (t) => live.toolTitle(t));
     if (activity) this.opts.record(sessionId, activity);
-    if (activity?.type === "background_task") this.trackBackground(live, sessionId, activity);
-    if (!live.isReplaying) this.trackSubagents(live, sessionId, update);
+    if (activity?.type === "background_task") this.trackBackground(s, live, activity);
+    if (!live.isReplaying) this.trackUnreported(s, live, update);
     if (update.sessionUpdate === "session_info_update" && update.title) {
       this.opts.registry.update(sessionId, { title: update.title });
       live.setSession({ ...live.session, title: update.title });
@@ -1961,7 +1961,7 @@ export class AgentManager {
     if (update.sessionUpdate === "config_option_update" && live.session.model) {
       const model = modelOf(update.configOptions);
       // While a fast turn has it low, what the agent reports isn't the session's own.
-      const lowered = this.live.get(sessionId)?.lowered;
+      const lowered = s.loaded?.lowered;
       const effort = lowered ? live.session.effort : effortOf(update.configOptions);
       if (model) {
         live.setSession({ ...live.session, model, effort });
@@ -1972,81 +1972,21 @@ export class AgentManager {
     // The agent reports its commands after it starts, so recording them only when it starts (or sleeps) could miss
     // them: a restart before then would show no `/` menu for the session until it loaded.
     if (update.sessionUpdate === "available_commands_update" && !live.isReplaying) this.recordOffered(live);
-    if (!live.isReplaying) this.onAutonomousTurn(sessionId, live, update);
+    if (!live.isReplaying) this.onOwnTurn(s, live, update);
   }
 
-  /** The ids of each loaded session's running background tasks: it's idle but waiting on them, and mustn't sleep. */
-  private readonly background = new Map<string, Set<string>>();
-
-  /** What each running task is (for the chat's list), by session and task id. */
-  private readonly backgroundInfo = new Map<string, Map<string, { type?: string; description?: string }>>();
-
-  private trackBackground(
-    live: LiveSession,
-    id: string,
-    t: { taskId: string; state: string; taskType?: string; description?: string },
-  ) {
-    const tasks = this.background.get(id) ?? new Set<string>();
-    const info = this.backgroundInfo.get(id) ?? new Map();
-    if (t.state === "running") {
-      tasks.add(t.taskId);
-      info.set(t.taskId, { type: t.taskType, description: t.description });
-    } else {
-      tasks.delete(t.taskId);
-      info.delete(t.taskId);
-    }
-    this.background.set(id, tasks);
-    this.backgroundInfo.set(id, info);
-    const work = [...tasks].map((taskId) => ({ id: taskId, ...info.get(taskId) }));
-    if ((live.session.background ?? 0) !== tasks.size || t.state === "running") {
-      live.setSession({
-        ...live.session,
-        background: tasks.size || undefined,
-        backgroundWork: work.length ? work : undefined,
-      });
-    }
+  private trackBackground(s: ManagedSession, live: LiveSession, change: BackgroundTask) {
+    s.work.apply(change);
+    const { shown } = s.work;
+    if (live.session.background !== shown.background || change.state === "running")
+      live.setSession({ ...live.session, ...shown });
   }
 
-  /** The running background subagents of each loaded session (task id to description), see ./async-tasks.ts. */
-  private readonly subagents = new Map<
-    string,
-    { running: Map<string, string>; seen: Set<string>; titles: Map<string, string>; agents: Map<string, string> }
-  >();
-
-  /** Background subagents are background tasks like the adapter's, though it reports neither their start nor their end. */
-  private trackSubagents(live: LiveSession, id: string, update: acp.SessionUpdate) {
-    const tracked = this.subagents.get(id) ?? {
-      running: new Map<string, string>(),
-      seen: new Set<string>(),
-      titles: new Map<string, string>(),
-      agents: new Map<string, string>(),
-    };
-    const { running, seen, titles } = tracked;
-    const changes: BackgroundTask[] = [];
-    const call = update as { toolCallId?: string; title?: string | null };
-    if (call.toolCallId && call.title && call.title !== "Task") titles.set(call.toolCallId, call.title);
-    const launch = backgroundSubagentOf(update) ?? this.backgroundAgentLaunch(update, tracked);
-    // A launch call keeps getting updates after its subagent ended; they mustn't start it again.
-    if (launch?.state === "running" && !seen.has(launch.taskId)) {
-      seen.add(launch.taskId);
-      running.set(launch.taskId, launch.description ?? "");
-      changes.push(launch);
-    } else if (launch?.state === "failed" && running.delete(launch.taskId)) changes.push(launch);
-    const chunk =
-      update.sessionUpdate === "user_message_chunk" && update.content.type === "text" ? update.content.text : "";
-    const ended = [...finishedSubagents(update, running), ...endedSubagentIds(chunk).filter((id) => running.has(id))];
-    for (const taskId of new Set(ended)) {
-      running.delete(taskId);
-      changes.push({ type: "background_task", taskId, state: "completed" });
-    }
-    // A shell or Monitor that ended on its own (a Monitor by its timeout) may get no update from the adapter.
-    for (const taskId of endedTaskIds(chunk)) {
-      if (this.background.get(id)?.has(taskId)) changes.push({ type: "background_task", taskId, state: "completed" });
-    }
-    if (changes.length) this.subagents.set(id, tracked);
-    for (const change of changes) {
-      this.opts.record(id, change);
-      this.trackBackground(live, id, change);
+  /** Follows the background work whose start or end the adapter doesn't report as such. */
+  private trackUnreported(s: ManagedSession, live: LiveSession, update: acp.SessionUpdate) {
+    for (const change of s.work.changesIn(update)) {
+      this.opts.record(s.id, change);
+      this.trackBackground(s, live, change);
     }
   }
 
@@ -2054,12 +1994,13 @@ export class AgentManager {
    * The ACP updates may not say that a subagent ended (its notice is attached to a turn, or the turn that takes its
    * report names it differently), so at the end of a turn the transcript, which always has the notice, settles it.
    */
-  private reapEnded(live: LiveSession, id: string) {
-    const open = [...new Set([...(this.subagents.get(id)?.running.keys() ?? []), ...(this.background.get(id) ?? [])])];
+  private reapEnded(s: ManagedSession, live: LiveSession) {
+    const { id } = s;
+    const open = s.work.running;
     if (!open.length) return;
     // Another host's transcripts are there; a file here by its id would be someone else's.
     if (!isRemote(live.session)) {
-      if (this.opts.transcript) this.endTasks(live, id, endedAmong(open, this.opts.transcript(id)).ended);
+      if (this.opts.transcript) this.endTasks(s, live, endedAmong(open, this.opts.transcript(id)).ended);
       return;
     }
     // A machine that can't say now is asked again at the next turn's end, or by the sleep check.
@@ -2068,63 +2009,55 @@ export class AgentManager {
       ?.machine?.records.endedTasks(id, open)
       .then(
         ({ ended }) => {
-          if (this.loadedLive(id) === live) this.endTasks(live, id, ended);
+          if (s.loaded?.live === live) this.endTasks(s, live, ended);
         },
         () => undefined,
       );
   }
 
   /** Ends those of the session's open background tasks that are among `ended`. */
-  private endTasks(live: LiveSession, id: string, ended: readonly string[]) {
-    const running = this.subagents.get(id)?.running;
-    const open = this.background.get(id);
+  private endTasks(s: ManagedSession, live: LiveSession, ended: readonly string[]) {
     for (const taskId of new Set(ended)) {
-      if (!running?.delete(taskId) && !open?.has(taskId)) continue;
+      if (!s.work.has(taskId)) continue;
       const change: BackgroundTask = { type: "background_task", taskId, state: "completed" };
-      this.opts.record(id, change);
-      this.trackBackground(live, id, change);
+      this.opts.record(s.id, change);
+      this.trackBackground(s, live, change);
     }
   }
 
-  /** The launch (or resumption, by SendMessage) of an agent Claude Code runs in the background, if the update is its result. */
-  private backgroundAgentLaunch(
-    update: acp.SessionUpdate,
-    { titles, agents }: { titles: Map<string, string>; agents: Map<string, string> },
-  ): BackgroundTask | undefined {
-    const agent = backgroundAgentOf(update);
-    const taskId = (update as { toolCallId?: string }).toolCallId;
-    if (!agent || !taskId) return undefined;
-    const description = agent.resumed ? agents.get(agent.agentId) : titles.get(taskId);
-    if (!description) return undefined;
-    agents.set(agent.agentId, description);
-    return { type: "background_task", taskId, state: "running", taskType: SUBAGENT_TASK_TYPE, description };
-  }
-
   /** A turn Claude Code starts by itself runs the session like a prompt's, and gives the space new updates. */
-  private onAutonomousTurn(id: string, live: LiveSession, update: acp.SessionUpdate) {
-    const driver = this.cliFor(this.live.get(id)?.cli ?? "claude");
-    const change = driver.turnChange(update, live.autonomousTask);
+  private onOwnTurn(s: ManagedSession, live: LiveSession, update: acp.SessionUpdate) {
+    const { id, turn } = s;
+    const driver = this.cliFor(s.loaded?.cli ?? "claude");
+    const { own } = turn;
+    const change = driver.turnChange(update, own?.taskId);
     if (!change) {
-      if (live.autonomousTask && WORK_UPDATES.has(update.sessionUpdate)) live.autonomousWorked = true;
+      if (own && WORK_UPDATES.has(update.sessionUpdate)) own.worked = true;
       return;
     }
     if (change.type === "start") {
       if (live.session.state !== "idle" || !this.mayTakeTurn(live)) return;
-      live.autonomousTask = change.taskId;
-      live.autonomousWorked = false;
+      const started = turn.startOwn(change.taskId);
       // Logged so that a restart cutting the turn off is noticed (it has no prompt in the log); its end closes it.
       this.opts.record(id, { type: "background_task", taskId: change.taskId, state: "running", taskType: "turn" });
       this.touch(id);
       this.setState(live, "running");
       this.emit({ type: "turn_start", id });
       // Only Claude Code reports turns that never run; with no hook, a briefing is put into the turn here.
-      if (!driver.needsContext) return this.endIfBare(id, live, change.taskId);
+      if (!driver.needsContext) return this.endIfBare(s, live, started);
       void this.autonomousBriefing(id).then((text) => {
         if (text) return this.addContext(id, text);
       });
       return;
     }
-    this.endAutonomousTurn(id, live, change.failed ? "error: the turn Claude Code started failed" : "end_turn");
+    if (own)
+      this.endOwnTurn(
+        s,
+        live,
+        own,
+        change.failed ? "error: the turn Claude Code started failed" : "end_turn",
+        !!backgroundTaskOf(update),
+      );
   }
 
   /**
@@ -2133,23 +2066,25 @@ export class AgentManager {
    * start update looks like a real turn's, whatever its description, but a real turn shows work within moments: one
    * that shows none after the grace is that bare notice, and ends here, whatever made the session load.
    */
-  private endIfBare(id: string, live: LiveSession, taskId: string) {
+  private endIfBare(s: ManagedSession, live: LiveSession, turn: OwnTurn) {
     setTimeout(() => {
-      if (live.autonomousTask !== taskId || live.autonomousWorked) return;
-      this.opts.record(id, { type: "background_task", taskId, state: "completed" });
-      this.endAutonomousTurn(id, live, "end_turn");
+      if (s.turn.current !== turn || turn.worked) return;
+      this.endOwnTurn(s, live, turn, "end_turn");
     }, this.opts.autonomousGraceMs ?? AUTONOMOUS_GRACE_MS).unref();
   }
 
-  private endAutonomousTurn(id: string, live: LiveSession, stopReason: string) {
-    live.autonomousTask = undefined;
-    live.hookTurn = false;
-    if (live.session.state !== "running") return;
-    if (stopReason.startsWith("error")) this.noteSelfTurnFailed(id, live);
+  /** Its end goes in the log too, so a restart doesn't count it as cut off; `logged`: the update that told of it already did. */
+  private endOwnTurn(s: ManagedSession, live: LiveSession, turn: OwnTurn, stopReason: string, logged = false) {
+    const { id } = s;
+    const failed = stopReason.startsWith("error");
+    const state = failed ? "failed" : stopReason === "cancelled" ? "stopped" : "completed";
+    if (!logged) this.opts.record(id, { type: "background_task", taskId: turn.taskId, state });
+    s.turn.end();
+    if (failed) this.noteSelfTurnFailed(id, live);
     // A bare notice (no work) isn't a turn since the cut-off.
-    else if (live.autonomousWorked) this.clearLimitCutOff(id);
+    else if (turn.worked) this.clearLimitCutOff(id);
     this.touch(id);
-    this.reapEnded(live, id);
+    this.reapEnded(s, live);
     const ended = live.endTurn(stopReason);
     this.setState(live, "idle");
     this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...ended });
@@ -2159,17 +2094,14 @@ export class AgentManager {
    * The session's machine restarted and took its agent along, as a restart of this server does to every session: it
    * isn't loaded any more, and shows its chat from the log until it is. The log says so, for its resume (./resume.ts).
    */
-  private unloadLost(id: string, live: LiveSession) {
+  private unloadLost(s: ManagedSession, live: LiveSession) {
+    const { id } = s;
     this.opts.record(id, { type: "server_stopping" });
-    this.live.delete(id);
-    this.lastInput.delete(id);
-    this.background.delete(id);
-    this.backgroundInfo.delete(id);
-    this.subagents.delete(id);
+    s.unload();
     const record = this.opts.registry.get(id);
     if (!record) return;
     live.restart(toSession(record, "idle")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
-    this.previews.set(id, live);
+    s.preview = live;
   }
 
   /**
@@ -2185,31 +2117,33 @@ export class AgentManager {
     this.up.delete(key);
     const crash = { at: new Date(this.now()).toISOString() };
     const crashed: AgentEvent[] = [];
-    for (const [id, loaded] of this.live) {
+    for (const { s, loaded } of this.allLoaded()) {
+      const { id } = s;
       if (loaded.host !== host || loaded.cli !== cli) continue;
       if (lost) {
         void loaded.tools?.dispose();
-        this.unloadLost(id, loaded.live);
+        this.unloadLost(s, loaded.live);
         crashed.push({ type: "cut_off", id });
         continue;
       }
-      crashed.push(this.markCrashed(id, loaded, reason, crash));
-      void status.then((exit) => this.addExitStatus(id, crash, exit));
+      crashed.push(this.markCrashed(s, loaded, reason, crash));
+      void status.then((exit) => this.addExitStatus(s, crash, exit));
     }
     for (const e of crashed) this.emit(e);
   }
 
   /** One session's own process died, while the one that hosts it goes on with the others. */
-  private async crash(id: string, loaded: Loaded, reason: string) {
+  private async crash(s: ManagedSession, loaded: Loaded, reason: string) {
     // First what the adapter may still hold of it, or a wake could be given that.
-    await loaded.runtime.closeSession(id).catch(() => undefined);
+    await loaded.runtime.closeSession(s.id).catch(() => undefined);
     // It was closed meanwhile, or crashed with the adapter.
-    if (this.live.get(id) !== loaded) return;
-    this.emit(this.markCrashed(id, loaded, reason, { at: new Date(this.now()).toISOString() }));
+    if (s.loaded !== loaded) return;
+    this.emit(this.markCrashed(s, loaded, reason, { at: new Date(this.now()).toISOString() }));
   }
 
   /** Makes a loaded session dead, until it's reopened; gives the event to emit. */
-  private markCrashed(id: string, { live, tools }: Loaded, reason: string, crash: { at: string }): AgentEvent {
+  private markCrashed(s: ManagedSession, { live, tools }: Loaded, reason: string, crash: { at: string }): AgentEvent {
+    const { id } = s;
     void tools?.dispose();
     const running = live.session.state === "running";
     this.opts.record(id, { type: "session_crashed", reason });
@@ -2225,12 +2159,8 @@ export class AgentManager {
       background: undefined,
       backgroundWork: undefined,
     });
-    this.dead.set(id, { error: reason, crash });
-    this.lastInput.delete(id);
-    this.background.delete(id);
-    this.backgroundInfo.delete(id);
-    this.subagents.delete(id);
-    this.live.delete(id);
+    s.unload();
+    s.dead = { error: reason, crash };
     return { type: "crashed", id, reason, running };
   }
 
@@ -2238,9 +2168,8 @@ export class AgentManager {
    * Adds how the process exited to a session's crash, if it's still dead from that crash. Only the
    * session as listed gets it: its stream's epoch ended with the crash.
    */
-  private addExitStatus(id: string, crash: { at: string }, exit: ExitStatus) {
-    const dead = this.dead.get(id);
-    if (dead?.crash === crash) this.dead.set(id, { ...dead, crash: { ...crash, ...exit } });
+  private addExitStatus(s: ManagedSession, crash: { at: string }, exit: ExitStatus) {
+    if (s.dead?.crash === crash) s.dead = { ...s.dead, crash: { ...crash, ...exit } };
   }
 }
 
@@ -2251,6 +2180,13 @@ const textOf = (prompt: acp.ContentBlock[]) =>
 
 const contextBlock = (text: string): acp.ContentBlock => ({ type: "text", text: `${CONTEXT_MARK}${text}` });
 
+/** What goes with a message said in conversation mode (task 456). */
+const CONVERSATION_NOTE =
+  "The user said this in conversation mode: they're talking with you by voice. Always respond to them right away " +
+  "instead of doing the work and then responding. It needs to feel conversational, so work should happen elsewhere.";
+
+const conversationBlocks = (conversation: boolean) => (conversation ? [contextBlock(CONVERSATION_NOTE)] : []);
+
 const CLIS = Object.keys(AGENT_CLIS) as AgentCliId[];
 
 const cliOf = (record: { cli?: AgentCliId | undefined }): AgentCliId => record.cli ?? "claude";
@@ -2260,20 +2196,6 @@ const runtimeKey = (host: string, cli: AgentCliId) => (cli === "claude" ? host :
 
 const isCompacted = (update: { sessionUpdate: string; status?: unknown }) =>
   update.sessionUpdate === "compaction_update" && update.status === "completed";
-
-type Loaded = {
-  live: LiveSession;
-  runtime: Runtime;
-  tools?: ServedTools | undefined;
-  host: string;
-  cli: AgentCliId;
-  /** Context no prompt has taken yet. */
-  context?: string | undefined;
-  /** The agent is on low effort for a fast turn, not on the session's own. */
-  lowered?: boolean;
-  /** Stop was pressed since a turn that lowers or restores it began. */
-  stopped?: boolean;
-};
 
 /**
  * The API's view of a record: the role's id and version, not its settings. The recorded mode, model

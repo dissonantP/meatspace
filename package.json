@@ -13,11 +13,11 @@
     "start": "node --enable-source-maps server/dist/main.js",
     "release-client": "tsx scripts/release-client.ts",
     "set-password": "tsx server/src/auth/set-password.ts",
-    "check": "npm run check:static && base=$(git merge-base HEAD origin/main) && vitest run --changed $base --passWithNoTests",
-    "check:static": "biome check . && node scripts/token-lint.ts && tsc -b",
-    "test": "vitest run",
+    "check": "npm run check:static && base=$(git merge-base HEAD origin/main) && nice -n 19 vitest run --changed $base --passWithNoTests",
+    "check:static": "nice -n 19 biome check . && nice -n 19 node scripts/token-lint.ts && nice -n 19 tsc -b",
+    "test": "nice -n 19 vitest run",
     "format": "biome check --write .",
-    "test:e2e": "playwright test"
+    "test:e2e": "nice -n 19 playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",
