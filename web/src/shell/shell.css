@@ -215,18 +215,18 @@
 }
 
 /* What's new's count on the sidebar toggle, after its icon, so it shows with the navigator closed; the button is as wide as both. */
-.ms-nav-toggle {
-  margin-right: var(--sp-3);
-}
 .ms-topbar > .ms-nav-toggle:has(> .ms-count) {
   gap: var(--sp-2);
   width: auto;
   padding: 0 var(--sp-3);
 }
-/* Tucked in beside the toggle; the toggle's margin is its gap. */
-.ms-nav-toggle + .ms-nav-search {
-  margin-left: calc(-1 * var(--sp-2));
+/* The navigator's buttons end with a margin before the pins: the search icon's, or the tracker's without it. */
+.ms-nav-tracker,
+.ms-nav-search {
   margin-right: var(--sp-3);
+}
+.ms-nav-tracker:has(+ .ms-nav-search) {
+  margin-right: 0;
 }
 
 /* A phone fits few pins: tighter ones, shorter names and narrower buttons beside them. */
@@ -244,17 +244,18 @@
   .ms-pin .ms-pin-name {
     max-width: calc(var(--pin-name-max) * 0.58);
   }
-  /* With pins to fit, search is left to the sidebar, and the toggle has less room after it. */
+  /* With pins to fit, search is left to the sidebar, and there is less room before them. */
   .ms-topbar:has(.ms-pins) .ms-nav-search {
     display: none;
   }
-  .ms-topbar .ms-nav-toggle {
+  .ms-topbar:has(.ms-pins) .ms-nav-tracker {
     margin-right: var(--sp-2);
   }
 }
 
-/* The Admin gear while Admin is showing. */
-.ms-admin-toggle[aria-pressed="true"] {
+/* The Admin gear while Admin is showing, and the tracker's icon while the tracker is; filled even under the pointer. */
+header.ms-topbar > .ms-admin-toggle[aria-pressed="true"],
+header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   background: var(--hl);
   color: var(--hl-fg);
   border-color: var(--hl);

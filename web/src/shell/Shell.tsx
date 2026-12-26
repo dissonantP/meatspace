@@ -65,6 +65,8 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           onNewSpace={() => actions.newSpace(HOME_SPACE_ID)}
           admin={admin}
           onAdmin={() => (admin ? closeAdmin() : navigate({ view: "admin" }))}
+          tracker={route.view === "tracker"}
+          onTracker={() => nav.openPage("tracker")}
           openPin={openPin}
           onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
         />

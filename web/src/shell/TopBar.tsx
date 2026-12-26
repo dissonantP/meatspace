@@ -4,13 +4,15 @@ import { IconButton } from "../ui/Icon";
 import { PinRow } from "./PinRow";
 import { type Pin, type ShownPin, usePins } from "./pins";
 
-/** The Admin gear, the sidebar toggle with What's new's count, the search icon while the sidebar is closed, the pins, then New space. */
+/** The Admin gear, the sidebar toggle with What's new's count, the tracker, the search icon while the sidebar is closed, the pins, then New space. */
 export function TopBar({
   nav,
   spaces,
   onNewSpace,
   admin,
   onAdmin,
+  tracker,
+  onTracker,
   openPin,
   onOpenPin,
 }: {
@@ -21,6 +23,9 @@ export function TopBar({
   /** Whether Admin is showing; the gear opens and closes it. */
   admin: boolean;
   onAdmin: () => void;
+  /** Whether the tracker is showing. */
+  tracker: boolean;
+  onTracker: () => void;
   /** The space and tab showing. */
   openPin?: Pin;
   onOpenPin: (pinned: ShownPin) => void;
@@ -46,6 +51,13 @@ export function TopBar({
       >
         {waiting > 0 && <Count n={waiting} />}
       </IconButton>
+      <IconButton
+        name="board"
+        label="Tracker"
+        className="ghost ms-nav-tracker"
+        aria-current={tracker ? "page" : undefined}
+        onClick={onTracker}
+      />
       {/* Only while the navigator is closed: open, its own search field is there. */}
       {!nav.open && nav.jumpToSearch && (
         <IconButton name="search" label="Search spaces" className="ghost ms-nav-search" onClick={nav.jumpToSearch} />
