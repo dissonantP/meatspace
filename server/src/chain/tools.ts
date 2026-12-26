@@ -328,16 +328,21 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
   return fromMcpServer(server);
 }
 
-/** What every agent's system prompt says about Meatspace; the details stay in each tool's description. */
 /** How long branch_summary waits for a refresh before answering with the last summary, so the agent isn't kept waiting. */
 const BRANCH_SUMMARY_WAIT_MS = 25_000;
 
+/** What every agent's instructions say about styling its replies: that it can and how it's written. When and how is the user's to say. */
+export const STYLING_INSTRUCTIONS =
+  'Your replies in chat are Markdown and can have HTML with inline CSS in them, for any colors, fonts, sizes, boxes and layouts, e.g. <span style="color:teal">text</span>. <mark>, class="ok", "bad", "warn" or "muted", and in a style var(--ok), var(--danger), var(--accent), var(--muted), var(--panel), var(--border), var(--sc-red) (or amber, green, cyan, blue, violet, pink, slate) take their colors from the user\'s color scheme. Text colors are adjusted to stay readable; on a background of your own, text is black or white unless you give it a fixed color. Markdown inside a block tag needs a blank line before and after it. Scripts, pictures, positioning, transforms and animations are left out, and links keep their own look. It only shows in chat replies, not in messages to other agents.';
+
+/** What every agent's system prompt says about Meatspace; the details stay in each tool's description. */
 export const instructions = (supportSpaceId?: string) =>
   [
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     TASK_LIST_INSTRUCTIONS,
+    STYLING_INSTRUCTIONS,
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces. Link a page of a space's Site as /site/<spaceId>/page.html (/site/<spaceId>/ for its index): tapped in the app, it opens the space on its Site tab, on that page.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks, e.g. [topics.txt](/abs/space/folder/topics.txt); in chat it opens in the Files tab (a symlink in the folder works too). Only files in your space's folder open: for one outside it, copy or symlink it into the folder and link that, or give it as plain text, never as a link (a bare relative or outside path is a dead link).",
     "When opening a space for a tangent or for work, put the goal and the context it needs from this chat (decisions so far, files, links), enough to stand alone, not a session history dump, in create_space's preamble: the new space's chat shows it right away, before anyone messages it. Tell it \"Don't start work; wait for the user.\" Then tell the user the space name in one line, and drop the tangent from this chat's open threads.",

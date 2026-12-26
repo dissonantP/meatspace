@@ -1,4 +1,4 @@
-import { type SpaceInboxEntry, withoutQuietToken } from "@meatspace/shared";
+import type { SpaceInboxEntry } from "@meatspace/shared";
 import { type ReactNode, useEffect, useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
@@ -10,7 +10,7 @@ import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
 import { EditBox } from "./EditBox";
-import { senderName, senderSpace } from "./inboxEntries";
+import { entryText, senderName, senderSpace } from "./inboxEntries";
 import "./queue.css";
 
 export type QueueProps = {
@@ -171,7 +171,7 @@ function Entry({
   const workflow = entry.kind === "workflow";
   return (
     <Row
-      title={workflow ? entry.taskName : withoutQuietToken(entry.text)}
+      title={workflow ? entry.taskName : entryText(entry.kind, entry.text)}
       icons={
         <>
           <IconButton name="up" label="Move up" className="ghost" disabled={first} onClick={() => onMove("up")} />
@@ -193,7 +193,7 @@ function Entry({
       ) : (
         <>
           <span className="ms-queue-from">{sender}:</span>{" "}
-          <span className="ms-queue-text">“{withoutQuietToken(entry.text)}”</span>
+          <span className="ms-queue-text">“{entryText(entry.kind, entry.text)}”</span>
         </>
       )}
     </Row>

@@ -45,6 +45,12 @@ describe("speakable", () => {
     );
   });
 
+  it("says a styled reply without its tags", () => {
+    expect(speakable('<div style="color:teal">\n\n## <mark>Done</mark>\n\n</div>\n<p>All good</p>')).toBe(
+      "Done.\nAll good.",
+    );
+  });
+
   it("splits a long reply into pieces the voice can manage", () => {
     const out = pieces(`${"A sentence here. ".repeat(60)}`);
     expect(out.length).toBeGreaterThan(3);

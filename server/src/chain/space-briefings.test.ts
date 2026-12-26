@@ -33,6 +33,15 @@ test("an agent that ends its turn with a question in chat is waiting on the user
   expect(lastBriefingPrompt()).toContain("keep line 7?");
 });
 
+test("a question in a styled reply counts too, and is passed on without its tags", async () => {
+  const s = makeServer();
+  const { lead, worker } = await s.spaceTeam();
+  await s.ask(worker, 'reply with <p style="color:teal">keep <b>line 7</b>?</p>');
+  const reply = await s.ask(lead, "what's new?");
+  expect(reply).toMatch(/waiting on the user: .*keep line 7\?/);
+  expect(reply).not.toContain("<p style");
+});
+
 test("with next message: a briefing on what's new in the subspaces, and none when nothing is", async () => {
   const s = makeServer();
   const { lead, worker } = await s.spaceTeam();

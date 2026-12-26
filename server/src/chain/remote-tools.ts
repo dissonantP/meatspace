@@ -3,7 +3,7 @@ import { z } from "zod";
 import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
 import { TASK_LIST_INSTRUCTIONS, taskListNews, taskListTool } from "./task-list";
-import { reportDescription, type Tool, type ToolsOptions } from "./tools";
+import { reportDescription, STYLING_INSTRUCTIONS, type Tool, type ToolsOptions } from "./tools";
 
 /** What the hooks send `turn_stopped`: the API error, from StopFailure. */
 export const TurnStopped = { error: z.string().optional() };
@@ -115,6 +115,7 @@ export const remoteInstructions = (host: string) =>
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
     "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TASK_LIST_INSTRUCTIONS,
+    STYLING_INSTRUCTIONS,
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",
   ].join("\n");

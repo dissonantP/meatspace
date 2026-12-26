@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
-import { isQuiet, mayBeQuiet, withoutQuietToken } from "@meatspace/shared";
+import { isQuiet, mayBeQuiet, plainReply } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import { toolNameOf } from "./toolName";
@@ -190,7 +190,7 @@ export class LiveSession {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const item = this.entries[i]?.item;
       if (item?.kind === "message" && item.role === "agent")
-        return withoutQuietToken(item.content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(""));
+        return plainReply(item.content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(""));
     }
     return undefined;
   }
@@ -342,7 +342,7 @@ export class LiveSession {
     this.startTurn();
     const by = answersUser ? "user" : byAgent ? "agent" : undefined;
     if (last?.item.kind !== "message") return { ...(by && { by }) };
-    const reply = withoutQuietToken(textOf(last.item.content));
+    const reply = plainReply(textOf(last.item.content));
     return { ...(by && { by }), reply, ...(ok && last.item.quiet && { quiet: true }) };
   }
 

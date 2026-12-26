@@ -69,6 +69,9 @@
   --sc-violet: #a888e8;
   --sc-pink: #e87fb0;
   --sc-slate: #8a95a5;
+  /* In a reply its agent styled: warning text, and the text of a highlight, as light or dark as they can be read at. */
+  --say-warn: light-dark(oklch(from var(--sc-amber) min(l, 0.5) c h), oklch(from var(--sc-amber) max(l, 0.74) c h));
+  --say-mark-fg: oklch(from var(--sc-amber) clamp(0, (0.65 - l) * 1000, 1) 0 h);
 
   /* Type. Sizes scale with --u, which phones and coarse pointers raise. */
   /* --u is the size unit: --u-base (raised on phones) times the zoom of the frame or the

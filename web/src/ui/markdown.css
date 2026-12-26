@@ -85,3 +85,83 @@
   border: none;
   border-top: var(--bw) solid var(--border);
 }
+.ms-md-plain {
+  white-space: pre-wrap;
+}
+/* A reply styled by its agent (styled.ts): it paints only in its own box, and scrolls sideways by itself if it's too wide. */
+.ms-say {
+  --say-link: var(--link);
+  --say-back: var(--bg);
+  contain: paint;
+  overflow-x: auto;
+  overflow-wrap: break-word;
+  /* Room at the sides for a box's shadow, out of the chat's own padding, so the text stays in line with the rest. */
+  margin-inline: calc(-1 * var(--sp-4));
+  padding: var(--sp-2) var(--sp-4);
+}
+.ms-say * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.ms-say :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.ms-say :is(div, section, article, aside, header, footer, td, th) > :first-child {
+  margin-top: 0;
+}
+.ms-say :is(div, section, article, aside, header, footer, td, th) > :last-child {
+  margin-bottom: 0;
+}
+/* A table given a width takes it; the reply scrolls if it's too wide. */
+.ms-say table[style*="width"] {
+  display: table;
+}
+.ms-say mark {
+  padding: 0 var(--sp-2);
+  box-decoration-break: clone;
+  background: var(--sc-amber);
+  color: var(--say-mark-fg);
+  --say-back: var(--sc-amber);
+  --say-link: var(--say-mark-fg);
+}
+.ms-say code {
+  --say-back: var(--sunk);
+}
+.ms-say pre {
+  --say-back: var(--sunk);
+  --say-link: var(--link);
+}
+.ms-say-ok {
+  color: var(--ok);
+}
+.ms-say-bad {
+  color: var(--danger);
+}
+.ms-say-warn {
+  color: var(--say-warn);
+}
+.ms-say-muted {
+  color: var(--muted);
+}
+/* A link always looks like one, on a background and above the rest of its own, so nothing that does something can pass for text or a button of the App's. */
+.ms-say :is(a, .ms-imagelink) {
+  position: relative;
+  z-index: 1;
+  background: var(--say-back);
+  color: var(--say-link);
+  text-decoration: underline;
+  text-underline-offset: auto;
+  text-shadow: none;
+}
+.ms-say :is(u, ins, s, del):has(a) {
+  text-decoration: none;
+}
+/* On a background the message painted, the scheme's text colors may not be readable. */
+.ms-say-painted :is(code, blockquote) {
+  --say-back: inherit;
+  background: none;
+  color: inherit;
+}
+.ms-say-painted pre {
+  color: var(--fg);
+}

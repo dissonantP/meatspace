@@ -22,6 +22,7 @@ export * from "./roles";
 export * from "./schedule";
 export * from "./space-state";
 export * from "./spaces";
+export * from "./styling";
 export * from "./subscriptions";
 export * from "./system";
 export * from "./task-list";

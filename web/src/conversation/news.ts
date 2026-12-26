@@ -1,4 +1,4 @@
-import { type AgentSession, type ChatItem, isQuiet, withoutQuietToken } from "@meatspace/shared";
+import { type AgentSession, type ChatItem, isQuiet, plainReply } from "@meatspace/shared";
 import type { SessionView } from "../sessionStream";
 import type { Seen } from "./controller";
 import { speakable } from "./speakable";
@@ -23,7 +23,7 @@ export function newsOf(items: SessionView["items"], session: AgentSession | unde
     if (i === items.length - 1 && (session?.state === "running" || session?.ownTurn)) return [];
     const said = textOf(item);
     if (item.quiet && isQuiet(said)) return [];
-    const text = speakable(withoutQuietToken(said));
+    const text = speakable(plainReply(said));
     return text ? [{ id: `${at} ${i}`, text, reply: true }] : [];
   });
 }

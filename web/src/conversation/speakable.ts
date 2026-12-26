@@ -1,3 +1,4 @@
+import { withoutStyling } from "@meatspace/shared";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -6,7 +7,7 @@ type Node = { type: string; value?: string; alt?: string; children?: Node[] };
 
 /** A reply's Markdown as it should be said: no markup, code blocks, addresses or folders. */
 export function speakable(markdown: string): string {
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as unknown as Node;
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(withoutStyling(markdown)) as unknown as Node;
   return say(tree)
     .split("\n")
     .map((line) => line.trim())

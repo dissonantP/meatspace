@@ -6,6 +6,7 @@ import {
   inboxEntryOf,
   LOCAL_HOST,
   type PermissionItem,
+  plainReply,
   QUIET_TOKEN,
   type QuestionItem,
   splitBriefings,
@@ -152,7 +153,15 @@ function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProp
         <Log follow={followed} jump={sentCount} earlier={earlier}>
           {earlier > 0 && <Earlier onVisible={showMore} />}
           {turnsOf(runs).map((turn, n, turns) => {
-            const render = (run: Run) => <RunView key={run.at} run={run} spaceId={space.id} spaceOf={spaceOf} />;
+            const render = (run: Run) => (
+              <RunView
+                key={run.at}
+                run={run}
+                streaming={state === "running" && run === runs.at(-1)}
+                spaceId={space.id}
+                spaceOf={spaceOf}
+              />
+            );
             const { head, folded, tail } = collapse
               ? foldTurn(turn, working && n === turns.length - 1)
               : foldQuiet(turn);
@@ -431,7 +440,12 @@ export function finalAnswer(after: Run[]): Run[] {
 const isCard = (run: Run) => !!(run.permission || run.question);
 const stepsOf = (runs: Run[]) => runs.length;
 
-function RunView({ run, spaceId, spaceOf }: { run: Run; spaceId: string } & Pick<QueueProps, "spaceOf">) {
+function RunView({
+  run,
+  streaming,
+  spaceId,
+  spaceOf,
+}: { run: Run; streaming: boolean; spaceId: string } & Pick<QueueProps, "spaceOf">) {
   if (run.rows)
     return (
       <div className="ms-chat-rows">
@@ -444,7 +458,13 @@ function RunView({ run, spaceId, spaceOf }: { run: Run; spaceId: string } & Pick
   if (run.permission) return <PermissionCard spaceId={spaceId} permission={run.permission} tool={run.tool} />;
   if (run.question) return <QuestionCard spaceId={spaceId} question={run.question} />;
   return (
-    <Message by={run.message.role} text={textOf(run.message.content)} at={run.at} steering={run.message.steering} />
+    <Message
+      by={run.message.role}
+      text={textOf(run.message.content)}
+      at={run.at}
+      steering={run.message.steering}
+      streaming={streaming}
+    />
   );
 }
 
@@ -510,7 +530,7 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
     case "notice":
       return <p className="ms-chat-notice">{item.notice.title}</p>;
     default:
-      return <Thought text={withoutQuietToken(textOf(item.content))} />;
+      return <Thought text={plainReply(textOf(item.content))} />;
   }
 }
 
@@ -522,12 +542,15 @@ export const Message = memo(function Message({
   text,
   at,
   steering,
+  streaming,
 }: {
   by: Message["role"];
   text: string;
   at?: string;
   /** Sent into the turn that was running. */
   steering?: boolean;
+  /** Still coming in. */
+  streaming?: boolean;
 }) {
   const links = useImageLinks();
   if (by === "agent") {
@@ -537,7 +560,7 @@ export const Message = memo(function Message({
         {!said && text.includes(QUIET_TOKEN) ? (
           <p className="ms-chat-notice">Muted reply with no text</p>
         ) : (
-          <Markdown text={said} className="ms-chat-agent" />
+          <Markdown text={said} className="ms-chat-agent" styled streaming={streaming} />
         )}
         {at && <Time at={at} />}
       </>

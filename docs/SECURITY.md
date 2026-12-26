@@ -6,6 +6,17 @@ Two more ways in, both bearer tokens of 32 random bytes compared in constant tim
 
 Browsers show Meatspace in a frame only in its own pages (its Sites embed the chat) and those of the addresses the user listed in Admin › App settings (`mayEmbed` in `<config>/settings.json`, empty at first): every answer has a `frame-ancestors` policy. The user can instead let any website frame it, with the option beside that list (`anyMayEmbed`, off at first): Meatspace then adds no framing policy to its answers (a page's own stays). Whoever may frame it can trick the user into clicking in it, so an agent's token can read the list and the option and change neither. That's no wall against an agent on this machine: it can edit `settings.json`, and its Site's pages act as the user. The list takes whole https addresses, no wildcards, and a change counts from the next page load.
 
+## Styled replies
+
+An agent's chat reply can hold HTML and inline CSS (`shared/src/styling.ts`, `web/src/ui/styled.ts`), also from an agent on another, hacked machine. What keeps it to looks:
+
+- Only listed tags, attributes and CSS properties and functions get through (`rehype-sanitize` and `ui/styleFilter.ts`); everything else shows as text or is dropped. So no scripts, forms or ids and classes of the App's, and nothing loads by itself: no `url()`, and a picture is a link to it.
+- It draws only in its own box in the chat (`contain: paint`), and can't position, move, overlap by negative margins, or size itself without limit: sums and products are refused in its CSS, apart from one plain `calc()` of two sizes, as they'd get past the limits. One too big to draw without freezing the App shows without its styling.
+- The only things in it that do something are links and folding sections. A link is always underlined, in a readable color on a flat background of its own, above whatever else the message draws, so it can't be hidden, and one with nothing to see is no link. Text beside a link can be underlined to match it, so where it ends isn't always clear. It can draw what looks like one of the App's cards inside its own box, but nothing in it can answer a request.
+- What you see isn't always all it says, or in the order it says it: text can have the color of its own background, and a layout can reorder it. So a reply's look proves nothing about who wrote it or what it holds; its plain text (a summary, reading it aloud) can differ from what's drawn.
+- A reply that can't be drawn shows as plain text instead of breaking the App.
+- Only chat replies are drawn like this. Elsewhere (summaries, briefings, agents' queued messages, reading aloud) the listed tags are taken out, and a link's address stays, as Markdown.
+
 ## Across machines
 
 Through Meatspace an agent acts only on its own machine; across machines it can only send messages. Other hosts are assumed fully compromised, so nothing rests on what their agent says about itself (its mode, title or session id): only on the host Meatspace recorded for the session or set on the space. There's no setting to lift it, and the user's own calls aren't limited.
