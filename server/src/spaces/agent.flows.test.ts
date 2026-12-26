@@ -740,7 +740,7 @@ test("quiet replies: hidden and no news from another agent's message, shown to y
   expect(await quiet()).toEqual([false, false, true]);
 }, 30_000);
 
-test("quiet replies: still news when the space needs you", async () => {
+test("quiet replies: no news either when the space already needed you", async () => {
   const s = makeServer();
   const space = await s.create();
   await s.post(`/${space.id}/agent/prompt`, { text: "hello" });
@@ -750,7 +750,8 @@ test("quiet replies: still news when the space needs you", async () => {
   const id = (await s.agentOf(space))?.id as string;
   s.chain.send({ to: id, from: null, kind: "message", text: "quiet" });
   await s.reply(space, "Same report.");
-  expect(await s.whatsNew()).toMatchObject([{ id: space.id }]);
+  await s.untilState(space, "idle");
+  expect(await s.whatsNew()).toEqual([]);
 });
 
 test("quiet replies: a scheduled run isn't something you just sent, even one shown in What's new", async () => {

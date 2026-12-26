@@ -35,7 +35,7 @@ import {
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
-import { chatFromLog, hiddenFromLog, interruptsFromLog, lastAnswersUser, timedChatFromLog } from "./history";
+import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog, timedChatFromLog } from "./history";
 import { HostError } from "./host-exec";
 import { type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
@@ -52,7 +52,7 @@ import {
   type SessionRole,
   type ToolsHandler,
 } from "./runtime";
-import { LiveSession } from "./session";
+import { LiveSession, type TurnEnd } from "./session";
 import { withFreshModels } from "./shared-models";
 import { copyTranscript } from "./transcripts";
 
@@ -173,7 +173,12 @@ export type AgentEvent =
   | { type: "login_required"; id: string }
   | { type: "turn_start"; id: string }
   /** `quiet`: it ended on a reply flagged as not worth showing. */
-  | { type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean; quiet?: true }
+  | ({ type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean } & TurnEnd)
+  /**
+   * The user wrote to it, or answered its question: `text` as they did. `waiting`: the message only waits for it so
+   * far, and there's another event once it's delivered.
+   */
+  | { type: "user_message"; id: string; text: string; waiting?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
@@ -382,6 +387,8 @@ export class AgentManager {
         ...this.contextFor(loaded, id, retry.text),
         { type: "text", text: retry.text },
       ];
+      const { answersUser, byAgent } = this.lastTurn(id);
+      loaded.live.startTurn(answersUser, byAgent);
       this.runTurn(id, loaded, prompt, retry.fromUser, retry.update ?? retry.fromUser);
     } else
       this.opts.record(id, { type: "error", message: "the turn waiting for the login didn't run: the agent was busy" });
@@ -890,6 +897,8 @@ export class AgentManager {
       skipBriefing = false,
       continues = false,
       sentByUser,
+      byAgent: fromAgent = false,
+      wrote = text,
       fast = false,
     }: {
       fromUser?: boolean;
@@ -897,6 +906,10 @@ export class AgentManager {
       skipBriefing?: boolean;
       continues?: boolean;
       sentByUser?: boolean;
+      /** Another agent sent it. */
+      byAgent?: boolean;
+      /** What the user did, if they didn't write `text` themselves (they ran a workflow, say). */
+      wrote?: string;
       /** Runs this turn at low effort; see `atLowEffort`. */
       fast?: boolean;
     } = {},
@@ -956,15 +969,33 @@ export class AgentManager {
     if (handover) text = `${handover}\n\n${text}`;
     if (briefing?.text) text = `${briefing.text}\n\n${text}`;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
-    const answersUser = (sentByUser ?? fromUser) || (continues && lastAnswersUser(this.opts.history?.(id) ?? []));
-    loaded.live.addUserMessage(prompt, false, answersUser);
-    this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }) });
+    const cutOff = continues ? this.lastTurn(id) : undefined;
+    const answersUser = (sentByUser ?? fromUser) || !!cutOff?.answersUser;
+    const byAgent = fromAgent || !!cutOff?.byAgent;
+    loaded.live.addUserMessage(prompt, false, answersUser, byAgent);
+    this.opts.record(id, { type: "prompt", text, ...(answersUser && { answersUser }), ...(byAgent && { byAgent }) });
     briefing?.accept();
     if (handover) {
       this.opts.registry.update(id, { handover: undefined });
       loaded.live.setSession({ ...loaded.live.session, handover: undefined });
     }
+    if (sentByUser ?? fromUser) this.userWrote(id, wrote);
     this.runTurn(id, loaded, [...context, ...prompt], fromUser, update, fast);
+  }
+
+  /** The user's message is with the agent, or waits for it. */
+  userWrote(id: string, text: string, waiting = false) {
+    this.emit({ type: "user_message", id, text, ...(waiting && { waiting }) });
+  }
+
+  /** Who the session's last turn was for, from the log: the live session forgets on a reload. */
+  private lastTurn(id: string) {
+    return lastTurnFromLog(this.opts.history?.(id) ?? []);
+  }
+
+  /** The agent marked its space as needing the user: like a question, that shows what its turn says, flagged or not. */
+  asksUser(id: string) {
+    this.loadedLive(id)?.markAsking();
   }
 
   /**
@@ -1043,8 +1074,9 @@ export class AgentManager {
    * whether it went in: false when no turn of ours is running, in which case it's a prompt's to send.
    * Claude Code can take it mid-turn, but a prompt sent then is folded into the turn without a turn of
    * its own; this is the adapter's steering request, which is how it's meant to be sent.
+   * `wrote`: as for `prompt`.
    */
-  async steer(id: string, text: string, { fromUser = false } = {}): Promise<boolean> {
+  async steer(id: string, text: string, { fromUser = false, wrote = text } = {}): Promise<boolean> {
     const loaded = this.loaded(id);
     this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "running") return false;
@@ -1053,6 +1085,7 @@ export class AgentManager {
     this.touch(id);
     loaded.live.addUserMessage(prompt, true, fromUser);
     this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true }) });
+    if (fromUser) this.userWrote(id, wrote);
     return true;
   }
 
@@ -1088,9 +1121,9 @@ export class AgentManager {
         this.reapEnded(live, id);
         if (stopReason !== "end_turn" && stopReason !== "cancelled") live.addError(`turn stopped: ${stopReason}`);
         if (live.session.state !== "running") return;
-        const quiet = live.endTurn(stopReason);
+        const ended = live.endTurn(stopReason);
         this.setState(live, "idle");
-        this.emit({ type: "turn_end", id, stopReason, fromUser, update, ...(quiet && { quiet }) });
+        this.emit({ type: "turn_end", id, stopReason, fromUser, update, ...ended });
       },
       (e: Error) => {
         // A dead process has already marked the session dead.
@@ -1220,8 +1253,8 @@ export class AgentManager {
     live.hookTurn = false;
     if (live.session.state === "idle" && this.mayTakeTurn(live)) {
       this.reapEnded(live, id);
-      const quiet = live.endTurn(stopReason);
-      this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...(quiet && { quiet }) });
+      const ended = live.endTurn(stopReason);
+      this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...ended });
     }
   }
 
@@ -1348,6 +1381,7 @@ export class AgentManager {
   answerQuestion(id: string, requestId: string, answer: QuestionAnswer) {
     if (!this.loaded(id).live.answerQuestion(requestId, answer)) throw new ConflictError("no such question waiting");
     this.touch(id);
+    if (answer.action === "accept") this.userWrote(id, Object.values(answer.content).flat().join("\n"));
   }
 
   /** The loaded session's permission modes, or undefined if the agent has none. */
@@ -2079,9 +2113,9 @@ export class AgentManager {
     else if (live.autonomousWorked) this.clearLimitCutOff(id);
     this.touch(id);
     this.reapEnded(live, id);
-    const quiet = live.endTurn(stopReason);
+    const ended = live.endTurn(stopReason);
     this.setState(live, "idle");
-    this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...(quiet && { quiet }) });
+    this.emit({ type: "turn_end", id, stopReason, fromUser: false, update: true, ...ended });
   }
 
   /**

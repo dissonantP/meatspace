@@ -53,6 +53,43 @@
   flex: 1;
 }
 
+/* The server can't be reached or restarts (ConnectionLost.tsx): a row under the top bar, so it covers nothing. */
+.ms-server-notice {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-height: var(--band-h);
+  /* Many names scroll, so the space keeps its room. */
+  max-height: 25%;
+  overflow-y: auto;
+  padding: var(--row-wrap-pad) var(--sp-4);
+  background: var(--raised);
+  border-bottom: var(--bw) solid var(--border-strong);
+  overflow-wrap: anywhere;
+}
+.ms-server-notice[data-lost] {
+  color: var(--st-blocked);
+}
+/* On the first line's middle. */
+.ms-server-notice > svg {
+  flex: none;
+  margin-top: var(--task-box-top);
+}
+.ms-server-notice-time {
+  white-space: nowrap;
+}
+/* With a phone's keyboard up there's room for two lines. */
+:root[data-keyboard] .ms-server-notice {
+  max-height: calc(2 * var(--row-h) - 2 * var(--row-wrap-pad));
+}
+/* Links on neighbouring lines, far enough apart for a thumb. */
+@media (pointer: coarse) {
+  .ms-server-notice:has(a) {
+    line-height: 1.8;
+  }
+}
+
 /* The pins scroll sideways when they don't fit; the page never does. New space follows the last. */
 .ms-pins {
   display: flex;

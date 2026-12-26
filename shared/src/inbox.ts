@@ -78,6 +78,8 @@ export const SpaceInboxEntry = InboxEntry.pick({
   fromSpace: SpaceId.optional(),
   /** Why delivery failed, on the entry next in line, while it keeps failing. */
   error: z.string().optional(),
+  /** It waits for a restart, not for the agent (see RestartWait on the server). */
+  held: z.boolean().optional(),
 });
 export type SpaceInboxEntry = z.infer<typeof SpaceInboxEntry>;
 

@@ -32,12 +32,14 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   /**
    * `steering`: sent into the turn that was running, not as a turn of its own. `answersUser`: the user
    * sent it (or it carries on a turn of theirs), so the reply always shows.
+   * `byAgent`: another agent did.
    */
   z.object({
     type: z.literal("prompt"),
     text: z.string(),
     steering: z.boolean().optional(),
     answersUser: z.boolean().optional(),
+    byAgent: z.boolean().optional(),
   }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
   z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),
@@ -106,6 +108,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     from: z.string().nullable(),
   }),
   z.object({ type: z.literal("error"), message: z.string() }),
+  /** The agent marked its own space as needing the user. */
+  z.object({ type: z.literal("needs_you") }),
   /** An inbox entry waits because the agent's host couldn't be reached; it's delivered when the host is back. */
   z.object({ type: z.literal("inbox_waiting"), host: z.string(), reason: z.string() }),
   /** A scheduled task's run started (in the task's own log, `task-<id>`): on its schedule or run now. */

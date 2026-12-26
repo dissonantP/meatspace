@@ -1,6 +1,6 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { chatFromLog, hiddenFromLog, interruptsFromLog } from "./history";
+import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog } from "./history";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -148,4 +148,15 @@ test("a flagged reply is hidden unless you're owed it, or the turn needs you", (
   expect(hidden(prompt, flagged, { type: "error", message: "boom" })).toEqual([false]);
   expect(hidden(prompt, flagged, { type: "session_crashed", reason: "boom" })).toEqual([false]);
   expect(hidden(prompt, flagged, { type: "question_request", requestId: "q", message: "?" }, end)).toEqual([false]);
+  expect(hidden(prompt, { type: "needs_you" }, flagged, end)).toEqual([false]);
+});
+
+test("whose turn the last one was, for one that's resumed", () => {
+  const prompt = (more: object = {}): ActivityPayload => ({ type: "prompt", text: "hi", ...more });
+  const last = (...payloads: ActivityPayload[]) => lastTurnFromLog(log(...payloads));
+  expect(last(prompt({ answersUser: true }), prompt({ byAgent: true }))).toEqual({ answersUser: false, byAgent: true });
+  expect(last(prompt({ byAgent: true }), prompt({ steering: true, answersUser: true }))).toEqual({
+    answersUser: true,
+    byAgent: true,
+  });
 });

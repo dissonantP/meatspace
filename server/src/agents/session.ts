@@ -33,6 +33,13 @@ const INTERRUPT_MARKER = /^\[Request interrupted by user( for tool use)?\]$/;
 export const STOPPED = "Stopped";
 export const CUT_OFF_BY_RESTART = "Cut off by a Meatspace restart";
 
+/**
+ * How a turn ended. `quiet`: on a flagged reply that nothing needed the user to see. `by`: who started it, the user
+ * (also if they wrote into it) or another agent; neither for one that Meatspace, a schedule or the agent itself did.
+ * `reply`: its last message, if it wrote any.
+ */
+export type TurnEnd = { quiet?: true; by?: "user" | "agent"; reply?: string };
+
 export class AnswerError extends Error {}
 
 /**
@@ -62,8 +69,8 @@ export class LiveSession {
   autonomousTask?: string;
   /** Whether the turn in `autonomousTask` has shown any work (an update that isn't about the task itself). */
   autonomousWorked = false;
-  /** The running turn: where its items begin, whether the user is owed its reply, and whether it asked anything. */
-  private turn = { from: 0, answersUser: false, asked: false };
+  /** The running turn: where its items begin, whether the user is owed its reply, whether another agent started it, and whether it asked anything. */
+  private turn = { from: 0, answersUser: false, byAgent: false, asked: false };
   private openMessage?: { role: MessageRole; index: number; messageId?: string | null };
   private planIndex?: number;
   private sessionEntry: { seq: number; session: AgentSession };
@@ -317,23 +324,26 @@ export class LiveSession {
    * The user's prompt, shown at once (the agent doesn't echo it live). `answersUser`: the reply is owed
    * to the user, so it shows even if flagged.
    */
-  addUserMessage(content: acp.ContentBlock[], steering = false, answersUser = false) {
+  addUserMessage(content: acp.ContentBlock[], steering = false, answersUser = false, byAgent = false) {
     this.startMessage("user", content, undefined, steering);
-    if (!steering) this.startTurn(answersUser);
+    if (!steering) this.startTurn(answersUser, byAgent);
     else this.turn.answersUser ||= answersUser;
   }
 
   /**
-   * Ends the turn's bookkeeping. Whether it was quiet: it ended normally on a flagged reply that nothing
-   * needed the user to see. One that failed or was stopped shows everything.
+   * Ends the turn's bookkeeping, and says how it ended. One that failed or was stopped shows everything.
    */
-  endTurn(stopReason: string): true | undefined {
+  endTurn(stopReason: string): TurnEnd {
     const ok = stopReason === "end_turn";
     // Its replies are whole now: one that ended up asking something isn't quiet. A failed turn shows them all.
     this.unhide((reply) => !ok || !isQuiet(reply));
     const last = this.entries.slice(this.turn.from).findLast((e) => isAgentReply(e.item));
+    const { answersUser, byAgent } = this.turn;
     this.startTurn();
-    return (ok && last?.item.kind === "message" && last.item.quiet) || undefined;
+    const by = answersUser ? "user" : byAgent ? "agent" : undefined;
+    if (last?.item.kind !== "message") return { ...(by && { by }) };
+    const reply = withoutQuietToken(textOf(last.item.content));
+    return { ...(by && { by }), reply, ...(ok && last.item.quiet && { quiet: true }) };
   }
 
   /** Shows the turn's flagged replies after all. */
@@ -346,14 +356,21 @@ export class LiveSession {
   }
 
   /** What comes next is a new turn's: nothing shown so far belongs to it. */
-  private startTurn(answersUser = false) {
-    this.turn = { from: this.entries.length, answersUser, asked: false };
+  startTurn(answersUser = false, byAgent = false) {
+    this.turn = { from: this.entries.length, answersUser, byAgent, asked: false };
   }
 
   private isHidden(role: MessageRole, content: acp.ContentBlock[]) {
     const { answersUser, asked } = this.turn;
     if (role !== "agent" || this.replaying || answersUser || asked) return undefined;
     return mayBeQuiet(textOf(content)) || undefined;
+  }
+
+  /** The agent said it needs the user, so its turn shows what it said. */
+  markAsking() {
+    this.record({ type: "needs_you" });
+    this.turn.asked = true;
+    this.unhide();
   }
 
   addError(message: string) {

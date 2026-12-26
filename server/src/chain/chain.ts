@@ -42,9 +42,9 @@ export class Chain {
   private readonly unreachable = new Set<string>();
   /** Why the last delivery to each session failed, until one succeeds: shown on its queue. */
   private readonly failures = new Map<string, string>();
-  private readonly failureListeners = new Set<() => void>();
+  private readonly queueListeners = new Set<() => void>();
   /** Messages between agents, reports and scripts' messages aren't delivered (see `hold`). */
-  private held = false;
+  private held?: { waitsFor: (spaceId: string) => boolean } | undefined;
 
   constructor(private readonly opts: ChainOptions) {}
 
@@ -63,15 +63,42 @@ export class Chain {
 
   /**
    * From now on only what the user sends and the runs of tasks start turns (a task's run ends with this server, so its
-   * prompt can't wait for the next): everything else waits in its inbox, which outlives a restart.
-   * Returns what delivers it after all.
+   * prompt can't wait for the next): everything else waits in its inbox, which outlives a restart. Not for an agent
+   * with background work in a space the restart `waitsFor`: it may need the message to finish. `changed` is for when
+   * what `waitsFor` says has; `release` delivers it all.
    */
-  hold(): () => void {
-    this.held = true;
-    return () => {
-      this.held = false;
+  hold(waitsFor: (spaceId: string) => boolean = () => false): Hold {
+    const deliverAll = () => {
+      this.queuesChanged();
       for (const to of this.opts.inbox.recipients()) void this.deliver(to);
     };
+    this.held = { waitsFor };
+    this.queuesChanged();
+    return {
+      changed: deliverAll,
+      release: () => {
+        this.held = undefined;
+        deliverAll();
+      },
+    };
+  }
+
+  /** Whether `entry` waits only because of a hold, not for `to`'s turn to end. */
+  isHeld(to: string, entry: InboxEntry): boolean {
+    const state = this.opts.agents.get(to)?.state;
+    // A crashed agent takes nothing until it's restarted, hold or not.
+    return this.holdsFor(to) && !passesHold(entry) && state !== "running" && state !== "dead";
+  }
+
+  private holdsFor(to: string) {
+    if (!this.held) return false;
+    const spaceId = this.opts.agents.get(to)?.spaceId;
+    return !(spaceId && this.held.waitsFor(spaceId) && this.inBackground(to));
+  }
+
+  /** What `isHeld` says may have changed. */
+  private queuesChanged() {
+    for (const listener of this.queueListeners) listener();
   }
 
   /** The session that manages `sessionId` (as `session`, if it's gone), or undefined if none does. */
@@ -164,6 +191,7 @@ export class Chain {
       this.opts.inbox.settle(from);
     }
     const sender = from ? this.opts.agents.get(from) : undefined;
+    if (entry.kind === "user" || entry.byUser) this.opts.agents.userWrote(entry.to, whatUserDid(entry), true);
     // Kept on the entry, so it's still labelled if the sender is gone by the time it's delivered.
     const added = this.opts.inbox.add({ ...entry, ...(isRemote(sender) && { fromHost: sender?.host }) });
     void this.deliver(entry.to, steer ? added : undefined);
@@ -173,11 +201,11 @@ export class Chain {
   /**
    * Delivers an entry still waiting for `to` into the turn that's running now (steering) instead of after
    * it; as a prompt if `to` is between turns. ConflictError if it couldn't go (a turn Claude Code started
-   * itself, or `to` is busy delivering): it stays queued.
+   * itself, or `to` is busy delivering): it stays queued. A hold doesn't stop it: the user asked for it.
    */
   async sendNow(to: string, id: string) {
     const entry = this.waitingEntry(to, id);
-    await this.deliver(to, entry);
+    await this.deliver(to, entry, true);
     if (this.opts.inbox.waiting(to).some((e) => e.id === id))
       throw new ConflictError("it couldn't be sent now: it's still queued");
   }
@@ -194,10 +222,10 @@ export class Chain {
 
   /** Calls `listener` after every change to any inbox; returns the function that stops it. */
   onInboxChange(listener: () => void): () => void {
-    this.failureListeners.add(listener);
+    this.queueListeners.add(listener);
     const off = this.opts.inbox.onChange(listener);
     return () => {
-      this.failureListeners.delete(listener);
+      this.queueListeners.delete(listener);
       off();
     };
   }
@@ -211,7 +239,7 @@ export class Chain {
     if (this.failures.get(to) === message) return;
     if (message === undefined) this.failures.delete(to);
     else this.failures.set(to, message);
-    for (const listener of this.failureListeners) listener();
+    this.queuesChanged();
   }
 
   /** The briefings waiting for `to`'s next prompt, which they go on top of (see Subscriptions.prepare). */
@@ -287,6 +315,8 @@ export class Chain {
   }
 
   private onEvent(e: AgentEvent) {
+    // Its turn starting or ending changes what its queue waits for.
+    if (this.held && (e.type === "turn_start" || e.type === "turn_end" || e.type === "crashed")) this.queuesChanged();
     switch (e.type) {
       case "turn_start":
         this.reported.delete(e.id);
@@ -366,22 +396,21 @@ export class Chain {
 
   /**
    * Delivers `to`'s next entry if it's between turns; any later one waits for this turn's end. `steering`: that
-   * entry instead, now, into the turn that's running (as a prompt if there's none).
+   * entry instead, now, into the turn that's running (as a prompt if there's none). `asked`: the user wants it now.
    */
-  private async deliver(to: string, steering?: InboxEntry) {
+  private async deliver(to: string, steering?: InboxEntry, asked = false) {
     const session = this.opts.agents.get(to);
     // Into a turn that's already running isn't a new one, so a hold lets it through.
-    const held = this.held && !(steering && session?.state === "running");
+    const held = !asked && !(steering && session?.state === "running") && this.holdsFor(to);
     const entry = held
-      ? [steering, ...this.opts.inbox.waiting(to)].find(
-          (e) => e && (e.kind === "user" || e.kind === "task" || e.byUser),
-        )
+      ? [steering, ...this.opts.inbox.waiting(to)].find((e) => e && passesHold(e))
       : (steering ?? this.opts.inbox.next(to));
     if (!entry || !session) this.unreachable.delete(to);
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);
     try {
-      const fromUser = entry.kind === "user" || entry.byUser === true || entry.showInWhatsNew === true;
+      const sentByUser = entry.kind === "user" || entry.byUser === true;
+      const fromUser = sentByUser || entry.showInWhatsNew === true;
       // Other agents' work is news too, but not a briefing alone, nor Meatspace's note that a child
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
@@ -390,12 +419,14 @@ export class Chain {
       const steered =
         steering &&
         session.state === "running" &&
-        (await this.opts.agents.steer(to, text, { fromUser: entry.kind === "user" }));
+        (await this.opts.agents.steer(to, text, { fromUser: sentByUser, wrote: whatUserDid(entry) }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
           update,
-          sentByUser: entry.kind === "user" || entry.byUser === true,
+          sentByUser,
+          wrote: whatUserDid(entry),
+          byAgent: entry.from !== null,
           // Any turn that starts carries the pending briefing (a briefing never starts one itself).
           skipBriefing: entry.skipBriefing,
           fast: entry.fast,
@@ -474,3 +505,13 @@ export class Chain {
 
 const describe = (session: AgentSession | undefined, id: string) =>
   session ? `${agentName(session)} (agent ${id})` : `agent ${id}`;
+
+/** What ends a hold, or looks again at what it lets through (see Chain.hold). */
+export type Hold = { changed: () => void; release: () => void };
+
+/** Whether an entry goes to its agent even during a hold (see Chain.hold). */
+const passesHold = (e: InboxEntry) => e.kind === "user" || e.kind === "task" || e.byUser === true;
+
+/** What the user did by an entry of theirs: wrote its text, or ran the workflow or task it's from. */
+const whatUserDid = ({ kind, text, taskName }: Pick<InboxEntry, "kind" | "text" | "taskName">) =>
+  kind === "user" ? text : `(The user ran: ${taskName ?? kind})`;

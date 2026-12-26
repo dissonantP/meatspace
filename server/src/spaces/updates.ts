@@ -26,11 +26,11 @@ export class SpaceUpdates {
       existsSync(this.file) ? z.array(z.string()).parse(JSON.parse(readFileSync(this.file, "utf8"))) : [],
     );
     agents.on((e) => {
+      // A quiet reply isn't news.
       if (e.type !== "turn_end" || !e.update) return;
       const spaceId = agents.get(e.id)?.spaceId;
       if (!spaceId) return;
-      // A quiet reply isn't news, unless the space is marked as needing the user.
-      if (e.quiet && !this.spaces.get(spaceId).settings.needsYou) return;
+      if (e.quiet) return;
       this.change(() => this.updated.add(spaceId));
       if (e.fromUser) for (const listener of this.listeners) listener(spaceId);
     });

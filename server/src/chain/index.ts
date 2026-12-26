@@ -6,6 +6,7 @@ import type { FlowStore } from "../flows/store";
 import type { Scheduler } from "../schedule/scheduler";
 import { SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
+import { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
 import { TaskLists } from "../spaces/task-list";
 import { SpaceUpdates } from "../spaces/updates";
@@ -33,6 +34,8 @@ export function agentsWithChain(
     inbox: InboxStore;
     activity: ActivityLog;
     summarize: Summarizer;
+    /** Judges whether a reply needs the user (see NeedsYou); left out by tests that don't use it. */
+    judge?: Summarizer;
     /** The reporting prompts. */
     prompts: PromptSource;
     /** The most the summarizer takes in one prompt, in characters. */
@@ -62,6 +65,7 @@ export function agentsWithChain(
     inbox,
     activity,
     summarize,
+    judge,
     prompts,
     inputChars,
     scheduler,
@@ -151,6 +155,7 @@ export function agentsWithChain(
     dataDir,
   });
   const updates = new SpaceUpdates(dataDir, spaces.store, agents);
+  new NeedsYou(dataDir, spaces.store, agents, judge);
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,

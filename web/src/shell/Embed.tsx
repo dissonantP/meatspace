@@ -33,7 +33,7 @@ export function Embed({ space: id, onError }: { space: string; onError: (e: unkn
   );
   return (
     <div className="ms ms-embed">
-      <ConnectionLost notice={notice} />
+      <ConnectionLost notice={notice} routeTo={(space) => ({ view: "space", space })} />
       <OpenFileContext.Provider value={openFile}>
         {space ? (
           <Chat

@@ -17,6 +17,7 @@ import type { SpaceStore } from "../spaces/store";
 import { type Closed, Closures, type Place } from "./closures";
 import type { InboxStore } from "./inbox";
 import type { PromptSource } from "./prompts";
+import { closingQuestion } from "./question";
 import { type ChangeSummary, type Chunk, Rollups } from "./rollups";
 import { describeEvent, localTime, oneLine } from "./summaries";
 import type { Summarizer } from "./summarizer";
@@ -795,9 +796,11 @@ function changeOf(
       if (e.pos <= after || e.pos > upTo || (covered && e.type !== "session_crashed")) continue;
       if (!covered && !quiet && !(briefed && e.type === "message")) change.news.push(e);
       if (e.type === "message" && e.role === "agent") closing = withoutQuietToken(e.text);
-      else if (e.type === "turn_end" && ok(e.stopReason) && i === turns.length - 1 && closing?.trim().endsWith("?"))
+      else if (e.type === "turn_end" && ok(e.stopReason) && i === turns.length - 1) {
         // An agent that ends its turn asking something in chat is waiting on the user, not done.
-        change.waiting.push(`the user: ${oneLineCut(lastParagraph(closing), 200, true)}`);
+        const question = closing && closingQuestion(closing);
+        if (question) change.waiting.push(`the user: ${oneLineCut(question, 200, true)}`);
+      }
       if (e.type === "turn_end") {
         if (quiet) continue;
         change.turns++;
@@ -818,13 +821,6 @@ function changeOf(
   const { turns: n, failed, crashed, waiting } = change;
   return n || failed.length || crashed.length || waiting.length || reportedTo.length ? change : undefined;
 }
-
-/** A text's last paragraph, for the question it ends with. */
-const lastParagraph = (text: string) =>
-  text
-    .trim()
-    .split(/\n\s*\n/)
-    .at(-1) ?? "";
 
 /** Text on one line, cut to a length a fact line can hold. */
 const oneLineCut = (text: string, max = 200, keepEnd = false) => {

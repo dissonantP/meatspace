@@ -40,13 +40,12 @@ import { agentsWithChain } from "./chain";
 import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
-import { commandSummarizer, SummarizerSetting } from "./chain/summarizer";
+import { commandSummarizer, type Summarizer, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
 import { dropOwnSettings, loadConfig } from "./config";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
 import { FlowStore } from "./flows/store";
-import { lifecycle } from "./health/lifecycle";
 import { RestartWait } from "./health/restart-wait";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
@@ -164,14 +163,26 @@ const prompts = new ReportingPrompts(config.configDir);
 // Host scripts post messages with the token in the config folder.
 const scriptToken = new ScriptToken(config.configDir);
 const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
-const summarize = commandSummarizer(
-  () => summarizer.all(),
-  summarizerDir,
-  async (s) => {
-    const { cli, model } = await summarizer.current(s);
-    return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
-  },
-);
+/** Runs the background work's command; `limits` over what Admin sets. */
+const background = (limits: Partial<ReturnType<typeof summarizer.all>> = {}) =>
+  commandSummarizer(
+    () => ({ ...summarizer.all(), ...limits }),
+    summarizerDir,
+    async (s) => {
+      const { cli, model } = await summarizer.current(s);
+      return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
+    },
+  );
+const summarize = background();
+// Short, and with a queue of its own so it doesn't wait behind briefings.
+const judge = background({ timeoutSeconds: 30, concurrency: 1 });
+const noticingLogin =
+  (run: Summarizer): Summarizer =>
+  (prompt) =>
+    run(prompt).catch((e) => {
+      codexLogins.failed(e);
+      throw e;
+    });
 const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, descriptions, updates, taskLists } =
   agentsWithChain({
     registry: new Registry(dataDir),
@@ -203,11 +214,8 @@ const { agents, chain, summaries, subscriptions, spaceAgents, spaceSummaries, de
       Object.entries(settings.hosts).flatMap(([name, host]) => (host.client ? [] : [[name, remoteHost(host)]])),
     ),
     activity,
-    summarize: (...args) =>
-      summarize(...args).catch((e) => {
-        codexLogins.failed(e);
-        throw e;
-      }),
+    judge: noticingLogin(judge),
+    summarize: noticingLogin(summarize),
     prompts,
     inputChars: settings.summaries.contextTokens,
     scheduler,
@@ -347,14 +355,17 @@ const restartWait = new RestartWait({
       doing: "a scheduled command",
     })),
     // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
-    ...(resumesLeft ? [{ name: "Meatspace", doing: "resuming turns after the last restart" }] : []),
+    ...(resumesLeft ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
   ],
-  hold: () => {
+  hold: (waitsFor) => {
     stopSchedule();
-    const deliver = chain.hold();
-    return () => {
-      stopSchedule = scheduler.start();
-      deliver();
+    const { changed, release } = chain.hold(waitsFor);
+    return {
+      changed,
+      release: () => {
+        stopSchedule = scheduler.start();
+        release();
+      },
     };
   },
 });
@@ -418,7 +429,7 @@ const limitResumer = new LimitResumer({
 });
 const deferLimitResume = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
 setInterval(() => {
-  if (!lifecycle.waiting) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
+  if (!restartWait.holding) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
 }, 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.

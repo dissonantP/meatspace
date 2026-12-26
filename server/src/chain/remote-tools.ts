@@ -80,14 +80,12 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
   });
   tool(
     "set_needs_you",
-    "Mark your own space as needing the user (input or work from them), or clear the mark.",
+    "Mark your own space as needing the user (input or work from them), or clear the mark. Meatspace does this itself from your replies, so only for when it got it wrong.",
     { needsYou: z.boolean() },
     ({ needsYou }) => {
       const space = ownSpace();
-      if ((space.settings.needsYou ?? false) !== needsYou) {
-        within();
-        spaces.change(space.id, { settings: { needsYou } });
-      }
+      if ((space.settings.needsYou ?? false) !== needsYou) within();
+      spaces.change(space.id, { settings: { needsYou } }, self());
       return { spaceId: space.id, needsYou };
     },
   );
@@ -115,7 +113,7 @@ export const remoteInstructions = (host: string) =>
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not the one Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
     `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
-    "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: flag that your space needs the user. Your own machine you use as usual.",
+    "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TASK_LIST_INSTRUCTIONS,
     "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
     "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",

@@ -67,6 +67,14 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
         />
         {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
+        <ConnectionLost notice={notice} routeTo={nav.routeTo} />
+        <div className="ms-toasts-place">
+          <ActivityToasts
+            shown={activity.shown}
+            onOpen={(id) => navigate(nav.routeTo(id))}
+            onDismiss={activity.dismiss}
+          />
+        </div>
         <main className="ms-body">
           {admin ? (
             <Admin section={route.section} item={route.item} spaces={spaces} close={closeAdmin} />
@@ -100,12 +108,6 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
             </NavigatorLayout>
           )}
         </main>
-        <ActivityToasts
-          shown={activity.shown}
-          onOpen={(id) => navigate(nav.routeTo(id))}
-          onDismiss={activity.dismiss}
-        />
-        <ConnectionLost notice={notice} />
         <StatusBar />
         {actions.dialogs}
         <ZoomHint />

@@ -94,7 +94,7 @@ export function makeServer(
   summarize: Summarizer = fakeSummarize,
   inputChars = 200_000,
   /** Off for tests of the summaries themselves, which the descriptions' background runs would interleave with. */
-  { describeIdle = true } = {},
+  { describeIdle = true, judge }: { describeIdle?: boolean; judge?: Summarizer } = {},
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
   const flows = new FlowStore(dirs.config);
@@ -124,6 +124,7 @@ export function makeServer(
       command: fakeAgentCommand(dirs.transcripts),
       activity,
       summarize,
+      judge,
       briefAhead: false,
       prompts,
       inputChars,

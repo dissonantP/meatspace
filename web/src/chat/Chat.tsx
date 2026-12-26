@@ -153,11 +153,9 @@ function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProp
           {earlier > 0 && <Earlier onVisible={showMore} />}
           {turnsOf(runs).map((turn, n, turns) => {
             const render = (run: Run) => <RunView key={run.at} run={run} spaceId={space.id} spaceOf={spaceOf} />;
-            // The newest turn of a space that needs you shows what it said, flagged or not.
-            const shown = space.needsYou && n === turns.length - 1 ? turn.map(unhidden) : turn;
             const { head, folded, tail } = collapse
-              ? foldTurn(shown, working && n === turns.length - 1)
-              : foldQuiet(shown);
+              ? foldTurn(turn, working && n === turns.length - 1)
+              : foldQuiet(turn);
             return (
               <section
                 key={turn[0]?.at}
@@ -406,9 +404,6 @@ function foldTurn(turn: Run[], live: boolean): { head: Run[]; folded: Run[]; tai
   return { head, folded, tail };
 }
 const isQuietRun = (run: Run) => !!run.message?.quiet;
-/** A flagged reply shown after all; one with nothing but the token has nothing to show, so it stays muted. */
-export const unhidden = (run: Run): Run =>
-  run.message?.quiet && hasText(run.message) ? { ...run, message: { ...run.message, quiet: false } } : run;
 
 /** With tool calls left as they are, only a turn's flagged replies go into its steps. */
 function foldQuiet(turn: Run[]): { head: Run[]; folded: Run[]; tail: Run[] } {

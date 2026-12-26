@@ -6,14 +6,15 @@ import { RestartWait, type Work } from "./restart-wait";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
-  lifecycle.waiting = false;
+  lifecycle.waiting = undefined;
   vi.useRealTimers();
 });
 
 function makeWait(working: Work[]) {
   const release = vi.fn();
-  const hold = vi.fn(() => release);
-  return { wait: new RestartWait({ working: () => working, hold }), hold, release, working };
+  const changed = vi.fn();
+  const hold = vi.fn((_waitsFor: (spaceId: string) => boolean) => ({ changed, release }));
+  return { wait: new RestartWait({ working: () => working, hold }), hold, changed, release, working };
 }
 const inMinutes = (m: number) => Date.now() + m * 60_000;
 
@@ -24,7 +25,7 @@ test("a restart waits for what works, but not for the space that asked, holding 
   ]);
   const ask = { from: "a", until: inMinutes(30) };
   expect(wait.ask(ask)).toEqual({ ready: false, working: [{ spaceId: "b", name: "B", doing: "background work" }] });
-  expect(lifecycle.waiting).toBe(true);
+  expect(lifecycle.waiting).toEqual({ until: ask.until, working: [{ spaceId: "b", name: "B" }] });
   working.pop();
   expect(wait.ask(ask)).toEqual({ ready: true, working: [] });
   expect(hold).toHaveBeenCalledTimes(1);
@@ -44,7 +45,7 @@ test("what's held back goes on when the script calls the restart off, or isn't h
   wait.ask({ until: inMinutes(30) });
   wait.end();
   expect(release).toHaveBeenCalledTimes(1);
-  expect(lifecycle.waiting).toBe(false);
+  expect(lifecycle.waiting).toBeUndefined();
 
   wait.ask({ until: inMinutes(30) });
   vi.advanceTimersByTime(9 * 60_000);
@@ -53,7 +54,71 @@ test("what's held back goes on when the script calls the restart off, or isn't h
   expect(release).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(60_000);
   expect(release).toHaveBeenCalledTimes(2);
-  expect(lifecycle.waiting).toBe(false);
+  expect(lifecycle.waiting).toBeUndefined();
+});
+
+test("new work is held for the wait's first and last five minutes only, and once the restart may go ahead", () => {
+  const working: Work[] = [{ name: "B", doing: "a turn" }];
+  const { wait } = makeWait(working);
+  const until = inMinutes(30);
+  const after = (minutes: number) => {
+    vi.advanceTimersByTime(minutes * 60_000);
+    wait.ask({ until });
+    return wait.holding;
+  };
+  expect(after(0)).toBe(true);
+  expect(after(4)).toBe(true);
+  expect(after(1)).toBe(false);
+  expect(after(9)).toBe(false);
+  expect(after(9)).toBe(false);
+  expect(after(3)).toBe(true);
+  wait.end();
+  expect(wait.holding).toBe(false);
+
+  const later = inMinutes(60);
+  wait.ask({ until: later });
+  vi.advanceTimersByTime(8 * 60_000);
+  wait.ask({ until: later });
+  expect(wait.holding).toBe(false);
+  working.pop();
+  expect(wait.ask({ until: later }).ready).toBe(true);
+  expect(wait.holding).toBe(true);
+  expect(lifecycle.waiting).toEqual({ until: later, working: [] });
+});
+
+test("messages go to the spaces it waits for only: not the one that asked, nor any once it may go ahead", () => {
+  const working = [
+    { spaceId: "a", name: "A", doing: "background work" },
+    { spaceId: "b", name: "B", doing: "background work" },
+  ];
+  const { wait, hold, changed } = makeWait(working);
+  const ask = { from: "a", until: inMinutes(30) };
+  wait.ask(ask);
+  const waitsFor = hold.mock.calls[0]?.[0] as (spaceId: string) => boolean;
+  expect([waitsFor("a"), waitsFor("b")]).toEqual([false, true]);
+  wait.ask(ask);
+  expect(changed).not.toHaveBeenCalled();
+  working.pop();
+  wait.ask(ask);
+  expect(waitsFor("b")).toBe(false);
+  // One that starts during the build is waited for again.
+  working.push({ spaceId: "c", name: "C", doing: "background work" });
+  wait.ask(ask);
+  expect(waitsFor("c")).toBe(true);
+  expect(changed).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(30 * 60_000);
+  wait.ask(ask);
+  expect(waitsFor("c")).toBe(false);
+});
+
+test("the open apps hear of a space once, whatever it does", () => {
+  const { wait } = makeWait([
+    { spaceId: "a", name: "A", doing: "a turn" },
+    { spaceId: "a", name: "A", doing: "a scheduled command" },
+    { name: "turns", doing: "resuming" },
+  ]);
+  wait.ask({ until: inMinutes(30) });
+  expect(lifecycle.waiting?.working).toEqual([{ spaceId: "a", name: "A" }, { name: "turns" }]);
 });
 
 test("a script asks and calls off with its token, and only where there's a wait to ask (the script socket)", async () => {
@@ -66,7 +131,7 @@ test("a script asks and calls off with its token, and only where there's a wait 
       ...(method === "POST" && { body: JSON.stringify({ until: inMinutes(30) }) }),
     });
   expect((await call("POST", "wrong", wait)).status).toBe(401);
-  expect(lifecycle.waiting).toBe(false);
+  expect(lifecycle.waiting).toBeUndefined();
   const asked = await call("POST", "right", wait);
   expect(await asked.json()).toEqual({ ready: true, working: [] });
   expect((await call("DELETE", "wrong", wait)).status).toBe(401);

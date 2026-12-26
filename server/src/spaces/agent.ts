@@ -329,7 +329,11 @@ export class SpaceAgents {
     return this.opts.chain
       .waiting(agent.id)
       .filter((e) => e.kind !== "briefing")
-      .map((e, i) => ({ ...this.chatEntry(e), ...(error && !i && { error }) }));
+      .map((e, i) => ({
+        ...this.chatEntry(e),
+        ...(error && !i && { error }),
+        ...(this.opts.chain.isHeld(agent.id, e) && { held: true }),
+      }));
   }
 
   /** What was delivered to the space's agent from others, oldest first; nothing while it has none. */

@@ -71,13 +71,14 @@ test.runIf(process.platform === "linux")(
   30_000,
 );
 
-/** Every file under `dir` with its bytes, by path relative to `dir`. */
+/** Every file under `dir` with its bytes, by path relative to `dir`. Not the running server's sockets, which have none. */
 function snapshot(dir: string, at = dir): Record<string, string> {
   const files: Record<string, string> = {};
   for (const name of readdirSync(at)) {
     const path = join(at, name);
-    if (statSync(path).isDirectory()) Object.assign(files, snapshot(dir, path));
-    else files[relative(dir, path)] = readFileSync(path, "base64");
+    const stat = statSync(path);
+    if (stat.isDirectory()) Object.assign(files, snapshot(dir, path));
+    else if (stat.isFile()) files[relative(dir, path)] = readFileSync(path, "base64");
   }
   return files;
 }

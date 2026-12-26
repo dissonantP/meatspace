@@ -16,7 +16,7 @@ const delivered = (s: Server, id: string, text: string) =>
 test("a hold keeps agents' messages waiting while the user's go through, and its end delivers them", async () => {
   const s = makeServer();
   const { top, lead, worker } = await s.spaceTeam();
-  const release = s.chain.hold();
+  const { release } = s.chain.hold();
   await s.result(worker, "message_agent", { spaceId: top.id, text: "from an agent" });
   await settle();
   expect(waitingTexts(s, lead)).toEqual(["from an agent"]);
@@ -32,6 +32,59 @@ test("a hold keeps agents' messages waiting while the user's go through, and its
 
   release();
   await delivered(s, lead, "from an agent");
+}, 30_000);
+
+test("a hold doesn't keep a message from an agent the restart waits for, nor one the user sends now", async () => {
+  const s = makeServer();
+  const { top, task, lead, worker } = await s.spaceTeam();
+  // Between turns, but with background work: the restart waits for it, so it must hear what it waits for.
+  await s.ask(worker, "monitor");
+  await until(() => s.agents.atWork().some((w) => w.id === worker), "background work");
+  let waits = false;
+  const { changed } = s.chain.hold((spaceId) => waits && spaceId === task.id);
+  s.chain.send({ to: worker, from: lead, kind: "message", text: "the answer" });
+  await settle();
+  expect(s.spaceAgents.queueOf(task.id)).toMatchObject([{ held: true }]);
+  waits = true;
+  changed();
+  await delivered(s, worker, "the answer");
+  expect(s.spaceAgents.queueOf(task.id)).toEqual([]);
+
+  const { id } = s.chain.send({ to: lead, from: worker, kind: "message", text: "for later" });
+  await settle();
+  expect(s.spaceAgents.queueOf(top.id)).toMatchObject([{ text: "for later", held: true }]);
+  await s.chain.sendNow(lead, id);
+  await delivered(s, lead, "for later");
+}, 30_000);
+
+test("waking an agent during a hold leaves its message waiting", async () => {
+  const s = makeServer();
+  const { top, lead, worker } = await s.spaceTeam();
+  await s.agents.sleepNow(lead);
+  s.chain.hold((spaceId) => spaceId === top.id);
+  s.chain.send({ to: lead, from: worker, kind: "message", text: "for later" });
+  await s.agents.wake(lead);
+  await settle();
+  expect(waitingTexts(s, lead)).toEqual(["for later"]);
+  expect(s.state(lead)).toBe("idle");
+}, 30_000);
+
+test("a queue says it's held while the hold lasts, except for a turn that's running", async () => {
+  const s = makeServer();
+  const { top, lead, worker } = await s.spaceTeam();
+  const queues: (boolean | undefined)[][] = [];
+  const stop = s.spaceAgents.watchInbox(top.id, (e) => {
+    if (e.type === "queue") queues.push(e.entries.map((entry) => entry.held));
+  });
+  await s.prompt(lead, "wait");
+  s.chain.send({ to: lead, from: worker, kind: "message", text: "news" });
+  const { release } = s.chain.hold();
+  expect(queues.at(-1)).toEqual([undefined]);
+  await s.call(`/agents/sessions/${lead}/cancel`, { method: "POST" });
+  await until(() => queues.at(-1)?.[0], "held once the turn is over");
+  release();
+  await until(() => queues.at(-1)?.length === 0, "delivered");
+  stop();
 }, 30_000);
 
 test("a task's prompt that's on its way isn't held, as its result would be lost with the server", async () => {

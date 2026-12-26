@@ -65,7 +65,7 @@ export function Queue({ spaceId, entries, spaceOf, routeTo, sending = [] }: Queu
         expanded={open}
         actions={<Count n={count} />}
       >
-        Queued
+        Queued{entries.some((e) => e.held) && <span className="ms-queue-from"> · held for a restart</span>}
       </Row>
       {error && <ErrorState message={error} />}
       {failure && <ErrorState message={`Not delivered: ${failure}`} />}

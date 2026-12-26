@@ -85,7 +85,7 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
       (e.type === "background_task" && e.taskType === "turn" && e.state === "failed")
     )
       unhide();
-    else if (e.type === "permission_request" || e.type === "question_request") {
+    else if (e.type === "permission_request" || e.type === "question_request" || e.type === "needs_you") {
       unhide();
       turn.asked = true;
     }
@@ -220,9 +220,13 @@ export const hiddenFromLog = (events: readonly ActivityEvent[]): boolean[] =>
       : [],
   );
 
-/** Whether the user is owed the reply of the last turn logged. */
-export function lastAnswersUser(events: readonly ActivityEvent[]): boolean {
-  let answers = false;
-  for (const e of events) if (e.type === "prompt") answers = e.steering ? answers || !!e.answersUser : !!e.answersUser;
-  return answers;
+/** Whether the user is owed the reply of the last turn logged, and whether another agent started it. */
+export function lastTurnFromLog(events: readonly ActivityEvent[]): { answersUser: boolean; byAgent: boolean } {
+  let turn = { answersUser: false, byAgent: false };
+  for (const e of events) {
+    if (e.type !== "prompt") continue;
+    if (e.steering) turn.answersUser ||= !!e.answersUser;
+    else turn = { answersUser: !!e.answersUser, byAgent: !!e.byAgent };
+  }
+  return turn;
 }

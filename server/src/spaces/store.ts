@@ -44,6 +44,7 @@ export class SpaceStore {
   private readonly file: string;
   private spaces: Space[];
   private readonly hearingListeners = new Set<(space: Space) => void>();
+  private readonly needsYouListeners = new Set<(space: Space, needsYou: boolean, by: string) => void>();
   private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
   private readonly moveListeners = new Set<(id: string, to: string) => void>();
 
@@ -126,9 +127,10 @@ export class SpaceStore {
 
   /**
    * Renames the space and changes its settings, as given; a null setting is unset. Hearing
-   * listeners are told when "Hear about subspaces" is among them.
+   * listeners are told when "Hear about subspaces" is among them, and needs-you listeners when that is, with "by": the
+   * agent session that made the change, or the user.
    */
-  change(id: string, { name, settings = {} }: SpaceChange): Space {
+  change(id: string, { name, settings = {} }: SpaceChange, by = "user"): Space {
     const space = this.get(id);
     // A model and thinking level are one CLI's own names, so a change of CLI takes neither along.
     const switched =
@@ -139,7 +141,20 @@ export class SpaceStore {
     );
     const changed = this.update({ ...space, name: name ?? space.name, settings: SpaceSettings.parse(merged) });
     if (settings.hearAboutSubspaces) for (const listener of this.hearingListeners) listener(changed);
+    if (settings.needsYou !== undefined)
+      for (const listener of this.needsYouListeners) listener(changed, settings.needsYou ?? false, by);
     return changed;
+  }
+
+  /** Marks the space as needing the user or not, as Meatspace itself judges (see NeedsYou): no listener is told. */
+  markNeedsYou(id: string, needsYou: boolean) {
+    const space = this.get(id);
+    this.update({ ...space, settings: { ...space.settings, needsYou } });
+  }
+
+  /** Calls `listener` when the user or an agent (`by`: its session) sets the needs-you marker, also to what it was. */
+  onNeedsYouSet(listener: (space: Space, needsYou: boolean, by: string) => void) {
+    this.needsYouListeners.add(listener);
   }
 
   /** Calls `listener` with the space whenever its "Hear about subspaces" changes; returns the unsubscribe. */

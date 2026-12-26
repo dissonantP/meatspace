@@ -1,4 +1,4 @@
-import { HealthResponse } from "@meatspace/shared";
+import { HealthResponse, type RestartWaiting } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { noteBoot } from "../serverRestart";
 import { POLL_MS } from "../spaces/spaces";
@@ -58,12 +58,21 @@ export async function reloadIfNewBuild() {
   wait();
 }
 
+/** What the notice says (`lost`: something is wrong), or a restart that waits, with what it waits for (see ConnectionLost). */
+export type ServerNotice = { text: string; lost?: true } | RestartWaiting;
+
 /** What the notice says, most pressing first: a restart announced by a deploy, one that happened, a server that can't be reached, or a restart waiting for the agents. */
-export function noticeOf(n: { restarting: boolean; restarted: boolean; lost: boolean; waiting: boolean }) {
-  if (n.restarting) return "Meatspace is restarting for a deploy…";
-  if (n.restarted) return "Meatspace restarted";
-  if (n.lost) return "Connection to the server lost. Reconnecting…";
-  if (n.waiting) return "Meatspace will restart for a deploy once the agents finish working";
+export function noticeOf(n: {
+  restarting: boolean;
+  restarted: boolean;
+  lost: boolean;
+  waiting?: RestartWaiting | undefined;
+}): ServerNotice | undefined {
+  if (n.restarting) return { text: "Meatspace is restarting for a deploy…" };
+  if (n.restarted) return { text: "Meatspace restarted" };
+  if (n.lost) return { text: "Connection to the server lost. Reconnecting…", lost: true };
+  if (n.waiting?.working.length) return n.waiting;
+  if (n.waiting) return { text: "Meatspace is about to restart for a deploy" };
   return undefined;
 }
 
@@ -90,5 +99,5 @@ export function useServerNotice(lost: boolean) {
     const timer = setTimeout(() => setRestarted(false), RESTARTED_MS);
     return () => clearTimeout(timer);
   }, [bootId]);
-  return noticeOf({ restarting: !!value?.restarting, restarted, lost, waiting: !!value?.waiting });
+  return noticeOf({ restarting: !!value?.restarting, restarted, lost, waiting: value?.waiting });
 }

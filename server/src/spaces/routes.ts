@@ -115,7 +115,7 @@ export const spaceRoutes = (
         const change = folders.checked(id, c.var.body);
         await agents.useSettings(id, change.settings ?? {});
         // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
-        const save = () => spaces.change(id, change);
+        const save = () => spaces.change(id, change, caller);
         const here = !!c.get("agentSession");
         const saved = await (change.name === undefined ? save() : wiki.keepLinksToSpaces(save, here));
         // A folder chosen as Auto is made now.
