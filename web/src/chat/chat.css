@@ -144,11 +144,34 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* An item's time (timestamps.tsx), under a message and after a row's label. */
+/* What the agent says to you is a box too, at the left and not filled, as wide as its text. One in a turn's opened
+   steps has none. */
+.ms-chat-turn > .ms-chat-agent {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: var(--bw) solid var(--border-strong);
+}
+/* An item's time (timestamps.tsx), before a message on its first line and after a row's label. */
 .ms-time {
   display: block;
   font-size: var(--fs-s);
   color: var(--muted);
+}
+/* Nothing typed and no time shown: no gap over the files. */
+.ms-chat-said:empty {
+  display: none;
+}
+.ms-chat-said > .ms-time,
+.ms-md > .ms-time {
+  float: left;
+  margin-right: var(--sp-3);
+  /* The text's line, so the two sit level. */
+  line-height: calc(var(--fs) * var(--lh));
+}
+.ms-chat-notice > .ms-time {
+  margin-right: var(--sp-3);
 }
 .ms-xrow .ms-time {
   margin-left: var(--sp-3);

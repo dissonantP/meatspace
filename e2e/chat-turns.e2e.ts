@@ -68,4 +68,15 @@ test("turns have a strong rule between them, and your messages stand apart", asy
     await expect(turns.first().locator(".ms-chat-agents")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`turns-${name}.png`) });
   }
+  // What's written to you is boxed too (task 477), and with timestamps on each time is on its message's first line.
+  await page.evaluate(() => localStorage.setItem("ms.showTimestamps", "1"));
+  await page.reload();
+  const reply = chat(page).locator(".ms-chat-turn > .ms-chat-agent").first();
+  await expect(reply).toHaveCSS("border-top-width", "1px");
+  for (const message of [reply, chat(page).locator(".ms-chat-user").first()]) {
+    const time = await message.locator(".ms-time").boundingBox();
+    const boxed = await message.boundingBox();
+    if (!time || !boxed) throw new Error("the time isn't drawn");
+    expect(time.y - boxed.y).toBeLessThan(time.height);
+  }
 });

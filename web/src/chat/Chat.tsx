@@ -647,7 +647,7 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
 
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 
-/** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. */
+/** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. Its time leads its first line. */
 export const Message = memo(function Message({
   by,
   text,
@@ -664,16 +664,19 @@ export const Message = memo(function Message({
   streaming?: boolean;
 }) {
   const links = useImageLinks();
+  const time = at && <Time at={at} />;
   if (by === "agent") {
     const said = withoutQuietToken(text);
     return (
       <>
         {!said && text.includes(QUIET_TOKEN) ? (
-          <p className="ms-chat-notice">Muted reply with no text</p>
+          <p className="ms-chat-notice">
+            {time}
+            Muted reply with no text
+          </p>
         ) : (
-          <Markdown text={said} className="ms-chat-agent" styled streaming={streaming} />
+          <Markdown text={said} className="ms-chat-agent" lead={time} styled streaming={streaming} />
         )}
-        {at && <Time at={at} />}
       </>
     );
   }
@@ -686,8 +689,12 @@ export const Message = memo(function Message({
   return (
     <div className="ms-chat-user">
       {steering && <div className="ms-chat-steering">Steering</div>}
-      {said && <div className="ms-chat-said">{said}</div>}
-      {at && <Time at={at} />}
+      {(said || at) && (
+        <div className="ms-chat-said">
+          {time}
+          {said}
+        </div>
+      )}
       {thumbs.length > 0 && (
         <div className="ms-chat-thumbs">
           {thumbs.map((f) => (

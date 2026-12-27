@@ -159,18 +159,20 @@ function PathButton({ target, children }: { target: NonNullable<ReturnType<typeo
 /**
  * An agent's text (a message, a summary) as markdown (GitHub flavour). With `styled`, a chat reply's, the HTML and
  * inline CSS in it are rendered too, within limits (./styled.ts); otherwise raw HTML shows as text. `streaming`: more
- * of it is still coming in.
+ * of it is still coming in. `lead` is put before the text, outside what the text can style.
  * Inside an `ImageViewer`, a path to an image in the space's folder (in backticks, a link or plain) opens it,
  * and one to another file that exists there opens it in the Files tab.
  */
 export const Markdown = memo(function Markdown({
   text,
   className,
+  lead,
   styled,
   streaming = false,
 }: {
   text: string;
   className?: string;
+  lead?: ReactNode;
   styled?: boolean;
   streaming?: boolean;
 }) {
@@ -201,6 +203,7 @@ export const Markdown = memo(function Markdown({
   const classes = ["ms-md", html && "ms-say", className].filter(Boolean).join(" ");
   return (
     <div className={classes}>
+      {lead}
       <Drawn text={text}>
         <ReactMarkdown
           remarkPlugins={html ? STYLED_REMARK : REMARK}
