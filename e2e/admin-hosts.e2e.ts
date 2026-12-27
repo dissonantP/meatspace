@@ -44,7 +44,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command", exact: true }).fill("false");
-  await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+  await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
   await shot("2-add");
   await add.getByRole("button", { name: "Add" }).click();
   await expect(add).toBeHidden();
@@ -64,12 +64,12 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await expect(dialog.getByText("Connected", { exact: true })).toBeVisible();
 
   // Roots save as you type.
-  await dialog.getByRole("textbox", { name: "Roots" }).fill("/srv/work\n/srv/other");
+  await dialog.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work\n/srv/other");
   await expect(dialog.getByRole("status")).toHaveText("Saved");
   await shot("4-saved");
   await dialog.getByRole("button", { name: "Close" }).click();
   await row.click();
-  await expect(dialog.getByRole("textbox", { name: "Roots" })).toHaveValue("/srv/work\n/srv/other");
+  await expect(dialog.getByRole("textbox", { name: /^Folders/ })).toHaveValue("/srv/work\n/srv/other");
 
   await dialog.getByRole("button", { name: "Delete" }).click();
   await page
@@ -170,7 +170,7 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
   await command.fill("sh -c 'exec /opt/acp'");
   await add.getByRole("textbox", { name: "Command prefix" }).fill("env");
   await expect(command).toHaveValue("sh -c 'exec /opt/acp'");
-  await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+  await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
   await add.getByRole("button", { name: "Add" }).click();
   await expect(add).toBeHidden();
   try {
@@ -182,5 +182,23 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
     await expect(dialog.getByRole("textbox", { name: "Command prefix" })).toHaveValue("env");
   } finally {
     await page.request.delete(`/api/hosts/${name}`);
+  }
+});
+
+// Task 475: the sidebar's connector lines shared a class with these text boxes, which then covered the dialog.
+test("hosts: each text box of a host's dialog stays inside its field", async ({ page }) => {
+  await openSection(page, "Hosts");
+  await section(page).getByRole("button", { name: "Add host" }).click();
+  const add = page.getByRole("dialog", { name: "Add host" });
+  await add.getByRole("radio", { name: /^No client/ }).check();
+  const boxes = add.getByRole("textbox");
+  await expect(boxes).toHaveCount(4);
+  for (const box of await boxes.all()) {
+    const inside = await box.evaluate((el) => {
+      const own = el.getBoundingClientRect();
+      const field = el.parentElement?.getBoundingClientRect();
+      return !!field && own.top >= field.top && own.bottom <= field.bottom;
+    });
+    expect(inside).toBe(true);
   }
 });

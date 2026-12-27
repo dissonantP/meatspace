@@ -226,7 +226,7 @@
 }
 /* The connectors, in the margin left of the row: a column per level, each with a 1px --tree vertical through the middle of
    the parent's state slot, and (tee, elbow) a stub into the row at its middle, ending at the state slot. */
-.ms-lines {
+.ms-tree-lines {
   position: absolute;
   top: 0;
   bottom: 0;

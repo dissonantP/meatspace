@@ -14,7 +14,7 @@ export type Line = "pass" | "tee" | "ell" | undefined;
 export function Lines({ lines }: { lines?: Line[] }) {
   if (!lines?.length) return null;
   return (
-    <span className="ms-lines" aria-hidden="true">
+    <span className="ms-tree-lines" aria-hidden="true">
       {lines.map(
         (l, k) =>
           l && (
