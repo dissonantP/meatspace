@@ -1,6 +1,7 @@
 import {
   type AgentCrash,
   type acp,
+  asks,
   type ChatItem,
   type DeliveredEntry,
   FROM_AGENTS,
@@ -87,8 +88,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const chatItems = useMemo(() => items.map(({ item }) => item), [items]);
   const all = useMemo(() => runsOf(shownItems(chatItems, delivered)), [chatItems, delivered]);
   const showMore = useCallback(() => setShowing((n) => n + RUNS), []);
-  const runs = all.slice(-showing);
-  const earlier = all.length - runs.length;
+  const earlier = Math.max(0, all.length - showing);
   const attachments = useAttachments(space.id);
   const sent = usePendingMessages(chatItems, queue);
   const followed = useMemo(() => [items, sent.pending], [items, sent.pending]);
@@ -133,6 +133,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
     !space.offlineHost &&
     !space.loginRequired;
   const busy = session?.state === "running" || !!session?.background;
+  const blocks = useMemo(() => blocksOf(turnsOf(all), collapse, working), [all, collapse, working]);
+  const drawn = drawnBlocks(blocks, earlier ? positionOf(all[earlier] as Run) : 0);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop target only; the paperclip attaches by keyboard
     <div
@@ -150,35 +152,29 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       <TimesContext.Provider value={timeOf}>
         <Log follow={followed} jump={sentCount} earlier={earlier}>
           {earlier > 0 && <Earlier onVisible={showMore} />}
-          {turnsOf(runs).map((turn, n, turns) => {
+          {drawn.map((block) => {
             const render = (run: Run) => (
               <RunView
                 key={run.at}
                 run={run}
-                streaming={state === "running" && run === runs.at(-1)}
+                streaming={state === "running" && run === all.at(-1)}
                 spaceId={space.id}
                 spaceOf={spaceOf}
               />
             );
-            const { head, folded, tail } = collapse
-              ? foldTurn(turn, working && n === turns.length - 1)
-              : foldQuiet(turn);
-            const part = (run: Run): Part => ({ at: run.at, apart: isStep(run), node: render(run) });
-            const parts = head.map(part);
-            if (folded[0])
-              parts.push({
-                at: folded[0].at,
-                apart: true,
-                node: (
-                  <ToolGroup key="steps" count={stepsOf(folded)} muted={folded.some(isQuietRun)} at={folded[0].at}>
-                    {folded.map(render)}
-                  </ToolGroup>
-                ),
-              });
-            parts.push(...tail.map(part));
+            const parts = block.parts.map((part) => ({
+              box: part.box,
+              node: part.run ? (
+                render(part.run)
+              ) : (
+                <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)} at={part.at}>
+                  {part.steps.map(render)}
+                </ToolGroup>
+              ),
+            }));
             return (
-              <section key={turn[0]?.at} className={turnClass(turn)}>
-                {isFromAgent(turn) ? setApart(parts) : parts.map((p) => p.node)}
+              <section key={block.key} className={block.inbox ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn"}>
+                {block.fromAgent ? setApart(parts) : parts.map((p) => p.node)}
               </section>
             );
           })}
@@ -379,11 +375,16 @@ function openerOf(turn: Run[]) {
   const item = turn.find((run) => !isBriefingRun(run))?.rows?.[0]?.item;
   return item?.kind === "inbox" ? item : undefined;
 }
-const turnClass = (turn: Run[]) => (openerOf(turn) ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn");
 const isFromAgent = (turn: Run[]) => FROM_AGENTS.has(openerOf(turn)?.entry?.kind);
 
-/** A piece of a turn as drawn; `apart` if it's the agents' business rather than written to you. */
-type Part = { at: string; apart: boolean; node: ReactNode };
+/** A piece of a turn: a run, or the turn's steps as one row. `apart` if it's the agents' business rather than written to you. */
+type Part = { at: string; apart: boolean; box?: string } & (
+  | { run: Run; key?: never; steps?: never }
+  | { key: string; steps: Run[]; run?: never }
+);
+
+/** A turn, or several agent-to-agent turns with nothing written to you between them (task 471). */
+export type Block = { key: string; inbox: boolean; fromAgent: boolean; parts: Part[] };
 
 /** Not a reply and not a card waiting on you. */
 const isStep = (run: Run) => !run.message && !isCard(run);
@@ -392,16 +393,16 @@ const isStep = (run: Run) => !run.message && !isCard(run);
  * In a turn another agent's message started, that message and the steps it set off look apart (task 465);
  * what's written to you looks as it always does (task 470). Neighbors that look apart share one box.
  */
-function setApart(parts: Part[]): ReactNode[] {
-  const groups: Part[][] = [];
+function setApart(parts: { box?: string; node: ReactNode }[]): ReactNode[] {
+  const groups: (typeof parts)[] = [];
   for (const part of parts) {
     const last = groups.at(-1);
-    if (last && last[0]?.apart === part.apart) last.push(part);
+    if (last && last[0]?.box === part.box) last.push(part);
     else groups.push([part]);
   }
   return groups.flatMap((group) =>
-    group[0]?.apart ? (
-      <div key={group[0].at} className="ms-chat-agents">
+    group[0]?.box ? (
+      <div key={group[0].box} className="ms-chat-agents">
         {group.map((p) => p.node)}
       </div>
     ) : (
@@ -437,30 +438,99 @@ export function turnsOf(runs: Run[]): Run[][] {
   return turns;
 }
 
+/** The turns as drawn: one that starts apart joins the block before it if that one ends apart. */
+export function blocksOf(turns: Run[][], collapse: boolean, working: boolean): Block[] {
+  const blocks: Block[] = [];
+  for (const [n, turn] of turns.entries()) {
+    const fromAgent = isFromAgent(turn);
+    const { head, folded, tail } = collapse
+      ? foldTurn(turn, fromAgent, working && n === turns.length - 1)
+      : foldQuiet(turn, fromAgent);
+    const part = (run: Run): Part => ({ at: run.at, apart: fromAgent && isStep(run), run });
+    const parts = head.map(part);
+    if (folded[0]) parts.push({ at: folded[0].at, apart: fromAgent, key: `steps-${turn[0]?.at}`, steps: folded });
+    parts.push(...tail.map(part));
+    const last = blocks.at(-1);
+    if (last?.parts.at(-1)?.apart && parts[0]?.apart) last.parts.push(...parts);
+    else blocks.push({ key: `${turn[0]?.at}`, inbox: !!openerOf(turn), fromAgent, parts });
+  }
+  for (const { parts } of blocks) boxParts(parts);
+  return blocks;
+}
+
+/** Names each stretch of parts that look apart after its first, before any is cut, so its box keeps its opened rows. */
+function boxParts(parts: Part[]) {
+  let box: string | undefined;
+  for (const part of parts) {
+    box = part.apart ? (box ?? `box-${part.at}`) : undefined;
+    part.box = box;
+  }
+}
+
+/** Where a run is in the chat. Briefings and the entry they were on top of share one. */
+const positionOf = (run: Run) => Number.parseInt(run.at, 10);
+
+/** The blocks from position `from` on. A block keeps its key while more of it comes in above, so opened rows stay open. */
+export function drawnBlocks(blocks: Block[], from: number): Block[] {
+  const isDrawn = (run: Run) => positionOf(run) >= from;
+  return blocks.flatMap((block) => {
+    const parts = block.parts.flatMap((part): Part[] => {
+      if (part.run) return isDrawn(part.run) ? [part] : [];
+      const steps = part.steps.filter(isDrawn);
+      return steps[0] ? [{ ...part, at: steps[0].at, steps }] : [];
+    });
+    // A turn whose entry is cut off has no header to mark.
+    const inbox = block.inbox && parts[0]?.at === block.parts[0]?.at;
+    return parts.length ? [{ ...block, inbox, parts }] : [];
+  });
+}
+
 /**
  * A turn with everything between your message and its final answer folded: the rest of the turn is
  * `shown`, after the first run (your message). While the turn runs, its current step (the last run's
  * last row) stays shown and folds away once the next step starts; a card waiting on you never folds.
  */
-function foldTurn(turn: Run[], live: boolean): { head: Run[]; folded: Run[]; tail: Run[] } {
+function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): { head: Run[]; folded: Run[]; tail: Run[] } {
   const head = headOf(turn);
   const after = turn
     .slice(head.length)
     .flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
+  const aside = asideIn(after, fromAgent);
   const final = finalAnswer(after);
+  const unheard = endsUnheard(after, fromAgent);
   const tail = after.filter(
-    (run, i) => !isQuietRun(run) && (final.includes(run) || isCard(run) || (live && i === after.length - 1)),
+    (run, i) =>
+      !aside(run) &&
+      (final.includes(run) || isCard(run) || (unheard && isAgentText(run)) || (live && i === after.length - 1)),
   );
   const folded = after.filter((run) => !tail.includes(run));
   return { head, folded, tail };
 }
 const isQuietRun = (run: Run) => !!run.message?.quiet;
 
-/** With tool calls left as they are, only a turn's flagged replies go into its steps. */
-function foldQuiet(turn: Run[]): { head: Run[]; folded: Run[]; tail: Run[] } {
+const isAgentText = (run: Run) => run.message?.role === "agent";
+
+/** Whether another agent's message started a turn whose last reply is flagged. */
+function endsUnheard(after: Run[], fromAgent: boolean) {
+  const last = after.findLast(isAgentText);
+  return fromAgent && !!last && isQuietRun(last);
+}
+
+/**
+ * Which of a turn's runs aren't for you: its flagged replies, and in a turn that ends unheard, the other
+ * things the agent wrote too, unless they ask something.
+ */
+function asideIn(after: Run[], fromAgent: boolean): (run: Run) => boolean {
+  const unheard = endsUnheard(after, fromAgent);
+  return (run) => isQuietRun(run) || (unheard && isAgentText(run) && !asks(textOf((run.message as Message).content)));
+}
+
+/** With tool calls left as they are, only what isn't for you goes into a turn's steps. */
+function foldQuiet(turn: Run[], fromAgent: boolean): { head: Run[]; folded: Run[]; tail: Run[] } {
   const head = headOf(turn);
   const after = turn.slice(head.length);
-  return { head, folded: after.filter(isQuietRun), tail: after.filter((run) => !isQuietRun(run)) };
+  const aside = asideIn(after, fromAgent);
+  return { head, folded: after.filter(aside), tail: after.filter((run) => !aside(run)) };
 }
 
 /**
@@ -480,7 +550,6 @@ export function finalAnswer(after: Run[]): Run[] {
   return answer;
 }
 const isCard = (run: Run) => !!(run.permission || run.question);
-const stepsOf = (runs: Run[]) => runs.length;
 
 function RunView({
   run,

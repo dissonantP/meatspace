@@ -152,7 +152,9 @@
   /* An image in the file viewer stays within the screen. */
   --file-image-max-h: 70vh;
   /* Between turns in the chat, more than between paragraphs in one. */
-  --chat-gap: 20px;
+  --chat-gap: var(--sp-5);
+  /* The middle of the chat, where everything that's neither side's words sits (task 473). */
+  --chat-center-w: 80%;
   /* Tool, thinking and inbox rows in the chat are shorter than other rows, so a run of calls takes little room. */
   /* Blocked subspaces over the composer: room for a card, leaving the chat above it. */
   --blocked-max-h: 50dvh;
@@ -257,6 +259,7 @@
 @media (max-width: 700px) {
   .ms,
   .ms-pane {
+    --chat-center-w: 92%;
     --board-col-w: 74vw;
   }
 }

@@ -2,14 +2,15 @@
 .ms-md {
   overflow-wrap: anywhere;
 }
+.ms-md :is(p, ul, ol, .ms-md-code, blockquote, table) {
+  margin: var(--sp-4) 0;
+}
+/* After the rule above, which they'd otherwise lose to, so a reply ends at its last line. */
 .ms-md > :first-child {
   margin-top: 0;
 }
 .ms-md > :last-child {
   margin-bottom: 0;
-}
-.ms-md :is(p, ul, ol, .ms-md-code, blockquote, table) {
-  margin: var(--sp-4) 0;
 }
 .ms-md :is(ul, ol) {
   padding-left: var(--md-indent);

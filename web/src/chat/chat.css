@@ -26,13 +26,13 @@
   padding-top: var(--chat-gap);
   border-top: var(--bw-turn) solid var(--turn-line);
 }
-/* Agent and user text alike, in one column from the left, under the space's tabs. It takes the width it's given: with room the pane beside it leaves it `--chat-col-w`, without, it's the whole narrower screen. */
+/* One column: what the agent says to you at the left, yours at the right, the rest in the middle, under the space's tabs. It takes the width it's given: with room the pane beside it leaves it `--chat-col-w`, without, it's the whole narrower screen. */
 .ms-chat-column {
   display: flex;
   flex-direction: column;
   gap: var(--chat-gap);
 }
-/* Your message is a box at the right, filled and outlined; everything else starts at the left. */
+/* Your message is a box at the right, filled and outlined. */
 .ms-chat-user {
   display: flex;
   flex-direction: column;
@@ -160,9 +160,6 @@
   background: var(--accent-wash);
   border-left: var(--bw-mark) solid var(--accent-line);
 }
-.ms-chat-turn-inbox .ms-xrow {
-  max-width: none;
-}
 /* Another agent's message and the steps it set off (tasks 465, 470): a flat background with a striped band down the left
    side. The whole look is this one rule. */
 .ms-chat-agents {
@@ -172,7 +169,6 @@
   --gap: color-mix(in srgb, var(--sc-slate) 24%, var(--bg));
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--band) + var(--sp-3));
   background:
     linear-gradient(var(--flat), var(--flat)) var(--band) 0 / 100% 100% no-repeat,
@@ -181,4 +177,72 @@
       var(--stripe) 0 var(--bw-turn),
       var(--gap) var(--bw-turn) calc(var(--bw-turn) + var(--sp-2))
     );
+}
+/* The left is only what the agent says to you (task 473): steps, tools, agent-to-agent messages and notices sit in
+   the middle. What a row opens to is read from the left. */
+.ms-chat-column
+  :is(
+    .ms-xrow,
+    .ms-plan,
+    .ms-chat-agents,
+    :where(.ms-chat-turn-inbox > .ms-chat-rows:first-child),
+    .ms-alert-card-wrap,
+    .ms-alert-card
+  ) {
+  box-sizing: border-box;
+  width: var(--chat-center-w);
+  max-width: none;
+  margin-inline: auto;
+}
+.ms-chat-column :is(.ms-xrow, .ms-plan) .ms-row {
+  border-bottom: 0;
+}
+/* A plan is a list, so it reads from the left; a step's one line sits in the middle. */
+.ms-chat-column .ms-xrow .ms-row {
+  justify-content: center;
+}
+/* A run of steps is one list in the middle, so its icons stay in a column; an opened row gives it the whole width. */
+.ms-chat-column .ms-chat-turn > .ms-chat-rows:not(:first-child),
+.ms-chat-column .ms-chat-turn:not(.ms-chat-turn-inbox) > .ms-chat-rows {
+  width: fit-content;
+  max-width: var(--chat-center-w);
+  margin-inline: auto;
+}
+.ms-chat-column .ms-chat-turn > .ms-chat-rows:has(.ms-xrow-out) {
+  width: var(--chat-center-w);
+}
+.ms-chat-column .ms-xrow-out {
+  margin-inline: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--bw) solid var(--border);
+}
+/* A tool's output is already a box of its own. */
+.ms-chat-column .ms-tool > .ms-xrow-out {
+  padding: 0;
+  border: 0;
+}
+/* Inside a box, an opened row or a run, rows are a list: its width, from the left. */
+.ms-chat-column
+  :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child)
+  :is(.ms-xrow, .ms-plan, .ms-alert-card),
+.ms-chat-column .ms-chat-rows > :is(.ms-xrow, .ms-plan) {
+  width: auto;
+  margin-inline: 0;
+}
+.ms-chat-column :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child) .ms-xrow .ms-row,
+.ms-chat-column .ms-chat-rows > .ms-xrow .ms-row {
+  justify-content: flex-start;
+}
+/* No box within the box. */
+.ms-chat-column :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child) .ms-xrow-out {
+  padding: 0 0 0 var(--row-h);
+  border: 0;
+}
+.ms-chat-column .ms-alert-card-wrap > .ms-alert-card {
+  width: auto;
+  margin-inline: 0;
+}
+.ms-chat-column :is(.ms-chat-notice, .ms-chat-working, .ms-chat-offline) {
+  justify-content: center;
+  text-align: center;
 }

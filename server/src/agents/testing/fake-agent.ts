@@ -469,6 +469,16 @@ acp
       await say(`answer: ${JSON.stringify(answer)}`);
       return { stopReason: answer.action === "cancel" ? "cancelled" : "end_turn" };
     }
+    // A remark, a tool call, then a flagged reply: each text a message of its own.
+    if (text === "aside") {
+      const reply = (t: string) =>
+        send({ sessionUpdate: "agent_message_chunk", messageId: randomUUID(), content: { type: "text", text: t } });
+      await reply("Only my own two builders are working, so I'll ask those.");
+      const toolCallId = randomUUID();
+      await send({ sessionUpdate: "tool_call", toolCallId, title: "git status", kind: "execute", status: "completed" });
+      await reply("<nothing-new/> Same report.");
+      return { stopReason: "end_turn" };
+    }
     const said = /^reply with (.*)$/s.exec(text);
     if (said) {
       await say(said[1] ?? "");

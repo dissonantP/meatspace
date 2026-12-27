@@ -33,10 +33,11 @@ test("a space's chat: your messages and the agent's Markdown replies, live, in o
   await expect(agent.locator("strong")).toHaveText("Bold");
   await expect(agent.locator("code")).toHaveText("code");
 
-  // Both left-aligned in the same column, which takes the log's whole width (the pane beside it, when
-  // there's room, is what keeps it to a readable measure); nothing scrolls sideways.
+  // The reply on the left and your message on the right of the same column, which takes the log's whole
+  // width (the pane beside it, when there's room, is what keeps it to a readable measure); nothing
+  // scrolls sideways.
   const [u, a] = [await user.boundingBox(), await agent.boundingBox()];
-  expect(u?.x).toBe(a?.x);
+  expect(u?.x).toBeGreaterThan(a?.x ?? Number.POSITIVE_INFINITY);
   const column = chat(page).locator(".ms-chat-column");
   const width = await column.evaluate((el) => el.getBoundingClientRect().width);
   const room = await chat(page)
