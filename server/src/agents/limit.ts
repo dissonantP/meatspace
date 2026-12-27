@@ -52,6 +52,12 @@ type Agents = {
  */
 export class LimitResumer {
   private busy = false;
+  /** How many times an account has changed: what was read before one says nothing after it. */
+  private changes = 0;
+
+  accountChanged() {
+    this.changes++;
+  }
 
   constructor(
     private readonly opts: {
@@ -92,7 +98,10 @@ export class LimitResumer {
       const ready: string[] = [];
       const look = async ({ cli, host, waiting }: { cli: AgentCliId; host: string; waiting: string[] }) => {
         try {
+          const before = this.changes;
           const read = await usage(cli, host);
+          // Read from the account before: the next tick asks again.
+          if (before !== this.changes) return;
           // Codex's usage is from its source alone: one that says nothing is no sign the limit has reset.
           const until =
             cli === "codex" && !read.fiveHour && !read.weekly

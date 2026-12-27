@@ -1,6 +1,6 @@
 import type { HostWork } from "../hosts/work";
 import type { SpaceFiles } from "../spaces/space-files";
-import { type AnswerLimits, DisconnectedError, readAnswer } from "./link";
+import { AnswerError, type AnswerLimits, DisconnectedError, readAnswer } from "./link";
 import type { Machines } from "./machines";
 import { type Api, asHere, errorOf, FILES, type MachineRecords, type Outcome, RECORDS, WORK } from "./work-api";
 
@@ -74,6 +74,17 @@ export function machineWork(machines: Machines, name: string): HostWork {
     sites: "there",
     shell: async (cwd) => ({ cwd, machine: { name } }),
     login: (cli) => ({ cwd: "~", machine: { name, login: cli } }),
+    accounts: {
+      // A client from before accounts doesn't know the request.
+      list: () =>
+        ask.accountsList().catch((e) => {
+          if (!(e instanceof AnswerError && e.status === 404)) throw e;
+          return { unsupported: "Update Meatspace's client", accounts: [] };
+        }),
+      switch: (id) => ask.accountsSwitch(id),
+      remove: (id) => ask.accountsRemove(id),
+      add: async () => ({ cwd: "~", machine: { name, addAccount: true } }),
+    },
   };
   return work;
 }

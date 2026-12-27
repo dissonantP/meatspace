@@ -1,9 +1,11 @@
 import { lstatSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { IGNORED_IN_NAMES, SpaceId } from "@meatspace/shared";
+import { ACCOUNTS_OFF, IGNORED_IN_NAMES, SpaceId } from "@meatspace/shared";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { FolderError, resolveWorkingFolder } from "../agents/registry";
+import { accountsHere, noAccounts } from "../claude-accounts/here";
+import type { AccountsWork } from "../hosts/work";
 import { commandWork, type Worktree } from "../hosts/work";
 import { withQuery } from "../http";
 import { type Api, FILES, failureOf, type MachineRecords, type Outcome, RECORDS, WORK } from "../machines/work-api";
@@ -42,7 +44,7 @@ function notSettings(path: string) {
 type FilesApi = Api<typeof FILES> & Pick<SpaceFiles, "fileResponse">;
 
 /** What the server can ask about folders, files and repos on this machine: only in `folders`, and the `attachments`. */
-export function workHere(folders: readonly string[], attachments: string) {
+export function workHere(folders: readonly string[], attachments: string, accounts = noAccounts(ACCOUNTS_OFF)) {
   // Git looks for a repo in the folders above too, but not above the allowed ones.
   const ceilings = `GIT_CEILING_DIRECTORIES=${folders.map((f) => dirname(f)).join(":")}`;
   const here = commandWork(["env", ceilings, ...gitEnv]);
@@ -165,6 +167,9 @@ export function workHere(folders: readonly string[], attachments: string) {
     removeWorktree: async (tree) => here.removeWorktree(repoOf(tree)),
     deleteBranch: async (tree) => here.deleteBranch({ ...tree, repo: repoAt(tree.repo) }),
     clis: async () => here.clis(),
+    accountsList: async () => accounts.list(),
+    accountsSwitch: async (id) => accounts.switch(id),
+    accountsRemove: async (id) => accounts.remove(id),
   };
   return { work, files, allowed };
 }
@@ -180,8 +185,31 @@ async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
 const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.literal("true").optional() });
 
 /** The requests in ../machines/work-api.ts. */
-export function workRoutes(folders: readonly string[], attachments: string, records: MachineRecords) {
-  const { work, files } = workHere(folders, attachments);
+export function workRoutes(
+  folders: readonly string[],
+  attachments: string,
+  records: MachineRecords & { accountChanged?(): void },
+  /** Whether the machine's owner lets Meatspace switch Claude's accounts here. */
+  claudeAccounts = false,
+) {
+  const here = claudeAccounts ? accountsHere() : noAccounts(ACCOUNTS_OFF);
+  // A login made by hand there changes what usage counts, like a switch.
+  let live: string | undefined;
+  const accounts: AccountsWork = {
+    ...here,
+    async list() {
+      const found = await here.list();
+      const now = found.accounts.find((account) => account.live)?.id;
+      if (now && live && now !== live) records.accountChanged?.();
+      live = now ?? live;
+      return found;
+    },
+    async switch(id) {
+      await here.switch(id);
+      records.accountChanged?.();
+    },
+  };
+  const { work, files } = workHere(folders, attachments, accounts);
   /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
   async function answer(
     c: Context,

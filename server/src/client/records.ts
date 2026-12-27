@@ -24,15 +24,17 @@ type Options = {
  * What the agent CLIs keep on this machine, for the server. Of what a session said, only one started in an allowed
  * folder is read, and only what's asked for leaves the machine: never the transcript itself.
  */
-export function recordsHere({ folders, projectsDir, codexHome, dir }: Options): MachineRecords {
+export function recordsHere({ folders, projectsDir, codexHome, dir }: Options) {
   const claude = cachedUsage(() => readClaudeUsage(CLAUDE_USAGE_COMMAND, dir));
   const codex = cachedUsage(() => readCodexUsage(codexHome));
   const shown = backgroundCli();
-  const tokens = new TokenUsage(projectsDir, claude, {
-    dirs: codexSessionDirs(codexHome),
-    weekly: codex,
-    shown: async () => (await shown()) === "codex",
-  });
+  let accountSince: number | undefined;
+  const tokens = new TokenUsage(
+    projectsDir,
+    claude,
+    { dirs: codexSessionDirs(codexHome), weekly: codex, shown: async () => (await shown()) === "codex" },
+    () => accountSince,
+  );
 
   /** Whether the session has a transcript here and was started in an allowed folder: any other is as good as not there. */
   function has(id: string): boolean {
@@ -49,11 +51,19 @@ export function recordsHere({ folders, projectsDir, codexHome, dir }: Options): 
     }
   }
 
-  return {
+  const records: MachineRecords = {
     endedTasks: async (id, taskIds) => endedAmong(taskIds, has(id) ? readTranscript(projectsDir, id) : ""),
     sessionWork: async (id) => (has(id) ? readSessionWork(projectsDir, id) : { workflows: [], subagents: [] }),
     finishedAgents: async (id, run) => (has(id) ? readFinishedAgents(projectsDir, id, run) : []),
     planUsage: async (cli) => (cli === "codex" ? codex() : claude()),
     tokensUsed: async (ids) => tokens.of(ids),
+  };
+  return {
+    ...records,
+    /** Claude's account here was switched: its plan is read anew, and counted from now. */
+    accountChanged() {
+      claude.clear();
+      accountSince = Date.now();
+    },
   };
 }

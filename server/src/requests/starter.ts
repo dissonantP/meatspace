@@ -32,6 +32,11 @@ export class TaskStarter {
     return until && Date.parse(until) > Date.now() ? until : undefined;
   };
 
+  /** Another account may be logged in: which plans are used up is read anew. */
+  forgetUsedUp() {
+    this.usedUp.clear();
+  }
+
   private readonly standings = () => standingsNow({ ...this.opts, limitedUntil: this.limitedUntil });
 
   async tick(): Promise<void> {

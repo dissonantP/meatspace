@@ -160,6 +160,7 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 - `meatspace-client status`: whether it's connected, and what it allows.
 - `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
+- `meatspace-client claude-accounts on`: lets Meatspace switch and add the Claude accounts on this machine (Admin › Agent CLIs; adding also needs terminals). Off at first.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
 - `meatspace-client shared-instructions on`: see [below](#shared-instructions).

@@ -48,7 +48,13 @@ export const clientApp = (
     records,
     sites,
     dir,
-  }: { agents: Agents; terminals: Terminals; records: MachineRecords; sites: ClientSites; dir: string },
+  }: {
+    agents: Agents;
+    terminals: Terminals;
+    records: MachineRecords & { accountChanged?(): void };
+    sites: ClientSites;
+    dir: string;
+  },
 ) =>
   new Hono()
     .get("/status", (c) =>
@@ -72,7 +78,7 @@ export const clientApp = (
     .route("/terminals", terminalRoutes(terminals, config))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
     .route("/sites", sitesRoutes(sites))
-    .route("/work", workRoutes(config.folders, attachmentsFolder(), records));
+    .route("/work", workRoutes(config.folders, attachmentsFolder(), records, config.claudeAccounts));
 
 /** Claude Code's own folder here, whose CLAUDE.md and skills Codex follows too. */
 export const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");

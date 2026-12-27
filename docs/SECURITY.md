@@ -59,6 +59,11 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 - Every answer there has a `Content-Security-Policy: sandbox` header without `allow-same-origin`. A Site's pages can't read or act on Meatspace or another Site, and send no login with what they do. The Site tab's frame says the same, so a hacked machine that leaves the header out still can't take the App's place; opened full screen, its page has only the header. That's why its address shouldn't be in a domain that a login cookie of yours covers: the browser would hand it that cookie ([Install](INSTALL.md#sites-on-the-machine)).
 - Terminals are held by the client and can run anything as the account it runs as. With `terminals` off in its config it refuses every request for one, logins included, and ends those that are open (not a program one of them left running in the background). A terminal the machine lists is shown only if its space is on that machine.
 - This doesn't make a hacked server harmless: whoever controls it can prompt an agent there and answer its permission requests, so it can do what an agent there can. Turning terminals off closes that way in, not this one. To stop it, uninstall the client there and take Meatspace's key out of `~/.ssh/authorized_keys`.
+- With `claude-accounts on` (off at first, and the server can't turn it on), Meatspace can list the machine's saved Claude accounts (email, organisation, plan), switch between them, remove one and open a terminal to add one. Tokens stay on the machine. A hacked server can so choose which of your accounts Claude there runs on.
+
+### Claude accounts
+
+Saved logins are in `~/.meatspace-logins` (0700, a 0600 file per account), outside what Meatspace's backups cover. No Meatspace API answer carries a token, and the files API, docs, Sites and space folders refuse that folder and the live login files. An agent with a shell runs as the same user and can read them, as it can the live login.
 
 ### Shared instructions
 

@@ -14,10 +14,12 @@ import { z } from "zod";
 export const MachineTerminalRequest = z.object({
   spaceId: SpaceId,
   name: TerminalName.optional(),
-  /** What runs in it: a shell in a folder, or an agent CLI's own login. */
+  /** What runs in it: a shell in a folder, an agent CLI's own login, or one that adds an account. */
   run: z.union([
     z.strictObject({ shell: AbsolutePath }),
     z.strictObject({ login: AgentCliStatus.shape.id as z.ZodType<AgentCliId> }),
+    /** Claude's login in a folder of its own, to save one more account. */
+    z.strictObject({ addAccount: z.literal(true) }),
   ]),
 });
 export type MachineTerminalRequest = z.infer<typeof MachineTerminalRequest>;

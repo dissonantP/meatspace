@@ -1570,6 +1570,17 @@ export class AgentManager {
     this.opts.registry.update(id, { limit: { ...(notBefore && { notBefore }) } });
   }
 
+  /**
+   * The host's Claude account is another: what the one before had used up says nothing now, so the turns its limit
+   * cut off are due, and the ones waiting for a login have one.
+   */
+  accountChanged(host: string) {
+    for (const r of this.opts.registry.list())
+      if (r.limit && cliOf(r) === "claude" && (r.host ?? LOCAL_HOST) === host)
+        this.opts.registry.update(r.id, { limit: {}, limitResumedAt: undefined });
+    this.loginRestored(host, "claude");
+  }
+
   /** The sessions the usage limit cut off that haven't had a turn or a stop since. */
   limitCutOffs(): { id: string; notBefore?: string; cli?: AgentCliId; host?: string }[] {
     return this.opts.registry

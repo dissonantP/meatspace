@@ -43,7 +43,11 @@ export class TerminalsEverywhere implements TerminalBackend {
   async spawn(opts: SpawnOptions): Promise<Terminal> {
     const { machine, spaceId, name, cwd } = opts;
     if (!machine) return this.here.spawn(opts);
-    const run = machine.login ? { login: machine.login } : { shell: cwd };
+    const run = machine.addAccount
+      ? { addAccount: machine.addAccount }
+      : machine.login
+        ? { login: machine.login }
+        : { shell: cwd };
     const body = JSON.stringify({ spaceId, ...(name && { name }), run } satisfies MachineTerminalRequest);
     const started = await asHere(
       this.machines.ask(machine.name, "/terminals", MachineTerminal, { method: "POST", body, headers: JSON_BODY }),

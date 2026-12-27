@@ -33,6 +33,8 @@ export const ClientConfig = z.looseObject({
   loosestMode: LoosestMode.default("auto"),
   /** Whether Meatspace keeps the instructions, skills and roles in the Claude folder here in step with its own. */
   sharedInstructions: z.boolean().default(false),
+  /** Whether Meatspace may save this machine's Claude logins and switch between them. */
+  claudeAccounts: z.boolean().default(false),
   /** The address and port here at which Sites are served, for this machine's own web server to pass on. */
   sitesListen: z
     .string()

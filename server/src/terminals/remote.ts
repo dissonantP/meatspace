@@ -34,7 +34,8 @@ export const LOGIN_COMMANDS: Record<AgentCliId, readonly string[]> = {
  * How a terminal running `cli`'s login is started on the host `prefix` runs commands on. It's run as a program rather
  * than in a shell; on this machine with the server's own PATH, the one detection found the CLI on.
  */
-export function loginProgram(prefix: CommandPrefix, cli: AgentCliId) {
-  const reach = prefix.length ? prefix : ["env", `PATH=${process.env.PATH ?? ""}`];
+export function loginProgram(prefix: CommandPrefix, cli: AgentCliId, env: Record<string, string> = {}) {
+  const set = Object.entries(env).map(([name, value]) => `${name}=${value}`);
+  const reach = prefix.length ? prefix : ["env", `PATH=${process.env.PATH ?? ""}`, ...set];
   return { cwd: homedir(), remote: { argv: [...reach, ...LOGIN_COMMANDS[cli]] } };
 }

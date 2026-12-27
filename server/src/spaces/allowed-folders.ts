@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { FolderListing } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
+import { isPrivatePath } from "../claude-accounts/paths";
 import { editSettings, loadSettings } from "../settings";
 
 /**
@@ -49,7 +50,7 @@ const existingFolder = (path: string): string => {
   if (!path.startsWith("/")) throw new FolderError(`${path} is not an absolute path (start it with / or ~)`);
   try {
     const real = realpathSync(path);
-    if (statSync(real).isDirectory()) return real;
+    if (statSync(real).isDirectory() && !isPrivatePath(real)) return real;
   } catch {}
   throw new FolderError(`${path} is not an existing folder`);
 };

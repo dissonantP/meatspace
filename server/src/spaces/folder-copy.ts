@@ -4,6 +4,7 @@ import { cp, lstat, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { type CommandPrefix, quote, sh } from "../agents/host-exec";
+import { privateMatcher } from "../claude-accounts/paths";
 import { lastLine, runThere } from "../machines/copy";
 import { git } from "./git";
 
@@ -23,6 +24,9 @@ type Contents = {
 /** Looks through `folder`, but for the path `without`. */
 export async function contentsOf(folder: string, without?: string): Promise<Contents> {
   const found: Contents = { entries: new Map(), files: 0, bytes: 0, skipped: [], gitFiles: [] };
+  // A login doesn't go to another machine with the folder it's under.
+  const isPrivate = privateMatcher();
+  const root = realpathSync(folder);
   const look = async (dir: string) => {
     const names = await readdir(join(folder, dir));
     if (dir && (basename(dir) === "node_modules" || names.includes("pyvenv.cfg")) && (await isIgnored(folder, dir))) {
@@ -32,7 +36,7 @@ export async function contentsOf(folder: string, without?: string): Promise<Cont
     }
     for (const name of names) {
       const path = join(dir, name);
-      if (path === without) continue;
+      if (path === without || isPrivate(join(root, path))) continue;
       const at = await lstat(join(folder, path));
       const kind = at.isFile() ? "file" : at.isSymbolicLink() ? "link" : at.isDirectory() ? "folder" : "other";
       found.entries.set(path, { kind, size: at.size, changed: at.mtimeMs });

@@ -69,7 +69,7 @@ export const agentCliRoutes = (logins: AgentLogins, spaces: SpaceStore) => {
       });
       return c.json(await running);
     })
-    .post("/:id/login", withBody(AgentCliLoginRequest), async (c) => {
+    .post("/:id/login", usersOnly, withBody(AgentCliLoginRequest), async (c) => {
       const cli = AgentCliStatus.shape.id.safeParse(c.req.param("id"));
       if (!cli.success) throw new NotFoundError(`no agent CLI ${c.req.param("id")}`);
       const { spaceId } = c.var.body;

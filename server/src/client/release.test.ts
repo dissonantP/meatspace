@@ -18,9 +18,19 @@ const DISPENSABLE: string[] = [
   // One without them doesn't say it shares instructions, so it's sent none.
   "shared instructions",
   "shared result",
+  // One without these lists no accounts: none to switch and none to remove.
+  ...["List", "Switch", "Remove"].flatMap((call) => [`work.accounts${call} args`, `work.accounts${call} result`]),
 ];
 
 const plain = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+
+/** Without the add-account terminal, which a client that lists no accounts is never asked for. */
+const asBefore = (value: unknown) =>
+  value === undefined
+    ? undefined
+    : JSON.parse(JSON.stringify(value), (key, v) =>
+        key === "anyOf" ? v.filter((one: { properties?: object }) => !one.properties?.hasOwnProperty("addAccount")) : v,
+      );
 
 /** Whatever the server sends to another machine to start a session, built by its own code */
 function sent() {
@@ -58,7 +68,7 @@ test("the clients out there take what this server sends, with nothing lost that 
       expect(methods.includes(method) || DISPENSABLE.includes(method), advice(method)).toBe(true);
     // Simply the same: whether two that differ still fit each other is for a person to say.
     for (const name of new Set([...Object.keys(now), ...Object.keys(exchanged)]))
-      if (!DISPENSABLE.includes(name)) expect(plain(now[name]), advice(name)).toEqual(exchanged[name]);
+      if (!DISPENSABLE.includes(name)) expect(asBefore(now[name]), advice(name)).toEqual(asBefore(exchanged[name]));
     for (const [cli, schema] of Object.entries(sessions))
       for (const params of sent()[cli as keyof typeof sessions]) {
         // As JSON Schema it takes nothing it doesn't know, so what the client would drop shows here.

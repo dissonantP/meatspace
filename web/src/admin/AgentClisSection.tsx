@@ -7,6 +7,7 @@ import { RowMark } from "../ui/RowMark";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { AgentCliList } from "./AgentCliList";
+import { ClaudeAccounts } from "./ClaudeAccounts";
 import { Panel } from "./Panel";
 import { getDefaults, saveDefaults } from "./spaceDefaults";
 
@@ -29,7 +30,7 @@ const fromDraft =
 
 /**
  * Admin › Agent CLIs: each agent CLI on this machine with its status, the default starred, and
- * Check again; then the agent CLI, permission mode and model new spaces start with.
+ * Check again; the Claude accounts; then the agent CLI, permission mode and model new spaces start with.
  */
 export function AgentClisSection() {
   const clis = useAgentClis();
@@ -59,6 +60,7 @@ export function AgentClisSection() {
           mark={(cli) => <RowMark on={draft?.agentCli === cli.id} glyph="star" label="Default for new spaces" />}
         />
       </Panel>
+      <ClaudeAccounts />
       <Panel title="Defaults for new spaces" aside={<SaveStatus state={defaults.state} />}>
         {defaults.loadError ? (
           <ErrorState message={defaults.loadError} onRetry={defaults.reload} />

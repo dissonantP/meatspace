@@ -71,17 +71,18 @@ export class TokenUsage {
     private readonly weekly: () => Promise<Usage>,
     /** Codex's `sessions` folders and weekly limit, and whether its plan is the one shown. */
     private readonly codex?: { dirs: string[]; weekly: () => Promise<Usage>; shown: () => Promise<boolean> },
+    /** When Claude's account last changed: what was used before went on another plan. */
+    private readonly accountSince: () => number | undefined = () => undefined,
   ) {}
 
   /** What each of the sessions `ids` used, with its subagents. */
   async of(ids: readonly string[]): Promise<TokensUsed> {
     const asked = new Set(ids);
-    const plan =
-      this.codex && (await this.codex.shown())
-        ? codexPlan(this.codex.dirs, this.codex.weekly)
-        : claudePlan(this.projectsDir, this.weekly);
+    const codex = this.codex && (await this.codex.shown()) ? this.codex : undefined;
+    const plan = codex ? codexPlan(codex.dirs, codex.weekly) : claudePlan(this.projectsDir, this.weekly);
     const limit = (await plan.weekly()).weekly;
-    const since = new Date(limit?.resetsAt ? Date.parse(limit.resetsAt) - WEEK_MS : Date.now() - WEEK_MS).toISOString();
+    const week = limit?.resetsAt ? Date.parse(limit.resetsAt) - WEEK_MS : Date.now() - WEEK_MS;
+    const since = new Date(Math.max(week, (codex ? undefined : this.accountSince()) ?? 0)).toISOString();
     let total = 0;
     const sessions: Record<string, number> = {};
     for (const logs of await plan.sessions(since)) {

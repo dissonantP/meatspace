@@ -1,5 +1,7 @@
 import {
+  AccountId,
   AgentCliStatus,
+  ClaudeAccountList,
   DocFile,
   DocFolderContents,
   DocTree,
@@ -13,6 +15,7 @@ import {
 import { z } from "zod";
 import { EndedTasks } from "../agents/async-tasks";
 import { FolderError } from "../agents/registry";
+import { AccountError } from "../claude-accounts/files";
 import { DocExistsError, DocNotFoundError, StaleDocError } from "../spaces/docs";
 import { NotTextError } from "../spaces/files";
 import { TerminalRequestError } from "../terminals/backend";
@@ -51,6 +54,7 @@ const KINDS: Record<string, new (message: string) => Error> = {
   stale: StaleDocError,
   "not-text": NotTextError,
   terminal: TerminalRequestError,
+  account: AccountError,
 };
 
 export function failureOf(e: unknown): Failure {
@@ -113,6 +117,9 @@ export const WORK = {
   removeWorktree: call(z.tuple([Worktree]), nothing),
   deleteBranch: call(z.tuple([Worktree]), nothing),
   clis: call(z.tuple([]), z.array(AgentCliStatus)),
+  accountsList: call(z.tuple([]), ClaudeAccountList),
+  accountsSwitch: call(z.tuple([AccountId]), nothing),
+  accountsRemove: call(z.tuple([AccountId]), nothing),
 };
 
 /** Of a session on another machine, which is always one: it's looked up as a file's name there. */

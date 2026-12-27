@@ -29,6 +29,8 @@ import type { SpaceSummaries } from "./chain/space-summaries";
 import { spaceSummaryRoutes } from "./chain/space-summary-routes";
 import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
+import { claudeAccountRoutes } from "./claude-accounts/routes";
+import type { AccountWatch } from "./claude-accounts/watch";
 import type { DailyGoals } from "./daily/daily";
 import { dailyRoutes } from "./daily/routes";
 import { flowEditorRoutes } from "./flows/editor";
@@ -125,6 +127,7 @@ export function createApp({
   setupToken,
   cliReady,
   logins,
+  accountWatch,
   tasks,
   notifications,
   usage,
@@ -195,6 +198,8 @@ export function createApp({
   cliReady?: AuthRouteOptions["cliReady"];
   /** Agent CLI logins; one on `terminals` and `agents` if left out. */
   logins?: AgentLogins;
+  /** Claude's saved accounts are offered only with one. */
+  accountWatch?: AccountWatch;
   tasks?: Tasks;
   /** Left out by tests that don't use them. */
   notifications?: Notifications;
@@ -309,6 +314,17 @@ export function createApp({
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),
+    )
+    .route(
+      "/api/claude-accounts",
+      accountWatch && spaces
+        ? claudeAccountRoutes({
+            accounts: (host) => agents.workOn(host)?.accounts,
+            watch: accountWatch,
+            terminals,
+            spaces: () => spaces.store.list(),
+          })
+        : new Hono(),
     )
     .route("/api/subscriptions", subscriptions ? subscriptionRoutes(subscriptions) : new Hono())
     .route("/api/instructions", instructions ? instructionRoutes(instructions) : new Hono())

@@ -318,7 +318,8 @@
   margin-block: calc(-1 * var(--sp-2));
 }
 /* Log in on an agent CLI's row (CliRow.tsx): a bordered button, apart from the status it acts on. */
-.ms-cli-login-button {
+.ms-cli-login-button,
+.ms-account-switch {
   flex: none;
   margin-left: var(--sp-3);
 }
@@ -370,13 +371,22 @@
 }
 
 /* Addresses, whole: which one it is can be in the last letters. */
-.ms-origins > .ms-row {
+.ms-origins > .ms-row,
+.ms-row:has(.ms-account) {
   height: auto;
   min-height: var(--row-h);
 }
-.ms-origins .ms-row-text {
+.ms-origins .ms-row-text,
+.ms-row:has(.ms-account) .ms-row-text {
   padding-block: var(--row-wrap-pad);
   line-height: var(--lh);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Which machine's Claude accounts are shown, at the far end of their heading. */
+.ms-accounts-host {
+  margin-left: auto;
+  margin-block: calc(-1 * var(--sp-2));
+  width: calc(10 * var(--u));
 }

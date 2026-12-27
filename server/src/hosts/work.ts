@@ -1,7 +1,8 @@
-import type { AgentCliId, AgentCliStatus, DocTree, FolderListing } from "@meatspace/shared";
+import type { AgentCliId, AgentCliStatus, ClaudeAccountList, DocTree, FolderListing } from "@meatspace/shared";
 import { detectClis } from "../agents/clis";
 import { listFolders } from "../agents/folder-list";
 import { type CommandPrefix, quote, runOnHost, sh } from "../agents/host-exec";
+import { accountsHere, noAccounts } from "../claude-accounts/here";
 import { slug } from "../slug";
 import * as git from "../spaces/git";
 import { docTreesOn, readDocsOn, remoteFiles } from "../spaces/remote-files";
@@ -11,6 +12,15 @@ import { loginProgram, remoteShell } from "../terminals/remote";
 
 /** A worktree Meatspace made in `path`, on the new branch `branch` of `repo`. */
 export type Worktree = { repo: string; path: string; branch: string };
+
+/** Claude's saved logins on a host, and switching between them (../claude-accounts). */
+export interface AccountsWork {
+  list(): Promise<ClaudeAccountList>;
+  switch(id: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** How the terminal in which one more is logged in is started. */
+  add(): Promise<TerminalStart>;
+}
 
 /**
  * What Meatspace does on a host besides running agents: the folders, files, repos, agent CLIs and terminals there.
@@ -55,6 +65,7 @@ export interface HostWork {
   shell(cwd: string): Promise<TerminalStart>;
   /** How a terminal running the agent CLI's own login is started. */
   login(cli: AgentCliId): TerminalStart;
+  accounts: AccountsWork;
 }
 
 export type TerminalStart = Pick<SpawnOptions, "cwd" | "remote" | "machine">;
@@ -92,6 +103,7 @@ export function commandWork(prefix: CommandPrefix): HostWork {
       return { cwd, ...(prefix.length && { remote: { argv: remoteShell(prefix, cwd) } }) };
     },
     login: (cli) => loginProgram(prefix, cli),
+    accounts: prefix.length ? noAccounts("Needs Meatspace's client") : accountsHere(),
   };
   return work;
 }

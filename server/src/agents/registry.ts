@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { AgentSession, type acp, RoleFields } from "@meatspace/shared";
 import { z } from "zod";
+import { isPrivatePath } from "../claude-accounts/paths";
 import { writeJsonFile } from "../json-file";
 
 /**
@@ -125,5 +126,6 @@ export function resolveWorkingFolder(path: string, roots: readonly string[]): st
     return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   });
   if (!inside) throw new FolderError(`${path} is not under an allowed folder (${roots.join(", ")})`);
+  if (isPrivatePath(real)) throw new FolderError(`${path} is where logins are kept, which no space can use`);
   return real;
 }

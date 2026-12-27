@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { Hono } from "hono";
 import { quote } from "../agents/host-exec";
 import { resolveWorkingFolder } from "../agents/registry";
+import { claudeAccounts } from "../claude-accounts/here";
 import { follow } from "../follow";
 import { withBody } from "../http";
 import { type MachineTerminal, MachineTerminalChange, MachineTerminalRequest } from "../machines/terminals-api";
@@ -21,10 +22,13 @@ type Held = Omit<MachineTerminal, "cols" | "rows"> & { pty: Pty };
 export class Terminals {
   private readonly held = new Map<string, Held>();
 
-  start({ spaceId, name = "", run }: MachineTerminalRequest, folders: readonly string[]): MachineTerminal {
+  start(
+    { spaceId, name = "", run }: MachineTerminalRequest,
+    { folders, claudeAccounts }: Pick<ClientConfig, "folders" | "claudeAccounts">,
+  ): MachineTerminal {
     if (this.held.size >= MOST) throw new TerminalRequestError(`${MOST} terminals are open there already`);
     const cwd = "shell" in run ? resolveWorkingFolder(run.shell, folders) : homedir();
-    const pty = new Pty(cwd, "login" in run ? `exec ${LOGIN_COMMANDS[run.login].map(quote).join(" ")}` : undefined);
+    const pty = new Pty(cwd, command(run, claudeAccounts));
     const terminal = { id: randomUUID(), spaceId, name, cwd, pty };
     this.held.set(terminal.id, terminal);
     void pty.ended.then(() => this.held.delete(terminal.id));
@@ -45,6 +49,16 @@ export class Terminals {
   }
 }
 
+/** What runs in the terminal instead of a shell, if anything does. */
+function command(run: MachineTerminalRequest["run"], claudeAccountsOn: boolean): string | undefined {
+  const exec = (argv: readonly string[]) => `exec ${argv.map(quote).join(" ")}`;
+  if ("login" in run) return exec(LOGIN_COMMANDS[run.login]);
+  if (!("addAccount" in run)) return undefined;
+  if (!claudeAccountsOn) throw new TerminalRequestError("switching accounts is off on that machine");
+  // A folder of the client's own making: the server names no path.
+  return exec(["env", `CLAUDE_CONFIG_DIR=${claudeAccounts().startAdd()}`, ...LOGIN_COMMANDS.claude]);
+}
+
 const described = ({ pty, ...terminal }: Held): MachineTerminal => ({ ...terminal, ...pty.size });
 
 /** What the terminal prints, from what's on its screen now until it ends; and what's typed into it, from `input`. */
@@ -58,7 +72,10 @@ function io(pty: Pty, input: ReadableStream<Uint8Array> | null): Response {
 }
 
 /** The requests in ../machines/terminals-api.ts. */
-export const terminalRoutes = (terminals: Terminals, config: Pick<ClientConfig, "folders" | "terminals">) =>
+export const terminalRoutes = (
+  terminals: Terminals,
+  config: Pick<ClientConfig, "folders" | "terminals" | "claudeAccounts">,
+) =>
   new Hono<{ Variables: { terminal: Held } }>()
     .onError((e, c) => c.json(failureOf(e), 400))
     .use(async (_, next) => {
@@ -69,7 +86,7 @@ export const terminalRoutes = (terminals: Terminals, config: Pick<ClientConfig, 
       await next();
     })
     .get("/", (c) => c.json(terminals.list()))
-    .post("/", withBody(MachineTerminalRequest), (c) => c.json(terminals.start(c.var.body, config.folders), 201))
+    .post("/", withBody(MachineTerminalRequest), (c) => c.json(terminals.start(c.var.body, config), 201))
     .use("/:id/*", async (c, next) => {
       const terminal = terminals.get(c.req.param("id"));
       if (!terminal) return c.json({ error: "no such terminal" }, 404);

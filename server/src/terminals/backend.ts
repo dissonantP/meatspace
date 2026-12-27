@@ -31,7 +31,7 @@ export type SpawnOptions = {
   /** The program that runs the shell on another host, `cwd` being its folder there. */
   remote?: { argv: string[] };
   /** The machine whose client holds the terminal, and the login it runs instead of a shell. */
-  machine?: { name: string; login?: AgentCliId };
+  machine?: { name: string; login?: AgentCliId; addAccount?: true };
 };
 
 export interface TerminalBackend {

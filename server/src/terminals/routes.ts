@@ -1,5 +1,6 @@
-import { CreateTerminalRequest, LOCAL_HOST, RenameTerminalRequest } from "@meatspace/shared";
+import { ADD_ACCOUNT_TERMINAL, CreateTerminalRequest, LOCAL_HOST, RenameTerminalRequest } from "@meatspace/shared";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { ZodError, z } from "zod";
 import { HostError } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
@@ -41,6 +42,13 @@ export const terminalRoutes = (
     return work.shell(folder);
   }
 
+  /** The terminal in which the user logs an account in is theirs alone to rename or end. */
+  const theirs = createMiddleware(async (c, next) => {
+    if (c.get("agentSession") && (await backend.get(c.req.param("id") as string))?.name === ADD_ACCOUNT_TERMINAL)
+      return c.json({ error: "only the user can do this" }, 403);
+    await next();
+  });
+
   return new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
@@ -71,12 +79,12 @@ export const terminalRoutes = (
       const terminal = await backend.get(c.req.param("id"));
       return terminal ? c.json(terminal) : c.json({ error: "no such terminal" }, 404);
     })
-    .patch("/:id", withBody(RenameTerminalRequest, {}), async (c) => {
+    .patch("/:id", theirs, withBody(RenameTerminalRequest, {}), async (c) => {
       const { name } = c.var.body;
       if (!(await backend.rename(c.req.param("id"), name))) return c.json({ error: "no such terminal" }, 404);
       return c.json(await backend.get(c.req.param("id")));
     })
-    .delete("/:id", async (c) => {
+    .delete("/:id", theirs, async (c) => {
       if (!(await backend.kill(c.req.param("id")))) return c.json({ error: "no such terminal" }, 404);
       return c.body(null, 204);
     });

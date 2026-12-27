@@ -33,6 +33,8 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
   folders [<folder>]...
                       the folders spaces here may use, or a new list of them
   terminals on|off    allow terminals here, or not
+  claude-accounts on|off
+                      let Meatspace save the Claude logins made here and switch between them (off at first)
   loosest-mode ask|accept-edits|auto|bypass
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
@@ -142,6 +144,7 @@ async function main(argv: string[]) {
       console.log(`folders:   ${config.folders.join(", ")}`);
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
+      console.log(`accounts:  ${config.claudeAccounts ? "switching on" : "off"}`);
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       console.log(`service:   ${serviceState()}`);
@@ -149,6 +152,8 @@ async function main(argv: string[]) {
     }
     case "terminals":
       return saveClientConfig(dir, { ...settings(dir), terminals: isOn(command, args[0]) });
+    case "claude-accounts":
+      return saveClientConfig(dir, { ...settings(dir), claudeAccounts: isOn(command, args[0]) });
     case "loosest-mode": {
       const loosestMode = MODES[args[0] ?? ""];
       if (!loosestMode) throw new Error(`loosest-mode ${Object.keys(MODES).join(", ")}`);

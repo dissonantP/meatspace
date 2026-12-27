@@ -158,7 +158,11 @@ test("a first message cut off by a stop still says which machine it came from, w
   const after = makeServer(s.dirs);
   after.spaceAgents.sendCutOff();
   await until(async () => (await after.inboxOf(agent)).every((e) => e.deliveredAt), "delivery");
-  expect(await until(() => after.agents.lastMessage(agent), "its turn")).toContain('an agent on the machine "box"');
+  // The reply before it is there already, and the new one comes after its message is marked delivered.
+  await until(
+    () => after.agents.lastMessage(agent)?.includes('an agent on the machine "box"') || undefined,
+    "its turn",
+  );
 }, 30_000);
 
 test("an agent whose worker was being made at a stop is told what came of it, once", async () => {

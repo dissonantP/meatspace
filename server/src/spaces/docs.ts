@@ -24,6 +24,7 @@ import {
   isDocName,
 } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
+import { isPrivatePath } from "../claude-accounts/paths";
 import { versionOf } from "../version";
 
 export class DocNotFoundError extends Error {}
@@ -253,6 +254,7 @@ export function walk(root: string, parts: string[], name: string, make: boolean)
     if (!stat && !make) throw new DocNotFoundError(`there's no ${name}`);
     if (!stat) mkdirSync(dir);
     else if (!stat.isDirectory()) throw new FolderError(`${name} leads through something that isn't a folder`);
+    if (isPrivatePath(dir)) throw new FolderError(`${name} is where logins are kept, which isn't opened`);
   }
   return dir;
 }
@@ -296,6 +298,7 @@ export function followed(file: string) {
 
 /** Opens `file` with `flags`, never through a symlink and only if it's a plain file (a FIFO would hang). */
 export function openRegular(file: string, name: string, flags: number) {
+  if (isPrivatePath(file)) throw new FolderError(`${name} holds a login, which isn't opened`);
   let fd: number;
   try {
     fd = openSync(file, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);

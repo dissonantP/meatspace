@@ -16,6 +16,7 @@ import { adapterCommand } from "./agents/holder/adapters";
 import { RemoteHolder } from "./agents/holder/remote";
 import { HolderUpdate } from "./agents/holder-update";
 import { HostAdmin } from "./agents/host-admin";
+import { HostError } from "./agents/host-exec";
 import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
@@ -46,6 +47,8 @@ import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, type Summarizer, SummarizerError, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
+import { useClaudeDir } from "./claude-accounts/paths";
+import { AccountWatch } from "./claude-accounts/watch";
 import { dropOwnSettings, loadConfig } from "./config";
 import { DayEndSetting } from "./daily/day-end";
 import { pastUses } from "./flows/past-uses";
@@ -114,6 +117,7 @@ if (process.execArgv.some((arg) => arg.startsWith("--title="))) process.title = 
 const { agents: agentsFolder } = parseArgs({ options: { agents: { type: "string" } } }).values;
 const config = loadConfig();
 dropOwnSettings();
+useClaudeDir(config.claudeDir);
 const auth = new Auth(config.configDir);
 // Until first run sets the password, only someone with this link (printed in the server's log) can.
 const setupToken = auth.hasPassword() ? undefined : randomBytes(24).toString("base64url");
@@ -591,6 +595,25 @@ const readCodex = cachedUsage(() =>
     throw e;
   }),
 );
+// Another account on a host, however that came: what was read of the one before says nothing now.
+const accountWatch = new AccountWatch(
+  async (host) => (await agents.workOn(host)?.accounts.list()) ?? { accounts: [] },
+  (host) => {
+    if (host === LOCAL_HOST) readUsage.clear();
+    limitResumer.accountChanged();
+    taskStarter.forgetUsedUp();
+    agents.accountChanged(host);
+  },
+);
+// Also what keeps the saved login as new as the live one, whose tokens Claude renews.
+const lookAtAccounts = () => {
+  for (const host of new Set([LOCAL_HOST, ...spaces.hosts()]))
+    void accountWatch.look(host).catch((e) => {
+      if (!(e instanceof HostError)) console.error(`looking at the Claude account on ${host}:`, e);
+    });
+};
+lookAtAccounts();
+setInterval(lookAtAccounts, 120_000).unref();
 // The bar shows one plan: Claude's, or Codex's where only that one is ready.
 const usageCli = backgroundCli(detectHere);
 const readShownUsage = async () => ((await usageCli()) === "codex" ? readCodex() : readUsage());
@@ -646,11 +669,12 @@ const app = createApp({
       const ids = spaces.subtree(id);
       return agents.list().filter((s) => s.spaceId && ids.has(s.spaceId));
     },
-    new TokenUsage(join(config.claudeDir, "projects"), readUsage, {
-      dirs: codexSessionDirs(codexHomeDir),
-      weekly: readCodex,
-      shown: async () => (await usageCli()) === "codex",
-    }),
+    new TokenUsage(
+      join(config.claudeDir, "projects"),
+      readUsage,
+      { dirs: codexSessionDirs(codexHomeDir), weekly: readCodex, shown: async () => (await usageCli()) === "codex" },
+      () => accountWatch.changedAt(LOCAL_HOST),
+    ),
     usageElsewhere,
   ),
   system: {
@@ -676,6 +700,7 @@ const app = createApp({
     return true;
   },
   logins,
+  accountWatch,
 });
 const server = serve(
   {
