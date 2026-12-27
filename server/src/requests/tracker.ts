@@ -1,9 +1,15 @@
-import { type AgentSession, type ChangeRequest, RequestTitle, type TrackerAsk } from "@meatspace/shared";
+import {
+  type AgentSession,
+  type ChangeRequest,
+  RequestTitle,
+  type TrackerAsk,
+  withoutQuietToken,
+} from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
-import { withoutCode } from "../chain/question";
+import { askedIn, replyEnd, withoutCode } from "../chain/question";
 import type { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
 import { clip, oneLine, RequestStore, type SpaceWork, type StoredRequest } from "./store";
@@ -16,6 +22,8 @@ export class RequestRefusedError extends Error {}
 const MAX_OPEN = 30;
 /** How long a finished request is still listed for its space's agent. */
 const RECENT_MS = 2 * 24 * 3600_000;
+/** How much is kept of what was said last about a request. */
+const SAID = 600;
 
 type TrackerOptions = {
   dataDir: string;
@@ -23,19 +31,27 @@ type TrackerOptions = {
   agents: AgentManager;
   inbox: InboxStore;
   /** What a marked space asked the user. */
-  needsYou: Pick<NeedsYou, "askOf">;
+  needsYou: Pick<NeedsYou, "askOf" | "isJudging">;
 };
 
 /** How a space stands: the request its agent is on, its last turn, and what it needs the user for, if it's marked. */
 export type WorkOf = {
   /** Only while it's open. */
   request?: string | undefined;
+  /** The same, also when that's finished. */
+  on?: string | undefined;
   /** What started the last turn, for one that's about no open request. */
   title?: string | undefined;
   /** The request it's on was finished in the last turn. */
   finished?: boolean | undefined;
   startedAt?: string | undefined;
   endedAt?: string | undefined;
+  /** The user started its last turn. */
+  byUser?: boolean | undefined;
+  /** When its agent was stopped, by the user or an agent above it, if it had no turn since. */
+  stopped?: string | undefined;
+  /** Whether it needs the user is still being judged. */
+  judging?: boolean | undefined;
   needs?: { request?: string | undefined; ask: TrackerAsk; at?: string | undefined } | undefined;
   /** What the user put aside, of what it waits for them for (see `askKey`). */
   aside: string[];
@@ -89,14 +105,18 @@ export class Tracker {
   }
 
   workOf(spaceId: string): WorkOf {
-    const { request, title, startedAt, endedAt, aside = [] } = this.store.data.spaces[spaceId] ?? {};
+    const { request, title, startedAt, endedAt, byUser, stopped, aside = [] } = this.store.data.spaces[spaceId] ?? {};
     const doneAt = this.store.request(request)?.doneAt;
     return {
       request: this.open(request)?.id,
+      on: request,
       title,
       finished: !!doneAt && doneAt >= (startedAt ?? ""),
       startedAt,
       endedAt,
+      byUser,
+      stopped,
+      judging: this.opts.needsYou.isJudging(spaceId),
       needs: this.isMarked(spaceId) ? this.needsOf(spaceId) : undefined,
       aside,
     };
@@ -171,7 +191,7 @@ export class Tracker {
 
   /** A new request of the user's, for the space's agent to get to. */
   addByUser(spaceId: string, title: string) {
-    const request = this.store.add(this.homeOf(spaceId), title, { byUser: true });
+    const request = this.store.add(this.homeOf(spaceId), title, { byUser: true, wanted: true });
     this.edited(request);
     this.store.save();
     return request;
@@ -211,6 +231,8 @@ export class Tracker {
   resume(spaceId: string, id: string) {
     const request = this.must(id);
     if (request.doneAt) this.store.reopen(request);
+    request.stopped = undefined;
+    request.waits = undefined;
     putOn(this.store.space(spaceId), id);
     this.store.save();
   }
@@ -227,12 +249,38 @@ export class Tracker {
     this.store.save();
   }
 
+  /** It goes on once request `other`, which may be another space's, is done. */
+  wait(id: string, other: string) {
+    const request = this.must(id);
+    const target = this.must(other);
+    if (request.doneAt) throw new RequestRefusedError("that task is finished: resume it first");
+    if (target.doneAt) throw new RequestRefusedError("the task it should wait for is done already: go on with it");
+    if (this.store.needs(other, id)) throw new RequestRefusedError("they would wait for each other");
+    request.waits = other;
+    request.wanted = true;
+    this.store.save();
+  }
+
+  /** Meatspace is about to start an agent on it, since nothing goes on with it. */
+  started(id: string) {
+    this.must(id).startedAt = new Date().toISOString();
+    this.store.save();
+  }
+
+  /** It couldn't start an agent on it. */
+  startFailed(id: string, why: string) {
+    const request = this.store.request(id);
+    if (request) request.said = clip(oneLine(`Its agent couldn't be started: ${why}`), SAID);
+    this.store.save();
+  }
+
   /** Makes it a part of `parent`, or of nothing. */
   move(id: string, parent?: string) {
     const request = this.must(id);
     if (parent) {
       this.must(parent);
       if (this.store.isWithin(parent, id)) throw new RequestRefusedError("a task can't be a part of itself");
+      if (this.store.needs(id, parent)) throw new RequestRefusedError("it waits for that task to be done");
     }
     request.parent = parent;
     this.store.save();
@@ -247,7 +295,8 @@ export class Tracker {
     }
     this.edited(request);
     if (done === true) this.finish(id);
-    if (done === false) this.store.reopen(request);
+    // Its card may be from before it was reopened: that doesn't start it once more.
+    if (done === false && request.doneAt) this.store.reopen(request);
     this.store.save();
   }
 
@@ -329,11 +378,30 @@ export class Tracker {
         this.store.space(id).userEdits = (this.store.space(id).userEdits ?? 0) + 1;
   }
 
+  /**
+   * Once, on the first start that starts what's left: notes which agents were stopped in their last turn before stops
+   * were kept, so that none of those is started. `stoppedAt`: when an agent was, by the log.
+   */
+  noteOldStops(stoppedAt: (sessionId: string) => string | undefined) {
+    if (this.store.data.stopsNoted) return;
+    for (const { spaceId, id } of this.opts.agents.list()) {
+      const at = spaceId && this.opts.spaces.has(spaceId) ? stoppedAt(id) : undefined;
+      if (!spaceId || !at) continue;
+      const work = this.store.space(spaceId);
+      work.stopped ??= at;
+      const on = this.store.request(work.request);
+      if (on && !on.doneAt) on.stopped ??= at;
+    }
+    this.store.data.stopsNoted = true;
+    this.store.save();
+  }
+
   // What happens in the spaces.
 
   private heard(e: AgentEvent) {
     const { agents, spaces } = this.opts;
-    if (!["user_message", "turn_start", "steered", "turn_end", "crashed"].includes(e.type) || !("id" in e)) return;
+    if (!["user_message", "turn_start", "steered", "turn_end", "crashed", "stopped"].includes(e.type) || !("id" in e))
+      return;
     const session = agents.get(e.id);
     const spaceId = session?.spaceId;
     if (!spaceId || !spaces.has(spaceId)) return;
@@ -342,7 +410,10 @@ export class Tracker {
     // One that only waits so far comes again when it's delivered; one into a turn didn't start it.
     if (e.type === "user_message" && !e.waiting && session.state !== "running") work.title = clip(oneLine(e.text), 200);
     if (e.type === "user_message" && !e.waiting) work.request ??= work.before;
-    if (e.type === "turn_start") work.startedAt = at;
+    if (e.type === "turn_start") {
+      work.startedAt = at;
+      work.stopped = undefined;
+    }
     if ((e.type === "turn_start" || e.type === "steered") && e.about) {
       const { request, title, fromHost } = e.about;
       const isForeign = !!fromHost && fromHost !== hostOf(session);
@@ -353,10 +424,18 @@ export class Tracker {
       if (moves) putOn(work, to);
       if (e.type === "turn_start") work.title = title && !isForeign ? clip(oneLine(title), 200) : undefined;
     }
+    const on = this.store.request(work.request);
+    if (e.type === "turn_start" && on) on.stopped = undefined;
+    if (e.type === "stopped") {
+      work.stopped = at;
+      if (on && !on.doneAt) on.stopped = at;
+    }
     if (e.type === "turn_end" || e.type === "crashed") {
       work.endedAt = at;
-      const request = this.store.request(work.request);
-      if (request) request.workedAt = at;
+      work.byUser = (e.type === "turn_end" && e.fromUser) || undefined;
+      if (on) on.workedAt = at;
+      if (on && e.type === "turn_end")
+        on.said = (e.reply && clip(withoutQuietToken(askedIn(replyEnd(e.reply, SAID))), SAID)) || undefined;
     }
     // Settled, so a later marker is about something else.
     if (!this.isMarked(spaceId)) work.needs = undefined;

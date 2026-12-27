@@ -44,9 +44,7 @@ export function Card({ card, places, here, menu = [] }: CardProps) {
             {says && (
               <span className="ms-card-line" data-status={status}>
                 {/* What waits to start has no mark: its column says it. */}
-                {(status === "running" || status === "open" || status === "done") && (
-                  <StatusMark status={status} end={card.end} />
-                )}
+                {(status === "running" || status === "done") && <StatusMark status={status} end={card.end} />}
                 <span>{lineOf(card)}</span>
               </span>
             )}

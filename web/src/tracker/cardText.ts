@@ -1,4 +1,4 @@
-import { plainReply, type TrackerCard } from "@meatspace/shared";
+import { plainReply, type TrackerCard, type TrackerStart } from "@meatspace/shared";
 import { clock, day } from "../ui/time";
 
 /** How long since `since`, in words, e.g. 12 minutes; nothing under a minute. */
@@ -66,6 +66,12 @@ function askOf({ kind, text: said }: Ask): string {
       return "Needs you to log in";
     case "crash":
       return "The agent crashed";
+    case "left":
+      return text ? `Left unfinished: ${text}` : "Its agent left it unfinished";
+    case "stopped":
+      return "Stopped: tell its agent to go on";
+    case "not_started":
+      return "Not started: tell its agent to begin";
   }
 }
 
@@ -94,10 +100,15 @@ const doneIn = (cards: TrackerCard[]) => cards.filter((c) => c.status === "done"
 /** How many it waits on the user for, when that's more than the one it says. */
 const blockedIn = ({ status, asks = [] }: TrackerCard) => (status === "blocked" && asks.length > 1 ? asks.length : 0);
 
-function startOf({ on, at }: NonNullable<TrackerCard["starts"]>, now: number): string {
+function startOf({ on, at, task }: TrackerStart, now: number): string {
   if (on === "agent_free") return "Starts when the agent is free";
   if (on === "limit_reset")
     return at ? `Starts when your limit resets, ${dayTime(at, now)}` : "Starts when your limit resets";
+  if (on === "task_done")
+    return task ? `Starts when "${short(plain(task))}" is done` : "Starts when another task is done";
+  if (on === "machine_back") return "Starts when its machine is back";
+  if (on === "asks_answered") return "Starts when you've unblocked its agent";
+  if (on === "in_turn") return "Starts when its turn comes";
   if (!at) return "Starts by itself";
   const time = dayTime(at, now);
   return time === clock(new Date(at)) ? `Starts at ${time}` : `Starts ${time}`;
@@ -120,8 +131,6 @@ export function lineOf(card: TrackerCard, now = Date.now()): string {
   if (card.doneAt) {
     return `${card.end ? "Space deleted" : "Done"} ${dayTime(card.doneAt, now)}`;
   }
-  if (card.elsewhere) return "The agent is on something else";
-  const how = card.status === "running" ? "Running" : "Nothing running";
   const long = card.since && lasting(card.since, now);
-  return long ? `${how} for ${long}` : how;
+  return long ? `Running for ${long}` : "Running";
 }

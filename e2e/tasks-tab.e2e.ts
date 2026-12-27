@@ -20,13 +20,13 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     id: title,
     title,
     space: { id: space, name: "Garden" },
-    status: "open",
+    status: "running",
   });
   await page.route("**/api/requests?**", (route) => {
     const own = new URL(route.request().url()).searchParams.get("space") === id;
-    const open = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
+    const running = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
     const done = [{ ...card("Order seed", id), status: "done" }];
-    return route.fulfill({ json: { blocked: [], open, queued: [], sleeping: [], done, older: false } });
+    return route.fulfill({ json: { blocked: [], running, queued: [], sleeping: [], done, older: false } });
   });
 
   await page.goto(`/s/${id}`);
@@ -111,4 +111,41 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(board).toBeHidden();
 
   await page.request.delete(`/api/spaces/${id}`, { headers: { origin } });
+});
+
+test("a board opened again shows as it was last, until the server answers", async ({ page }) => {
+  const card = (title: string, status: string) => ({
+    key: "a",
+    id: "a",
+    title,
+    space: { id: "a", name: "Garden" },
+    status,
+  });
+  const empty = { blocked: [], running: [], queued: [], sleeping: [], done: [], older: false };
+  let board: object = { ...empty, done: [card("Plant the beans", "done")] };
+  let answer = () => {};
+  let answered = Promise.resolve();
+  await page.route("**/api/requests?**", async (route) => {
+    await answered;
+    await route.fulfill({ json: board });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tracker");
+  await expect(page.getByText("Plant the beans")).toBeInViewport();
+  answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await page.reload();
+  await expect(page.getByText("Plant the beans")).toBeInViewport();
+  // An edit starts from what the card says now. What's first in the new board is in view.
+  await page.getByRole("region", { name: "Done" }).getByRole("listitem").getByRole("button").last().click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
+  board = { ...empty, blocked: [card("Water the beans", "blocked")] };
+  answer();
+  const dialog = page.getByRole("dialog", { name: "Edit card" });
+  await expect(dialog.getByRole("textbox")).toHaveValue("Water the beans");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Water the beans")).toBeInViewport();
+  await expect(page.getByText("Plant the beans")).toBeHidden();
 });

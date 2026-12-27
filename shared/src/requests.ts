@@ -11,19 +11,23 @@ export const RequestTitle = z.string().trim().min(1, "it needs some text").max(5
 export const RequestEnd = z.literal("space_deleted");
 export type RequestEnd = z.infer<typeof RequestEnd>;
 
-/** What a space waits on the user for: something its agent said, their own mark, or a request, login or restart in Meatspace itself. */
+/**
+ * What waits on the user: something a space's agent said, their own mark, or a request, login or restart in Meatspace
+ * itself. Or a request nothing goes on with by itself: its agent `left` it unfinished though it was started again, the
+ * user `stopped` it, or its space has no agent yet (`not_started`).
+ */
 export const TrackerAsk = z.object({
-  kind: z.enum(["asked", "marked", "permission", "question", "login", "crash"]),
-  /** What they have to do or decide, if that's known. */
+  kind: z.enum(["asked", "marked", "permission", "question", "login", "crash", "left", "stopped", "not_started"]),
+  /** What they have to do or decide, if that's known. For one left unfinished: what its agent said last. */
   text: z.string().optional(),
 });
 export type TrackerAsk = z.infer<typeof TrackerAsk>;
 
 /**
- * How a request stands, most pressing first: it waits for the user, is worked on now, starts by itself, waits for the
- * user but was put aside by them, or is unfinished with nothing going on.
+ * How a request stands, most pressing first: it waits for the user, is worked on now, starts by itself, or waits for the
+ * user but was put aside by them. An unfinished one is always one of these.
  */
-export const RequestStatus = z.enum(["blocked", "running", "queued", "sleeping", "open", "done"]);
+export const RequestStatus = z.enum(["blocked", "running", "queued", "sleeping", "done"]);
 export type RequestStatus = z.infer<typeof RequestStatus>;
 
 const CardSpace = z.object({
@@ -32,6 +36,18 @@ const CardSpace = z.object({
   color: SpaceColor.optional(),
   gone: z.boolean().optional(),
 });
+
+/**
+ * What starts a queued one, and when that's known: its agent is free, the usage limit resets, a time comes, the request
+ * it waits for is done (`task`: its title), its machine is back, its agent's space no longer waits for the user about
+ * something else, or it's its turn among those left long ago.
+ */
+export const TrackerStart = z.object({
+  on: z.enum(["agent_free", "limit_reset", "time", "task_done", "machine_back", "asks_answered", "in_turn"]),
+  at: z.iso.datetime().optional(),
+  task: z.string().optional(),
+});
+export type TrackerStart = z.infer<typeof TrackerStart>;
 
 /** A card on the tracker: a request of the user's, or (without `id`) something of a space's that belongs to none. */
 export const TrackerCard = z.object({
@@ -55,12 +71,9 @@ export const TrackerCard = z.object({
   ask: TrackerAsk.optional(),
   /** All it's blocked on; or else all of it that the user put aside, whatever else goes on in it (see PutAside). */
   asks: z.array(z.string()).optional(),
-  /** Open, and its space is at work on something else. */
-  elsewhere: z.boolean().optional(),
   /** Since when it has been like this. */
   since: z.iso.datetime().optional(),
-  /** What starts a queued one, and when that's known. */
-  starts: z.object({ on: z.enum(["agent_free", "limit_reset", "time"]), at: z.iso.datetime().optional() }).optional(),
+  starts: TrackerStart.optional(),
   doneAt: z.iso.datetime().optional(),
   end: RequestEnd.optional(),
   /** Its subtasks, in any space, oldest first. */
@@ -73,8 +86,7 @@ export type TrackerCard = z.infer<typeof TrackerCard>;
 /** The top requests across all spaces (or one's), by how they stand. Each list has the earliest first. */
 export const TrackerBoard = z.object({
   blocked: z.array(TrackerCard),
-  /** Unfinished ones, with those being worked on first. */
-  open: z.array(TrackerCard),
+  running: z.array(TrackerCard),
   queued: z.array(TrackerCard),
   /** Blocked ones the user put aside. */
   sleeping: z.array(TrackerCard),

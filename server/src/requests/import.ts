@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
+import type { ActivityEvent } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
 import type { SpaceStore } from "../spaces/store";
@@ -99,4 +100,22 @@ function importLists(dataDir: string, store: Spaces) {
   }
   writeJsonFile(trackerFile(dataDir), { requests, spaces });
   renameSync(file, join(dataDir, "task-lists.imported.json"));
+}
+
+/**
+ * When an agent was last stopped, by its log; undefined if it had a turn since (see `Tracker.noteOldStops`). A turn that
+ * only its hook told of ends alike whether it was stopped or not, so that stop isn't seen.
+ */
+export function stoppedAt(events: ActivityEvent[]): string | undefined {
+  let at: string | undefined;
+  const ownTurns = new Set<string>();
+  for (const e of events) {
+    if (e.type === "prompt" || e.type === "own_turn" || e.type === "turn_over") at = undefined;
+    else if (e.type === "turn_end") at = e.stopReason === "cancelled" ? e.ts : undefined;
+    else if (e.type === "background_task" && e.state === "running" && e.taskType === "turn") {
+      ownTurns.add(e.taskId);
+      at = undefined;
+    } else if (e.type === "background_task" && e.state === "stopped" && (e.byUser || ownTurns.has(e.taskId))) at = e.ts;
+  }
+  return at;
 }

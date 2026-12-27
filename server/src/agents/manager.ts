@@ -227,6 +227,8 @@ export type AgentEvent =
   | { type: "user_message"; id: string; text: string; waiting?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
+  /** The user stopped it, whether it was in a turn or not. */
+  | { type: "stopped"; id: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
   /** Its machine restarted, and its agent with it: it's loaded again by the next prompt, like after a restart of this server. */
   | { type: "cut_off"; id: string }
@@ -1598,6 +1600,7 @@ export class AgentManager {
     if (!turn) {
       // Stop is also how the user clears a wait on background work that will never report back.
       this.clearBackground(s, live);
+      this.emit({ type: "stopped", id });
       return;
     }
     live.cancelPending();
@@ -1610,6 +1613,7 @@ export class AgentManager {
       this.endOwnTurn(s, live, current, "cancelled");
     } else if (current?.kind === "hook") this.endHookTurn(s);
     this.clearBackground(s, live);
+    this.emit({ type: "stopped", id });
   }
 
   /** Ends the tracked background work of a session: the user stopped it, or it can no longer report. */
@@ -1754,6 +1758,12 @@ export class AgentManager {
       !live.hasPending &&
       !s.work.running.length
     );
+  }
+
+  /** When a session wakes itself up, if it set that. */
+  wakesAt(id: string): number | undefined {
+    const s = this.sessions.get(id);
+    return s && this.awaitsWakeup(s) ? s.wakesAt : undefined;
   }
 
   private awaitsWakeup({ wakesAt }: ManagedSession): boolean {

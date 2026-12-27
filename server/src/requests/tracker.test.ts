@@ -33,7 +33,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-tracker-"))) {
   const inbox = new InboxStore(dir);
   /** What each space's agent asked in its last reply. */
   const said: Record<string, ReturnType<NeedsYou["askOf"]>> = {};
-  const needsYou = { askOf: (id: string) => said[id] ?? {} };
+  const needsYou = { askOf: (id: string) => said[id] ?? {}, isJudging: () => false };
   const tracker = new Tracker({ dataDir: dir, spaces, agents, inbox, needsYou });
   const start = (id: string, request?: string, fromHost?: string) =>
     emit({ type: "turn_start", id, about: { request, title: "theirs", fromHost } });
@@ -398,21 +398,27 @@ test("on a real server: a request through its columns, and the marker with it", 
   const board = async (query = "") => (await (await s.call(`/requests${query}`)).json()) as TrackerBoard;
   const marked = () => s.spaces.get(space.id).settings.needsYou ?? false;
   const tracker = (args: Record<string, unknown>) => s.result(agent, "tracker", args);
-  expect(await board()).toEqual({ blocked: [], open: [], queued: [], sleeping: [], done: [], older: false });
+  expect(await board()).toEqual({ blocked: [], running: [], queued: [], sleeping: [], done: [], older: false });
 
   await s.ask(agent, "make a page");
   // Chat makes no task.
-  expect((await board()).open).toEqual([]);
+  expect(await board()).toMatchObject({ blocked: [], running: [], queued: [] });
   const { id } = (await tracker({ action: "add", title: "Make a page" })) as { id: string };
-  const [card] = (await board()).open;
-  expect(card).toMatchObject({ id, title: "Make a page", space: { id: space.id, name: "Work" } });
+  const [card] = (await board()).queued;
+  // Its turn ended and left it: its agent is started on it again, unless the user goes on first.
+  expect(card).toMatchObject({
+    id,
+    title: "Make a page",
+    space: { id: space.id, name: "Work" },
+    starts: { on: "time" },
+  });
 
   await tracker({ action: "block", id, needs: "Pick a color" });
   expect(marked()).toBe(true);
   expect((await board()).blocked).toMatchObject([{ id, ask: { kind: "asked", text: "Pick a color" } }]);
   await s.prompt(agent, "wait");
   expect(marked()).toBe(false);
-  expect((await board()).open).toMatchObject([{ id, status: "running" }]);
+  expect((await board()).running).toMatchObject([{ id, status: "running" }]);
   await s.prompt(agent, "and then this", { queue: true });
   expect((await board(`?space=${space.id}`)).queued).toMatchObject([
     { title: "and then this", starts: { on: "agent_free" } },

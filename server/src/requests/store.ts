@@ -17,6 +17,8 @@ export const StoredRequest = z.object({
   host: z.string().optional(),
   /** The user wrote or reworded it. */
   byUser: z.boolean().optional(),
+  /** Its space's agent may be started on it though that space never had one: the user added it, or it was to wait its turn. */
+  wanted: z.boolean().optional(),
   /** The space it belongs to, with its name and color as they last were: a finished request outlives it. */
   home: z.string(),
   homeName: z.string(),
@@ -26,6 +28,16 @@ export const StoredRequest = z.object({
   workedAt: at.optional(),
   doneAt: at.optional(),
   end: RequestEnd.optional(),
+  /** When it was reopened, or what it waited for was done. */
+  openedAt: at.optional(),
+  /** Meatspace started its agent on it, since nothing went on with it. It does so once, until it's opened again. */
+  startedAt: at.optional(),
+  /** What was said last at the end of a turn about it. */
+  said: z.string().optional(),
+  /** A turn about it was stopped, by the user or an agent above it, and there was none since. */
+  stopped: at.optional(),
+  /** The open request that has to be done before it goes on. */
+  waits: z.string().optional(),
 });
 export type StoredRequest = z.infer<typeof StoredRequest>;
 
@@ -38,6 +50,10 @@ export const SpaceWork = z.object({
   title: z.string().optional(),
   startedAt: at.optional(),
   endedAt: at.optional(),
+  /** The user started its last turn. */
+  byUser: z.boolean().optional(),
+  /** Its agent was stopped, by the user or an agent above it, and it had no turn since. */
+  stopped: at.optional(),
   /** What its agent said it needs the user for, and for which request. It only counts while the space is marked. */
   needs: z.object({ request: z.string(), what: z.string(), at }).optional(),
   /** What the user put aside, of what the space waits for them for (see `askKey`). */
@@ -50,6 +66,8 @@ export type SpaceWork = z.infer<typeof SpaceWork>;
 export const TrackerData = z.object({
   requests: z.array(StoredRequest).default([]),
   spaces: z.record(z.string(), SpaceWork).default({}),
+  /** What was stopped before stops were kept here has been noted (see `Tracker.noteOldStops`). */
+  stopsNoted: z.boolean().optional(),
 });
 
 /** How many finished requests are kept for each space; the board shows older ones only when asked. */
@@ -94,7 +112,7 @@ export class RequestStore {
   add(
     home: { id: string; name: string; color?: SpaceColor | undefined },
     title: string,
-    more: Pick<StoredRequest, "parent" | "host" | "byUser">,
+    more: Pick<StoredRequest, "parent" | "host" | "byUser" | "wanted">,
   ) {
     const request: StoredRequest = {
       id: randomUUID(),
@@ -112,6 +130,8 @@ export class RequestStore {
   close(request: StoredRequest, at: string, end?: RequestEnd) {
     request.doneAt = at;
     request.end = end;
+    request.waits = undefined;
+    this.release(request.id);
     const finished = this.data.requests
       .filter((r) => r.home === request.home && r.doneAt)
       .sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
@@ -121,6 +141,30 @@ export class RequestStore {
   reopen(request: StoredRequest) {
     request.doneAt = undefined;
     request.end = undefined;
+    this.goesOn(request);
+  }
+
+  /** It can be started again. */
+  private goesOn(request: StoredRequest) {
+    request.openedAt = new Date().toISOString();
+    request.startedAt = undefined;
+    request.stopped = undefined;
+    request.waits = undefined;
+  }
+
+  /** What waits for a request that's over goes on. */
+  private release(id: string) {
+    for (const r of this.data.requests) if (r.waits === id) this.goesOn(r);
+  }
+
+  /** Whether request `id` can't be done before `other` is: it waits for it, or for something that does, or a part of it does. */
+  needs(id: string, other: string, seen = new Set<string>()): boolean {
+    if (id === other) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const next = this.data.requests.filter((r) => !r.doneAt && r.parent === id).map((r) => r.id);
+    const waits = this.request(id)?.waits;
+    return [...next, ...(waits ? [waits] : [])].some((n) => this.needs(n, other, seen));
   }
 
   /** Takes it off, with its finished subtasks; its open ones become its parent's. */
@@ -128,6 +172,7 @@ export class RequestStore {
     const gone = this.request(id);
     if (!gone) return;
     this.data.requests = this.data.requests.filter((r) => r !== gone);
+    this.release(id);
     for (const work of Object.values(this.data.spaces)) {
       if (work.request === id) work.request = gone.parent;
       if (work.before === id) work.before = gone.parent;

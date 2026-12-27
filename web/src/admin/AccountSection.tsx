@@ -2,6 +2,7 @@ import type { ChangePasswordRequest } from "@meatspace/shared";
 import { useState } from "react";
 import { ApiError, errorText, postJson } from "../api";
 import { NewPassword } from "../auth/NewPassword";
+import { forgetBoards } from "../tracker/lastBoard";
 import { TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
@@ -31,6 +32,7 @@ export function AccountSection() {
 /** Logs out, then reloads, so the App shows the login page. */
 async function logOut() {
   await postJson("/api/logout", {}).catch(() => undefined);
+  forgetBoards();
   location.reload();
 }
 

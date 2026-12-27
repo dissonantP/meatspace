@@ -71,9 +71,9 @@ test("a part handed to another space is a task there, under the sender's", async
   const helper = await s.startSpace(shop);
   await s.result(agent, "message_agent", { spaceId: shop.id, text: "buy salt", task: "Buy salt" });
   await s.idle(helper);
-  const [part] = (await board(shop.id)).open;
+  const [part] = (await board(shop.id)).queued;
   expect(part).toMatchObject({ title: "Buy salt", space: { id: shop.id } });
-  expect((await board()).open).toMatchObject([{ id, subtasks: [{ id: part?.id }] }]);
+  expect((await board()).queued).toMatchObject([{ id, subtasks: [{ id: part?.id }] }]);
   expect(await context(helper)).toContain(`"Buy salt", id ${part?.id}`);
   // A message that names none is about what its sender is on, and makes nothing.
   await s.result(agent, "message_agent", { spaceId: shop.id, text: "and quickly" });
@@ -82,11 +82,11 @@ test("a part handed to another space is a task there, under the sender's", async
   // The helper finishes its own part, not the whole.
   expect((await s.tool(helper, "tracker", { action: "finish", id })).result.isError).toBe(true);
   await tracker(helper, { action: "finish", id: part?.id });
-  expect((await board()).open).toMatchObject([{ id, subtasks: [{ id: part?.id, status: "done" }] }]);
+  expect((await board()).queued).toMatchObject([{ id, subtasks: [{ id: part?.id, status: "done" }] }]);
 
   // A space made for a part is on it before it has an agent.
   const made = await s.result(agent, "create_space", { name: "Oven", task: "Heat the oven" });
-  expect((await board(made.spaceId)).open).toMatchObject([{ title: "Heat the oven" }]);
+  expect((await board(made.spaceId)).queued).toMatchObject([{ title: "Heat the oven" }]);
   expect(s.tracker.workOf(made.spaceId).request).toBeTruthy();
   const worker = await s.result(agent, "start_worker", {
     name: "Table",
@@ -94,8 +94,8 @@ test("a part handed to another space is a task there, under the sender's", async
     folder: { kind: "auto" },
     task: "Set the table",
   });
-  expect((await board(worker.spaceId)).open).toMatchObject([{ title: "Set the table" }]);
-  expect((await board()).open[0]?.subtasks).toHaveLength(3);
+  expect((await board(worker.spaceId)).queued).toMatchObject([{ title: "Set the table" }]);
+  expect((await board()).queued[0]?.subtasks).toHaveLength(3);
 }, 30_000);
 
 test("what an agent hands over while on no task stays so, whatever it's on once that's sent", async () => {

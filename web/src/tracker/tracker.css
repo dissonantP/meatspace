@@ -28,6 +28,9 @@
   min-height: 0;
   container-type: inline-size;
 }
+.ms-tracker-body > .ms-state {
+  padding: var(--sp-2) var(--sp-3);
+}
 
 /* One row of columns sharing the width, scrolling sideways where that's too narrow. An empty one is only its heading,
    so what there is comes into view. */
@@ -55,7 +58,7 @@
 :is(.ms-board-col, .ms-compact-col) {
   --c: var(--sc-amber);
 }
-:is(.ms-board-col, .ms-compact-col)[data-list="open"] {
+:is(.ms-board-col, .ms-compact-col)[data-list="running"] {
   --c: var(--fg);
 }
 :is(.ms-board-col, .ms-compact-col)[data-list="queued"] {
@@ -104,8 +107,7 @@
   position: absolute;
   inset: calc(-1 * var(--sp-2));
 }
-.ms-board-head:has(> button) > b,
-.ms-compact-head > button.icon {
+.ms-board-head:has(> button) > b {
   margin-left: auto;
 }
 .ms-board-col > ul {

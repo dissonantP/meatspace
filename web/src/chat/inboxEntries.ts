@@ -14,6 +14,7 @@ const KIND_LABELS: Record<InboxKind, string> = {
   script: "Script",
   workflow: "Workflow",
   site: "Site",
+  tracker: "Task started",
 };
 
 /** The space whose agent an entry is from (or, for a report Meatspace posted, is about), if it's listed. */
@@ -28,7 +29,15 @@ export const senderName = (entry: DeliveredEntry, spaceOf: (id: string) => Space
   KIND_LABELS[entry.kind];
 
 /** The kinds that aren't an agent's words, so what looks like styling in them was meant as it's written. */
-const NOT_BY_AGENTS = new Set<InboxKind | undefined>([undefined, "user", "script", "site", "task", "workflow"]);
+const NOT_BY_AGENTS = new Set<InboxKind | undefined>([
+  undefined,
+  "user",
+  "script",
+  "site",
+  "task",
+  "workflow",
+  "tracker",
+]);
 
 /** An entry's text as its row shows it. */
 export const entryText = (kind: InboxKind | undefined, text: string) =>

@@ -9,7 +9,7 @@ import type { Tool } from "./tools";
 
 /** What every agent's instructions say about the user's tasks. */
 export const TRACKER_INSTRUCTIONS =
-  "tracker: the user's tasks, which they see on a board (/tracker; one space's is /tracker/<spaceId>). When they ask you for something to be done, add a task before you start, and finish it once all of it is done, including what you handed to others. What they say about an earlier one belongs to it: resume it. When it can't go on without them, block it. The small steps you take aren't tasks.";
+  "tracker: the user's tasks, which they see on a board (/tracker; one space's is /tracker/<spaceId>). When they ask you for something to be done, add a task before you start, and finish it once all of it is done, including what you handed to others. What they say about an earlier one belongs to it: resume it. When it can't go on without them, block it. When another task has to be done first, let it wait for that. One nobody works on is started again by Meatspace, once. The small steps you take aren't tasks.";
 
 /** The same for those who can hand parts of a task on. */
 export const HANDING_INSTRUCTIONS =
@@ -21,12 +21,13 @@ export const TaskHanded = RequestTitle.optional().describe(
 );
 
 const FULL = "your space has too many open tasks: finish those that are done first";
-const WITHHELD = "(written on another machine; the user can see it)";
+export const WITHHELD = "(written on another machine; the user can see it)";
 
 type Caller = Pick<AgentSession, "id" | "spaceId" | "host">;
 
 /** Neither machine trusts the other: an agent isn't given what one on another machine wrote. */
-const titleFor = (host: string | undefined, r: StoredRequest) => (r.byUser || r.host === host ? r.title : undefined);
+export const titleFor = (host: string | undefined, r: StoredRequest) =>
+  r.byUser || r.host === host ? r.title : undefined;
 
 /** How many of a space's tasks its agent is told after the user changed them; the tool lists them all. */
 const TOLD = 10;
@@ -61,7 +62,7 @@ function told({ current, others, userEdited }: ReturnType<Tracker["tell"]>, sess
   ].join("\n");
 }
 
-/** What a turn starts with about the space's tasks, if there are any or the user changed them. Nothing wakes an agent for it. */
+/** What a turn starts with about the space's tasks, if there are any or the user changed them. A change of theirs wakes no agent by itself: a task with nothing going on for it does (see TaskStarter). */
 export function trackerNews(tracker: Tracker | undefined, session: Caller | undefined, once?: Once) {
   if (!tracker || !session?.spaceId) return undefined;
   const news = tracker.tell(session.spaceId, hostOf(session), once);
@@ -88,15 +89,16 @@ export function trackerTools(
 
   tool(
     "tracker",
-    `Keep the user's tasks: one for each thing they asked you for, in their words. None for a question or chat, nor for work another agent gave you: that comes with its task. \`list\`: yours. \`add\`: a new one, with its \`title\`; you're on it from then. With \`parent\`, it's a part of that task. \`resume\`: you're going on with an earlier one, finished or not. \`block\`: it can't go on without the user; \`needs\` says what they have to do or decide. That's over by itself once they write. \`finish\`: all of it is done; only for tasks of your own space. ${remote ? "" : "`remove`: the user called it off, or it was never a task. `move`: makes it a part of `parent`, or of nothing without one. "}\`id\` is from \`add\` or \`list\`.`,
+    `Keep the user's tasks: one for each thing they asked you for, in their words. None for a question or chat, nor for work another agent gave you: that comes with its task. \`list\`: yours. \`add\`: a new one, with its \`title\`; you're on it from then. With \`parent\`, it's a part of that task. \`resume\`: you're going on with an earlier one, finished or not. \`block\`: it can't go on without the user; \`needs\` says what they have to do or decide. That's over by itself once they write. \`wait\`: another open task, by its id in \`after\`, has to be done first${remote ? "" : " (it can be another space's)"}; you're started on this one again when it is. \`finish\`: all of it is done; only for tasks of your own space. ${remote ? "" : "`remove`: the user called it off, or it was never a task. `move`: makes it a part of `parent`, or of nothing without one. "}\`id\` is from \`add\` or \`list\`.`,
     {
-      action: z.enum(["list", "add", "finish", "block", "resume", ...(remote ? [] : ["remove", "move"])]),
+      action: z.enum(["list", "add", "finish", "block", "wait", "resume", ...(remote ? [] : ["remove", "move"])]),
       id: z.string().optional(),
       title: RequestTitle.optional(),
       needs: z.string().trim().min(1).max(200).optional(),
       parent: z.string().optional(),
+      after: z.string().optional(),
     },
-    ({ action, id, title, needs, parent }) => {
+    ({ action, id, title, needs, parent, after }) => {
       const { session, spaceId, host } = own();
       const mayUse = (r: StoredRequest) => (remote ? r.home === spaceId : tracker.mayUse(spaceId, r.id));
       const find = (id: string | undefined) => {
@@ -114,6 +116,7 @@ export function trackerTools(
             title: titleFor(host, r) ?? WITHHELD,
             finished: !!r.doneAt,
             ...(r.parent && { parent: r.parent }),
+            ...(r.waits && { waitsFor: r.waits }),
             ...(r.home !== spaceId && { space: r.homeName }),
           }));
       if (parent !== undefined) find(parent);
@@ -129,7 +132,11 @@ export function trackerTools(
       if (action === "block" && request.doneAt) throw new ChainError("that task is finished: resume it first");
       if (action === "block" && !needs) throw new ChainError("say what it needs the user for, in needs");
       if (action === "resume" && request.doneAt && tracker.isFull(spaceId)) throw new ChainError(FULL);
+      const awaited = action === "wait" ? tracker.requests.find((r) => r.id === after) : undefined;
+      if (action === "wait" && (!awaited || (remote && !mayUse(awaited))))
+        throw new ChainError("say which task it waits for: its id, in after");
       within();
+      if (awaited) tracker.wait(request.id, awaited.id);
       if (action === "finish") tracker.finish(request.id, spaceId);
       if (action === "block" && needs) tracker.block(spaceId, request.id, needs, session.id);
       if (action === "resume") tracker.resume(spaceId, request.id);

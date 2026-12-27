@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type BoardOptions, boardOf } from "./board";
+import { boardOf } from "./board";
+import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
 import { askKey, type WorkOf } from "./tracker";
 
@@ -40,6 +41,7 @@ function board(o: {
       workOf: (id: string) => ({
         request: o.on?.[id] && "r",
         ...o.on?.[id],
+        on: o.on?.[id] && (o.on[id].request ?? "r"),
         needs: o.needs?.[id],
         aside: o.aside?.[id] ?? [],
       }),
@@ -51,6 +53,7 @@ function board(o: {
     },
     spaceAgents: { stateOf: (id: string) => ({ state: "idle", agentId: id, ...o.states?.[id], ...o.on?.[id]?.state }) },
     agents: {
+      wakesAt: () => undefined,
       limitCutOffs: () => Object.entries(o.limited ?? {}).map(([id, notBefore]) => ({ id, notBefore })),
       ofSpace: (id: string) =>
         o.permission === id ? { waiting: { kind: "permission", text: "Run tests", since: T(3) } } : undefined,
@@ -59,23 +62,24 @@ function board(o: {
       waiting: (id: string) => (o.waiting?.[id] ?? []).map((e, i) => ({ id: `${id}${i}`, createdAt: T(5), ...e })),
     },
     schedules: { list: () => o.schedules ?? [] },
-  } as unknown as BoardOptions;
+  } as unknown as StandingOptions;
   const { older: _, ...columns } = boardOf(options, o.space ? { space: o.space } : {});
   return columns;
 }
-const none = { blocked: [], open: [], queued: [], sleeping: [], done: [] };
+const none = { blocked: [], running: [], queued: [], sleeping: [], done: [] };
 const card = { id: "r", title: "Make a page" };
 
 test("a request runs while an agent on it works, in any space, from when its turn started", () => {
   const working = { state: "working" };
   const running = board({ on: { helper: { state: working, startedAt: T(2), endedAt: T(1) } } });
-  expect(running).toMatchObject({ ...none, open: [{ ...card, status: "running", since: T(2) }] });
+  expect(running).toMatchObject({ ...none, running: [{ ...card, status: "running", since: T(2) }] });
   // A turn the agent started by itself: nobody noted when.
-  const own = board({ on: { home: { state: working, startedAt: T(1), endedAt: T(2) } } }).open[0];
+  const own = board({ on: { home: { state: working, startedAt: T(1), endedAt: T(2) } } }).running[0];
   expect(own).toMatchObject({ status: "running" });
   expect(own?.since).toBeUndefined();
-  const stalled = board({ on: { home: {} }, request: { workedAt: T(4) } }).open[0];
-  expect(stalled).toMatchObject({ status: "open", since: T(4) });
+  // Nobody works on it: it starts by itself.
+  const left = board({ on: { home: {} }, request: { workedAt: T(4) } });
+  expect(left).toMatchObject({ ...none, queued: [{ ...card, starts: { on: "in_turn" }, since: T(4) }] });
 });
 
 test("a request waits for the user when an agent on it does, and opens the space it's needed in", () => {
@@ -103,7 +107,7 @@ test("a request waits for the user when an agent on it does, and opens the space
   const other = { ask: { kind: "asked" as const, text: "Which one?" } };
   expect(board({ on: { helper: {} }, needs: { helper: other } })).toMatchObject({
     blocked: [{ key: "space:helper", ask: { text: "Which one?" } }],
-    open: [card],
+    queued: [card],
   });
   expect(board({ needs: { helper: { ask: { kind: "asked", text: "Which one?" }, at: T(1) } } }).blocked).toMatchObject([
     { key: "space:helper", ask: { kind: "asked", text: "Which one?" }, since: T(1) },
@@ -112,6 +116,7 @@ test("a request waits for the user when an agent on it does, and opens the space
 
 test("only what starts by itself is queued: a waiting message, a one-time schedule, the limit's reset", () => {
   const message = { kind: "message", text: "make it", request: "r" };
+  const done = { doneAt: T(1) };
   expect(board({ waiting: { helper: [message] } })).toMatchObject({
     ...none,
     queued: [{ ...card, starts: { on: "agent_free" } }],
@@ -121,7 +126,7 @@ test("only what starts by itself is queued: a waiting message, a one-time schedu
     queued: [{ ...card, starts: { on: "limit_reset", at: T(60) } }],
   });
   // Cut off before there was a card for it.
-  expect(board({ limited: { helper: T(60) } }).queued).toMatchObject([
+  expect(board({ limited: { helper: T(60) }, request: done }).queued).toMatchObject([
     { key: "space:helper", starts: { on: "limit_reset", at: T(60) } },
   ]);
   const once = {
@@ -136,21 +141,21 @@ test("only what starts by itself is queued: a waiting message, a one-time schedu
     ...none,
     queued: [{ ...card, starts: { on: "time", at: T(90) } }],
   });
-  expect(board({ schedules: [once] }).queued).toMatchObject([
+  expect(board({ schedules: [once], request: done }).queued).toMatchObject([
     { title: "Check it", schedule: "t", starts: { at: T(90) } },
   ]);
   const own = { id: "e", kind: "user", text: "Make\nit" };
-  expect(board({ waiting: { helper: [own] } }).queued).toMatchObject([
+  expect(board({ waiting: { helper: [own] }, request: done }).queued).toMatchObject([
     { title: "Make it", message: { id: "e", text: "Make\nit" }, space: { id: "helper" } },
   ]);
-  expect(board({ schedules: [{ ...once, enabled: false }] }).queued).toEqual([]);
-  expect(board({ schedules: [{ ...once, schedule: "0 7 * * *" }] }).queued).toEqual([]);
+  expect(board({ schedules: [{ ...once, enabled: false }], request: done }).queued).toEqual([]);
+  expect(board({ schedules: [{ ...once, schedule: "0 7 * * *" }], request: done }).queued).toEqual([]);
 });
 
 test("one space's board has what it was asked for and what it helps with", () => {
   expect(board({ space: "helper" })).toEqual(none);
-  expect(board({ space: "helper", on: { helper: {} } }).open).toMatchObject([card]);
-  expect(board({ space: "home" }).open).toMatchObject([card]);
+  expect(board({ space: "helper", on: { helper: {} } }).queued).toMatchObject([card]);
+  expect(board({ space: "home" }).queued).toMatchObject([card]);
 });
 
 test("a request shows its parts in other spaces, and stands as the most pressing of them does", () => {
@@ -159,20 +164,20 @@ test("a request shows its parts in other spaces, and stands as the most pressing
   const working = { helper: { state: { state: "working" }, request: "part", startedAt: T(2) } };
   expect(board({ more, on: working })).toMatchObject({
     ...none,
-    open: [{ ...card, status: "running", opens: "helper", subtasks: [{ id: "part", status: "running" }] }],
+    running: [{ ...card, status: "running", opens: "helper", subtasks: [{ id: "part", status: "running" }] }],
   });
   expect(board({ more, on: { ...working, home: {} }, needs })).toMatchObject({
     ...none,
     blocked: [{ ...card, ask: { text: "Which one?" }, subtasks: [{ id: "part", status: "blocked" }] }],
   });
   // It names who's doing it, when that isn't only its own space.
-  expect(board({ more, on: working }).open[0]?.by).toEqual([{ id: "helper", name: "helper" }]);
-  expect(board({ on: { home: { state: { state: "working" } } } }).open[0]?.by).toBeUndefined();
+  expect(board({ more, on: working }).running[0]?.by).toEqual([{ id: "helper", name: "helper" }]);
+  expect(board({ on: { home: { state: { state: "working" } } } }).running[0]?.by).toBeUndefined();
   // The helper's own board has just its part.
-  expect(board({ more, space: "helper" }).open).toMatchObject([{ id: "part" }]);
+  expect(board({ more, space: "helper" }).queued).toMatchObject([{ id: "part" }]);
   // Finished with a part still open: that one is listed by itself.
   const left = board({ more, request: { doneAt: new Date().toISOString() } });
-  expect(left).toMatchObject({ open: [{ id: "part" }], done: [card] });
+  expect(left).toMatchObject({ queued: [{ id: "part" }], done: [card] });
   expect(left.done[0]?.subtasks).toBeUndefined();
 });
 
@@ -183,7 +188,7 @@ test("what the user put aside is listed apart, with a request or without, until 
   expect(board({ needs: needs(T(1), "r"), aside })).toMatchObject({ ...none, sleeping: [{ ...card, ask }] });
   expect(board({ needs: needs(T(1)), aside })).toMatchObject({
     ...none,
-    open: [card],
+    queued: [card],
     sleeping: [{ key: "space:helper", ask, asks: aside.helper }],
   });
   expect(board({ needs: needs(T(2), "r"), aside })).toMatchObject({ ...none, blocked: [{ ...card, ask }] });
@@ -191,6 +196,45 @@ test("what the user put aside is listed apart, with a request or without, until 
   const running = { home: { state: { state: "working" } } };
   const more = [{ id: "part", parent: "r", home: "helper" }];
   const going = [{ ...card, status: "running", asks: aside.helper }];
-  expect(board({ needs: needs(T(1), "r"), aside, on: running }).open).toMatchObject(going);
-  expect(board({ needs: needs(T(1), "part"), aside, on: running, more }).open).toMatchObject(going);
+  expect(board({ needs: needs(T(1), "r"), aside, on: running }).running).toMatchObject(going);
+  expect(board({ needs: needs(T(1), "part"), aside, on: running, more }).running).toMatchObject(going);
+});
+
+test("what nobody works on is queued with what it starts on, or waits for the user once it can't start again", () => {
+  const left = (o: Parameters<typeof board>[0]) => {
+    const { queued, blocked, sleeping } = board(o);
+    const [one, ...others] = [...queued, ...blocked, ...sleeping].filter((c) => c.id === "r");
+    expect(others).toEqual([]);
+    return one;
+  };
+  const now = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const recent = { createdAt: now(30) };
+  expect(left({ request: recent })).toMatchObject({ status: "queued", starts: { on: "agent_free" } });
+  expect(left({ states: { home: { offlineHost: "box" } } })?.starts).toEqual({ on: "machine_back" });
+  expect(left({ needs: { home: { ask: { kind: "asked", text: "Which?" } } } })?.starts).toEqual({
+    on: "asks_answered",
+  });
+  const more = [{ id: "other", title: "Order seed", home: "helper" }];
+  expect(left({ request: { waits: "other" }, more })?.starts).toEqual({ on: "task_done", task: "Order seed" });
+
+  const said = { startedAt: T(6), workedAt: T(7), said: "The beds are dug." };
+  expect(left({ request: said })).toMatchObject({
+    status: "blocked",
+    ask: { kind: "left", text: "The beds are dug." },
+    since: T(7),
+  });
+  expect(left({ request: { stopped: T(8) } })).toMatchObject({ status: "blocked", ask: { kind: "stopped" } });
+  // Nobody ever began on what another agent made a space for; the user's own tasks do start its agent.
+  const empty = { home: { agentId: undefined } };
+  expect(left({ states: empty })).toMatchObject({ status: "blocked", ask: { kind: "not_started" } });
+  expect(left({ states: empty, request: { byUser: true } })?.ask).toEqual({ kind: "not_started" });
+  expect(left({ states: empty, request: { wanted: true } })?.status).toBe("queued");
+  // A briefing waits for the agent's next prompt: it starts nothing, and nothing waits for it.
+  const briefing = { kind: "briefing", text: "News", request: "r" };
+  expect(left({ request: { workedAt: T(4) }, waiting: { home: [briefing] } })?.starts).toEqual({ on: "in_turn" });
+  // Its space is gone.
+  expect(left({ request: { home: "gone" } })?.ask).toEqual({ kind: "left" });
+  // Put aside, it's told apart from the space's other tasks.
+  const [key] = left({ request: said })?.asks ?? [];
+  expect(left({ request: said, aside: { home: [key as string] } })?.status).toBe("sleeping");
 });

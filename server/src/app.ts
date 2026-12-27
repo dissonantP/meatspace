@@ -122,6 +122,7 @@ export function createApp({
   usage,
   spaceUsage,
   tracker,
+  limitedUntil,
   daily,
   system,
   speech,
@@ -187,6 +188,8 @@ export function createApp({
   spaceUsage?: SpaceUsage;
   /** Left out by tests that don't use it. */
   tracker?: Tracker;
+  /** Until when a space's agent isn't started on what it left (see TaskStarter). */
+  limitedUntil?: (spaceId: string) => string | undefined;
   /** Left out by tests that don't use it. */
   daily?: DailyGoals;
   /** The task manager's readings; left out by tests that don't use them. */
@@ -292,7 +295,7 @@ export function createApp({
     .route(
       "/api/requests",
       tracker && spaces && spaceAgents
-        ? requestRoutes({ tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks })
+        ? requestRoutes({ tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks, limitedUntil })
         : new Hono(),
     )
     .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())

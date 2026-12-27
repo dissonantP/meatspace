@@ -1,4 +1,4 @@
-import { type TrackerCard, TrackerBoard as TrackerShape } from "@meatspace/shared";
+import type { TrackerCard } from "@meatspace/shared";
 import { useLayoutEffect, useRef, useState } from "react";
 import { errorText, postJson } from "../api";
 import { Link } from "../Link";
@@ -11,16 +11,15 @@ import type { MenuItem } from "../ui/Menu";
 import { RenameDialog } from "../ui/RenameDialog";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { usePolled } from "../usePolled";
 import { Card, CompactCard, type Places } from "./Card";
 import { CardDialog, type Changing } from "./CardDialog";
 import { CompactBoard } from "./CompactBoard";
 import { cardMenu } from "./cardMenu";
 import { COLUMNS } from "./columns";
+import { cardIn, useBoard } from "./lastBoard";
 import "./tracker.css";
 
 const POLL_MS = 5_000;
-const parse = (body: unknown) => TrackerShape.parse(body);
 
 /**
  * The tracker: what the user has asked for, across all spaces, as cards in columns by how each stands. With `space`,
@@ -88,19 +87,23 @@ export function Board({
   onHere?: () => void;
 }) {
   const [older, setOlder] = useState(false);
-  const query = new URLSearchParams({ ...(space && { space }), ...(older && { older: "1" }) });
-  const { value: board, error, refresh } = usePolled(`/api/requests?${query}`, parse, POLL_MS);
+  const { board, isLast, error, refresh } = useBoard(space, older, POLL_MS);
   const [failed, setFailed] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<Changing>();
   const content = usePaneZoom("content");
 
-  // Where the columns don't all fit, it starts at the first one with cards.
+  // Where the columns don't all fit, it starts at the first one with cards: again once the server answers, if that's another.
   const filled = useRef<HTMLElement>(null);
+  const startedAt = useRef<string>(undefined);
+  const firstFilled = board && COLUMNS.find(({ list }) => board[list].length)?.list;
   const loaded = !!board;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what fills or empties later doesn't move it.
   useLayoutEffect(() => {
-    if (loaded) filled.current?.scrollIntoView({ block: "nearest", inline: "start" });
-  }, [loaded]);
+    if (!loaded || firstFilled === startedAt.current) return;
+    startedAt.current = firstFilled;
+    filled.current?.scrollIntoView({ block: "nearest", inline: "start" });
+  }, [loaded, isLast]);
 
   /** Does something whose failure shows above the board. */
   const act = async (what: () => Promise<unknown>) => {
@@ -112,10 +115,18 @@ export function Board({
     }
     await refresh();
   };
-  const edit = (card: TrackerCard) =>
-    void act(async () =>
-      setChanging({ card, what: "edit", ...(card.schedule && { schedule: await getTask(card.schedule) }) }),
-    );
+  const edit = (shown: TrackerCard) =>
+    void act(async () => {
+      let card: TrackerCard | undefined = shown;
+      if (isLast) {
+        // Its text may have changed since. A board that can't be read says so itself.
+        const now = await refresh();
+        if (!now) return;
+        card = cardIn(now, shown.key);
+        if (!card) throw new Error("This card is gone.");
+      }
+      setChanging({ card, what: "edit", ...(card.schedule && { schedule: await getTask(card.schedule) }) });
+    });
   /** A crashed agent takes no messages until it's restarted, in its chat. */
   const canTell = ({ space, ask }: TrackerCard) => !space.gone && ask?.kind !== "crash";
   const menuOf = (card: TrackerCard): MenuItem[] => [
@@ -147,9 +158,9 @@ export function Board({
     return <Shown key={card.key} card={card} places={places} here={card.space.id === space} menu={menuOf(card)} />;
   };
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
-  const firstFilled = COLUMNS.find(({ list }) => board[list].length)?.list;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
+      {isLast && error && <ErrorState message={error} onRetry={() => void refresh()} />}
       {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
       {compact ? (
         <CompactBoard
@@ -172,7 +183,7 @@ export function Board({
               <h2 className="ms-board-head">
                 {list === "done" && older ? "Done" : label}
                 <b>{board[list].length}</b>
-                {list === "open" && space && (
+                {list === "queued" && space && (
                   <IconButton name="plus" label="Add task" className="ghost" onClick={() => setAdding(true)} />
                 )}
               </h2>

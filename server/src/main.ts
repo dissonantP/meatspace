@@ -65,7 +65,8 @@ import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
 import { sendAlerts } from "./notify/alerts";
-import { importOldTracker } from "./requests/import";
+import { importOldTracker, stoppedAt } from "./requests/import";
+import { TaskStarter } from "./requests/starter";
 import { migrateRoles } from "./roles/migrate";
 import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
@@ -510,11 +511,13 @@ async function stop() {
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.on(signal, () => void stop().finally(() => process.exit(0)));
+/** The usage of the plan an agent CLI is logged in with on a host. */
+const usageOf = (cli: AgentCliId, host: string) =>
+  host !== LOCAL_HOST ? agents.recordsOn(host).planUsage(cli) : cli === "codex" ? readCodex() : readUsage();
 const limitResumer = new LimitResumer({
   agents,
   enabled: () => resumeAfterLimit.get(),
-  usage: (cli, host) =>
-    host !== LOCAL_HOST ? agents.recordsOn(host).planUsage(cli) : cli === "codex" ? readCodex() : readUsage(),
+  usage: usageOf,
   failed: (id, text, e) => {
     // Held for the turn's end, where resumeCutOff looks again at whether it's still wanted.
     if (e instanceof ConflictError) return deferLimitResume(id, text, e);
@@ -528,6 +531,18 @@ setInterval(() => {
   if (!onHold && !restartWait.holding && !stopping)
     void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
 }, 60_000).unref();
+tracker.noteOldStops((id) => stoppedAt(activity.events(id)));
+const taskStarter = new TaskStarter({
+  tracker,
+  spaces,
+  spaceAgents,
+  agents,
+  inbox,
+  schedules: tasks,
+  mayStart: () => !onHold && !restartWait.holding && !stopping && !isResuming(),
+  usage: usageOf,
+});
+setInterval(() => void taskStarter.tick().catch((e) => console.error("starting tasks:", e)), 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.
 const endSockets = () => {
@@ -587,6 +602,7 @@ const app = createApp({
   notifications,
   usage: readShownUsage,
   tracker,
+  limitedUntil: taskStarter.limitedUntil,
   daily,
   spaceUsage: new SpaceUsage(
     (id) => {

@@ -8,7 +8,7 @@ const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 const card = (over: Partial<TrackerCard>): TrackerCard => ({
   key: "a",
   space: { id: "s", name: "S" },
-  status: "open",
+  status: "queued",
   ...over,
 });
 
@@ -30,13 +30,25 @@ test("a card says how it stands: what's needed, what runs, what starts it, or wh
   expect(lineOf(card({ ask: { kind: "permission", text: "Run tests" } }))).toBe("Needs permission: Run tests");
   expect(lineOf(card({ status: "running", since: at }), now)).toBe("Running for 5 minutes");
   expect(lineOf(card({ status: "running" }), now)).toBe("Running");
-  expect(lineOf(card({ since: at }), now)).toBe("Nothing running for 5 minutes");
-  expect(lineOf(card({ since: at, elsewhere: true }), now)).toBe("The agent is on something else");
   expect(lineOf(card({ starts: { on: "agent_free" } }))).toBe("Starts when the agent is free");
   expect(lineOf(card({ starts: { on: "time", at } }), now)).toBe(`Starts at ${time}`);
   expect(lineOf(card({ starts: { on: "limit_reset", at } }), now)).toBe(`Starts when your limit resets, ${time}`);
   expect(lineOf(card({ doneAt: at }), now)).toBe(`Done ${time}`);
   expect(lineOf(card({ doneAt: at, end: "space_deleted" }), now)).toBe(`Space deleted ${time}`);
+});
+
+test("a card nobody works on says when it starts, or what its agent left it with", () => {
+  const starts = (s: TrackerCard["starts"]) => lineOf(card({ starts: s }), now);
+  expect(starts({ on: "task_done", task: "Order **seed**" })).toBe('Starts when "Order seed" is done');
+  expect(starts({ on: "task_done" })).toBe("Starts when another task is done");
+  expect(starts({ on: "machine_back" })).toBe("Starts when its machine is back");
+  expect(starts({ on: "asks_answered" })).toBe("Starts when you've unblocked its agent");
+  expect(starts({ on: "in_turn" })).toBe("Starts when its turn comes");
+  const waits = (ask: TrackerCard["ask"]) => lineOf(card({ status: "blocked", ask }), now);
+  expect(waits({ kind: "left", text: "The beds are dug." })).toBe("Left unfinished: The beds are dug.");
+  expect(waits({ kind: "left" })).toBe("Its agent left it unfinished");
+  expect(waits({ kind: "stopped" })).toBe("Stopped: tell its agent to go on");
+  expect(waits({ kind: "not_started" })).toBe("Not started: tell its agent to begin");
 });
 
 test("a time that isn't today says its day", () => {

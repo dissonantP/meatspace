@@ -4,7 +4,8 @@ import { z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
 import { errorResponses } from "../spaces/routes";
-import { asksNow, type BoardOptions, boardOf } from "./board";
+import { boardOf } from "./board";
+import { asksNow, type StandingOptions } from "./standing";
 import { RequestNotFoundError } from "./tracker";
 
 const errors: ErrorHandler = (e, c) =>
@@ -14,7 +15,7 @@ const errors: ErrorHandler = (e, c) =>
  * The tracker under /api/requests: the user's requests by how they stand (`?space=<id>` for one space's,
  * `?older=1` with every finished one). Changing anything here is the user's; an agent has the `tracker` tool.
  */
-export const requestRoutes = (o: BoardOptions) =>
+export const requestRoutes = (o: StandingOptions) =>
   new Hono()
     .onError(errors)
     .get("/", withQuery(z.object({ space: SpaceId.optional(), older: z.literal("1").optional() })), (c) => {

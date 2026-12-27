@@ -6,7 +6,8 @@ import { SpaceId } from "./spaces";
  * manager, a report Meatspace posted itself because a session crashed or ended a turn it owed
  * a report for without reporting, a briefing for a subscription delivered on a schedule or once
  * enough changes piled up, a scheduled task's prompt, a task run's output, or the user's own message
- * sent while the agent's host was offline, a workflow run now, a message from a script on the host (see the server's script route), or one from a handler of the space's Site on another machine.
+ * sent while the agent's host was offline, a workflow run now, a message from a script on the host (see the server's script route), one from a handler of the space's Site on
+ * another machine, or Meatspace starting a task of the tracker that nobody was working on.
  */
 export const InboxKind = z.enum([
   "brief",
@@ -20,6 +21,7 @@ export const InboxKind = z.enum([
   "script",
   "workflow",
   "site",
+  "tracker",
 ]);
 export type InboxKind = z.infer<typeof InboxKind>;
 

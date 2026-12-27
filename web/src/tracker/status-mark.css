@@ -1,5 +1,4 @@
-/* How a task stands (StatusMark.tsx): a ring while it runs, a filled square if it waits for the user, a hollow one if
-   nothing runs. Every mark has the same slot. Only tokens. */
+/* How a task stands (StatusMark.tsx): a ring while it runs, a square if it waits for the user. Every mark has the same slot. Only tokens. */
 .ms-mark {
   flex: none;
   display: grid;
@@ -10,13 +9,10 @@
 .ms-mark-box {
   width: var(--dot);
   height: var(--dot);
-  border: var(--bw-mark) solid currentColor;
+  background: currentColor;
 }
 .ms-mark[data-status="blocked"] {
   color: var(--sc-amber);
-}
-.ms-mark[data-status="blocked"] > .ms-mark-box {
-  background: currentColor;
 }
 .ms-mark[data-status="done"] {
   color: var(--sc-green);

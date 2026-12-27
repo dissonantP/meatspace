@@ -31,7 +31,7 @@ export function notBeforeFor(resetsAt: string | undefined, resumedAt: string | u
 }
 
 /** While a limit is used up, the time to look again: the latest reset of those that are. */
-function exhaustedUntil({ fiveHour, weekly }: Usage, now: number): string | undefined {
+export function exhaustedUntil({ fiveHour, weekly }: Usage, now: number): string | undefined {
   const full = [fiveHour, weekly].filter((l) => l && l.percent >= 100);
   if (!full.length) return undefined;
   const resets = full.map((l) => Date.parse(l?.resetsAt ?? "")).filter((t) => t > now);

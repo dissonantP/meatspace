@@ -131,6 +131,11 @@ export class NeedsYou {
     for (const id of this.states.keys()) void this.work(id);
   }
 
+  /** Whether a turn of it is still to be judged, which can mark it. */
+  isJudging(spaceId: string): boolean {
+    return !!this.states.get(spaceId)?.turns.length;
+  }
+
   /** What a marked space asked: its closing question, or else its last paragraph of words. `about`: missing if it isn't known. */
   askOf(spaceId: string): {
     text?: string;

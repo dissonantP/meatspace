@@ -81,6 +81,11 @@
   font: inherit;
   color: inherit;
 }
+/* Narrow, so the column's whole name fits beside it. */
+.ms-board-drop .ms-compact-head > button.icon {
+  width: var(--icon);
+  min-width: 0;
+}
 /* Folded, a tap anywhere down the strip opens it. */
 .ms-compact-col[data-folded] {
   position: relative;
@@ -133,6 +138,10 @@
   height: auto;
   vertical-align: middle;
   margin-right: var(--sp-3);
+}
+/* The ring is wider than the dot it turns around, and the title clips. */
+.ms-compact-card > .ms-card-title > .ms-mark[data-status="running"] {
+  padding-inline: calc((var(--spinner) - var(--dot)) / 2);
 }
 /* What's in it is above the title's link, which covers the card. */
 .ms-compact-card > :is(.ms-card-by, button) {
@@ -187,9 +196,6 @@
 .ms-compact-col[data-thin] > .ms-compact-head span {
   writing-mode: vertical-rl;
 }
-.ms-board-drop .ms-compact-col[data-thin] > .ms-compact-head > button.icon {
-  margin: 0;
-}
 
 /* Finished cards don't make it tall: they scroll in the height the others give, or a few's if there are none. */
 .ms-compact-col[data-list="done"]:not([data-thin]) {
@@ -230,15 +236,10 @@
   .ms-compact-head span {
     overflow: visible;
   }
-  /* Narrow, so the column's whole name fits beside it. */
-  .ms-board-drop .ms-compact-head > button.icon {
-    width: var(--icon);
-    min-width: 0;
-  }
   .ms-compact-head {
     gap: var(--sp-1);
   }
-  .ms-compact-col:is([data-list="blocked"], [data-list="open"]):not([data-thin]) {
+  .ms-compact-col:is([data-list="blocked"], [data-list="running"]):not([data-thin]) {
     flex-grow: 1.35;
   }
   .ms-compact-col:is([data-list="sleeping"], [data-list="done"]):not([data-thin]) {

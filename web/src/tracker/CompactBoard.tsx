@@ -59,7 +59,7 @@ export function CompactBoard({
               ) : (
                 name
               )}
-              {list === "open" && onAdd && (
+              {list === "queued" && onAdd && (
                 <IconButton name="plus" label="Add task" className="ghost" onClick={onAdd} />
               )}
             </h2>
