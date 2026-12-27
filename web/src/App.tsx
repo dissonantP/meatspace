@@ -6,6 +6,7 @@ import { FirstRunPassword, FirstRunSetup } from "./auth/FirstRun";
 import { Login } from "./auth/Login";
 import { Debug } from "./debug/Debug";
 import { Link } from "./Link";
+import { learnMeatspaceHost } from "./meatspaceHost";
 import { useRoute } from "./route";
 import { Embed } from "./shell/Embed";
 import { Shell } from "./shell/Shell";
@@ -33,7 +34,7 @@ export function App() {
     api("/api/health")
       .then((res) => res.json())
       .then((body) => {
-        HealthResponse.parse(body);
+        learnMeatspaceHost(HealthResponse.parse(body).host);
         setLoggedIn(true);
       })
       .catch(onError);

@@ -1,6 +1,7 @@
-import { InstructionFile, LOCAL_HOST, type MachineInfo } from "@meatspace/shared";
+import { InstructionFile, type MachineInfo } from "@meatspace/shared";
 import { useState } from "react";
 import { api, errorText, postJson, putJson } from "../api";
+import { meatspaceHost } from "../meatspaceHost";
 import { useAutosavedFile } from "../ui/autosave";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
@@ -37,7 +38,7 @@ export function MachineInstructions() {
     );
   if (!value?.machines.length) return null;
   const rows = [
-    { name: LOCAL_HOST, detail: "Meatspace's machine" },
+    { name: meatspaceHost(), detail: "Meatspace's machine" },
     ...value.machines.map((m) => ({ name: m.name, detail: sharingOf(m) })),
   ];
   return (

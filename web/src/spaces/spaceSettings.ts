@@ -1,13 +1,13 @@
 import {
   DEFAULT_AGENT_CLI,
   InnerFolder,
-  LOCAL_HOST,
   type SpaceColor,
   type SpaceFolder,
   SpaceWithState,
   type UpdateSpaceRequest,
 } from "@meatspace/shared";
 import { api, patchJson } from "../api";
+import { hostOf } from "../meatspaceHost";
 import { type HearDraft, hearingOf, toHearDraft } from "./hearing";
 
 /** The permission mode a space with none set starts in: the server's own default. */
@@ -45,7 +45,7 @@ export function toSettingsDraft({ name, settings: s, autoDescription }: SpaceWit
     name,
     agentCli: s.agentCli ?? DEFAULT_AGENT_CLI,
     role: s.role ?? "",
-    host: s.host ?? LOCAL_HOST,
+    host: hostOf(s),
     ...(s.folder && { folder: s.folder }),
     permissionMode: s.permissionMode ?? DEFAULT_MODE,
     model: s.model ?? "",

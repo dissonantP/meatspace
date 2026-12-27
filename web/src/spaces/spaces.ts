@@ -1,7 +1,6 @@
 import {
   type AgentCrash,
   type CreateSpaceRequest,
-  LOCAL_HOST,
   type MoveSpaceRequest,
   type SpaceColor,
   SpaceDeleted,
@@ -14,6 +13,7 @@ import {
 } from "@meatspace/shared";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, errorText, isUnreachable, postJson } from "../api";
+import { isMeatspaceHost } from "../meatspaceHost";
 import { useRestarts } from "../serverRestart";
 import type { Option } from "../ui/Field";
 import type { SpaceState } from "../ui/State";
@@ -105,7 +105,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
   };
   const below = (n: SpaceTree): Space[] => n.children.flatMap((c) => [space(c, n.id), ...below(c)]);
   const all: [Space, ...Space[]] = [space(home), ...below(home)];
-  const codes = machineCodes(all.map(machineOf).filter((m) => m !== LOCAL_HOST));
+  const codes = machineCodes(all.map(machineOf).filter((m) => !isMeatspaceHost(m)));
   for (const s of all) {
     const code = codes.get(machineOf(s));
     if (code) s.machineCode = code;

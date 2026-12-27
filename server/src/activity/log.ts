@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ACTIVITY_VERSION, ActivityEvent, type ActivityPage, type ActivityPayload } from "@meatspace/shared";
+import { remoteHostOf } from "../agents/off-machine";
 
 /** What the agent runtime records: an event, or a streamed chunk of an agent message or thought. */
 export type ActivityInput =
@@ -230,8 +231,9 @@ export class ActivityLog {
 
   /** The other machine a session was on last, or else was started on, if its log says one. */
   hostOf(sessionId: string): string | undefined {
+    // Each of the two is a record of the session, so one that names no host has it on `local`. A task's log has neither.
     const hosts = this.events(sessionId).flatMap((e) =>
-      (e.type === "session_created" || e.type === "session_ended") && e.host ? [e.host] : [],
+      e.type === "session_created" || e.type === "session_ended" ? (remoteHostOf(e) ?? []) : [],
     );
     return hosts.at(-1);
   }

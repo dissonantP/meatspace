@@ -1,6 +1,7 @@
-import { LOCAL_HOST, type SystemReading } from "@meatspace/shared";
+import type { SystemReading } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
+import { isMeatspaceHost, meatspaceHost } from "../agents/off-machine";
 import "../auth/middleware";
 import { withQuery } from "../http";
 
@@ -16,8 +17,8 @@ export const systemRoutes = (read: System) =>
     "/",
     withQuery(z.object({ programs: z.string().optional(), host: z.string().max(100).optional() })),
     async (c) => {
-      const { host = LOCAL_HOST, programs } = c.var.query;
-      if (host !== LOCAL_HOST && c.get("agentSession"))
+      const { host = meatspaceHost(), programs } = c.var.query;
+      if (!isMeatspaceHost(host) && c.get("agentSession"))
         return c.json({ error: "only the user can look into another machine" }, 403);
       return c.json(await read(host, programs !== undefined));
     },

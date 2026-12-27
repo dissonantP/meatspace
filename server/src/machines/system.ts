@@ -1,4 +1,5 @@
-import { type AgentSession, LOCAL_HOST, type Program } from "@meatspace/shared";
+import type { AgentSession, Program } from "@meatspace/shared";
+import { hostOf, isMeatspaceHost } from "../agents/off-machine";
 import type { HostWork } from "../hosts/work";
 import type { System } from "../system/routes";
 import { AnswerError, DisconnectedError, plain } from "./link";
@@ -48,16 +49,18 @@ function named(
 ): Program {
   const spaceHere = (id: string | undefined) => {
     const found = id ? space(id) : undefined;
-    return found && (host === LOCAL_HOST || found.host === host) ? { id: id as string, name: found.name } : undefined;
+    return found && (isMeatspaceHost(host) || hostOf(found) === host)
+      ? { id: id as string, name: found.name }
+      : undefined;
   };
   const own = plain(program.name.slice(0, 200));
-  if (program.kind === "server") return { ...program, name: host === LOCAL_HOST ? "Meatspace" : "Meatspace client" };
+  if (program.kind === "server") return { ...program, name: isMeatspaceHost(host) ? "Meatspace" : "Meatspace client" };
   if (program.kind === "other") return { ...program, name: own };
   if (program.kind === "terminal") {
     const at = spaceHere(spaceId);
     return { ...program, name: at ? `${at.name} · ${own}` : own, ...(at && { spaceId: at.id }) };
   }
-  const session = sessions().find((s) => s.id === program.name && (host === LOCAL_HOST || s.host === host));
+  const session = sessions().find((s) => s.id === program.name && (isMeatspaceHost(host) || hostOf(s) === host));
   const at = spaceHere(session?.spaceId);
   return { ...program, name: at?.name ?? (session?.title || "Agent"), ...(at && { spaceId: at.id }) };
 }

@@ -12,7 +12,7 @@ import {
 } from "@meatspace/shared";
 import type { ActivityLog, RecordActivity } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { agentName, otherHosts } from "../agents/off-machine";
+import { agentName, otherHosts, remoteHostOf } from "../agents/off-machine";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import { type Closed, Closures, type Place } from "./closures";
@@ -380,7 +380,8 @@ export class Briefings {
 
   /** The machine a session is or was on, if it isn't this one. */
   hostOf(sessionId: string): string | undefined {
-    return otherHosts([this.opts.agents.get(sessionId) ?? this.closures.session(sessionId) ?? {}])[0];
+    const session = this.opts.agents.get(sessionId) ?? this.closures.session(sessionId);
+    return session && remoteHostOf(session);
   }
 
   /** Whether agents may be told all the words `found` has. */

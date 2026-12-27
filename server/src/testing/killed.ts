@@ -71,8 +71,11 @@ JSON.stringify = (value, ...rest) => {
 };
 `;
 
-/** A server and what runs its agents, with folders of their own; `elsewhere`: on a machine "box", with its client. */
-export async function machine(elsewhere = false) {
+/**
+ * A server and what runs its agents, with folders of their own; `elsewhere`: on another machine, with its client, under
+ * the name `box` and at `level`. `runsOn`: the id the server's own machine has, if settings.json gives it one.
+ */
+export async function machine(elsewhere = false, { box: name = "box", level = "full", runsOn = "" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "kill-"));
   const at = (name: string) => join(dir, name);
   for (const name of ["hold", "bin", "claude", "projects"]) mkdirSync(at(name), { mode: 0o700 });
@@ -87,12 +90,13 @@ export async function machine(elsewhere = false) {
   const config = await makeTestConfig();
   // It clears away the old one's socket when it ends it for an update, before the new one has one.
   const holder = await runHolder(at("hold"), () => fakeAgentCommand(at("claude")));
-  const host = elsewhere ? "box" : undefined;
+  const host = elsewhere ? name : undefined;
+  if (runsOn && !elsewhere) writeFileSync(join(config, "settings.json"), JSON.stringify({ runsOn }));
   if (elsewhere) {
     const box = fakeBox();
     saveClientConfig(box.dir, { folders: [at("projects")], terminals: false, loosestMode: "bypassPermissions" });
-    const hosts = { box: { client: true, prefix: box.prefix, level: "full" } };
-    writeFileSync(join(config, "settings.json"), JSON.stringify({ hosts }));
+    const hosts = { [name]: { client: true, prefix: box.prefix, level } };
+    writeFileSync(join(config, "settings.json"), JSON.stringify({ ...(runsOn && { runsOn }), hosts }));
     const rules = {
       session: ClaudeSession,
       folders: () => [at("projects")],

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { HostId, type InstructionFile, LOCAL_HOST, MACHINE_HEADING, MACHINE_RULE } from "@meatspace/shared";
+import { HostId, type InstructionFile, MACHINE_HEADING, MACHINE_RULE } from "@meatspace/shared";
+import { isMeatspaceHost } from "../agents/off-machine";
 import { excludeFromGit } from "./git-exclude";
 import { read, save } from "./store";
 
@@ -32,13 +33,13 @@ export class MachineInstructions {
   save(name: string, version: string, body: string): InstructionFile {
     const [root, path] = this.file(name);
     mkdirSync(dirname(join(root, path)), { recursive: true });
-    if (name === LOCAL_HOST) excludeFromGit(root, path);
+    if (isMeatspaceHost(name)) excludeFromGit(root, path);
     // Another machine's client puts the heading there itself.
-    const headed = name === LOCAL_HOST && body.trim() ? `${HEADING}${body}` : body;
+    const headed = isMeatspaceHost(name) && body.trim() ? `${HEADING}${body}` : body;
     return withoutHeading(save(root, path, version, headed));
   }
 
   private file(name: string): [root: string, path: string] {
-    return name === LOCAL_HOST ? [this.claudeDir, MACHINE_RULE] : [this.others, `${HostId.parse(name)}.md`];
+    return isMeatspaceHost(name) ? [this.claudeDir, MACHINE_RULE] : [this.others, `${HostId.parse(name)}.md`];
   }
 }

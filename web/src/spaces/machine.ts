@@ -1,7 +1,7 @@
-import { LOCAL_HOST } from "@meatspace/shared";
+import { hostOf } from "../meatspaceHost";
 
-/** The machine a space runs on, by name: `local` is Meatspace's own. */
-export const machineOf = (space: { host?: string }) => space.host ?? LOCAL_HOST;
+/** The machine a space runs on, by name. */
+export const machineOf = (space: { host?: string }) => hostOf(space);
 
 /**
  * A short code for each machine, no two alike: its first letter, or, when others start with it too, that letter with

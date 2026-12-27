@@ -8,7 +8,6 @@ import {
   DEFAULT_AGENT_CLI,
   type DeliveredEntry,
   type InboxEntry,
-  LOCAL_HOST,
   type PendingBriefing,
   type SessionWork,
   type SpaceInboxEntry,
@@ -18,7 +17,7 @@ import {
 import { z } from "zod";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { callerMode } from "../agents/modes";
-import { isRemote, RateLimit } from "../agents/off-machine";
+import { hostOf, isRemote, meatspaceHost, RateLimit, remoteHostOf } from "../agents/off-machine";
 import { type Chain, ChainError } from "../chain/chain";
 import { JobFile } from "../job-file";
 import type { Delivered } from "../machines/sites";
@@ -88,7 +87,7 @@ type PromptOptions = {
 
 /** Fails unless the space's agent is on `host`: it stays where it started when the space moves. */
 function mustBeOn(host: string, agent: AgentSession) {
-  const { host: on = LOCAL_HOST } = agent;
+  const on = hostOf(agent);
   if (on !== host)
     throw new ConflictError(`this space's agent is still on ${on}, not on ${host}: start a new conversation first`);
 }
@@ -199,7 +198,7 @@ export class SpaceAgents {
    * what it waits on while blocked (a request, or a login), and its host if that's offline.
    */
   stateOf(spaceId: string): SpaceStatus {
-    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    const host = hostOf(this.opts.spaces.get(spaceId).settings);
     const agent = this.of(spaceId);
     const state = this.agentState(spaceId);
     const subagents = agent?.backgroundWork?.filter((t) => t.type === "subagent").length;
@@ -276,7 +275,7 @@ export class SpaceAgents {
 
   /** What a handler of a Site on this machine tells its space's agent, as the user's own message: they clicked. */
   async promptFromSite(spaceId: string, text: string) {
-    return this.prompt(spaceId, text, { onlyOn: LOCAL_HOST });
+    return this.prompt(spaceId, text, { onlyOn: meatspaceHost() });
   }
 
   /**
@@ -287,7 +286,7 @@ export class SpaceAgents {
   async messageFromSite(host: string, { id, space, text }: SiteMessage): Promise<Delivered> {
     if (this.opts.chain.hasFrom(host, id)) return "taken";
     const { spaces } = this.opts;
-    if (!spaces.has(space) || (spaces.get(space).settings.host ?? LOCAL_HOST) !== host) return "dropped";
+    if (!spaces.has(space) || hostOf(spaces.get(space).settings) !== host) return "dropped";
     try {
       if (!this.fromSites.allow(host)) throw new ConflictError(`the Sites on ${host} have sent too many messages`);
       const entry = { from: null, kind: "site", fromHost: host, idThere: id, text } as const;
@@ -323,7 +322,7 @@ export class SpaceAgents {
     const preamble = this.takePreamble(spaceId, (preamble) => {
       if (!id || !from) return;
       const sender = this.opts.agents.get(from);
-      const fromHost = isRemote(sender) ? sender?.host : undefined;
+      const fromHost = sender && remoteHostOf(sender);
       firstMessages?.put({ id, spaceId, from, fromHost, text, request, preamble, at: new Date().toISOString() });
     });
     try {
@@ -393,7 +392,7 @@ export class SpaceAgents {
     if (!isRemote(agent)) return this.opts.sessionWork?.(agent.id) ?? { workflows: [], subagents: [] };
     const { agents } = this.opts;
     try {
-      return await agents.recordsOn(agent.host as string).sessionWork(agent.id);
+      return await agents.recordsOn(hostOf(agent)).sessionWork(agent.id);
     } catch (e) {
       return {
         workflows: [],
@@ -407,7 +406,7 @@ export class SpaceAgents {
   async finishedAgents(spaceId: string, runId: string): Promise<WorkflowAgent[]> {
     const agent = this.of(spaceId);
     if (!agent) return [];
-    if (isRemote(agent)) return this.opts.agents.recordsOn(agent.host as string).finishedAgents(agent.id, runId);
+    if (isRemote(agent)) return this.opts.agents.recordsOn(hostOf(agent)).finishedAgents(agent.id, runId);
     return this.opts.finishedAgents?.(agent.id, runId) ?? [];
   }
 
@@ -546,7 +545,7 @@ export class SpaceAgents {
    * can read it.
    */
   async attach(spaceId: string, { name, data }: AttachRequest): Promise<Attachment> {
-    const { host = LOCAL_HOST } = this.opts.spaces.get(spaceId).settings;
+    const host = hostOf(this.opts.spaces.get(spaceId).settings);
     const agent = this.of(spaceId);
     if (agent) mustBeOn(host, agent);
     return { path: await this.opts.agents.attach(host, spaceId, () => this.opts.attachmentsDir(spaceId), name, data) };
@@ -677,14 +676,14 @@ export class SpaceAgents {
     // A model and thinking level are one CLI's own names, so a switch takes neither along.
     const { model: _, effort: __, ...portable } = settingsNow;
     const {
-      host = LOCAL_HOST,
+      host: _on,
       role,
       agentCli = DEFAULT_AGENT_CLI,
       ...settings
     } = switchTo ? { ...portable, agentCli: switchTo } : settingsNow;
     if (!isAgentCli(agentCli)) throw new SpaceAgentError(`agent CLI ${agentCli} isn't supported`);
     return this.opts.agents.create(await this.opts.folderOf(spaceId), {
-      host,
+      host: hostOf(settingsNow),
       cli: agentCli,
       handover,
       roleId: role,

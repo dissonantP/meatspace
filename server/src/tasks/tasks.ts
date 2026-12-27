@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { summarize } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { isRemote } from "../agents/off-machine";
+import { hostOf, isRemote } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import type { RunnableWorkflow } from "../flows/run";
@@ -449,7 +449,7 @@ export class Tasks {
         taskName: task.name,
         request: task.request,
         // What another machine says, sent or refused as that machine's.
-        ...(isRemote(ran) && { fromHost: ran?.host, fromSpace: ran?.spaceId }),
+        ...(ran && isRemote(ran) && { fromHost: hostOf(ran), fromSpace: ran.spaceId }),
         // The turn it starts there counts as the task's, as a prompt's own turn does.
         showInWhatsNew: task.showInWhatsNew,
         text: `Task "${task.name}" (${task.id}) ${how}.${result.output ? `\n\n${result.output}` : ""}`,

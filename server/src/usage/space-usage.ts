@@ -5,7 +5,6 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   type AgentSession,
-  LOCAL_HOST,
   SpaceId,
   type SpaceUsage as SpaceUsageResult,
   type Usage,
@@ -14,6 +13,7 @@ import {
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { hostOf, isMeatspaceHost, meatspaceHost } from "../agents/off-machine";
 import { idParam } from "../http";
 import { SpaceNotFoundError } from "../spaces/store";
 
@@ -133,8 +133,10 @@ export class UsageElsewhere {
   /** Asks each machine whose figures may have changed: one with an agent awake, or that hasn't said yet. */
   async look(): Promise<void> {
     const hosts = new Map<string, { ids: string[]; awake: boolean }>();
-    for (const { id, host = LOCAL_HOST, state } of this.sessions()) {
-      if (host === LOCAL_HOST) continue;
+    for (const session of this.sessions()) {
+      const { id, state } = session;
+      const host = hostOf(session);
+      if (isMeatspaceHost(host)) continue;
       const there = hosts.get(host) ?? { ids: [], awake: false };
       there.ids.push(id);
       there.awake ||= state === "idle" || state === "running";
@@ -179,14 +181,14 @@ export class SpaceUsage {
 
   async of(spaceId: string): Promise<SpaceUsageResult> {
     const sessions = this.sessionsOf(spaceId);
-    const idsOn = (host: string) => sessions.filter((s) => (s.host ?? LOCAL_HOST) === host).map((s) => s.id);
-    const here = idsOn(LOCAL_HOST);
+    const idsOn = (host: string) => sessions.filter((s) => hostOf(s) === host).map((s) => s.id);
+    const here = idsOn(meatspaceHost());
     const used = [usedBy(here, await this.here.of(here))];
     const elsewhere = this.elsewhere?.all() ?? new Map<string, TokensUsed>();
     const unknown: string[] = [];
     // Only the space's own machines, though others may use the same plan: a hacked one would skew every space's share.
-    for (const host of new Set(sessions.map((s) => s.host ?? LOCAL_HOST))) {
-      if (host === LOCAL_HOST) continue;
+    for (const host of new Set(sessions.map((s) => hostOf(s)))) {
+      if (isMeatspaceHost(host)) continue;
       const there = elsewhere.get(host);
       if (there) used.push(usedBy(idsOn(host), there));
       else unknown.push(host);

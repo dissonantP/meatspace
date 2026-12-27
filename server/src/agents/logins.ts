@@ -1,16 +1,10 @@
-import {
-  type AgentCliId,
-  type AgentCliStatus,
-  HOME_SPACE_ID,
-  isReady,
-  LOCAL_HOST,
-  type Terminal,
-} from "@meatspace/shared";
+import { type AgentCliId, type AgentCliStatus, HOME_SPACE_ID, isReady, type Terminal } from "@meatspace/shared";
 import type { HostWork } from "../hosts/work";
 import type { TerminalBackend } from "../terminals/backend";
 import type { DetectClis } from "./clis";
 import { HostError } from "./host-exec";
 import { type AgentManager, NotFoundError } from "./manager";
+import { meatspaceHost } from "./off-machine";
 
 /** How often a login terminal is looked at, to see whether it has ended. */
 const WATCH_MS = 2000;
@@ -39,7 +33,7 @@ export class AgentLogins {
    * Opens a terminal in the space `spaceId` running `cli`'s login on `host`, or here if that's whose login it uses. When
    * it ends, the login is checked.
    */
-  async open(cli: AgentCliId, spaceId: string, host = LOCAL_HOST): Promise<Terminal> {
+  async open(cli: AgentCliId, spaceId: string, host = meatspaceHost()): Promise<Terminal> {
     if (cli === "claude" && this.opts.borrows?.(host)) return this.open(cli, HOME_SPACE_ID);
     const terminal = await this.opts.terminals.spawn({ spaceId, ...this.work(host).login(cli) });
     this.checkWhenEnded(terminal.id, host);
@@ -52,7 +46,7 @@ export class AgentLogins {
    * that for a login: its waiting turns run again after a login, or a check the user asks for. Nor for Claude on a
    * machine that uses this one's login: it says it's logged in there also once that has run out.
    */
-  async check(host = LOCAL_HOST, { periodic = false } = {}): Promise<AgentCliStatus[]> {
+  async check(host = meatspaceHost(), { periodic = false } = {}): Promise<AgentCliStatus[]> {
     const clis = await this.detect(this.work(host), host);
     for (const cli of clis.filter(isReady)) {
       const unsure = cli.id === "codex" || this.opts.borrows?.(host);
@@ -62,7 +56,7 @@ export class AgentLogins {
   }
 
   /** Whether an agent CLI is ready on `host` (after a check, as `check` does). */
-  async ready(host = LOCAL_HOST): Promise<boolean> {
+  async ready(host = meatspaceHost()): Promise<boolean> {
     return (await this.check(host)).some(isReady);
   }
 

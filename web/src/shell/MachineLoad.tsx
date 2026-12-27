@@ -1,6 +1,7 @@
-import { formatBytes, LOCAL_HOST } from "@meatspace/shared";
+import { formatBytes } from "@meatspace/shared";
 import { useState } from "react";
 import { parseHosts } from "../admin/hosts";
+import { meatspaceHost } from "../meatspaceHost";
 import { Menu } from "../ui/Menu";
 import { usePolled } from "../usePolled";
 import { loadUrl, NO_LOAD, parseReading } from "./load";
@@ -15,14 +16,14 @@ const KEY = "meatspace.loadMachine";
 /** The machine whose load shows: the one picked, while there's still such a machine. */
 function usePickedMachine() {
   const { value: hosts } = usePolled("/api/hosts", parseHosts, 60_000);
-  const [picked, setPicked] = useState(() => localStorage.getItem(KEY) ?? LOCAL_HOST);
+  const [picked, setPicked] = useState(() => localStorage.getItem(KEY) ?? meatspaceHost());
   const names = hosts?.map((h) => h.name);
   const pick = (name: string) => {
     localStorage.setItem(KEY, name);
     setPicked(name);
   };
   // Before the machines are known, the one picked is taken on trust.
-  return { names: names ?? [], host: !names || names.includes(picked) ? picked : LOCAL_HOST, pick };
+  return { names: names ?? [], host: !names || names.includes(picked) ? picked : meatspaceHost(), pick };
 }
 
 /**

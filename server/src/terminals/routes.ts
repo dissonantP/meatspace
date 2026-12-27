@@ -1,8 +1,9 @@
-import { ADD_ACCOUNT_TERMINAL, CreateTerminalRequest, LOCAL_HOST, RenameTerminalRequest } from "@meatspace/shared";
+import { ADD_ACCOUNT_TERMINAL, CreateTerminalRequest, RenameTerminalRequest } from "@meatspace/shared";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ZodError, z } from "zod";
 import { HostError } from "../agents/host-exec";
+import { hostOf, isMeatspaceHost } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import type { HostWork } from "../hosts/work";
 import { withBody, withQuery } from "../http";
@@ -31,14 +32,14 @@ export const terminalRoutes = (
   /** The other machines whose terminals the agent `session` is given: its own, if that has full access. */
   othersFor: (session: string) => string[] = () => [],
 ) => {
-  const hostOf = (spaceId: string) => spaces.get(spaceId).settings.host ?? LOCAL_HOST;
+  const spaceHost = (spaceId: string) => hostOf(spaces.get(spaceId).settings);
   /** The folder the space's shells start in unless given another: its own, made first if it's Auto. */
   const startFolder = async (spaceId: string) => folders.agentFolder(spaceId);
 
   /** Where and how the space's new shell starts. */
   async function shellFor(spaceId: string, cwd?: string): Promise<Omit<SpawnOptions, "spaceId" | "name">> {
-    const host = hostOf(spaceId);
-    if (host === LOCAL_HOST) return { cwd: cwd ?? (await startFolder(spaceId)) };
+    const host = spaceHost(spaceId);
+    if (isMeatspaceHost(host)) return { cwd: cwd ?? (await startFolder(spaceId)) };
     const work = hosts.work(host, "terminals can't be opened there");
     const folder = cwd ? hosts.resolveFolder(cwd, host) : await startFolder(spaceId);
     return work.shell(folder);

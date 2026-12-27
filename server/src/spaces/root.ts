@@ -1,5 +1,5 @@
 import { dirname, resolve } from "node:path";
-import { LOCAL_HOST } from "@meatspace/shared";
+import { isMeatspaceHost } from "../agents/off-machine";
 import { editSettings, loadSettings } from "../settings";
 import { madeFolder } from "./folders";
 import type { SpaceStore } from "./store";
@@ -44,7 +44,7 @@ export class SpacesRoot {
       .list()
       .flatMap((space) => {
         const folder = madeFolder(space);
-        return folder?.host === LOCAL_HOST ? folder.path : [];
+        return folder && isMeatspaceHost(folder.host) ? folder.path : [];
       })
       .map((path) => dirname(path));
     return [...new Set([this.get(), ...made])];

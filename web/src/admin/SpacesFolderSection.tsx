@@ -1,8 +1,9 @@
-import { LOCAL_HOST, SpacesRootSetting } from "@meatspace/shared";
+import { SpacesRootSetting } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText, putJson } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
+import { meatspaceHost } from "../meatspaceHost";
 import { InfoCard } from "../ui/InfoCard";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
@@ -60,7 +61,7 @@ export function SpacesFolderField() {
       )}
       {saveError && <ErrorState message={saveError} />}
       {browsing && (
-        <HostFolderBrowser host={LOCAL_HOST} onChoose={(p) => void choose(p)} onClose={() => setBrowsing(false)} />
+        <HostFolderBrowser host={meatspaceHost()} onChoose={(p) => void choose(p)} onClose={() => setBrowsing(false)} />
       )}
     </>
   );

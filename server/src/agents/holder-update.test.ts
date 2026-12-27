@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_HOST } from "@meatspace/shared";
+import { DEFAULT_HOST } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import { SOCKET, UPDATE_WAITS } from "./holder/places";
 import { endProcess, HolderUpdate, waitingHere } from "./holder-update";
@@ -24,7 +24,7 @@ function setUp() {
     renew,
     busy: () => state.busy,
     lost,
-    host: LOCAL_HOST,
+    host: DEFAULT_HOST,
   });
   return { folder, end, mark, state, renew, lost, update };
 }

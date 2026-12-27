@@ -4,11 +4,11 @@ import {
   type CreateSpaceRequest,
   HOME_SPACE_ID,
   type HostInfo,
-  LOCAL_HOST,
 } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
+import { hostOf, isMeatspaceHost } from "../agents/off-machine";
 import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
 import type { MachineLevels } from "../machines/levels";
@@ -65,7 +65,7 @@ export class AcrossMachines {
 
   /** The machines `caller` can make spaces on, with the folders it may name there, and why others are left out. */
   hosts(caller: AgentSession) {
-    const own = caller.host ?? LOCAL_HOST;
+    const own = hostOf(caller);
     const all = this.deps.agents.hostInfo();
     const hosts = all.filter((h: HostInfo) => !this.closed(caller, h.name));
     const left = all.map((h) => this.closed(caller, h.name)).find((why) => why);
@@ -74,7 +74,7 @@ export class AcrossMachines {
       hosts: hosts.map(({ name, roots, connected }) => ({
         host: name,
         ...(name === own && { yours: true }),
-        ...(name === LOCAL_HOST && { runsMeatspace: true }),
+        ...(isMeatspaceHost(name) && { runsMeatspace: true }),
         folders: roots,
         connected,
       })),
@@ -89,7 +89,7 @@ export class AcrossMachines {
     const parent = req.parentId ?? HOME_SPACE_ID;
     // The route says there's no such space.
     if (!spaces.has(parent)) return undefined;
-    const { host } = spaces.withDefaults(req).settings ?? {};
+    const host = hostOf(spaces.withDefaults(req).settings ?? {});
     if (levels.mayActOn(caller, host)) return undefined;
     const own = this.ownSpace(caller);
     if (!own) return "you aren't a space's agent";
@@ -108,7 +108,7 @@ export class AcrossMachines {
     const no = levels.notApi(caller);
     if (no) return `${what}: ${no}. Only the user can start it`;
     if (this.mayActOn(caller, id)) return undefined;
-    const closed = this.closed(caller, spaces.get(id).settings.host);
+    const closed = this.closed(caller, hostOf(spaces.get(id).settings));
     if (closed) return `${what} on another machine: ${closed}, so only the user can start it`;
     const own = this.ownSpace(caller);
     if (!own || !spaces.subtree(own).has(id) || !this.madeBy(own, id))
@@ -128,8 +128,9 @@ export class AcrossMachines {
       return `space ${notMade} is on another machine than you or Meatspace, and neither you nor a space you made made it: only the user can delete it`;
     for (const s of others) {
       // Its agent can still be on the machine the space was on before.
-      const { host } = spaces.get(s).settings;
-      const no = this.closed(caller, host) ?? this.closed(caller, agents.ofSpace(s)?.host ?? host);
+      const host = hostOf(spaces.get(s).settings);
+      const agent = agents.ofSpace(s);
+      const no = this.closed(caller, host) ?? this.closed(caller, agent ? hostOf(agent) : host);
       if (no) return `you can't delete space ${id}: ${no}, so only the user can`;
     }
     if (files) return "you can't delete files across machines: leave out `files`";
@@ -149,7 +150,7 @@ export class AcrossMachines {
   }
 
   /** Why `caller` can't make agents on `host` (Meatspace's own without one). */
-  private closed(caller: AgentSession | undefined, host = LOCAL_HOST): string | undefined {
+  private closed(caller: AgentSession | undefined, host: string): string | undefined {
     const { levels, setting } = this.deps;
     if (levels.mayActOn(caller, host)) return undefined;
     return levels.notApi(caller) ?? (setting() === "off" ? `${SETTING} is off` : undefined);

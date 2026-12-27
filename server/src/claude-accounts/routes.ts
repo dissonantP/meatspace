@@ -3,13 +3,13 @@ import {
   ADD_ACCOUNT_TERMINAL,
   HOME_SPACE_ID,
   KeepAccountRequest,
-  LOCAL_HOST,
   type Space,
   type Terminal,
 } from "@meatspace/shared";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { HostError } from "../agents/host-exec";
+import { hostOf, isMeatspaceHost, meatspaceHost } from "../agents/off-machine";
 import { usersOnly } from "../auth/middleware";
 import type { AccountsWork } from "../hosts/work";
 import { withBody, withQuery } from "../http";
@@ -28,7 +28,7 @@ export type AccountRoutesOptions = {
   share?: AccountShare;
 };
 
-const Query = z.object({ host: z.string().min(1).default(LOCAL_HOST) });
+const Query = z.object({ host: z.string().min(1).optional() });
 
 /**
  * /api/claude-accounts?host=: the Claude accounts saved on a host, switching to one (`POST /:id/switch`), removing
@@ -48,8 +48,8 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces, share 
   };
   /** A space on the host, for a terminal there to be in. */
   const spaceOn = (host: string) => {
-    if (host === LOCAL_HOST) return HOME_SPACE_ID;
-    const space = spaces().find((s) => s.settings.host === host);
+    if (isMeatspaceHost(host)) return HOME_SPACE_ID;
+    const space = spaces().find((s) => hostOf(s.settings) === host);
     if (!space) throw new AccountError(`make a space on ${host} first: the login's terminal has to be in one`);
     return space.id;
   };
@@ -60,7 +60,7 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces, share 
       if (e instanceof HostError) return c.json({ error: e.message }, 503);
       throw e;
     })
-    .get("/", usersOnly, withQuery(Query), async (c) => c.json(await watch.look(c.var.query.host)))
+    .get("/", usersOnly, withQuery(Query), async (c) => c.json(await watch.look(c.var.query.host ?? meatspaceHost())))
     .get("/machines", usersOnly, async (c) => c.json((await share?.list()) ?? { machines: [] }))
     .put("/machines/:name", usersOnly, withBody(KeepAccountRequest), async (c) => {
       if (!share) return c.notFound();
@@ -68,24 +68,24 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces, share 
       return c.json(await share.list());
     })
     .post("/add", usersOnly, withQuery(Query), async (c) => {
-      const { host } = c.var.query;
+      const { host = meatspaceHost() } = c.var.query;
       const spaceId = spaceOn(host);
       const start = await on(host).add();
       const terminal: Terminal = await terminals.spawn({ spaceId, name: ADD_ACCOUNT_TERMINAL, ...start });
       return c.json(terminal, 201);
     })
     .post("/:id/switch", usersOnly, withQuery(Query), async (c) => {
-      const { host } = c.var.query;
+      const { host = meatspaceHost() } = c.var.query;
       const account = id(c);
       // So that the one there now is what the change is seen from.
       await watch.look(host);
       await on(host).switch(account);
       const now = await watch.look(host);
-      if (host === LOCAL_HOST) await share?.switched();
+      if (isMeatspaceHost(host)) await share?.switched();
       return c.json(now);
     })
     .delete("/:id", usersOnly, withQuery(Query), async (c) => {
-      await on(c.var.query.host).remove(id(c));
+      await on(c.var.query.host ?? meatspaceHost()).remove(id(c));
       return c.body(null, 204);
     });
 }

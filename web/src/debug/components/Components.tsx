@@ -2,6 +2,7 @@ import { SPACE_COLORS, type SpaceColor } from "@meatspace/shared";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatOptions } from "../../chat/ChatOptions";
 import { HostFolderBrowser } from "../../folders/FolderBrowser";
+import { meatspaceHost } from "../../meatspaceHost";
 import { Lines } from "../../navigator/SpaceRow";
 import { MachineChip, MachineMark } from "../../spaces/MachineMark";
 import { Count } from "../../ui/Count";
@@ -248,7 +249,7 @@ function FolderBrowserSample() {
       <span className="cp-muted">Chosen: {chosen ?? "nothing yet"}</span>
       {open && (
         <HostFolderBrowser
-          host="local"
+          host={meatspaceHost()}
           onChoose={(path) => {
             setChosen(path);
             setOpen(false);

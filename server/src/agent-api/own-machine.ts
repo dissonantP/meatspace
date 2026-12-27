@@ -1,8 +1,8 @@
-import { type AgentSession, CreateSpaceRequest, LOCAL_HOST, type Terminal } from "@meatspace/shared";
+import { type AgentSession, CreateSpaceRequest, type Terminal } from "@meatspace/shared";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
-import { agentName } from "../agents/off-machine";
+import { agentName, hostOf, isMeatspaceHost } from "../agents/off-machine";
 import type { Subscriptions } from "../chain/subscriptions";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import { heldBy } from "../machines/terminals";
@@ -100,7 +100,9 @@ async function staysHere(c: Context, deps: Deps, caller?: AgentSession): Promise
   // A body the route would refuse anyway reads as empty.
   const body = async () => ((await c.req.json().catch(() => undefined)) ?? {}) as Record<string, never>;
   const { agents, spaces, levels } = deps;
-  const isOff = (x?: { host?: string | undefined }) => !levels.mayActOn(caller, x?.host);
+  // A record that names no host is on `local`; a request that names none asks for no other machine.
+  const isOff = (x?: { host?: string | undefined }) => !!x && !levels.mayActOn(caller, hostOf(x));
+  const namesOff = (x?: { host?: string | undefined }) => !!x?.host && isOff(x);
   const remoteSpace = (id: unknown) =>
     typeof id === "string" && !!spaces?.has(id) && !levels.mayActOnSpace(caller, spaces, agents, id);
   const remoteSession = (id: unknown) => typeof id === "string" && isOff(agents.get(id));
@@ -117,7 +119,7 @@ async function staysHere(c: Context, deps: Deps, caller?: AgentSession): Promise
       if (remoteSpace(id)) return false;
       const action = rest.join("/");
       if (c.req.method === "PATCH" && !action)
-        return !isOff(((await body()) as { settings?: { host?: string } }).settings);
+        return !namesOff(((await body()) as { settings?: { host?: string } }).settings);
       if (action === "move") {
         const to = ((await body()) as { parentId?: unknown }).parentId;
         return !remoteSpace(to) && !(await reachesElsewhere(id, deps, caller));
@@ -126,14 +128,14 @@ async function staysHere(c: Context, deps: Deps, caller?: AgentSession): Promise
     }
     case "agents": {
       const [kind, id] = path;
-      if (kind === "hosts") return !id || !isOff({ host: id });
+      if (kind === "hosts") return !id || !namesOff({ host: id });
       if (read) return true;
-      return id ? !remoteSession(id) : !isOff(await body());
+      return id ? !remoteSession(id) : !namesOff(await body());
     }
     case "terminals": {
       const [id] = path;
       // Before anything looks it up, which would ask the machine.
-      if (id && isOff({ host: heldBy(id) })) return false;
+      if (id && namesOff({ host: heldBy(id) })) return false;
       if (read) return true;
       if (!id) return !remoteSpace(((await body()) as { spaceId?: unknown }).spaceId);
       const terminal = await deps.terminals.get(id);
@@ -174,7 +176,7 @@ function notHeard(c: Context, { agents, spaces, levels }: Deps): string | undefi
   const [area, id = "", ...rest] = c.req.path.slice("/api/".length).split("/");
   const why = (s?: AgentSession) =>
     s && !levels.heard(s)
-      ? `${agentName(s)} said this, and the user's setting for that machine is "${LEVEL_NAMES[levels.of(s.host)]}", so other agents aren't given it`
+      ? `${agentName(s)} said this, and the user's setting for that machine is "${LEVEL_NAMES[levels.of(hostOf(s))]}", so other agents aren't given it`
       : undefined;
   if (area === "agents") return rest[0] && rest[1] ? why(agents.get(rest[0])) : undefined;
   if (area !== "spaces" || !spaces?.has(id)) return undefined;
@@ -198,6 +200,6 @@ async function reachesElsewhere(id: string, deps: Deps, caller?: AgentSession) {
 function mayActOnTerminal({ spaces, levels }: Deps, caller: AgentSession | undefined, t: Terminal): boolean {
   if (!t.remote) return true;
   // One held here for another machine doesn't say which: its space's, unless that has moved here since.
-  const host = heldBy(t.id) ?? (spaces?.has(t.spaceId) ? spaces.get(t.spaceId).settings.host : undefined);
-  return !!host && host !== LOCAL_HOST && levels.mayActOn(caller, host);
+  const host = heldBy(t.id) ?? (spaces?.has(t.spaceId) ? hostOf(spaces.get(t.spaceId).settings) : undefined);
+  return !!host && !isMeatspaceHost(host) && levels.mayActOn(caller, host);
 }

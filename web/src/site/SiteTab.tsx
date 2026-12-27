@@ -1,5 +1,6 @@
-import { LOCAL_HOST, SITE_SANDBOX, sitePath } from "@meatspace/shared";
+import { SITE_SANDBOX, sitePath } from "@meatspace/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { usePaneZoom, zoomPane } from "../paneZoom";
 import { sitePageOf } from "../route";
 import type { Space } from "../spaces/spaces";
@@ -21,7 +22,7 @@ export function SiteTab({ space, onCreated, ...shown }: SiteProps & { onCreated:
         <NoSite space={space} onCreated={onCreated} />
       </div>
     );
-  const Site = (space.host ?? LOCAL_HOST) === LOCAL_HOST ? OwnSite : IsolatedSite;
+  const Site = isMeatspaceHost(hostOf(space)) ? OwnSite : IsolatedSite;
   return <Site space={space} {...shown} />;
 }
 

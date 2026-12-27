@@ -1,4 +1,4 @@
-import { type AgentCliId, LOCAL_HOST, type Usage } from "@meatspace/shared";
+import { type AgentCliId, DEFAULT_HOST, type Usage } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withBody } from "../http";
@@ -89,7 +89,7 @@ export class LimitResumer {
     try {
       // Each CLI's sessions on a machine wait for its login's own plan.
       const plans = new Map<string, { cli: AgentCliId; host: string; waiting: string[] }>();
-      for (const { id, cli = "claude", host = LOCAL_HOST } of due) {
+      for (const { id, cli = "claude", host = DEFAULT_HOST } of due) {
         const key = `${cli} ${host}`;
         const plan = plans.get(key) ?? { cli, host, waiting: [] };
         plan.waiting.push(id);

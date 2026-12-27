@@ -1,5 +1,6 @@
-import { type HostInfo, LOCAL_HOST, type MachineInfo } from "@meatspace/shared";
+import type { HostInfo, MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
+import { meatspaceHost } from "../meatspaceHost";
 import { modeName } from "../roles";
 import { TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
@@ -86,7 +87,7 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
             Agents on {name} stop for the update, and go on when next used.
           </p>
           <ToCopy
-            label={`Update command. ${RUN_HERE}`}
+            label={`Update command. ${runHere()}`}
             text={installCommand(prefix, installer, { claudeAccounts: asks })}
           />
           {asks && <p className="ms-dialog-text">{SETS_ACCOUNT}</p>}
@@ -145,7 +146,7 @@ export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
 );
 
 /** Where the installer's command is run: it uses the SSH key and known machines that Meatspace connects with. */
-const RUN_HERE = `Run it on ${LOCAL_HOST}, the machine Meatspace runs on, as the same account`;
+const runHere = () => `Run it on ${meatspaceHost()}, the machine Meatspace runs on, as the same account`;
 
 /** What `--claude-accounts` in the command allows. */
 const SETS_ACCOUNT = (
@@ -173,7 +174,7 @@ function Install({ prefix, installer, folders: before }: InstallProps) {
         onChange={(e) => setFolders(e.target.value)}
       />
       <ToCopy
-        label={`Install command. ${RUN_HERE}. Takes a few minutes`}
+        label={`Install command. ${runHere()}. Takes a few minutes`}
         text={installCommand(prefix, installer, { folders: lines(folders), claudeAccounts: true })}
       />
       <p className="ms-dialog-text">{SETS_ACCOUNT}</p>

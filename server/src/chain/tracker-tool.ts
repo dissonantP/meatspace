@@ -1,11 +1,12 @@
 import { type AgentSession, RequestTitle } from "@meatspace/shared";
 import { z } from "zod";
 import type { Once } from "../agents/holder/current-call";
+import { remoteHostOf } from "../agents/off-machine";
 import { quoted } from "../flows/context";
 import type { MachineLevels } from "../machines/levels";
 import type { StoredRequest } from "../requests/store";
 import { titleFor, WITHHELD } from "../requests/told";
-import { hostOf, type Tracker } from "../requests/tracker";
+import type { Tracker } from "../requests/tracker";
 import { ChainError } from "./chain";
 import type { Tool } from "./tools";
 
@@ -33,7 +34,7 @@ const TOLD = 10;
  * each is quoted, with only the user's marked as theirs.
  */
 function told(levels: MachineLevels, { current, others, userEdited }: ReturnType<Tracker["tell"]>, session: Caller) {
-  const host = hostOf(session);
+  const host = remoteHostOf(session);
   const line = (r: StoredRequest) => {
     const title = titleFor(levels, host, r);
     return `${title === undefined ? WITHHELD : quoted(title)}${r.byUser ? " (the user's words)" : ""}, id ${r.id}`;
@@ -66,7 +67,7 @@ export function trackerNews(
   once?: Once,
 ) {
   if (!tracker || !session?.spaceId) return undefined;
-  const news = tracker.tell(session.spaceId, levels.trusted(session) ? undefined : hostOf(session), once);
+  const news = tracker.tell(session.spaceId, levels.trusted(session) ? undefined : remoteHostOf(session), once);
   const any = news.current || news.others.length || news.userEdited;
   return any ? told(levels, news, session) : undefined;
 }
@@ -86,7 +87,7 @@ export function trackerTools(
   const own = () => {
     const session = mine();
     if (!session.spaceId) throw new ChainError("you aren't a space's agent");
-    return { session, spaceId: session.spaceId, host: hostOf(session) };
+    return { session, spaceId: session.spaceId, host: remoteHostOf(session) };
   };
 
   tool(

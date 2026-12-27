@@ -4,12 +4,12 @@ import { basename, join } from "node:path";
 import {
   type CreateSpaceRequest,
   HOME_SPACE_ID,
-  LOCAL_HOST,
   type Space,
   type SpaceFolder,
   type SpaceSettings,
   type UpdateSpaceRequest,
 } from "@meatspace/shared";
+import { hostOf, isMeatspaceHost, isRemote } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import { commandWork, type HostWork, type Worktree } from "../hosts/work";
 import { slug } from "../slug";
@@ -66,16 +66,16 @@ export class SpaceFolders {
     const { folder, ...settings } = req.settings ?? {};
     if (settings.host !== undefined) this.opts.checkHost(settings.host);
     if (folder?.kind === "existing") {
-      const path = this.opts.resolveFolder(folder.path, settings.host);
+      const path = this.opts.resolveFolder(folder.path, hostOf(settings));
       return this.spaces.create({ ...req, settings: { ...settings, folder: { kind: "existing", path } } });
     }
     if (folder?.kind === "auto")
       return this.allocated(this.spaces.create({ ...req, settings: { ...settings, folder } }));
     if (folder?.kind !== "new-repo" && folder?.kind !== "new-worktree") return this.spaces.create({ ...req, settings });
     // Everything that can be refused is checked before anything is made.
-    const { work, makeFolder } = this.maker(settings.host);
+    const { work, makeFolder } = this.maker(hostOf(settings));
     this.spaces.checkName(req.parentId ?? HOME_SPACE_ID, req.name.trim());
-    const repo = folder.kind === "new-worktree" ? this.opts.resolveFolder(folder.repo, settings.host) : undefined;
+    const repo = folder.kind === "new-worktree" ? this.opts.resolveFolder(folder.repo, hostOf(settings)) : undefined;
     const base = repo && { repo, from: await work.mainBranch(repo) };
     const path = await makeFolder(req.name);
     const made = await (base ? worktree(work, base.repo, base.from, req.name, path) : newRepo(work, path)).catch(
@@ -92,15 +92,15 @@ export class SpaceFolders {
    * rather than when its agent first starts. On another host it stays unset until its agent first starts (see `agentFolder`).
    */
   allocated(space: Space): Space {
-    const { folder, host = LOCAL_HOST } = space.settings;
-    if (folder?.kind !== "auto" || folder.path || host !== LOCAL_HOST) return space;
+    const { folder } = space.settings;
+    if (folder?.kind !== "auto" || folder.path || isRemote(space.settings)) return space;
     this.make(space);
     return this.spaces.get(space.id);
   }
 
   /** How a New git repo or New worktree is made on `host`: in a flat folder here, or in the host's first root there. */
-  private maker(host = LOCAL_HOST): Maker {
-    if (host === LOCAL_HOST) return { work: HERE, makeFolder: async (name) => this.makeFlatFolder(name) };
+  private maker(host: string): Maker {
+    if (isMeatspaceHost(host)) return { work: HERE, makeFolder: async (name) => this.makeFlatFolder(name) };
     const { work, root } = this.opts.remote(host);
     return { work, makeFolder: (name) => work.makeFolder(root, name) };
   }
@@ -115,10 +115,10 @@ export class SpaceFolders {
     const { folder, ...rest } = settings;
     const { parentId, settings: old } = this.spaces.get(id);
     if (name && parentId !== null) this.spaces.checkName(parentId, name, id);
-    const host = rest.host ?? old.host ?? LOCAL_HOST;
+    const host = rest.host ?? hostOf(old);
     if (rest.host !== undefined) this.opts.checkHost(rest.host);
     if (rest.siteFolder && !old.siteFolder) throw new BadSpaceChangeError("the space has no site yet: create it first");
-    const moved = host !== (old.host ?? LOCAL_HOST);
+    const moved = host !== hostOf(old);
     if (moved && !folder && (old.folder?.path || chat))
       throw new BadSpaceChangeError(
         'this would leave its files behind: reload the page, which is out of date (in the API, also send folder {"kind": "auto"})',
@@ -138,7 +138,7 @@ export class SpaceFolders {
   /** The folder the space had on `host`, if it's still there and allowed; else Auto. */
   private folderHadOn({ folders }: SpaceSettings, host: string): SpaceFolder {
     const had = folders?.[host];
-    if (!had?.path || (host === LOCAL_HOST && !existsSync(had.path))) return { kind: "auto" };
+    if (!had?.path || (isMeatspaceHost(host) && !existsSync(had.path))) return { kind: "auto" };
     try {
       if (had.kind === "existing") this.opts.resolveFolder(had.path, host);
     } catch {
@@ -150,7 +150,7 @@ export class SpaceFolders {
   /** The space's folder, made first if it's Auto and doesn't have one yet (e.g. when its agent starts). */
   ensure(id: string): string {
     const space = this.spaces.get(id);
-    this.localOnly(space.settings.host);
+    this.localOnly(hostOf(space.settings));
     return this.existing(space) ?? this.make(space);
   }
 
@@ -161,16 +161,17 @@ export class SpaceFolders {
    */
   async agentFolder(id: string): Promise<string> {
     const space = this.spaces.get(id);
-    const { folder, host = LOCAL_HOST } = space.settings;
-    if (folder?.path && (folder.kind === "existing" || host !== LOCAL_HOST)) return folder.path;
-    if (host === LOCAL_HOST) return this.ensure(id);
+    const { folder } = space.settings;
+    const host = hostOf(space.settings);
+    if (folder?.path && (folder.kind === "existing" || !isMeatspaceHost(host))) return folder.path;
+    if (isMeatspaceHost(host)) return this.ensure(id);
     const path = await this.maker(host).makeFolder(space.name);
     this.spaces.setFolder(id, { kind: "auto", path });
     return path;
   }
 
   onAnotherHost(id: string): boolean {
-    return (this.spaces.get(id).settings.host ?? LOCAL_HOST) !== LOCAL_HOST;
+    return isRemote(this.spaces.get(id).settings);
   }
 
   /** The space's docs by name, in name order; an Auto space with no folder yet has none. */
@@ -184,7 +185,7 @@ export class SpaceFolders {
    */
   files(id: string): SpaceFiles | undefined {
     const space = this.spaces.get(id);
-    const { host = LOCAL_HOST } = space.settings;
+    const host = hostOf(space.settings);
     const path = this.existing(space);
     if (path === undefined) return undefined;
     return this.workOn(host).files(path);
@@ -192,7 +193,7 @@ export class SpaceFolders {
 
   /** Who serves the space's site (see HostWork.sites); undefined if nobody on its host can. */
   servesSite(id: string): HostWork["sites"] {
-    return this.workOn(this.spaces.get(id).settings.host ?? LOCAL_HOST).sites;
+    return this.workOn(hostOf(this.spaces.get(id).settings)).sites;
   }
 
   /** The path of the space's folder on its host, if it has one yet. */
@@ -205,24 +206,25 @@ export class SpaceFolders {
    * `~/.meatspace/attachments` on another host. Never in the space's folder, which is often a git repo.
    */
   async attachmentsDir(id: string): Promise<string> {
-    const { host = LOCAL_HOST } = this.spaces.get(id).settings;
-    if (host === LOCAL_HOST) return join(this.opts.attachments, id);
+    const host = hostOf(this.spaces.get(id).settings);
+    if (isMeatspaceHost(host)) return join(this.opts.attachments, id);
     return this.workOn(host).attachmentsDir(id);
   }
 
   /** The files attached to the space's messages (see `attachmentsDir`), by name. */
   async attachmentFiles(id: string): Promise<SpaceFiles> {
-    const { host = LOCAL_HOST } = this.spaces.get(id).settings;
+    const host = hostOf(this.spaces.get(id).settings);
     const dir = await this.attachmentsDir(id);
     return this.workOn(host).files(dir);
   }
 
   /** The files in the space's folder, made first if it's Auto and doesn't have one yet (see `ensure`). */
   ensureFiles(id: string): SpaceFiles {
-    const { host = LOCAL_HOST } = this.spaces.get(id).settings;
+    const host = hostOf(this.spaces.get(id).settings);
     const files = this.files(id);
     if (files) return files;
-    if (host !== LOCAL_HOST) throw new FolderError(`the space has no folder on ${host} yet: pick one in its settings`);
+    if (!isMeatspaceHost(host))
+      throw new FolderError(`the space has no folder on ${host} yet: pick one in its settings`);
     return localFiles(this.ensure(id));
   }
 
@@ -301,7 +303,7 @@ export class SpaceFolders {
   }
 
   private workOn(host: string): HostWork {
-    return host === LOCAL_HOST ? HERE : this.opts.remote(host).work;
+    return isMeatspaceHost(host) ? HERE : this.opts.remote(host).work;
   }
 
   /**
@@ -310,7 +312,7 @@ export class SpaceFolders {
    */
   folder(id: string): string | undefined {
     const space = this.spaces.get(id);
-    this.localOnly(space.settings.host);
+    this.localOnly(hostOf(space.settings));
     return this.existing(space);
   }
 
@@ -319,10 +321,12 @@ export class SpaceFolders {
    * Existing folder must still be allowed on its host; the folders Meatspace made are its own,
    * wherever the root is now (one here still a real folder; another host checks its own as it's used).
    */
-  private existing({ settings: { folder, host = LOCAL_HOST } }: Space): string | undefined {
+  private existing({ settings }: Space): string | undefined {
+    const { folder } = settings;
+    const host = hostOf(settings);
     if (!folder?.path) return undefined;
     if (folder.kind === "existing") return this.opts.resolveFolder(folder.path, host);
-    return host === LOCAL_HOST ? ownFolder(folder.path) : folder.path;
+    return isMeatspaceHost(host) ? ownFolder(folder.path) : folder.path;
   }
 
   private make(space: Space): string {
@@ -349,20 +353,24 @@ export class SpaceFolders {
   }
 
   /** For what works only with folders on this machine (e.g. making an Auto one). */
-  private localOnly(host = LOCAL_HOST) {
-    if (host !== LOCAL_HOST)
+  private localOnly(host: string) {
+    if (!isMeatspaceHost(host))
       throw new FolderError(`the space's folder is on ${host}, and this works only with folders here`);
   }
 }
 
 /** The folders to remember when the space leaves its host: the one it has there with those of the hosts before. */
-export function foldersLeft({ host = LOCAL_HOST, folder, folders }: SpaceSettings): SpaceSettings["folders"] {
-  return folder?.path ? { ...folders, [host]: folder } : folders;
+export function foldersLeft(settings: SpaceSettings): SpaceSettings["folders"] {
+  const { folder, folders } = settings;
+  return folder?.path ? { ...folders, [hostOf(settings)]: folder } : folders;
 }
 
 /** The folder Meatspace made for the space, on its host, if it has one. */
-export function madeFolder({ settings: { folder, host = LOCAL_HOST } }: Space): MadeFolder | undefined {
-  return folder?.path && folder.kind !== "existing" ? { ...folder, path: folder.path, host } : undefined;
+export function madeFolder({ settings }: Space): MadeFolder | undefined {
+  const { folder } = settings;
+  return folder?.path && folder.kind !== "existing"
+    ? { ...folder, path: folder.path, host: hostOf(settings) }
+    : undefined;
 }
 
 /** Makes `path` a new git repo. */

@@ -9,7 +9,6 @@ import {
   DEFAULT_AGENT_CLI,
   formatBytes,
   HOME_SPACE_ID,
-  LOCAL_HOST,
   type LoosestMode,
   type MachineLevel,
   type MachineMoveCheck,
@@ -24,6 +23,7 @@ import { z } from "zod";
 import { allowsMode } from "../agents/cli/loosest";
 import { type CommandPrefix, quote } from "../agents/host-exec";
 import { type AgentManager, SessionPlace } from "../agents/manager";
+import { hostOf, isMeatspaceHost, isRemote, remoteHostOf } from "../agents/off-machine";
 import { projectName, transcriptPath, writeMovedTranscript } from "../agents/transcripts";
 import { JobFile } from "../job-file";
 import { runThere } from "../machines/copy";
@@ -103,7 +103,7 @@ const LEVEL_MEANS: Record<MachineLevel, string> = {
   full: "agents there can do everything an agent on this machine can, including running commands here.",
 };
 
-const isHere = (space: Space) => (space.settings.host ?? LOCAL_HOST) === LOCAL_HOST;
+const isHere = (space: Space) => !isRemote(space.settings);
 const isIn = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 const cliOf = (session: AgentSession) => session.cli ?? DEFAULT_AGENT_CLI;
 const saying = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -251,7 +251,7 @@ export class MachineMoves {
     });
 
     if (!isHere(root)) {
-      blockers.push(`It's on ${root.settings.host}: only a space on this machine can be moved.`);
+      blockers.push(`It's on ${hostOf(root.settings)}: only a space on this machine can be moved.`);
       return { check: check() };
     }
     if (moving.some((s) => s.id === HOME_SPACE_ID)) blockers.push("Home stays on this machine.");
@@ -263,8 +263,8 @@ export class MachineMoves {
       if (schedules().some((t) => t.spaceId === m.space.id && t.enabled && t.action.kind === "process"))
         blockers.push("A schedule of its runs a command, which only works on this machine. Turn it off first.", m);
       // Switched back here in its settings without a restart: this machine doesn't have that chat.
-      const at = m.session?.host;
-      if (at && at !== LOCAL_HOST) blockers.push(`Its agent still runs on ${at}. Restart the agent first.`, m);
+      const at = m.session && remoteHostOf(m.session);
+      if (at) blockers.push(`Its agent still runs on ${at}. Restart the agent first.`, m);
       try {
         const path = this.opts.folders.pathOf(m.space.id);
         m.folder = path && agents.resolveFolder(path);
@@ -310,7 +310,7 @@ export class MachineMoves {
 
     const prefix = prefixOf(host);
     let claudeThere: string | undefined;
-    if (host === LOCAL_HOST) blockers.push("It's on this machine already.");
+    if (isMeatspaceHost(host)) blockers.push("It's on this machine already.");
     else if (!prefix || !machines.connected(host)) blockers.push(`${host} isn't connected through Meatspace's client.`);
     else
       try {
@@ -715,7 +715,7 @@ export class MachineMoves {
 
   private isOn(host: string, spaceId: string) {
     const { spaces } = this.opts;
-    return spaces.has(spaceId) && spaces.get(spaceId).settings.host === host;
+    return spaces.has(spaceId) && hostOf(spaces.get(spaceId).settings) === host;
   }
 
   private leftOn(host: string) {

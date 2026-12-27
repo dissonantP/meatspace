@@ -1,8 +1,9 @@
-import { LOCAL_HOST, type MachineMoveStatus } from "@meatspace/shared";
+import type { MachineMoveStatus } from "@meatspace/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
+import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { MODELS, onSwitch, optionsWith, startModes } from "../roles";
 import { SiteFolderBrowser } from "../site/SiteFolderBrowser";
 import { siteFolderError } from "../site/site";
@@ -94,7 +95,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
     startEmpty(host);
     setOffer(undefined);
   };
-  const from = file?.settings.host ?? LOCAL_HOST;
+  const from = hostOf(file?.settings);
   const close = () => void flush().finally(onClose);
   const error = loadError ?? (choices && "error" in choices ? choices.error : undefined);
 
@@ -135,7 +136,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
           onClose={() => setBrowsing(undefined)}
         />
       )}
-      {offer && offer !== "last" && file && from !== LOCAL_HOST && (
+      {offer && offer !== "last" && file && !isMeatspaceHost(from) && (
         <SwitchHostDialog
           name={file.name}
           from={from}
@@ -145,7 +146,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
           onClose={() => setOffer(undefined)}
         />
       )}
-      {offer && offer !== "last" && file && from === LOCAL_HOST && (
+      {offer && offer !== "last" && file && isMeatspaceHost(from) && (
         <MachineMoveDialog
           space={{ id: spaceId, name: file.name }}
           host={offer.host}

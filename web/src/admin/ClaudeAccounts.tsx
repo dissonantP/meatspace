@@ -2,13 +2,13 @@ import {
   type ClaudeAccount,
   ClaudeAccountList,
   type KeepAccountRequest,
-  LOCAL_HOST,
   type MachineAccount,
   MachineAccounts,
   type NotShared,
 } from "@meatspace/shared";
 import { useCallback, useState } from "react";
 import { api, errorText, postJson, putJson } from "../api";
+import { meatspaceHost } from "../meatspaceHost";
 import { LoginDialog } from "../terminals/CliLoginDialog";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
@@ -255,7 +255,7 @@ export function ClaudeAccounts() {
   const [open, setOpen] = useState(false);
   return (
     <Panel title="Claude accounts">
-      <HostAccounts host={LOCAL_HOST} onSwitched={refresh} />
+      <HostAccounts host={meatspaceHost()} onSwitched={refresh} />
       {error && <ErrorState message={error} onRetry={() => void refresh()} />}
       {value && value.machines.length > 0 && (
         <>

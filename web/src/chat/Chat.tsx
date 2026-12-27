@@ -6,7 +6,6 @@ import {
   type DeliveredEntry,
   FROM_AGENTS,
   inboxEntryOf,
-  LOCAL_HOST,
   type PermissionItem,
   plainReply,
   QUIET_TOKEN,
@@ -20,6 +19,7 @@ import { errorText } from "../api";
 import { ConversationMode } from "../conversation/ConversationMode";
 import { markOf as readFrom } from "../conversation/news";
 import { useSpeechAvailable } from "../conversation/useSpeechAvailable";
+import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { useSessionStream } from "../sessionStream";
 import type { Space } from "../spaces/spaces";
 import { Glyph, IconButton } from "../ui/Icon";
@@ -215,7 +215,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         busy={busy}
         session={session}
         commands={commands}
-        remote={(space.host ?? LOCAL_HOST) !== LOCAL_HOST}
+        remote={!isMeatspaceHost(hostOf(space))}
         attachments={attachments}
         disabled={down}
         // Not before the chat is here, or all of it would pass for new and be read out.

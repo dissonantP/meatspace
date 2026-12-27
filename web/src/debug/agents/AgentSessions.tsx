@@ -1,6 +1,7 @@
 import { type AgentSession, AgentSessionList, type CreateSessionRequest, HostList } from "@meatspace/shared";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, errorText, postJson } from "../../api";
+import { isMeatspaceHost, meatspaceHost } from "../../meatspaceHost";
 import { Chat } from "./Chat";
 
 /** The agent sessions, a form to start one in a folder, and the chat of the selected one. */
@@ -10,8 +11,8 @@ export function AgentSessions() {
   const [cwd, setCwd] = useState("");
   /** A role id to start the session from, or empty for none. */
   const [role, setRole] = useState("");
-  const [hosts, setHosts] = useState<string[]>(["local"]);
-  const [host, setHost] = useState("local");
+  const [hosts, setHosts] = useState<string[]>([meatspaceHost()]);
+  const [host, setHost] = useState(meatspaceHost);
   const [error, setError] = useState<string>();
 
   const refresh = useCallback(() => {
@@ -35,7 +36,7 @@ export function AgentSessions() {
       const res = await postJson("/api/agents/sessions", {
         cwd,
         ...(role ? { role } : {}),
-        ...(host !== "local" ? { host } : {}),
+        ...(!isMeatspaceHost(host) ? { host } : {}),
       } satisfies CreateSessionRequest);
       const session: AgentSession = await res.json();
       setSelected(session.id);

@@ -1,6 +1,7 @@
-import { LOCAL_HOST, type MachineList, SaveInstructionFileRequest, TakeSharedRequest } from "@meatspace/shared";
+import { type MachineList, SaveInstructionFileRequest, TakeSharedRequest } from "@meatspace/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { isMeatspaceHost } from "../agents/off-machine";
 import { usersOnly } from "../auth/middleware";
 import { ifMatch, withBody, withEtag } from "../http";
 import { instructionError } from "../instructions/routes";
@@ -15,7 +16,7 @@ import type { SharedSync } from "./shared-sync";
 export const machineRoutes = (machines: Machines, installer: string, shared?: SharedSync) => {
   /** Where instructions of its own can be written for: this machine, and those with a client. */
   const named = (name: string) => {
-    if (!shared || (name !== LOCAL_HOST && !machines.has(name)))
+    if (!shared || (!isMeatspaceHost(name) && !machines.has(name)))
       throw new HTTPException(404, { message: `no machine ${name}` });
     return shared;
   };

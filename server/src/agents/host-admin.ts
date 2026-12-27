@@ -4,7 +4,6 @@ import {
   type HostCheck,
   type HostInfo,
   type HostSettings,
-  LOCAL_HOST,
   type MachineLevel,
 } from "@meatspace/shared";
 import type { MachineLevels } from "../machines/levels";
@@ -13,6 +12,7 @@ import type { DetectClis } from "./clis";
 import { HostError } from "./host-exec";
 import { remoteHost } from "./hosts";
 import { type AgentManager, ConflictError, NotFoundError } from "./manager";
+import { isMeatspaceHost } from "./off-machine";
 
 /** What HostSettings has, of either kind. */
 const SETTINGS = new Set(Object.keys({ ...ClientHostSettings.shape, ...CommandHostSettings.shape }));
@@ -40,12 +40,12 @@ export class HostAdmin {
   ) {}
 
   list(): HostInfo[] {
-    return this.agents.hostInfo().map((h) => (h.name === LOCAL_HOST ? h : { ...h, level: this.levels.of(h.name) }));
+    return this.agents.hostInfo().map((h) => (isMeatspaceHost(h.name) ? h : { ...h, level: this.levels.of(h.name) }));
   }
 
   /** Sets what the host's agents may do. It's no part of how the host is reached, so that goes on as it was. */
   setLevel(name: string, level: MachineLevel): HostInfo {
-    if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     this.info(name);
     editSettings(this.configDir, (raw) => {
       const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;
@@ -61,7 +61,7 @@ export class HostAdmin {
    * changed.
    */
   save(name: string, settings: HostSettings, { onlyNew = false } = {}): HostInfo {
-    if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     if (onlyNew && this.agents.hostNames().includes(name)) throw new ConflictError(`there's already a host ${name}`);
     editSettings(this.configDir, (raw) => {
       const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;

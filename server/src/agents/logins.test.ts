@@ -1,4 +1,4 @@
-import { type AgentCliStatus, HOME_SPACE_ID, LOCAL_HOST } from "@meatspace/shared";
+import { type AgentCliStatus, DEFAULT_HOST, HOME_SPACE_ID } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import type { HostWork } from "../hosts/work";
 import type { TerminalBackend } from "../terminals/backend";
@@ -28,7 +28,7 @@ function setup() {
 test("Claude's login for a machine on this one's account opens here; Codex's opens there", async () => {
   const { logins, spawn } = setup();
   await logins.open("claude", "s1", "devbox");
-  expect(spawn).toHaveBeenLastCalledWith({ spaceId: HOME_SPACE_ID, host: LOCAL_HOST });
+  expect(spawn).toHaveBeenLastCalledWith({ spaceId: HOME_SPACE_ID, host: DEFAULT_HOST });
   await logins.open("codex", "s1", "devbox");
   expect(spawn).toHaveBeenLastCalledWith({ spaceId: "s1", host: "devbox" });
   await logins.open("claude", "s1", "other");

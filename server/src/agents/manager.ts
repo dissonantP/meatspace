@@ -11,7 +11,6 @@ import {
   effortOf,
   type FolderListing,
   type HostInfo,
-  LOCAL_HOST,
   modelOf,
   type QuestionAnswer,
   type SessionState,
@@ -41,7 +40,7 @@ import { type AgentsApart, type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
 import { type Loaded, ManagedSession, type PreparedBriefing } from "./managed-session";
 import { DEFAULT_MODE } from "./modes";
-import { isRemote, RateLimit } from "./off-machine";
+import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, RateLimit, storedHost } from "./off-machine";
 import { rebuild } from "./rebuild";
 import { FolderError, type Registry, SessionRecord } from "./registry";
 import {
@@ -277,12 +276,12 @@ export class AgentManager {
   private readonly listeners = new Set<(e: AgentEvent) => void>();
   constructor(private readonly opts: AgentManagerOptions) {
     this.now = opts.now ?? Date.now;
-    const local = new HostAgents(LOCAL_HOST, localHost(opts.command, opts.roots), opts.holder);
+    const local = new HostAgents(meatspaceHost(), localHost(opts.command, opts.roots), opts.holder);
     this.hosts = new Map([
       ...Object.entries(opts.hosts ?? {}).map(
         ([name, host]) => [name, new HostAgents(name, host, host.machine?.holder)] as const,
       ),
-      [LOCAL_HOST, local],
+      [meatspaceHost(), local],
     ]);
     this.holdLeft();
     this.heldRetries = new Map(opts.onHold ? this.turnsWaitingForLogin().map((id) => [id, false]) : []);
@@ -302,7 +301,7 @@ export class AgentManager {
 
   /** The hosts agents can run on, by name; the local one first. */
   hostNames(): string[] {
-    return [LOCAL_HOST, ...[...this.hosts.keys()].filter((h) => h !== LOCAL_HOST)];
+    return [meatspaceHost(), ...[...this.hosts.keys()].filter((h) => !isMeatspaceHost(h))];
   }
 
   /** Each host, local first: its allowed folders, whether its agent process is up, and why it last failed to start. */
@@ -314,7 +313,7 @@ export class AgentManager {
         name,
         roots: [...roots],
         // This machine's agent command is Meatspace's own.
-        ...(name !== LOCAL_HOST && command && { command: [command.command, ...command.args] }),
+        ...(!isMeatspaceHost(name) && command && { command: [command.command, ...command.args] }),
         ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
         ...(sitesAddress && { sitesAddress }),
@@ -326,7 +325,7 @@ export class AgentManager {
 
   /** The folders agents on this machine may work in from now on. */
   setLocalRoots(roots: readonly string[]) {
-    this.agentsOn(LOCAL_HOST).host = localHost(this.opts.command, roots);
+    this.agentsOn(meatspaceHost()).host = localHost(this.opts.command, roots);
   }
 
   /**
@@ -334,7 +333,7 @@ export class AgentManager {
    * next time its agent process starts.
    */
   setHost(name: string, host: Host) {
-    if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     const known = this.hosts.get(name);
     const own = host.machine?.holder;
     if (!known) return void this.hosts.set(name, new HostAgents(name, host, own));
@@ -351,9 +350,9 @@ export class AgentManager {
 
   /** Removes another host, stopping its agent process; refused while a session is on it. */
   removeHost(name: string) {
-    if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     const agents = this.agentsOn(name);
-    if (this.opts.registry.list().some((r) => r.host === name))
+    if (this.opts.registry.list().some((r) => hostOf(r) === name))
       throw new ConflictError(`agent sessions are on ${name}`);
     this.stopRuntime(agents);
     agents.letGo();
@@ -418,7 +417,7 @@ export class AgentManager {
   get(id: string): AgentSession | undefined {
     const session = this.stateOf(id);
     if (!session) return undefined;
-    const offline = this.offline(session.host ?? LOCAL_HOST) || !!this.sessions.get(id)?.held;
+    const offline = this.offline(hostOf(session)) || !!this.sessions.get(id)?.held;
     const loginRequired = this.waitsForLogin(id);
     if (!offline && !loginRequired) return session;
     return { ...session, ...(offline && { offline }), ...(loginRequired && { loginRequired }) };
@@ -434,7 +433,7 @@ export class AgentManager {
    * that failed, then `host_up` delivers what waits in their inboxes.
    */
   loginRestored(host: string, cli: AgentCliId = "claude") {
-    const back = this.waitingForLogin().filter((r) => (r.host ?? LOCAL_HOST) === host && cliOf(r) === cli);
+    const back = this.waitingForLogin().filter((r) => hostOf(r) === host && cliOf(r) === cli);
     if (!back.length) return;
     // On hold, turns from before it wait for the start after it, but the user can write to those agents.
     const waiting = back.filter(({ id }) => !this.heldRetries.has(id));
@@ -481,7 +480,7 @@ export class AgentManager {
 
   /** Hosts with sessions waiting for a login. */
   hostsWaitingForLogin(): Set<string> {
-    return new Set(this.waitingForLogin().flatMap((r) => (this.waitsForLogin(r.id) ? [r.host ?? LOCAL_HOST] : [])));
+    return new Set(this.waitingForLogin().flatMap((r) => (this.waitsForLogin(r.id) ? [hostOf(r)] : [])));
   }
 
   /** The sessions whose turn failed for the login and runs again after it, a restart in between or not. */
@@ -529,7 +528,7 @@ export class AgentManager {
   /** Whether the CLI can be started on the host at all. */
   private runsOn(host: string, cli: AgentCliId): boolean {
     const { command, machine } = this.host(host);
-    if (cli === "codex" && host !== LOCAL_HOST) return !!machine?.codex;
+    if (cli === "codex" && !isMeatspaceHost(host)) return !!machine?.codex;
     return !!machine || !!(cli === "claude" ? command : this.opts.codex?.command);
   }
 
@@ -539,7 +538,7 @@ export class AgentManager {
    * tried again once it's offline: its agent process starts when it's first needed.
    */
   async checkHosts(inUse: Iterable<string> = []): Promise<void> {
-    const untried = [...inUse].filter((h) => h !== LOCAL_HOST && !this.hosts.get(h)?.running);
+    const untried = [...inUse].filter((h) => !isMeatspaceHost(h) && !this.hosts.get(h)?.running);
     await Promise.all(
       [...new Set([...this.hostNames().filter((h) => this.offline(h)), ...untried])].map((host) =>
         this.reach(host).catch((e) => {
@@ -561,7 +560,7 @@ export class AgentManager {
   }
 
   /** `path` as a working folder on `host`, if it's allowed there (else FolderError); see ./hosts.ts. */
-  resolveFolder(path: string, host = LOCAL_HOST): string {
+  resolveFolder(path: string, host = meatspaceHost()): string {
     return this.host(host).resolveFolder(path);
   }
 
@@ -572,7 +571,7 @@ export class AgentManager {
 
   /** The subfolders of `path` on this machine, if it's at or under one of `roots` (any, not only the allowed ones); the caller decides who may ask. */
   listLocalFoldersUnder(roots: readonly string[], path?: string): Promise<FolderListing> {
-    return this.work(LOCAL_HOST, "its folders can't be listed").listFolders(roots, path);
+    return this.work(meatspaceHost(), "its folders can't be listed").listFolders(roots, path);
   }
 
   /** Saves a file attached to a message to the space, in the folder `dir` gives, on `host`, and returns its full path there; see ./attachments.ts. */
@@ -586,7 +585,7 @@ export class AgentManager {
 
   /** The folders a session on `host` may read without asking: the attachments, on this machine. */
   private readableOn(host: string) {
-    return host === LOCAL_HOST ? this.opts.readableDirs : undefined;
+    return isMeatspaceHost(host) ? this.opts.readableDirs : undefined;
   }
 
   /** The host's folders, files and so on; FolderError, saying `unless` can't happen, if Meatspace can't reach them. */
@@ -669,7 +668,7 @@ export class AgentManager {
       effort: effortAsked,
       roleId,
       spaceId,
-      host = LOCAL_HOST,
+      host = meatspaceHost(),
       cli = "claude",
       handover,
       moving = false,
@@ -723,7 +722,7 @@ export class AgentManager {
       createdAt: new Date().toISOString(),
       ...(recordRole ? { role: recordRole } : {}),
       ...(spaceId ? { spaceId } : {}),
-      ...(host !== LOCAL_HOST ? { host } : {}),
+      ...storedHost(host),
       ...(cli !== "claude" ? { cli } : {}),
       ...(handover ? { handover } : {}),
     };
@@ -732,7 +731,7 @@ export class AgentManager {
       type: "session_created",
       cwd: folder,
       ...(recordRole ? { role: { id: recordRole.id, version: recordRole.version } } : {}),
-      ...(host !== LOCAL_HOST ? { host } : {}),
+      ...storedHost(host),
     });
     const live = this.liveSession({
       ...toSession(record, "idle"),
@@ -784,7 +783,7 @@ export class AgentManager {
   /** Fails while nobody knows whether the session still runs: if it does, it wouldn't get what's picked now. */
   private refuseHeld(id: string) {
     if (!this.sessions.get(id)?.held) return;
-    this.refuseDisconnected(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
+    this.refuseDisconnected(hostOf(this.opts.registry.get(id)));
     throw new ConflictError("Meatspace is only just reaching this agent: try again in a moment");
   }
 
@@ -814,7 +813,7 @@ export class AgentManager {
     if (!source || !fresh) return;
     for (const record of this.opts.registry.list()) {
       const { id } = record;
-      if ((record.host ?? LOCAL_HOST) !== host || cliOf(record) !== cliOf(source)) continue;
+      if (hostOf(record) !== host || cliOf(record) !== cliOf(source)) continue;
       if (this.isLoaded(id)) continue;
       const offered = withFreshModels(record, fresh);
       if (!offered || isDeepStrictEqual(offered, record.offered)) continue;
@@ -902,7 +901,7 @@ export class AgentManager {
    * back to SAFE_MODE and the chat says why. Agents without modes are left as they are.
    */
   private async startIn(live: LiveSession, runtime: Runtime, asked: string) {
-    const mode = this.cliOn(live.session.host ?? LOCAL_HOST, live.session.cli ?? "claude").startMode(asked);
+    const mode = this.cliOn(hostOf(live.session), live.session.cli ?? "claude").startMode(asked);
     const current = () => live.session.modes?.currentModeId;
     if (current() === undefined) return;
     if (current() === mode) {
@@ -991,7 +990,7 @@ export class AgentManager {
     if (s.loading) return s.loading;
     if (s.loaded) return s.loaded.live;
     if (s.held) {
-      const host = record.host ?? LOCAL_HOST;
+      const host = hostOf(record);
       this.refuseDisconnected(host);
       const agents = this.agentsOn(host);
       await (agents.own ? this.holderOf(agents) : this.cutOffHeld(agents));
@@ -1056,7 +1055,7 @@ export class AgentManager {
     this.refuseStopping();
     this.refuseCrashedSpaceAgent(id);
     this.refuseWaitingForLogin(id);
-    this.refuseDisconnected(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
+    this.refuseDisconnected(hostOf(this.opts.registry.get(id)));
     // A try rather than .catch(), which would add a tick after the load for an end() to get in before the prompt.
     try {
       await this.open(id);
@@ -1590,7 +1589,7 @@ export class AgentManager {
   private markCutOff(id: string, { session }: LiveSession, resetsAt?: string) {
     const record = this.opts.registry.get(id);
     if (!record || !this.opts.resumeAfterLimit?.()) return;
-    if (isRemote(session) && !this.hosts.get(session.host as string)?.host.machine) return;
+    if (isRemote(session) && !this.hosts.get(hostOf(session))?.host.machine) return;
     const notBefore = notBeforeFor(resetsAt ?? record.limit?.notBefore, record.limitResumedAt, this.now());
     this.opts.registry.update(id, { limit: { ...(notBefore && { notBefore }) } });
   }
@@ -1601,7 +1600,7 @@ export class AgentManager {
    */
   accountChanged(host: string) {
     for (const r of this.opts.registry.list())
-      if (r.limit && cliOf(r) === "claude" && (r.host ?? LOCAL_HOST) === host)
+      if (r.limit && cliOf(r) === "claude" && hostOf(r) === host)
         this.opts.registry.update(r.id, { limit: {}, limitResumedAt: undefined });
     this.loginRestored(host, "claude");
   }
@@ -1639,7 +1638,7 @@ export class AgentManager {
   private readonly ownTurns = new RateLimit();
 
   private mayTakeTurn({ session }: LiveSession) {
-    return !isRemote(session) || this.ownTurns.allow(session.host as string);
+    return !isRemote(session) || this.ownTurns.allow(hostOf(session));
   }
 
   private loadedLive(id: string): LiveSession | undefined {
@@ -1771,7 +1770,7 @@ export class AgentManager {
    */
   atWork(kept: (host: string) => boolean = () => false): { id: string; doing: string }[] {
     return [...this.sessions.values()].flatMap(({ id, held, loaded, loading, briefing, turn, work }) => {
-      const goesOn = () => this.goesOn(id) && kept(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
+      const goesOn = () => this.goesOn(id) && kept(hostOf(this.opts.registry.get(id)));
       if (held?.running && !goesOn()) return [{ id, doing: "a turn" }];
       if (!loaded && !loading) return [];
       if (!loaded || loading || briefing) return [{ id, doing: "starting" }];
@@ -1945,7 +1944,7 @@ export class AgentManager {
     s.unload();
     this.sessions.delete(id);
     this.opts.registry.remove(id);
-    this.opts.record(id, { type: "session_ended", ...(isRemote(was) && { host: was.host }) });
+    this.opts.record(id, { type: "session_ended", ...storedHost(hostOf(was)) });
     if (shown) {
       shown.dropPending();
       shown.setSession({ ...shown.session, state: "dead", error: "ended", modes: undefined, model: undefined });
@@ -1965,7 +1964,7 @@ export class AgentManager {
 
   /** The process that runs this machine's agents, if it's not this one. */
   get holderPid(): number | undefined {
-    const here = this.hosts.get(LOCAL_HOST);
+    const here = this.hosts.get(meatspaceHost());
     return here?.own && here.attached?.attachment.pid;
   }
 
@@ -2011,7 +2010,7 @@ export class AgentManager {
   /** Has a sleeping session on this machine go on in its space's folder now, not only when it next loads. */
   followSpaceFolder(id: string) {
     const record = this.opts.registry.get(id);
-    if (record) this.folderOf(record, LOCAL_HOST);
+    if (record) this.folderOf(record, meatspaceHost());
   }
 
   /**
@@ -2022,7 +2021,7 @@ export class AgentManager {
     const { spaceId } = record;
     let wanted: string | undefined;
     try {
-      wanted = host === LOCAL_HOST && spaceId ? this.opts.spaceFolder?.(spaceId) : undefined;
+      wanted = isMeatspaceHost(host) && spaceId ? this.opts.spaceFolder?.(spaceId) : undefined;
     } catch {
       // The space is gone or its folder isn't allowed: the session keeps the folder it has.
     }
@@ -2045,7 +2044,7 @@ export class AgentManager {
     // A wake can't start until the agent has finished closing the session.
     await asleep?.closed;
     // Resumed on the host it started on, from that host's transcript.
-    const host = record.host ?? LOCAL_HOST;
+    const host = hostOf(record);
     const cwd = this.folderOf(record, host);
     record = this.opts.registry.get(id) ?? record;
     const cli = cliOf(record);
@@ -2101,7 +2100,7 @@ export class AgentManager {
       live.release();
       this.recordOffered(live);
       this.recordReady(id, host, setup);
-      this.shareModels(id, record.host ?? LOCAL_HOST);
+      this.shareModels(id, hostOf(record));
       if (asleep) this.setState(live, "idle");
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -2230,7 +2229,7 @@ export class AgentManager {
     const { session, n } = event;
     // Another machine's word goes only for its own sessions; one that's just being made has no record yet.
     const record = this.opts.registry.get(session);
-    if (record && (record.host ?? LOCAL_HOST) !== holder.host) {
+    if (record && hostOf(record) !== holder.host) {
       // Whoever sent it a command still waits for that.
       if (event.type === "done") holder.done(event);
       return holder.confirm(session, n);
@@ -2303,7 +2302,7 @@ export class AgentManager {
   /** What starts the CLI's agent process on `host`. */
   private spawnerOf(host: string, cli: AgentCliId): () => AgentProcess {
     const { command, machine } = this.host(host);
-    if (cli === "codex" && host !== LOCAL_HOST && !machine?.codex)
+    if (cli === "codex" && !isMeatspaceHost(host) && !machine?.codex)
       throw new ConflictError(`Codex runs on this machine and on ones with the Meatspace client, not on ${host}`);
     if (machine) return () => machine.spawn(cli);
     const chosen = cli === "claude" ? command : this.opts.codex?.command;
@@ -2486,7 +2485,7 @@ export class AgentManager {
     const old = agents.attached;
     if (!agents.own || !old || old.isBusy || this.stopping || this.closed) return undefined;
     if (agents.isStarting) return undefined;
-    const isHere = ({ id }: ManagedSession) => (this.opts.registry.get(id)?.host ?? LOCAL_HOST) === host;
+    const isHere = ({ id }: ManagedSession) => hostOf(this.opts.registry.get(id)) === host;
     if ([...this.sessions.values()].some((s) => (s.loading || s.briefing) && isHere(s))) return undefined;
     const here = this.allLoaded().filter(({ loaded }) => loaded.host === host);
     const holdsUp = ({ s, loaded }: (typeof here)[number]) =>
@@ -2670,7 +2669,7 @@ export class AgentManager {
   private unhold(on: (host: string) => boolean): string[] {
     return [...this.sessions.values()].flatMap((s) => {
       const record = s.held && this.opts.registry.get(s.id);
-      if (!record || !on(record.host ?? LOCAL_HOST)) return [];
+      if (!record || !on(hostOf(record))) return [];
       s.held = undefined;
       this.opts.record(s.id, { type: "server_stopping" });
       return [s.id];
@@ -2748,7 +2747,7 @@ export class AgentManager {
 
   /** Whether a server before this one left the session on `host`, and nobody has taken it over yet. */
   private isLeft(record: SessionRecord, host: string): boolean {
-    return (record.host ?? LOCAL_HOST) === host && !!this.sessions.get(record.id)?.held;
+    return hostOf(record) === host && !!this.sessions.get(record.id)?.held;
   }
 
   /** Has a session as it was with the server before this one; gives what's to be done for it as it goes on. */
@@ -2958,7 +2957,7 @@ export class AgentManager {
     }
     // A machine that can't say now is asked again at the next turn's end, or by the sleep check.
     void this.hosts
-      .get(live.session.host as string)
+      .get(hostOf(live.session))
       ?.host.machine?.records.endedTasks(id, open)
       .then(
         ({ ended }) => {

@@ -14,10 +14,13 @@ export type * as acp from "@agentclientprotocol/sdk";
  */
 const acpValue = <T>() => z.custom<T>((v) => typeof v === "object" && v !== null);
 
-/** The host agents run on unless another is picked: the machine running Meatspace. */
-export const LOCAL_HOST = "local";
+/**
+ * The machine a stored record that names no host is on, and the id of the machine Meatspace runs on unless its settings
+ * name another (`runsOn`). It's an id like any other: which machine runs Meatspace is asked of the server.
+ */
+export const DEFAULT_HOST = "local";
 
-/** A host agents run on, by its name in settings.json's `hosts`; `local` is this machine. */
+/** A host agents run on, by its name in settings.json's `hosts`, or Meatspace's own machine by its id. */
 export const HostId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits and dashes");
 
 /**

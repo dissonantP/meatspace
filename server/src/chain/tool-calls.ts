@@ -2,10 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOCAL_HOST } from "@meatspace/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CurrentCall, currentCall } from "../agents/holder/current-call";
+import { isMeatspaceHost } from "../agents/off-machine";
 
 /** A result over this isn't kept, nor one that would bring a machine's over the second. */
 const MAX_RESULT = 1_000_000;
@@ -176,7 +176,7 @@ export class ToolCalls {
     const text = `${JSON.stringify(line)}\n`;
     this.broken = true;
     // Another machine's calls are still open there after this one lost its power, so what they began must be on the disk.
-    const flush = "host" in line && line.host !== LOCAL_HOST;
+    const flush = "host" in line && !isMeatspaceHost(line.host);
     appendFileSync(this.file, text, { mode: 0o600, flush });
     this.broken = false;
     this.added += text.length;

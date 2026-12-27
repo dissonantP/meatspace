@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_AGENT_CLI,
   HostId,
-  LOCAL_HOST,
   NewSpaceName,
   RoleId,
   type SpaceFolder,
@@ -12,6 +11,7 @@ import { z } from "zod";
 import { onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
+import { hostOf } from "../agents/off-machine";
 import { type Chain, ChainError } from "../chain/chain";
 import { TaskHanded } from "../chain/tracker-tool";
 import type { JobFile } from "../job-file";
@@ -190,7 +190,7 @@ export class SpaceWorkers {
         ...(role !== undefined && { role }),
         // A worker runs on the CLI of the agent that starts it.
         agentCli: caller.cli ?? DEFAULT_AGENT_CLI,
-        host: host ?? caller.host ?? LOCAL_HOST,
+        host: host ?? hostOf(caller),
       },
     };
     const no = across.notCreate(caller, asked);

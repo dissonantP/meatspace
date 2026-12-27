@@ -1,7 +1,7 @@
 import { type MachineLevel, SpaceId, type SpaceNode } from "@meatspace/shared";
 import { z } from "zod";
 import { currentCall, onceAnswered } from "../agents/holder/current-call";
-import { agentName, RateLimit } from "../agents/off-machine";
+import { agentName, hostOf, RateLimit } from "../agents/off-machine";
 import { LEVEL_NAMES } from "../machines/levels";
 import { ChainError } from "./chain";
 import {
@@ -94,7 +94,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
         if (!to) throw new ChainError(`space ${spaceId} has no agent yet: only the user can start it`);
         within();
         const { id: entryId } = chain.send({ id, to: to.id, from: self(), kind: "message", text });
-        return { entryId, ...unanswered(levels, to.host) };
+        return { entryId, ...unanswered(levels, hostOf(to)) };
       },
       "by id",
     );

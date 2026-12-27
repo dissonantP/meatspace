@@ -1,9 +1,10 @@
-import { LOCAL_HOST, type SpaceFolderChoice } from "@meatspace/shared";
+import type { SpaceFolderChoice } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { lastFound, useAgentClis } from "../agentClis";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
+import { hostOf } from "../meatspaceHost";
 import { Dialog } from "../ui/Dialog";
 import { type Option, RadioOptions, Select, TextField } from "../ui/Field";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -74,12 +75,12 @@ function Form({
   onClose,
   choices,
 }: NewSpaceFormProps & { choices: NewSpaceChoices }) {
-  const hostOf = (id: string) => spaces.space(id)?.host ?? LOCAL_HOST;
+  const spaceHost = (id: string) => hostOf(spaces.space(id));
   const [name, setName] = useState("");
   const [parent, setParent] = useState(initialParent);
   const [role, setRole] = useState(choices.defaultRole ?? NO_ROLE);
   const [pickedCli, setAgentCli] = useState<string>();
-  const [host, setHost] = useState(() => hostOf(initialParent));
+  const [host, setHost] = useState(() => spaceHost(initialParent));
   const clis = useAgentClis().list ?? lastFound;
   const agentCli = pickedCli ?? newSpaceCli(choices.defaultCli, host, clis);
   const agentOptions = useAgentOptions(agentCli);
@@ -137,7 +138,7 @@ function Form({
           value={parent}
           onChange={(p) => {
             setParent(p);
-            changeHost(hostOf(p));
+            changeHost(spaceHost(p));
           }}
         />
         <Select label="Agent" options={agentOptions} value={agentCli} onChange={setAgentCli} />

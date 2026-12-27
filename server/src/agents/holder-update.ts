@@ -1,8 +1,8 @@
 import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { LOCAL_HOST } from "@meatspace/shared";
 import { SOCKET, UPDATE_WAITS } from "./holder/places";
 import type { LostWakeup } from "./manager";
+import { isMeatspaceHost } from "./off-machine";
 
 /** How long what runs the agents may take to end before it's killed. */
 const END_MS = 15_000;
@@ -80,7 +80,7 @@ export class HolderUpdate {
     const update = this.opts.renew(since, (pid) => waiting.end(pid));
     if (!update) return;
     this.switching = true;
-    const on = this.opts.host === LOCAL_HOST ? "" : ` on ${this.opts.host}`;
+    const on = isMeatspaceHost(this.opts.host) ? "" : ` on ${this.opts.host}`;
     console.log(`agents: all${on} are quiet, so the new version of what runs them takes over`);
     try {
       await update.renewed;

@@ -10,6 +10,7 @@ import type { HostAdmin } from "./host-admin";
 import { HostError } from "./host-exec";
 import type { AgentLogins } from "./logins";
 import { ConflictError, NotFoundError } from "./manager";
+import { hostOf } from "./off-machine";
 
 /** The `:name` path param, checked as a host name. */
 const hostParam = (name: string) => {
@@ -77,6 +78,6 @@ export const agentCliRoutes = (logins: AgentLogins, spaces: SpaceStore) => {
       if (!cli.success) throw new NotFoundError(`no agent CLI ${c.req.param("id")}`);
       const { spaceId } = c.var.body;
       if (!spaces.has(spaceId)) throw new SpaceNotFoundError(`no space ${spaceId}`);
-      return c.json(await logins.open(cli.data, spaceId, spaces.get(spaceId).settings.host), 201);
+      return c.json(await logins.open(cli.data, spaceId, hostOf(spaces.get(spaceId).settings)), 201);
     });
 };

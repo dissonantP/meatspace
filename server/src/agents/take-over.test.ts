@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ChatItem, LOCAL_HOST } from "@meatspace/shared";
+import { type ChatItem, DEFAULT_HOST } from "@meatspace/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { RoleStore } from "../roles/store";
@@ -484,10 +484,10 @@ test("what runs the agents is replaced only once none is at anything, and they g
   const [{ id }, { id: other }] = [await agents.create(dir), await agents.create(dir)];
   const end = vi.fn(restartHolder);
   await agents.prompt(id, "slowly", { fromUser: true });
-  expect(agents.renewHolder(LOCAL_HOST, Date.now(), end)).toBeUndefined();
+  expect(agents.renewHolder(DEFAULT_HOST, Date.now(), end)).toBeUndefined();
   await vi.waitFor(() => expect(state(id)).toBe("idle"), 5000);
 
-  const renewed = agents.renewHolder(LOCAL_HOST, Date.now(), end);
+  const renewed = agents.renewHolder(DEFAULT_HOST, Date.now(), end);
   // Whoever writes in the middle of it waits for the new one.
   const written = agents.prompt(id, "during", { fromUser: true });
   expect(renewed?.lost).toEqual([]);
@@ -510,10 +510,10 @@ test("a wakeup set before an update came up is waited for, and one set since is 
   const before = Date.now();
   await agents.prompt(id, "wake me in 600", { fromUser: true });
   await vi.waitFor(() => expect(state(id)).toBe("idle"));
-  expect(agents.renewHolder(LOCAL_HOST, Date.now() + 1000, restartHolder)).toBeUndefined();
+  expect(agents.renewHolder(DEFAULT_HOST, Date.now() + 1000, restartHolder)).toBeUndefined();
   const at = activity.events(id).flatMap((e) => (e.type === "wakeup_set" ? [e.at] : []))[0];
   // Should this server end in the middle, the next one still finds it.
-  const update = agents.renewHolder(LOCAL_HOST, before, async () => {
+  const update = agents.renewHolder(DEFAULT_HOST, before, async () => {
     throw new Error("won't end");
   });
   expect(update?.lost).toEqual([{ id, at }]);

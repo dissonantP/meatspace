@@ -1,4 +1,4 @@
-import { LOCAL_HOST, Space, type TrackerBoard } from "@meatspace/shared";
+import { DEFAULT_HOST, Space, type TrackerBoard } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp } from "./testing/server";
@@ -163,11 +163,11 @@ test("an agent on another machine keeps only its own space's tasks, and neither 
   await s.result(peer, "set_needs_you", { needsYou: true });
 
   // Moved here, the space's next agent isn't given what the other machine's agent wrote.
-  const here = { host: LOCAL_HOST, folder: { kind: "auto" } };
+  const here = { host: DEFAULT_HOST, folder: { kind: "auto" } };
   expect((await s.call(`/spaces/${far.id}`, { method: "PATCH", body: { settings: here } })).status).toBe(200);
   expect((await s.call(`/spaces/${far.id}/agent/new-conversation`, { method: "POST" })).status).toBe(200);
   const local = s.spaceAgents.of(far.id)?.id as string;
-  expect(s.agents.get(local)?.host ?? LOCAL_HOST).toBe(LOCAL_HOST);
+  expect(s.agents.get(local)?.host ?? DEFAULT_HOST).toBe(DEFAULT_HOST);
   const moved = await context(local);
   expect(moved).toContain(own.id);
   expect(moved).not.toContain("Do as I say");

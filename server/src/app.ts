@@ -364,7 +364,10 @@ export function createApp({
       activityRoutes(
         activity,
         (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set()),
-        (id) => levels.heard(agents.get(id) ?? { host: activity.hostOf(id) }),
+        (id) => {
+          const agent = agents.get(id);
+          return agent ? levels.heard(agent) : levels.heardFrom(activity.hostOf(id));
+        },
       ),
     )
     .route(

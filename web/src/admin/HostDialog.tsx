@@ -1,6 +1,7 @@
-import { HostId, type HostInfo, type HostSettings, LOCAL_HOST, type MachineLevel } from "@meatspace/shared";
+import { HostId, type HostInfo, type HostSettings, type MachineLevel } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText } from "../api";
+import { isMeatspaceHost } from "../meatspaceHost";
 import type { SaveState } from "../ui/autosave";
 import { useAutosavedFile } from "../ui/autosave";
 import { DeleteButton } from "../ui/ConfirmDelete";
@@ -41,7 +42,7 @@ export function HostDialog({ host, onDelete, onClose }: Props) {
   const shown = saved ?? host;
   // One reached by a command is done once added; one with a client may still need it installed.
   if (!shown) return <AddHost onAdded={(h) => (h.client ? setSaved(h) : onClose())} onClose={onClose} />;
-  if (shown.name === LOCAL_HOST) return <LocalHost host={shown} onClose={onClose} />;
+  if (isMeatspaceHost(shown.name)) return <LocalHost host={shown} onClose={onClose} />;
   // The folders it had are what its client is offered.
   const switched = (h: HostInfo) => setSaved(h.roots.length ? h : { ...h, roots: shown.roots });
   // Loaded afresh after a switch.

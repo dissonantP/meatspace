@@ -1,4 +1,5 @@
-import { LOCAL_HOST, type Space } from "@meatspace/shared";
+import type { Space } from "@meatspace/shared";
+import { hostOf } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import type { SiteThere } from "../machines/sites-api";
 import { DocExistsError, DocNotFoundError } from "../spaces/docs";
@@ -27,7 +28,9 @@ export class Sites {
    * has no site.
    */
   find(id: string): { files: SpaceFiles; site: string; runner?: SiteRunner; host: string } {
-    const { siteFolder: site, host = LOCAL_HOST } = this.spaces.get(id).settings;
+    const { settings } = this.spaces.get(id);
+    const { siteFolder: site } = settings;
+    const host = hostOf(settings);
     const root = site && this.folders.pathOf(id);
     const files = root && this.folders.files(id);
     const where = files && this.folders.servesSite(id);

@@ -1,14 +1,7 @@
-import {
-  type AgentCliStatus,
-  HostList,
-  isReady,
-  LOCAL_HOST,
-  RoleList,
-  readyOr,
-  SpaceDefaults,
-} from "@meatspace/shared";
+import { type AgentCliStatus, HostList, isReady, RoleList, readyOr, SpaceDefaults } from "@meatspace/shared";
 import { cliName, lastFound, useAgentClis } from "../agentClis";
 import { api } from "../api";
+import { isMeatspaceHost } from "../meatspaceHost";
 import { type Option, withValue } from "../ui/Field";
 
 /** What the new-space form and space settings offer: the hosts, the roles that load, and the defaults the form preselects. */
@@ -40,7 +33,7 @@ export async function loadChoices(): Promise<NewSpaceChoices> {
  * default isn't. What's ready is this machine's, so another host keeps the default.
  */
 export function newSpaceCli(defaultCli: string, host: string, clis: AgentCliStatus[] = []): string {
-  return host === LOCAL_HOST
+  return isMeatspaceHost(host)
     ? readyOr(
         defaultCli,
         clis.filter(isReady).map((c) => c.id),

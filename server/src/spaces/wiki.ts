@@ -5,12 +5,12 @@ import {
   type DocRef,
   type DocTree,
   type LinkPlace,
-  LOCAL_HOST,
   linkText,
   resolveLink,
   wikiLinksInText,
 } from "@meatspace/shared";
 import { HostError } from "../agents/host-exec";
+import { isRemote } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import type { HostWork } from "../hosts/work";
 import { type DocWatch, watchDocs } from "./doc-watch";
@@ -184,7 +184,7 @@ export class Wiki {
       try {
         const files = this.folders.files(id);
         if (!files) return [];
-        const here = (this.spaces.get(id).settings.host ?? LOCAL_HOST) === LOCAL_HOST;
+        const here = !isRemote(this.spaces.get(id).settings);
         const root = here ? this.folders.folder(id) : undefined;
         return [{ id, name, path: this.spaces.path(id).join("/"), files, ...(root && { root }) }];
       } catch (e) {

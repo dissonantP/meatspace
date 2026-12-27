@@ -1,6 +1,7 @@
-import { type ActivityEvent, LOCAL_HOST } from "@meatspace/shared";
+import type { ActivityEvent } from "@meatspace/shared";
 import type { EndedTasks } from "./async-tasks";
 import { type AgentEvent, ConflictError, HostError } from "./manager";
+import { hostOf } from "./off-machine";
 import { pendingWakeup } from "./wakeups";
 
 export const RESUME_PROMPT =
@@ -124,7 +125,7 @@ export function resumeAfterTurn(
   agents.on((e) => {
     if (e.type === "turn_end" || e.type === "ready") again(e.id);
     else if (e.type === "host_up")
-      for (const id of [...waiting.keys()]) if ((agents.get(id)?.host ?? LOCAL_HOST) === e.host) again(id);
+      for (const id of [...waiting.keys()]) if (hostOf(agents.get(id)) === e.host) again(id);
   });
   return { defer: failed, waiting };
 }

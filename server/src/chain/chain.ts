@@ -5,13 +5,12 @@ import {
   type InboxEntry,
   type InboxKind,
   inboxPromptStart,
-  LOCAL_HOST,
   QUIET_TOKEN,
   sentByUser,
 } from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
 import { type AgentEvent, type AgentManager, ConflictError, HostError, NotFoundError } from "../agents/manager";
-import { agentName, isRemote } from "../agents/off-machine";
+import { agentName, hostOf, remoteHostOf } from "../agents/off-machine";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import type { InboxStore } from "./inbox";
@@ -161,20 +160,20 @@ export class Chain {
 
   /** The session that manages `sessionId` (as `session`, if it's gone), or undefined if none does. */
   managerOf(sessionId: string, session = this.opts.agents.get(sessionId)): string | undefined {
-    return session?.spaceId ? this.spaceManager(session.spaceId, session.host) : undefined;
+    return session?.spaceId ? this.spaceManager(session.spaceId, hostOf(session)) : undefined;
   }
 
   /**
    * The agent of the nearest space above `spaceId` that has one; none for a space that's gone. An agent on another
    * machine manages only its own machine's (`host`), unless it has full access: others look past it.
    */
-  private spaceManager(spaceId: string, host?: string): string | undefined {
+  private spaceManager(spaceId: string, host: string): string | undefined {
     const { spaces, agents } = this.opts;
     if (!spaces.has(spaceId)) return undefined;
     // The same lookup as SpaceAgents.of, which takes the chain, so can't be used here.
     const sessions = agents.list();
     for (let up = spaces.get(spaceId).parentId; up !== null; up = spaces.get(up).parentId) {
-      const agent = sessions.find((s) => s.spaceId === up && (this.opts.levels.trusted(s) || s.host === host));
+      const agent = sessions.find((s) => s.spaceId === up && (this.opts.levels.trusted(s) || hostOf(s) === host));
       if (agent) return agent.id;
     }
     return undefined;
@@ -259,7 +258,7 @@ export class Chain {
 
   /** Whether nothing `id` says may reach another agent. */
   isMute(id: string): boolean {
-    return this.opts.levels.of(this.opts.agents.get(id)?.host) === "isolated";
+    return this.opts.levels.of(hostOf(this.opts.agents.get(id))) === "isolated";
   }
 
   /**
@@ -269,14 +268,15 @@ export class Chain {
   notSend(entry: Sent, to: { id?: string | undefined; spaceId?: string | undefined }): string | undefined {
     const { levels, agents, inbox } = this.opts;
     const sender = entry.from ? agents.get(entry.from) : undefined;
-    const host = sender?.host ?? entry.fromHost;
+    // The other machine it's from, if it is from one.
+    const host = (sender && remoteHostOf(sender)) ?? entry.fromHost;
     const from = { id: entry.from ?? undefined, spaceId: sender?.spaceId ?? entry.fromSpace };
     // Reads as the user's own words, so only a trusted machine's may wait or go.
-    if (entry.kind === "user" && !levels.trusted({ host }) && !isSame(from, to))
+    if (entry.kind === "user" && !levels.trustedFrom(host) && !isSame(from, to))
       return "the user's setting for your machine no longer lets its agents write to others as the user would";
     // A Site's goes only to its own space's agent, on its own machine (see SpaceAgents.messageFromSite).
-    if (levels.heard({ host }) || entry.kind === "site" || isSame(from, to)) return undefined;
-    const level = levels.of(host);
+    if (levels.heardFrom(host) || entry.kind === "site" || isSame(from, to)) return undefined;
+    const level = levels.of(host as string);
     const setting = `the user's setting for your machine is "${LEVEL_NAMES[level]}"`;
     if (level === "isolated")
       return `${setting}: its agents can't send other agents anything, not even answers. The user can still read what you say in your reply`;
@@ -353,7 +353,7 @@ export class Chain {
     const added = this.opts.inbox.add({
       ...entry,
       request,
-      ...(isRemote(sender) && { fromHost: sender?.host }),
+      ...(remoteHostOf(sender) && { fromHost: remoteHostOf(sender) }),
       ...(from && recipient.spaceId && { toSpace: recipient.spaceId }),
       ...(sender?.spaceId && { fromSpace: sender.spaceId }),
     });
@@ -467,7 +467,7 @@ export class Chain {
   }
 
   private hostOf(id: string) {
-    return this.opts.agents.get(id)?.host ?? LOCAL_HOST;
+    return hostOf(this.opts.agents.get(id));
   }
 
   /** `from`'s report to its manager; with an `id` it's sent only once. */
@@ -603,7 +603,7 @@ export class Chain {
           : {
               request: entry.request,
               title: entry.taskName ?? entry.text,
-              fromHost: this.opts.levels.trusted({ host: entry.fromHost }) ? undefined : entry.fromHost,
+              fromHost: this.opts.levels.trustedFrom(entry.fromHost) ? undefined : entry.fromHost,
             };
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
       const steered =
@@ -707,7 +707,7 @@ export class Chain {
     const author = authors[entry.kind] ?? (entry.from === null ? "Meatspace" : "the sender");
     // One with full access is as good as this machine; a Site's says what it is itself.
     const { fromHost, fromSpace } = entry;
-    const limited = fromHost && entry.kind !== "site" && !levels.trusted({ host: fromHost });
+    const limited = fromHost && entry.kind !== "site" && !levels.trustedFrom(fromHost);
     // On one machine, agents may ask each other for anything.
     const note = limited && fromHost !== this.hostOf(to) ? ` ${chatOnlyNote(fromHost)}` : "";
     const remote = limited && fromSpace ? `${note} To answer, its space is ${fromSpace}.` : note;

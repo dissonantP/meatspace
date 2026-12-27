@@ -10,6 +10,8 @@ export type RestartWaiting = z.infer<typeof RestartWaiting>;
 
 /** `bootId` is new on each server start; `restarting` is set once a deploy has announced a restart, `waiting` while one waits for the agents to finish. `onHold`: nothing starts by itself (the server was started so). */
 export const HealthResponse = z.object({
+  /** The id of the machine Meatspace runs on, if it isn't `local`. */
+  host: z.string().optional(),
   status: z.literal("ok"),
   bootId: z.string(),
   restarting: z.boolean().optional(),

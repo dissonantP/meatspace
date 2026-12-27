@@ -3,7 +3,7 @@ import { mkdirSync, watchFile } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
-import { type AgentCliId, LOCAL_HOST } from "@meatspace/shared";
+import { type AgentCliId, DEFAULT_HOST } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedAmong } from "./agents/async-tasks";
@@ -21,7 +21,14 @@ import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import { ConflictError } from "./agents/manager";
-import { isRemote, spaceIsRemote } from "./agents/off-machine";
+import {
+  hostOf,
+  isMeatspaceHost,
+  isRemote,
+  meatspaceHost,
+  setMeatspaceHost,
+  spaceIsRemote,
+} from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { type LostWork, RESUME_GAP_MS, resumeAfterTurn, resumePrompt } from "./agents/resume";
 import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
@@ -116,6 +123,7 @@ const auth = new Auth(config.configDir);
 // Until first run sets the password, only someone with this link (printed in the server's log) can.
 const setupToken = auth.hasPassword() ? undefined : randomBytes(24).toString("base64url");
 const settings = loadSettings(config.configDir);
+setMeatspaceHost(settings.runsOn);
 const roles = new RoleStore(join(config.claudeDir, "agents"), config.configDir);
 // Roles used to live in Meatspace's config folder; they move to the Claude agents folder once.
 const oldRolesDir = join(config.configDir, "agents");
@@ -133,14 +141,14 @@ const codexHomeDir = join(config.configDir, "codex-home");
 const codexLogins = codexLogin(codexHomeDir, () => readCodexUsage(codexHomeDir));
 /** The agent CLIs on this machine; Codex's login is asked about too. */
 const detectHere = oneAtATime(async () => codexLogins.checked(await detectClis()));
-const detect: DetectClis = (work, host) => (host === LOCAL_HOST ? detectHere() : work.clis());
+const detect: DetectClis = (work, host) => (isMeatspaceHost(host) ? detectHere() : work.clis());
 const ready = readyClis(detectHere);
 const lookForClis = () => void ready.refresh().catch((e) => console.error("agent CLIs:", e));
 lookForClis();
 setInterval(lookForClis, 60_000).unref();
 // What's ready is this machine's: a space on another host takes the defaults as they are.
-const spaces = new SpaceStore(dataDir, (host = LOCAL_HOST) =>
-  newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []),
+const spaces = new SpaceStore(dataDir, (host = DEFAULT_HOST) =>
+  newSpaceSettings(spaceDefaults, roles, isMeatspaceHost(host) ? ready.get() : []),
 );
 // Agents on this machine work in the projects folder and the spaces roots (see SpacesRoot.all).
 // and the allowed folders the user lists in Admin.
@@ -239,7 +247,8 @@ const {
   roots: localRoots(),
   command: adapterCommand("claude"),
   defaultCli: (host) =>
-    (newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []).agentCli ?? "claude") as AgentCliId,
+    (newSpaceSettings(spaceDefaults, roles, isMeatspaceHost(host) ? ready.get() : []).agentCli ??
+      "claude") as AgentCliId,
   codex: {
     cli: codexCli(
       thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),
@@ -375,13 +384,13 @@ const resumer = new ResumeCutOff({
   },
 });
 machines.on("change", (host) => resumer.again(host));
-for (const { id, host } of atWork) resumer.cutOff(id, host ?? LOCAL_HOST);
+for (const { id, host } of atWork) resumer.cutOff(id, hostOf({ host }));
 agents.on((e) => {
   if (e.type !== "cut_off" || onHold) return;
   if (e.fromLastRun) fromLastRun.add(e.id);
   else fromLastRun.delete(e.id);
   const session = agents.get(e.id);
-  if (session) resumer.cutOff(e.id, session.host ?? LOCAL_HOST);
+  if (session) resumer.cutOff(e.id, hostOf(session));
 });
 // Both have things written on what they hear.
 if (!onHold) {
@@ -429,7 +438,7 @@ const holderUpdates = new Map<string, HolderUpdate>();
 const restartWait = new RestartWait({
   working: (keeps) => [
     ...agents
-      .atWork((host) => (host === LOCAL_HOST ? keeps.here : keeps.elsewhere))
+      .atWork((host) => (isMeatspaceHost(host) ? keeps.here : keeps.elsewhere))
       .map(({ id, doing }) => {
         const session = agents.get(id);
         return { spaceId: session?.spaceId, name: spaceName(session?.spaceId) ?? session?.title ?? id, doing };
@@ -490,7 +499,7 @@ hostsChanged = checkHosts;
 checkHosts();
 // Shells live in herdr-core, or in another machine's client, so they outlive this server.
 const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
-  spaces.has(spaceId) ? (spaces.get(spaceId).settings.host ?? LOCAL_HOST) : undefined,
+  spaces.has(spaceId) ? hostOf(spaces.get(spaceId).settings) : undefined,
 );
 const logins = new AgentLogins({ terminals, agents, detect, borrows: (host) => accountShare.borrows(host) });
 // A session here that Codex refused for its login says more than its login status does.
@@ -498,7 +507,7 @@ agents.on((e) => {
   if (e.type !== "login_required") return;
   const session = agents.get(e.id);
   if (session?.cli === "codex" && !isRemote(session)) codexLogins.refused();
-  if (session?.host && session.cli !== "codex") accountShare.loginFailed(session.host);
+  if (session && isRemote(session) && session.cli !== "codex") accountShare.loginFailed(hostOf(session));
 });
 // Sessions that were waiting for a login before a restart go on now if it's back meanwhile.
 void logins.checkWaiting();
@@ -544,7 +553,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.on(signal, () => void stop().finally(() => process.exit(0)));
 /** The usage of the plan an agent CLI is logged in with on a host: this one's own for one on its Claude account. */
 const usageOf = (cli: AgentCliId, host: string) => {
-  const own = host !== LOCAL_HOST && !(cli === "claude" && accountShare.borrows(host));
+  const own = !isMeatspaceHost(host) && !(cli === "claude" && accountShare.borrows(host));
   if (own) return agents.recordsOn(host).planUsage(cli);
   return cli === "codex" ? readCodex() : readUsage();
 };
@@ -597,7 +606,7 @@ const readCodex = cachedUsage(() =>
 const accountWatch = new AccountWatch(
   async (host) => (await agents.workOn(host)?.accounts.list()) ?? { accounts: [] },
   (host) => {
-    if (host === LOCAL_HOST || accountShare.borrows(host)) readUsage.clear();
+    if (isMeatspaceHost(host) || accountShare.borrows(host)) readUsage.clear();
     limitResumer.accountChanged();
     taskStarter.forgetUsedUp();
     agents.accountChanged(host);
@@ -610,7 +619,7 @@ const accountShare = new AccountShare({
   // Asking Claude how its login is has it renew one that runs out, as `ready` does every minute.
   renew: detectHere,
   onChange: (host) => accountWatch.isAnother(host),
-  waits: (host) => agents.list().some((s) => s.host === host && s.cli !== "codex" && s.loginRequired),
+  waits: (host) => agents.list().some((s) => hostOf(s) === host && s.cli !== "codex" && s.loginRequired),
   goOn: (host) => agents.loginRestored(host),
 });
 // A login made or renewed here goes to the others right away.
@@ -618,7 +627,7 @@ watchFile(claudePaths().credentials, { interval: 5000, persistent: false }, () =
 // Also what keeps the saved login as new as the live one, whose tokens Claude renews.
 const lookAtAccounts = () => {
   void accountShare.all();
-  for (const host of new Set([LOCAL_HOST, ...spaces.hosts()]))
+  for (const host of new Set([meatspaceHost(), ...spaces.hosts()]))
     void accountWatch.look(host).catch((e) => {
       if (!(e instanceof HostError)) console.error(`looking at the Claude account on ${host}:`, e);
     });
@@ -693,13 +702,13 @@ const app = createApp({
       join(config.claudeDir, "projects"),
       readUsage,
       { dirs: codexSessionDirs(codexHomeDir), weekly: readCodex, shown: async () => (await usageCli()) === "codex" },
-      () => accountWatch.changedAt(LOCAL_HOST),
+      () => accountWatch.changedAt(meatspaceHost()),
     ),
     usageElsewhere,
   ),
   system: systemReading({
     work: (host) => {
-      if (host === LOCAL_HOST) return { load: localLoad };
+      if (isMeatspaceHost(host)) return { load: localLoad };
       return agents.hostNames().includes(host) ? agents.workOn(host) : undefined;
     },
     needsUpdate: (host) => machines.list().some((m) => m.name === host && m.needs === "update"),

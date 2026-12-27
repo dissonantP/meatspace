@@ -9,7 +9,7 @@ import type { ToolsHandler } from "../agents/holder/client";
 import { currentCall, onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
-import { agentName, isRemote, spaceIsRemote } from "../agents/off-machine";
+import { agentName, hostOf, isRemote, meatspaceHost, spaceIsRemote } from "../agents/off-machine";
 import type { DailyGoals } from "../daily/daily";
 import { fetchWorkflow } from "../flows/context";
 import type { FlowStore } from "../flows/store";
@@ -93,7 +93,7 @@ export type ToolsOptions = {
  * it can read what's kept here and send it a message. Making spaces on another machine, starting their agents and
  * deleting them is the exception, while the user's setting allows it (AcrossMachines).
  */
-export function makeTools(opts: ToolsOptions, self: () => string, host?: string): ToolsHandler {
+export function makeTools(opts: ToolsOptions, self: () => string, host = meatspaceHost()): ToolsHandler {
   const {
     chain,
     agents,
@@ -176,7 +176,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
   const listed = ({ id, name, settings, children }: SpaceNode): Listed => ({
     spaceId: id,
     name,
-    ...(isRemote(settings) && { host: settings.host }),
+    ...(isRemote(settings) && { host: hostOf(settings) }),
     ...descriptions.field(id),
     state: spaceAgents.stateOf(id).state,
     children: children.map(listed),
@@ -189,7 +189,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       {
         instructions: trusted
           ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined)
-          : remoteInstructions(host as string, levels.of(host)),
+          : remoteInstructions(host, levels.of(host)),
       },
     );
     const answer = async (run: () => unknown) => {
@@ -218,7 +218,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     if (trusted) fullTools(tool);
     else {
       const given = new Set<string>();
-      remoteTools(opts, self, (name, ...rest) => tool(given.add(name) && name, ...rest), host as string);
+      remoteTools(opts, self, (name, ...rest) => tool(given.add(name) && name, ...rest), host);
       // An agent that got the full list before its machine's level was lowered is told why the rest is refused.
       const refuse: Tool = (name, description) =>
         given.has(name) ||
@@ -343,7 +343,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         if (refused) throw new ChainError(refused);
         // As the call is made: starting an agent takes a while, and this one's turn may be about something else by then.
         const request = tracker.handOver(self(), task, spaceId);
-        if (steer && !levels.mayActOn(mine(), to?.host))
+        if (steer && !levels.mayActOn(mine(), hostOf(to)))
           throw new ChainError(`space ${spaceId}'s agent is on another machine: send it without steer`);
         if (!to) {
           const no = across.notStart(mine(), spaceId);
@@ -358,10 +358,10 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
           const sent = await spaceAgents.post(spaceId, entry).catch((e) => {
             throw new ChainError(`space ${spaceId}'s agent didn't start: ${(e as Error).message}`);
           });
-          return { entryId: sent.id, ...unanswered(levels, settings.host) };
+          return { entryId: sent.id, ...unanswered(levels, hostOf(settings)) };
         }
         const entry = { id, from: self(), kind: "message" as const, text, steer, request: request(spaceId) };
-        return { entryId: chain.send({ ...entry, to: to.id }).id, ...unanswered(levels, to.host) };
+        return { entryId: chain.send({ ...entry, to: to.id }).id, ...unanswered(levels, hostOf(to)) };
       },
       "by id",
     );
@@ -461,7 +461,7 @@ export const STYLING_INSTRUCTIONS =
 export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents: what they must read or do goes in your reply, written to make sense without that talk. A reply with nothing for them starts with ${QUIET_TOKEN}, and Meatspace won't show it to them.`;
 
 /** What the sender is told with a message to an agent on `host` that can't send anything back. */
-export const unanswered = (levels: MachineLevels, host?: string) =>
+export const unanswered = (levels: MachineLevels, host: string) =>
   levels.of(host) === "isolated"
     ? {
         note: `No answer can come: the user's setting for the machine "${host}" is "Isolated", so its agents can't send other agents anything. The user can read what it replies in its chat.`,

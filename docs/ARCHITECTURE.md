@@ -29,6 +29,16 @@ A space can live on another machine, always by a command the server runs, such a
 - Versions: the first line each side says and `/status` never change; `PROTOCOL` (`machines/hello.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
 - `npm run build` packs the client and `deploy/client/install.sh` into one script, `server/dist/meatspace-client.sh`, which the user gives to a shell on the machine (`scripts/pack-client.ts`).
 
+## Which machine runs Meatspace
+
+A machine's id and the role "runs Meatspace" are two things. settings.json's `runsOn` names the id of the machine the server is on (`local` unless set), and only the server's own code asks it (`server/src/agents/off-machine.ts`; the UI gets it from `/api/health`).
+
+- A space or session that names no host is on the machine `local`, whichever runs Meatspace. Ask `hostOf`, never compare the `host` field.
+- What's kept of where words came from (`fromHost`, `hosts`) names only other machines, so naming none means from here. Write it with `remoteHostOf`, and ask `trustedFrom` and `heardFrom` about it.
+- No host in `hosts` can have the `runsOn` id, so no other machine can pose as Meatspace's.
+
+`runsOn` moves nothing, and isn't simply set back: Home is stored with the id it had. Nor is it to be given an id another machine has had: what's stored under that id would read as Meatspace's own. Moving Meatspace to another machine also needs its data and folders there, the old machine set up as a host, and a decision on what's stored with no `fromHost`: it was the old machine's, and would read as the new one's.
+
 ## Instructions
 
 `/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.

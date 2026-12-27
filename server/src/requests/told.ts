@@ -1,8 +1,8 @@
 import type { AgentSession, TrackerBoard, TrackerCard } from "@meatspace/shared";
+import { remoteHostOf } from "../agents/off-machine";
 import type { MachineLevels } from "../machines/levels";
 import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
-import { hostOf } from "./tracker";
 
 /** A task's title, for an agent that isn't given it. */
 export const WITHHELD = "(written on another machine; the user can see it)";
@@ -12,7 +12,7 @@ export const titleFor = (
   levels: MachineLevels,
   host: string | undefined,
   r: Pick<StoredRequest, "byUser" | "host" | "title">,
-) => (r.byUser || r.host === host || (levels.trusted({ host }) && levels.trusted(r)) ? r.title : undefined);
+) => (r.byUser || r.host === host || (levels.trustedFrom(host) && levels.trustedFrom(r.host)) ? r.title : undefined);
 
 /** The board as an agent is told it: without the titles it isn't given, and what agents that aren't heard ask or call their work. */
 export function toldBoard(
@@ -21,7 +21,7 @@ export function toldBoard(
   caller: AgentSession | undefined,
   { older, ...lists }: TrackerBoard,
 ): TrackerBoard {
-  const host = caller && hostOf(caller);
+  const host = caller && remoteHostOf(caller);
   const heard = (space: string) => levels.heard(agents.ofSpace(space));
   const titles = new Map(tracker.requests.map((r) => [r.id, titleFor(levels, host, r)]));
   const given = new Set(titles.values());

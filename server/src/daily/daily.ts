@@ -132,7 +132,7 @@ export class DailyGoals {
   async toldMessages(day: Day): Promise<Omit<Message, "host">[]> {
     return (await this.messages(day)).map(({ host, answering, ...m }) => ({
       ...m,
-      ...(answering && this.opts.levels.heard({ host }) && { answering }),
+      ...(answering && this.opts.levels.heardFrom(host) && { answering }),
     }));
   }
 
@@ -227,7 +227,7 @@ export class DailyGoals {
       await this.write(day, "you", async () => {
         const messages = await this.messages(day);
         // Agents are told this part, so what an agent that isn't heard asked stays out of it.
-        const answers = messages.map((m) => (this.opts.levels.heard(m) ? m : { ...m, answering: undefined }));
+        const answers = messages.map((m) => (this.opts.levels.heardFrom(m.host) ? m : { ...m, answering: undefined }));
         return { text: messages.length ? await this.opts.summarize(youPrompt(answers, this.opts.inputChars)) : "" };
       });
       await this.write(day, "agents", async () => {

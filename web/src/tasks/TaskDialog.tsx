@@ -3,7 +3,6 @@ import {
   CronSchedule,
   type FlowSummary,
   HOME_SPACE_ID,
-  LOCAL_HOST,
   type TaskView,
 } from "@meatspace/shared";
 import { type ReactNode, useState } from "react";
@@ -11,6 +10,7 @@ import { errorText } from "../api";
 import { useFlows } from "../flows/api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
+import { hostOf, isMeatspaceHost, meatspaceHost } from "../meatspaceHost";
 import { type Space, type Spaces, spaceOptions } from "../spaces/spaces";
 import { useAutosavedFile } from "../ui/autosave";
 import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
@@ -102,7 +102,7 @@ function toRequest(d: Draft): CreateTaskRequest | undefined {
   };
 }
 
-const local = (space?: Space) => (space?.host ?? LOCAL_HOST) === LOCAL_HOST;
+const local = (space?: Space) => isMeatspaceHost(hostOf(space));
 
 type Props = {
   spaces: Spaces;
@@ -300,7 +300,7 @@ function TaskFields({
       </Dialog>
       {browsing && (
         <HostFolderBrowser
-          host={LOCAL_HOST}
+          host={meatspaceHost()}
           onChoose={(cwd) => {
             set({ cwd });
             setBrowsing(false);

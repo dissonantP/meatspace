@@ -1,5 +1,5 @@
-import { type AgentSession, LOCAL_HOST, type MachineLevel } from "@meatspace/shared";
-import { isRemote } from "../agents/off-machine";
+import type { AgentSession, MachineLevel } from "@meatspace/shared";
+import { hostOf, isMeatspaceHost } from "../agents/off-machine";
 import { loadSettings } from "../settings";
 
 type Placed = { host?: string | undefined } | undefined;
@@ -29,20 +29,30 @@ export class MachineLevels {
   }
 
   /** Meatspace's own machine is always `full`; one that isn't set up any more, `isolated`. */
-  of(host: string = LOCAL_HOST): MachineLevel {
-    if (host === LOCAL_HOST) return "full";
+  of(host: string): MachineLevel {
+    if (isMeatspaceHost(host)) return "full";
     return Object.hasOwn(this.levels, host) ? (this.levels[host] as MachineLevel) : "isolated";
   }
 
   /** Whether it may do what an agent on Meatspace's own machine may. */
   trusted(x: Placed): boolean {
-    return this.of(x?.host) === "full";
+    return this.of(hostOf(x)) === "full";
+  }
+
+  /** `trusted`, of words kept with the other machine they came from, if they did. */
+  trustedFrom(fromHost: string | undefined): boolean {
+    return this.trusted(fromHost === undefined ? undefined : { host: fromHost });
   }
 
   /** Whether other agents may be told what it says without having asked it. */
   heard(x: Placed): boolean {
-    const level = this.of(x?.host);
+    const level = this.of(hostOf(x));
     return level === "full" || level === "chat-only";
+  }
+
+  /** `heard`, of words kept with the other machine they came from, if they did. */
+  heardFrom(fromHost: string | undefined): boolean {
+    return this.heard(fromHost === undefined ? undefined : { host: fromHost });
   }
 
   /** Whether all of `hosts` are heard: those a text has the words of. */
@@ -51,14 +61,14 @@ export class MachineLevels {
   }
 
   /** Whether `caller` may act on what's on `host`: its own machine or Meatspace's, if it's trusted, never a third. */
-  mayActOn(caller: Placed, host: string = LOCAL_HOST): boolean {
-    return this.trusted(caller) && (host === LOCAL_HOST || host === (caller?.host ?? LOCAL_HOST));
+  mayActOn(caller: Placed, host: string): boolean {
+    return this.trusted(caller) && (isMeatspaceHost(host) || host === hostOf(caller));
   }
 
   /** The other machine `caller` may act on, its own, if it is on one that's trusted. */
   ownOther(caller: Placed): string[] {
-    const host = caller?.host ?? LOCAL_HOST;
-    return host !== LOCAL_HOST && this.trusted(caller) ? [host] : [];
+    const host = hostOf(caller);
+    return !isMeatspaceHost(host) && this.trusted(caller) ? [host] : [];
   }
 
   /** Whether `caller` may act on the space, which can be set to another machine than its agent is still on. */
@@ -68,13 +78,14 @@ export class MachineLevels {
     agents: { ofSpace(id: string): AgentSession | undefined },
     id: string,
   ): boolean {
-    return this.mayActOn(caller, spaces.get(id).settings.host) && this.mayActOn(caller, agents.ofSpace(id)?.host);
+    const agent = agents.ofSpace(id);
+    return this.mayActOn(caller, hostOf(spaces.get(id).settings)) && (!agent || this.mayActOn(caller, hostOf(agent)));
   }
 
   /** Why an agent on `host` can't use what only trusted ones may, if it can't. */
   notApi(x: Placed): string | undefined {
     if (this.trusted(x)) return undefined;
-    const level = this.of(x?.host);
+    const level = this.of(hostOf(x));
     const not = level === "isolated" ? "send other agents anything, use Meatspace's API" : "use Meatspace's API";
     return `the user's setting for your machine is "${LEVEL_NAMES[level]}", so its agents can't ${not} or manage spaces`;
   }
@@ -95,6 +106,6 @@ export const levelsIn = (configDir: string): Record<string, MachineLevel> =>
 /** For what runs without other machines, e.g. most tests: those there are can chat only. */
 export const chatOnly = () => {
   const levels = new MachineLevels(() => ({}));
-  levels.of = (host = LOCAL_HOST) => (isRemote({ host }) ? "chat-only" : "full");
+  levels.of = (host) => (isMeatspaceHost(host) ? "full" : "chat-only");
   return levels;
 };

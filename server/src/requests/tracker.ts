@@ -1,13 +1,7 @@
-import {
-  type AgentSession,
-  type ChangeRequest,
-  RequestTitle,
-  type TrackerAsk,
-  withoutQuietToken,
-} from "@meatspace/shared";
+import { type ChangeRequest, RequestTitle, type TrackerAsk, withoutQuietToken } from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
-import { isRemote } from "../agents/off-machine";
+import { remoteHostOf } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
 import { askedIn, replyEnd, withoutCode } from "../chain/question";
 import type { NeedsYou } from "../spaces/needs-you";
@@ -61,9 +55,6 @@ export type WorkOf = {
 export const askKey = (space: string, kind: string, at = "") => `${space}|${kind}|${at}`;
 
 const isId = (text: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(text);
-
-/** The machine an agent is on, if not the one Meatspace runs on. */
-export const hostOf = (session: Pick<AgentSession, "host">) => (isRemote(session) ? session.host : undefined);
 
 /**
  * Keeps the user's requests, and the parts of them that spaces were handed. Agents make and finish them, with the
@@ -221,7 +212,7 @@ export class Tracker {
         (r) => r.home === space && !r.doneAt && r.parent === parent && r.title === oneLine(title.data),
       );
       if (there) return there.id;
-      const made = this.store.add(this.homeOf(space), title.data, { parent, host: session && hostOf(session) });
+      const made = this.store.add(this.homeOf(space), title.data, { parent, host: session && remoteHostOf(session) });
       this.store.save();
       return made.id;
     };
@@ -416,7 +407,7 @@ export class Tracker {
     }
     if ((e.type === "turn_start" || e.type === "steered") && e.about) {
       const { request, title, fromHost } = e.about;
-      const isForeign = !!fromHost && fromHost !== hostOf(session);
+      const isForeign = !!fromHost && fromHost !== remoteHostOf(session);
       const to = this.landing(spaceId, request);
       // Another machine only puts a space here on an open request that belongs to it: one under that can be its own.
       // One about nothing leaves the turn it goes into on what that's about.

@@ -14,6 +14,7 @@ import {
   SpaceSettings,
 } from "@meatspace/shared";
 import { z } from "zod";
+import { hostOf, isMeatspaceHost, meatspaceHost, storedHost } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 
 export class SpaceNotFoundError extends Error {}
@@ -56,7 +57,10 @@ export class SpaceStore {
     this.file = join(dataDir, "spaces.json");
     this.spaces = existsSync(this.file)
       ? StoredSpaces.parse(JSON.parse(readFileSync(this.file, "utf8")))
-      : [{ id: HOME_SPACE_ID, name: "Home", parentId: null, settings: defaults() }];
+      : [{ id: HOME_SPACE_ID, name: "Home", parentId: null, settings: defaults(meatspaceHost()) }];
+    // Home goes with Meatspace: one that names no machine is on the one that runs it now.
+    const home = this.get(HOME_SPACE_ID).settings;
+    home.host ??= storedHost(meatspaceHost()).host;
   }
 
   /** Every space, Home first. */
@@ -66,7 +70,7 @@ export class SpaceStore {
 
   /** The hosts spaces are on, as their settings say. */
   hosts(): Set<string> {
-    return new Set(this.spaces.flatMap((s) => s.settings.host ?? []));
+    return new Set(this.spaces.map((s) => hostOf(s.settings)).filter((h) => !isMeatspaceHost(h)));
   }
 
   /** Home, with every space under it nested in sibling order. */

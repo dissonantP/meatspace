@@ -1,5 +1,6 @@
-import { LOCAL_HOST, SystemLoad, type SystemReading, Unavailable } from "@meatspace/shared";
+import { SystemLoad, type SystemReading, Unavailable } from "@meatspace/shared";
 import { z } from "zod";
+import { isMeatspaceHost } from "../meatspaceHost";
 
 const None = z.object({ unavailable: Unavailable });
 
@@ -9,7 +10,7 @@ export const parseReading = (body: unknown): SystemReading =>
 
 /** Where a machine's load is read, with its programs when the task manager asks. */
 export function loadUrl(host: string, { programs = false } = {}): string {
-  const query = [programs && "programs", host !== LOCAL_HOST && `host=${encodeURIComponent(host)}`].filter(Boolean);
+  const query = [programs && "programs", !isMeatspaceHost(host) && `host=${encodeURIComponent(host)}`].filter(Boolean);
   return query.length ? `/api/system?${query.join("&")}` : "/api/system";
 }
 
