@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type * as acp from "@agentclientprotocol/sdk";
+import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
 import { isQuiet, mayBeQuiet, plainReply } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
+import type { AgentRequest, RequestAnswer } from "./holder/protocol";
 import { toolNameOf } from "./toolName";
+import { type Reply, TurnTracker } from "./turn";
 
 /** A server-sent event: `id` is `<epoch>:<seq>`. */
 export type StreamEvent = { id: string; event: SessionEvent };
@@ -14,17 +16,16 @@ type Entry = { seq: number; history: boolean; item: ChatItem; at?: string };
 type MessageRole = "user" | "agent" | "thought";
 /** A request the agent is waiting on the user for. */
 type PendingItem = Extract<ChatItem, { kind: "permission" | "question" }>;
-/**
- * A waiting request: where its item is, how to settle it, and (for a question) its answer check.
- * `settle` takes any kind's outcome; answerPermission and answerQuestion check the item's kind first.
- */
+/** A waiting request. */
 type Pending = {
+  /** Where its item is. */
   index: number;
   /** When it was asked. */
   since: string;
-  check?: ZodType;
-  cancel: () => void;
-  settle: (outcome: NonNullable<PendingItem["outcome"]>) => void;
+  /** Checks a question's answer. */
+  check?: ZodType | undefined;
+  /** Gives whoever asked an answer; `settleRequest` follows once it counts. */
+  answer: (answer: RequestAnswer) => void;
 };
 
 /** An answer that doesn't fit the question's schema. */
@@ -65,8 +66,8 @@ export class LiveSession {
    * The message that chunks of `role` with the same ACP `messageId` are appended to, until
    * anything else is added. Agents that send no ids get adjacent chunks merged.
    */
-  /** The running turn: where its items begin, whether the user is owed its reply, whether another agent started it, and whether it asked anything. */
-  private turn = { from: 0, answersUser: false, byAgent: false, asked: false };
+  /** Where the running turn's items begin. */
+  private turnFrom = 0;
   private openMessage?: { role: MessageRole; index: number; messageId?: string | null };
   private planIndex?: number;
   private sessionEntry: { seq: number; session: AgentSession };
@@ -77,10 +78,11 @@ export class LiveSession {
   private held?: StreamEvent[];
   private commandsEntry: { seq: number; commands: acp.AvailableCommand[] } = { seq: 0, commands: [] };
 
-  /** `record` gets the activity this class sees: errors, and requests with their answers. */
+  /** `record` gets the activity this class sees: errors, and requests with their answers. `turn` is the session's. */
   constructor(
     session: AgentSession,
     private readonly record: (input: ActivityInput) => void,
+    private readonly turn: Pick<TurnTracker, "reply" | "asks"> = new TurnTracker(),
   ) {
     this.sessionEntry = { seq: ++this.seq, session };
   }
@@ -310,25 +312,18 @@ export class LiveSession {
     }
   }
 
-  /**
-   * The user's prompt, shown at once (the agent doesn't echo it live). `answersUser`: the reply is owed
-   * to the user, so it shows even if flagged.
-   */
-  addUserMessage(content: acp.ContentBlock[], steering = false, answersUser = false, byAgent = false) {
+  /** The user's prompt, shown at once (the agent doesn't echo it live). */
+  addUserMessage(content: acp.ContentBlock[], steering = false) {
     this.startMessage("user", content, undefined, steering);
-    if (!steering) this.startTurn(answersUser, byAgent);
-    else this.turn.answersUser ||= answersUser;
+    if (!steering) this.startTurn();
   }
 
-  /**
-   * Ends the turn's bookkeeping, and says how it ended. One that failed or was stopped shows everything.
-   */
-  endTurn(stopReason: string): TurnEnd {
+  /** Says how the turn that's over ended, its reply being for `reply`. One that failed or was stopped shows everything. */
+  endTurn(stopReason: string, { answersUser, byAgent }: Reply): TurnEnd {
     const ok = stopReason === "end_turn";
     // Its replies are whole now: one that ended up asking something isn't quiet. A failed turn shows them all.
     this.unhide((reply) => !ok || !isQuiet(reply));
-    const last = this.entries.slice(this.turn.from).findLast((e) => isAgentReply(e.item));
-    const { answersUser, byAgent } = this.turn;
+    const last = this.entries.slice(this.turnFrom).findLast((e) => isAgentReply(e.item));
     this.startTurn();
     const by = answersUser ? "user" : byAgent ? "agent" : undefined;
     if (last?.item.kind !== "message") return { ...(by && { by }) };
@@ -338,7 +333,7 @@ export class LiveSession {
 
   /** Shows the turn's flagged replies after all. */
   private unhide(which: (reply: string) => boolean = () => true) {
-    for (let i = this.turn.from; i < this.entries.length; i++) {
+    for (let i = this.turnFrom; i < this.entries.length; i++) {
       const item = this.entries[i]?.item;
       if (item?.kind === "message" && item.quiet && which(textOf(item.content)))
         this.put({ ...item, quiet: undefined }, i);
@@ -346,12 +341,12 @@ export class LiveSession {
   }
 
   /** What comes next is a new turn's: nothing shown so far belongs to it. */
-  startTurn(answersUser = false, byAgent = false) {
-    this.turn = { from: this.entries.length, answersUser, byAgent, asked: false };
+  startTurn() {
+    this.turnFrom = this.entries.length;
   }
 
   private isHidden(role: MessageRole, content: acp.ContentBlock[]) {
-    const { answersUser, asked } = this.turn;
+    const { answersUser, asked } = this.turn.reply;
     if (role !== "agent" || this.replaying || answersUser || asked) return undefined;
     return mayBeQuiet(textOf(content)) || undefined;
   }
@@ -359,7 +354,7 @@ export class LiveSession {
   /** The agent said it needs the user, so its turn shows what it said. */
   markAsking() {
     this.record({ type: "needs_you" });
-    this.turn.asked = true;
+    this.turn.asks();
     this.unhide();
   }
 
@@ -368,68 +363,69 @@ export class LiveSession {
     this.put({ kind: "error", message });
   }
 
-  /** Shows a permission request and waits, however long, for an answer or a cancel. */
-  async requestPermission(
-    request: acp.RequestPermissionRequest,
-    signal: AbortSignal,
-  ): Promise<acp.RequestPermissionResponse> {
-    const item: PendingItem = {
-      kind: "permission",
-      requestId: randomUUID(),
-      // Codex names no title for some (our own tools'): the call's, as the chat shows it.
-      toolCall: {
-        ...request.toolCall,
-        title: request.toolCall.title ?? this.toolTitle(request.toolCall.toolCallId),
-      },
-      options: request.options,
-    };
-    const outcome = await this.wait(item, { outcome: "cancelled" }, signal);
-    return { outcome };
+  /** Asks the user something of Meatspace's own, and waits, however long, for an answer or a cancel. */
+  requestPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    const id = randomUUID();
+    return new Promise((resolve) =>
+      this.showRequest(id, { kind: "permission", params }, (answer) => {
+        this.settleRequest(id, answer);
+        resolve(answer as acp.RequestPermissionResponse);
+      }),
+    );
   }
 
   /**
-   * Shows a form question and waits, however long, for an answer or a cancel. A form whose
-   * schema we can't check is cancelled at once.
+   * Shows what the agent waits for the user on. `answer` gets the user's answer, or a cancel; the request goes on
+   * waiting until `settleRequest`. A question that isn't a form we can check is cancelled at once.
    */
-  askQuestion(
-    request: acp.ElicitationFormMode & acp.ElicitationSessionScope & Pick<acp.CreateElicitationRequest, "message">,
-    signal: AbortSignal,
-  ): Promise<acp.CreateElicitationResponse> {
+  showRequest(requestId: string, request: AgentRequest, answer: (answer: RequestAnswer) => void) {
+    if (request.kind === "permission") {
+      const { toolCall, options } = request.params;
+      // Codex names no title for some (our own tools'): the call's, as the chat shows it.
+      const title = toolCall.title ?? this.toolTitle(toolCall.toolCallId);
+      return this.wait({ kind: "permission", requestId, toolCall: { ...toolCall, title }, options }, answer);
+    }
+    const { params } = request;
+    if (!acp.CreateElicitationRequest.isForm(params)) return answer({ action: "cancel" });
     let check: ZodType;
     try {
       // Extra fields are refused, so only what the agent asked for reaches it. `pattern` is
       // dropped: an agent-supplied regex could backtrack for minutes on the event loop.
       const properties = Object.fromEntries(
-        Object.entries(request.requestedSchema.properties ?? {}).map(([k, p]) => {
+        Object.entries(params.requestedSchema.properties ?? {}).map(([k, p]) => {
           const { pattern: _, ...rest } = p as Record<string, unknown>;
           return [k, rest];
         }),
       );
       check = z.fromJSONSchema({
-        ...request.requestedSchema,
+        ...params.requestedSchema,
         properties,
         type: "object",
         additionalProperties: false,
       } as never);
     } catch (e) {
       this.addError(`can't show the agent's question: ${e instanceof Error ? e.message : String(e)}`);
-      return Promise.resolve({ action: "cancel" });
+      return answer({ action: "cancel" });
     }
-    const item: PendingItem = {
-      kind: "question",
-      requestId: randomUUID(),
-      message: request.message,
-      requestedSchema: request.requestedSchema,
-      ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
-    };
-    return this.wait<QuestionAnswer>(item, { action: "cancel" }, signal, check);
+    const toolCallId = "toolCallId" in params ? params.toolCallId : undefined;
+    this.wait(
+      {
+        kind: "question",
+        requestId,
+        message: params.message,
+        requestedSchema: params.requestedSchema,
+        ...(toolCallId ? { toolCallId } : {}),
+      },
+      answer,
+      check,
+    );
   }
 
   /** Answers a waiting permission request. Returns false if there's no such request or option. */
   answerPermission(requestId: string, optionId: string): boolean {
     const { pending, item } = this.waiting(requestId);
     if (item?.kind !== "permission" || !item.options.some((o) => o.optionId === optionId)) return false;
-    pending?.settle({ outcome: "selected", optionId });
+    pending?.answer({ outcome: { outcome: "selected", optionId } });
     return true;
   }
 
@@ -444,7 +440,7 @@ export class LiveSession {
       const parsed = pending.check?.safeParse(answer.content);
       if (parsed && !parsed.success) throw new AnswerError(z.prettifyError(parsed.error));
     }
-    pending.settle(answer);
+    pending.answer(answer);
     return true;
   }
 
@@ -464,43 +460,38 @@ export class LiveSession {
     return undefined;
   }
 
-  /** Resolves every waiting request as cancelled. */
+  /** Answers every waiting request with a cancel. */
   cancelPending() {
-    for (const { cancel } of [...this.pending.values()]) cancel();
+    for (const [id, { answer }] of [...this.pending]) answer(this.cancelled(id));
   }
 
-  /** Shows `item` and waits for its outcome; `cancelled` if the agent withdraws it or it's cancelled. */
-  private wait<O extends NonNullable<PendingItem["outcome"]>>(
-    item: PendingItem,
-    cancelled: O,
-    signal: AbortSignal,
-    check?: ZodType,
-  ): Promise<O> {
+  /** Shows `item` and that the session waits on it. */
+  private wait(item: PendingItem, answer: Pending["answer"], check?: ZodType) {
     // A turn that needs the user shows what it said.
-    this.turn.asked = true;
+    this.turn.asks();
     this.unhide();
     const index = this.put(item);
-    return new Promise((resolve) => {
-      const settle = (outcome: O) => {
-        if (!this.pending.delete(item.requestId)) return;
-        this.recordOutcome(item, outcome);
-        const current = this.entries[index]?.item;
-        if (current?.kind === item.kind) this.put({ ...current, outcome } as PendingItem, index);
-        this.setSession(this.session);
-        resolve(outcome);
-      };
-      this.pending.set(item.requestId, {
-        index,
-        since: new Date().toISOString(),
-        check,
-        cancel: () => settle(cancelled),
-        settle: settle as Pending["settle"],
-      });
-      this.setSession(this.session);
-      // Recorded once the session shows it waiting, so whoever hears of it sees what it asks.
-      this.recordRequest(item);
-      signal.addEventListener("abort", () => settle(cancelled), { once: true });
-    });
+    this.pending.set(item.requestId, { index, since: new Date().toISOString(), check, answer });
+    this.setSession(this.session);
+    // Recorded once the session shows it waiting, so whoever hears of it sees what it asks.
+    this.recordRequest(item);
+  }
+
+  /** The request waits no more: it has `answer`, or was withdrawn. Does nothing if it's settled already. */
+  settleRequest(requestId: string, answer: RequestAnswer = this.cancelled(requestId)) {
+    const { pending, item } = this.waiting(requestId);
+    if (!pending || (item?.kind !== "permission" && item?.kind !== "question")) return;
+    const outcome = "action" in answer ? (answer as QuestionAnswer) : answer.outcome;
+    this.pending.delete(requestId);
+    this.recordOutcome(item, outcome);
+    this.put({ ...item, outcome } as PendingItem, pending.index);
+    this.setSession(this.session);
+  }
+
+  private cancelled(requestId: string): RequestAnswer {
+    return this.waiting(requestId).item?.kind === "question"
+      ? { action: "cancel" }
+      : { outcome: { outcome: "cancelled" } };
   }
 
   private recordRequest(item: PendingItem) {
@@ -544,9 +535,15 @@ export class LiveSession {
     return { pending, item: pending && this.entries[pending.index]?.item };
   }
 
+  /** Cancels what's waiting, also what the agent isn't there any more to say so of. */
+  dropPending() {
+    this.cancelPending();
+    for (const id of [...this.pending.keys()]) this.settleRequest(id);
+  }
+
   /** Drops the chat: the transcript is the source of truth, and a reload starts a new epoch. */
   clear() {
-    this.cancelPending();
+    this.dropPending();
     this.entries.length = 0;
     this.toolCalls.clear();
     this.openMessage = undefined;

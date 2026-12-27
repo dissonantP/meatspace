@@ -29,6 +29,10 @@ const CONFIG = {
   features: { default_mode_request_user_input: true },
   // Workspace access is the working folder and no network, whatever config.toml adds to it.
   sandbox_workspace_write: { network_access: false, writable_roots: [] },
+  // Codex would give up on a call of our tools after 5 minutes. It has no "none": a day, as our server has its own limit
+  // (../../agent-api/time-limit.ts). The adapter adds the rest of the server's entry for a session that has our tools, as
+  // every one of Meatspace's does; one started without them would fail ("invalid transport").
+  mcp_servers: { meatspace: { tool_timeout_sec: 24 * 60 * 60 } },
 };
 
 export function codexEnv(env: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
@@ -242,8 +246,8 @@ export function codexCli(machine: CodexMachine, instructions: () => string): Age
     // "Always" answers are kept for good, for every space: only those that end with the session are offered.
     permissionOptions: (options) =>
       options.filter((o) => o.kind !== "allow_always" || SESSION_ONLY.includes(o.optionId)),
-    check: async (agent) => {
-      const status = await agent.request<{ state?: string; accounts?: { label?: string }[] }>("auth/status", {});
+    check: async (ask) => {
+      const status = await ask<{ state?: string; accounts?: { label?: string }[] }>("auth/status");
       const chatGpt = status.state === "authenticated" && status.accounts?.some((a) => a.label?.startsWith("ChatGPT"));
       if (!chatGpt && status.state !== "unauthenticated")
         throw new Error("Codex isn't using a ChatGPT login: Meatspace doesn't run it on an API key");

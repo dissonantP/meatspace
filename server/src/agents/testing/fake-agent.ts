@@ -44,7 +44,7 @@
  * - `effort`: says the thinking level the turn runs at (see `<dir>/effort` below).
  * - anything else: echoes the prompt back in two chunks.
  *
- * Only the prompt's last line is matched against these, so a command can follow a header (as in
+ * Only the prompt's last line, context blocks apart, is matched against these, so a command can follow a header (as in
  * an inbox delivery); the echo has the whole prompt.
  *
  * While the file `next-id` is in its dir, session/new answers with its text as the session id.
@@ -59,13 +59,14 @@
  * offered but refused.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 // Unstable: the stable schema refuses `acp` MCP servers (MCP-over-ACP).
 import * as acp from "@agentclientprotocol/sdk/unstable";
 // The Claude adapter's own AskUserQuestion bridge, by path: its package doesn't export it.
 import { answerAskUserQuestion } from "../../../../node_modules/@agentclientprotocol/claude-agent-acp/dist/elicitation.js";
+import { CONTEXT_MARK } from "../cli/cli";
 
 /** The to-do list `think and plan` writes; the last one is long, to show truncation. */
 const STEPS = [
@@ -81,6 +82,11 @@ const refuseIfLoggedOut = () => {
   if (existsSync(join(dir as string, "logged-out"))) throw acp.RequestError.authRequired();
 };
 const load = (id: string): acp.SessionUpdate[] => JSON.parse(readFileSync(transcript(id), "utf8"));
+/** Whole or not at all: some tests kill this process while it works. */
+const save = (id: string, log: acp.SessionUpdate[]) => {
+  writeFileSync(`${transcript(id)}.new`, JSON.stringify(log));
+  renameSync(`${transcript(id)}.new`, transcript(id));
+};
 const modes: acp.SessionModeState = {
   currentModeId: "acceptEdits",
   availableModes: ["default", "acceptEdits", "plan", "auto", "broken"].map((id) => ({ id, name: id })),
@@ -211,7 +217,7 @@ acp
     // `<dir>/next-id` names the id it answers with, as a hostile peer could choose one.
     const chosen = join(dir, "next-id");
     const sessionId = existsSync(chosen) ? readFileSync(chosen, "utf8") : randomUUID();
-    writeFileSync(transcript(sessionId), "[]");
+    save(sessionId, []);
     setups.set(sessionId, { meta: params._meta ?? null, model: "default" });
     servers.set(sessionId, params.mcpServers);
     await listTools(client, sessionId);
@@ -269,11 +275,12 @@ acp
     if (!setups.has(sessionId)) throw acp.RequestError.resourceNotFound(sessionId);
     refuseIfLoggedOut();
     const prompt = params.prompt.map((b) => (b.type === "text" ? b.text : "")).join("");
-    const text = prompt.split("\n").at(-1) ?? "";
+    const own = params.prompt.map((b) => (b.type === "text" && !b.text.startsWith(CONTEXT_MARK) ? b.text : ""));
+    const text = own.join("").split("\n").at(-1) ?? "";
     const log = load(sessionId);
     const record = (update: acp.SessionUpdate) => {
       log.push(update);
-      writeFileSync(transcript(sessionId), JSON.stringify(log));
+      save(sessionId, log);
     };
     const send = async (update: acp.SessionUpdate) => {
       record(update);
@@ -373,6 +380,15 @@ acp
           });
         }
       }, 50);
+      return { stopReason: "end_turn" };
+    }
+    // Work of a turn no update tells the start of, once the file `work` is in its dir.
+    if (text === "works later") {
+      const look = setInterval(() => {
+        if (!existsSync(join(dir as string, "work"))) return;
+        clearInterval(look);
+        void say("still working");
+      }, 20);
       return { stopReason: "end_turn" };
     }
     // Like codex-acp: a turn Codex starts by itself right after, seen only from its thread's status.

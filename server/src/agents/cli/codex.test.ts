@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { expect, test } from "vitest";
+import { TOOL_LIMIT_MS } from "../../agent-api/time-limit";
 import { InstructionsStore } from "../../instructions/store";
 import { CONTEXT_MARK } from "./cli";
 import { codexCli, codexEnv } from "./codex";
@@ -44,6 +45,13 @@ test("no key or endpoint in the environment reaches Codex, and it starts in the 
   expect(Object.keys(env)).not.toEqual(expect.arrayContaining(["OPENAI_API_KEY"]));
   expect(env.CODEX_API_KEY ?? env.OPENAI_BASE_URL).toBeUndefined();
   expect(env).toMatchObject({ PATH: "/bin", MEATSPACE: "1", CODEX_HOME: "/ours" });
+});
+
+test("Codex is told only how long to wait for our tools, and longer than the server lets one take", () => {
+  const config = JSON.parse(codexEnv({}, "/ours").CODEX_CONFIG ?? "");
+  // Only the limit: with an address or a command the adapter would leave our tools out.
+  expect(config.mcp_servers).toEqual({ meatspace: { tool_timeout_sec: 86_400 } });
+  expect(86_400_000).toBeGreaterThan(TOOL_LIMIT_MS);
 });
 
 test("Codex's modes go by Claude's ids, and Workspace access, which runs commands unasked, isn't one", () => {

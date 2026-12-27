@@ -253,3 +253,21 @@ a.ms-card-title:focus-visible::after {
 [data-list="done"] .ms-card-title {
   font-weight: var(--fw);
 }
+
+/* A space's Tasks tab (TasksTab.tsx): the way to all spaces' cards and back, over the board. */
+.ms-tasks-tab-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-tasks-tab-head > .ms-row {
+  flex: 1;
+}
+.ms-tasks-tab-head h2 {
+  margin: 0;
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+}

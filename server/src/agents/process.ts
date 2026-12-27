@@ -1,8 +1,12 @@
 import { spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { HostError } from "./host-exec";
 import type { AgentCommand } from "./runtime";
 
-/** A running agent process, wherever it runs: what Runtime speaks ACP with. */
+/** The machine an agent ran on came back without it: its client, or the machine, was restarted. */
+export class AgentLostError extends HostError {}
+
+/** A running agent process, wherever it runs: what the holder (./holder/holder.ts) speaks ACP with. */
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;

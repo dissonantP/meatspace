@@ -62,12 +62,7 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
   return (
     <dialog ref={dialog} className="ms-talk" aria-label={`Conversation with ${space.name}`} onClose={onClose}>
       <header className="ms-talk-head">
-        <button
-          type="button"
-          className="ghost ms-talk-setup"
-          aria-expanded={settingUp}
-          onClick={() => setUp(!settingUp)}
-        >
+        <button type="button" className="ms-talk-setup" aria-expanded={settingUp} onClick={() => setUp(!settingUp)}>
           Voice
         </button>
         <span className="ms-talk-name">{space.name}</span>
@@ -110,6 +105,7 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
               disabled={!view || view.phase === "speaking" || (view.phase === "waiting" && view.paused)}
               onClick={() => conversation.current?.cancel()}
             >
+              <Glyph name="trash" />
               Discard
             </button>
             <button
@@ -117,9 +113,11 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
               disabled={!view?.replied || (view.phase !== "waiting" && view.phase !== "speaking")}
               onClick={() => conversation.current?.repeat()}
             >
+              <Glyph name="reset" />
               Repeat
             </button>
-            <button type="button" className="danger ms-talk-stop" disabled={!working} onClick={stop.tap}>
+            <button type="button" className="danger" disabled={!working} onClick={stop.tap}>
+              <Glyph name="stop" />
               {stop.armed ? "Tap again to stop" : "Stop agent"}
             </button>
           </footer>
@@ -133,18 +131,20 @@ export function ConversationMode({ space, session, items, mark, queued, down, bl
 function TalkSettings({ fast, canFast, toggleFast, rate, slower, faster }: ReturnType<typeof useTalkSettings>) {
   return (
     <div className="ms-talk-actions ms-talk-settings">
+      <div className="ms-talk-speed">
+        <button type="button" aria-label="Read slower" disabled={!slower} onClick={slower}>
+          <Glyph name="minus" />
+        </button>
+        <span className="ms-talk-rate" role="status" aria-label="Reading speed">
+          {rate}×
+        </span>
+        <button type="button" aria-label="Read faster" disabled={!faster} onClick={faster}>
+          <Glyph name="plus" />
+        </button>
+      </div>
       <button type="button" className="ms-talk-fast" aria-pressed={fast} disabled={!canFast} onClick={toggleFast}>
         <Glyph name="fast" />
         {canFast ? `Fast ${fast ? "on" : "off"}` : "No fast mode"}
-      </button>
-      <button type="button" aria-label="Read slower" disabled={!slower} onClick={slower}>
-        <Glyph name="minus" />
-      </button>
-      <span className="ms-talk-rate" role="status" aria-label="Reading speed">
-        {rate}×
-      </span>
-      <button type="button" aria-label="Read faster" disabled={!faster} onClick={faster}>
-        <Glyph name="plus" />
       </button>
     </div>
   );

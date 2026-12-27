@@ -277,8 +277,8 @@ export function navigate(r: Route, options: { replace?: boolean } = {}) {
   const guard = blocking(r);
   if (guard) return guard.ask(() => navigate(r, options));
   // A step (see useBackStep) stays through other tabs, for the pane that keeps showing it; going to the Workflows
-  // tab's own list closes it.
-  const toList = r.view === "space" && r.tab === "tasks" && !r.workflow;
+  // tab's own list, or the Tasks tab, closes it.
+  const toList = r.view === "space" && (r.tab === "tracker" || (r.tab === "tasks" && !r.workflow));
   const step = toList && new URL(path, location.origin).pathname !== location.pathname ? undefined : entry().step;
   if (options.replace) history.replaceState({ depth: depth(), from: entry().from, step }, "", path);
   else history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", path);

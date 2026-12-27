@@ -18,7 +18,7 @@ export function VoicePanel({ voice, onPick, onDone, times }: Props) {
   return (
     <div className="ms-talk-panel">
       <fieldset className="ms-talk-voices">
-        <legend>Voice</legend>
+        <legend className="sr-only">Voice</legend>
         {[{ id: "", label: "Device default" }, ...voices].map((v) => (
           <button key={v.id} type="button" aria-pressed={v.id === picked} onClick={() => onPick(v.id)}>
             {v.label}

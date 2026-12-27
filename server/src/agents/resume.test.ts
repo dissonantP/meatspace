@@ -22,11 +22,40 @@ const logs: Record<string, ActivityEvent[]> = {
     { type: "turn_end", stopReason: "end_turn" },
     { type: "prompt", text: "y" },
   ),
+  failed: log({ type: "prompt", text: "x" }, { type: "turn_over" }),
+  failedByStop: log(
+    { type: "prompt", text: "x" },
+    { type: "server_stopping" },
+    { type: "error", message: "agent process exited" },
+    { type: "turn_over" },
+  ),
+  cutInRetry: log(
+    { type: "prompt", text: "x" },
+    { type: "turn_over" },
+    { type: "turn_retry", fromUser: true, update: true },
+    { type: "server_stopping" },
+  ),
+  // The turn over is one Claude Code started on load, before the cut-off one was resumed.
+  cutBeforeOwn: log(
+    { type: "prompt", text: "x" },
+    { type: "server_stopping" },
+    { type: "session_loaded" },
+    { type: "own_turn" },
+    { type: "turn_over" },
+  ),
+  failedAfterOwn: log({ type: "own_turn" }, { type: "prompt", text: "x" }, { type: "turn_over" }),
   none: [],
 };
 
-test("only sessions whose last turn never ended are lost; a user's stop and a crash aren't", () => {
-  expect(lostTurns(Object.keys(logs), (id) => logs[id] ?? [])).toEqual(["cut", "killedByStop", "again"]);
+test("only sessions whose last turn never ended are lost; a user's stop, a crash and a failed turn aren't", () => {
+  expect(lostTurns(Object.keys(logs), (id) => logs[id] ?? [])).toEqual([
+    "cut",
+    "killedByStop",
+    "again",
+    "failedByStop",
+    "cutInRetry",
+    "cutBeforeOwn",
+  ]);
 });
 
 test("resumes go one at a time with a pause between, and a failure doesn't stop the rest", async () => {

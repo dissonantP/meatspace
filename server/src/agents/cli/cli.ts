@@ -1,13 +1,14 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import type { AgentCliId, SkillOverrides } from "@meatspace/shared";
 import type { TurnChange } from "../async-tasks";
-import type { ServedTools, SessionRole } from "../runtime";
+import type { SessionRole } from "../runtime";
 
 /** What a session is started or loaded with, beyond its folder. */
 export type SessionSetup = {
   cwd: string;
   role?: SessionRole | undefined;
-  tools?: ServedTools | undefined;
+  /** It has our tools. */
+  tools?: boolean | undefined;
   skillOverrides?: SkillOverrides | undefined;
   windowSize?: number | undefined;
   readable?: readonly string[] | undefined;
@@ -53,6 +54,6 @@ export type AgentCli = {
   turnChange(update: { sessionUpdate: string }, open: string | undefined): TurnChange | undefined;
   /** The answers to a permission request that are offered. */
   permissionOptions(options: acp.PermissionOption[]): acp.PermissionOption[];
-  /** Refuses an agent process that mustn't be used, after initialize. */
-  check?(agent: acp.ClientContext): Promise<void>;
+  /** Refuses an agent process that mustn't be used, after initialize; `ask` sends it a request of its own. */
+  check?(ask: <T>(method: string) => Promise<T>): Promise<void>;
 };

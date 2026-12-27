@@ -1,5 +1,5 @@
 import { type TrackerCard, TrackerBoard as TrackerShape } from "@meatspace/shared";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { errorText, patchJson } from "../api";
 import { TaskList } from "../chat/TaskList";
 import { Link } from "../Link";
@@ -74,13 +74,19 @@ export function Tracker({
       {missing ? (
         <ErrorState message="This space doesn't exist." />
       ) : (
-        <Board key={id} spaces={spaces} space={id} working={space?.state === "working"} />
+        <Board
+          key={id}
+          spaces={spaces}
+          space={id}
+          top={id && <TaskList spaceId={id} working={space?.state === "working"} adding={0} startsOpen />}
+        />
       )}
     </section>
   );
 }
 
-function Board({ spaces, space, working }: { spaces: Spaces; space: string | undefined; working: boolean }) {
+/** The cards in their columns: all spaces', or with `space` its own. `top` goes over the columns and scrolls with them. */
+export function Board({ spaces, space, top }: { spaces: Spaces; space: string | undefined; top?: ReactNode }) {
   const [older, setOlder] = useState(false);
   const query = new URLSearchParams({ ...(space && { space }), ...(older && { older: "1" }) });
   const { value: board, error, refresh } = usePolled(`/api/requests?${query}`, parse, POLL_MS);
@@ -131,7 +137,7 @@ function Board({ spaces, space, working }: { spaces: Spaces; space: string | und
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
       {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
-      {space && <TaskList spaceId={space} working={working} adding={0} startsOpen />}
+      {top}
       <div className="ms-board">
         {COLUMNS.map(({ list, label }) => (
           <section key={list} className="ms-board-col" data-list={list} aria-label={label}>

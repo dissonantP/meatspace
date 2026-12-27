@@ -1,7 +1,7 @@
 import type { AgentCliId, AgentSession } from "@meatspace/shared";
 import { BackgroundWork } from "./background";
 import type { Briefing } from "./manager";
-import type { Runtime, ServedTools } from "./runtime";
+import type { Runtime } from "./runtime";
 import type { LiveSession } from "./session";
 import { TurnTracker } from "./turn";
 
@@ -9,13 +9,16 @@ import { TurnTracker } from "./turn";
 export type Loaded = {
   live: LiveSession;
   runtime: Runtime;
-  tools?: ServedTools | undefined;
   host: string;
   cli: AgentCliId;
+  /** The number of the last event of the holder's that was handled. */
+  handled?: number;
   /** Context no prompt has taken yet. */
   context?: string | undefined;
   /** The agent is on low effort for a fast turn, not on the session's own. */
   lowered?: boolean;
+  /** Its own effort is being put back. */
+  restoring?: Promise<void> | undefined;
 };
 
 /** The briefing a session's next prompt will carry, being written or written; `previous`, the one before it, stands in meanwhile. */

@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * How long one of our tools may take, not counting time spent waiting for the user. Claude Code's own limits are off
- * (TOOL_TIMES in ../agents/cli/claude.ts), so a stuck tool ends here and a slow answer from the user never fails a call.
- * Codex still gives a call 5 minutes in all.
+ * How long one of our tools may take, not counting time spent waiting for the user. The agent CLIs' own limits are off
+ * (TOOL_TIMES in ../agents/cli/claude.ts, CONFIG in ../agents/cli/codex.ts), so a stuck tool ends here and a slow answer
+ * from the user never fails a call.
  */
 export const TOOL_LIMIT_MS = 10 * 60_000;
 

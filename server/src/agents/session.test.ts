@@ -1,5 +1,7 @@
+import type * as acp from "@agentclientprotocol/sdk";
 import type { SessionEvent } from "@meatspace/shared";
 import { expect, test } from "vitest";
+import type { RequestAnswer } from "./holder/protocol";
 import { AnswerError, LiveSession, type StreamEvent } from "./session";
 
 const make = () =>
@@ -89,14 +91,11 @@ test("each turn gets its own plan, in replays too", async () => {
 
 test("a permission request waits for an answer, and only accepts its own options", async () => {
   const live = make();
-  const answer = live.requestPermission(
-    {
-      sessionId: "s",
-      toolCall: { toolCallId: "t" },
-      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
-    },
-    new AbortController().signal,
-  );
+  const answer = live.requestPermission({
+    sessionId: "s",
+    toolCall: { toolCallId: "t" },
+    options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+  });
   const request = items(collect(live)).at(-1)?.item;
   if (request?.kind !== "permission") throw new Error("no permission item");
   expect(live.answerPermission(request.requestId, "other")).toBe(false);
@@ -105,17 +104,34 @@ test("a permission request waits for an answer, and only accepts its own options
   expect(live.answerPermission(request.requestId, "allow")).toBe(false);
 });
 
-test("cancelling or an aborted request resolves waiting permissions as cancelled", async () => {
+test("cancelling resolves waiting permissions as cancelled", async () => {
   const live = make();
-  const request = { sessionId: "s", toolCall: { toolCallId: "t" }, options: [] };
-  const cancelled = live.requestPermission(request, new AbortController().signal);
+  const cancelled = live.requestPermission({ sessionId: "s", toolCall: { toolCallId: "t" }, options: [] });
   live.cancelPending();
   expect(await cancelled).toEqual({ outcome: { outcome: "cancelled" } });
+});
 
-  const abort = new AbortController();
-  const withdrawn = live.requestPermission(request, abort.signal);
-  abort.abort();
-  expect(await withdrawn).toEqual({ outcome: { outcome: "cancelled" } });
+test("an agent's request waits until it's settled, and only the first settling counts", () => {
+  const live = make();
+  const answers: RequestAnswer[] = [];
+  const params = {
+    sessionId: "s",
+    toolCall: { toolCallId: "t" },
+    options: [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }],
+  };
+  live.showRequest("r", { kind: "permission", params }, (a) => answers.push(a));
+  const shown = () => {
+    const item = items(collect(live)).at(-1)?.item;
+    return item?.kind === "permission" ? item.outcome : "not a permission";
+  };
+  expect(live.answerPermission("r", "allow")).toBe(true);
+  const selected = { outcome: { outcome: "selected" as const, optionId: "allow" } };
+  expect(answers).toEqual([selected]);
+  expect(shown()).toBeUndefined();
+  live.settleRequest("r", selected);
+  expect(shown()).toEqual(selected.outcome);
+  live.settleRequest("r");
+  expect(shown()).toEqual(selected.outcome);
 });
 
 test("chunks with different message ids are separate messages, even when adjacent", () => {
@@ -131,6 +147,13 @@ test("chunks with different message ids are separate messages, even when adjacen
   ]);
 });
 
+/** Shows a question as the agent's; gives the answers it got. */
+const ask = (live: LiveSession, requestId: string, params: acp.CreateElicitationRequest) => {
+  const answers: RequestAnswer[] = [];
+  live.showRequest(requestId, { kind: "question", params }, (a) => answers.push(a));
+  return answers;
+};
+
 const form = (sessionId = "s") => ({
   mode: "form" as const,
   sessionId,
@@ -138,34 +161,36 @@ const form = (sessionId = "s") => ({
   requestedSchema: { type: "object" as const, properties: { n: { type: "integer" as const, minimum: 1 } } },
 });
 
-test("a question resolves as cancelled when the agent withdraws it or the session is dropped", async () => {
+test("a question the agent withdraws, or whose session is dropped, shows as cancelled", () => {
   const live = make();
-  const withdrawn = new AbortController();
-  const a = live.askQuestion(form(), withdrawn.signal);
-  const b = live.askQuestion(form(), new AbortController().signal);
-  withdrawn.abort();
-  expect(await a).toEqual({ action: "cancel" });
+  const a = ask(live, "a", form());
+  const b = ask(live, "b", form());
+  live.settleRequest("a");
+  const outcomes = items(collect(live)).map((e) => e.item.kind === "question" && e.item.outcome);
+  expect(outcomes).toEqual([{ action: "cancel" }, undefined]);
   live.clear();
-  expect(await b).toEqual({ action: "cancel" });
+  // The agent took the first one back itself, so it's told nothing about it.
+  expect([a, b]).toEqual([[], [{ action: "cancel" }]]);
 });
 
-test("an answer is checked against the question's schema", async () => {
+test("an answer is checked against the question's schema", () => {
   const live = make();
-  const answered = live.askQuestion(form(), new AbortController().signal);
+  const answered = ask(live, "q", form());
   const q = items(collect(live)).find((e) => e.item.kind === "question")?.item;
   if (q?.kind !== "question") throw new Error("no question");
   expect(() => live.answerQuestion(q.requestId, { action: "accept", content: { n: 0 } })).toThrow(AnswerError);
   expect(() => live.answerQuestion(q.requestId, { action: "accept", content: { n: "1" } })).toThrow(AnswerError);
   expect(live.answerPermission(q.requestId, "x")).toBe(false);
   expect(live.answerQuestion(q.requestId, { action: "accept", content: { n: 2 } })).toBe(true);
-  expect(await answered).toEqual({ action: "accept", content: { n: 2 } });
+  expect(answered).toEqual([{ action: "accept", content: { n: 2 } }]);
+  live.settleRequest("q", answered[0]);
   expect(live.answerQuestion(q.requestId, { action: "decline" })).toBe(false);
 });
 
-test("a question with a schema we can't check is cancelled at once, with an error", async () => {
+test("a question with a schema we can't check is cancelled at once, with an error", () => {
   const live = make();
   const bad = { ...form(), requestedSchema: { type: "object" as const, properties: { x: { type: "color" } } } };
-  expect(await live.askQuestion(bad, new AbortController().signal)).toEqual({ action: "cancel" });
+  expect(ask(live, "q", bad as acp.CreateElicitationRequest)).toEqual([{ action: "cancel" }]);
   expect(items(collect(live)).map((e) => e.item.kind)).toEqual(["error"]);
 });
 
@@ -180,17 +205,17 @@ test("keeps the latest command list and sends it to new subscribers", () => {
   ]);
 });
 
-test("an agent's regex pattern isn't run on answers", async () => {
+test("an agent's regex pattern isn't run on answers", () => {
   const live = make();
   const evil = {
     ...form(),
     requestedSchema: { type: "object" as const, properties: { s: { type: "string" as const, pattern: "^(a+)+$" } } },
   };
-  const answered = live.askQuestion(evil, new AbortController().signal);
+  const answered = ask(live, "q", evil);
   const q = items(collect(live)).find((e) => e.item.kind === "question")?.item;
   if (q?.kind !== "question") throw new Error("no question");
   expect(live.answerQuestion(q.requestId, { action: "accept", content: { s: `${"a".repeat(40)}!` } })).toBe(true);
-  expect((await answered).action).toBe("accept");
+  expect(answered).toMatchObject([{ action: "accept" }]);
 });
 
 test("an item carries when it first appeared, which later updates keep", () => {

@@ -158,14 +158,28 @@
 }
 /* The chat, Files, the terminals and the site scroll by themselves, edge to edge. Clipped, not hidden, so
    a phone can't scroll the box to show the field you type in (see .ms-shell). */
-.ms-space-body:is([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"], [data-editor]) {
+.ms-space-body:is(
+  [data-tab="chat"],
+  [data-tab="files"],
+  [data-tab="terminals"],
+  [data-tab="site"],
+  [data-tab="tracker"],
+  [data-editor]
+) {
   display: flex;
   flex-direction: column;
   overflow: clip;
   padding: 0;
 }
 /* Their own loading or error state, when they have nothing else to show, is inset like the others'. */
-.ms-space-body:where([data-tab="chat"], [data-tab="files"], [data-tab="terminals"], [data-tab="site"]) > .ms-state {
+.ms-space-body:where(
+    [data-tab="chat"],
+    [data-tab="files"],
+    [data-tab="terminals"],
+    [data-tab="site"],
+    [data-tab="tracker"]
+  )
+  > .ms-state {
   padding: var(--sp-4);
 }
 

@@ -237,7 +237,7 @@ export const SpaceDeleted = z.object({ kept: z.array(z.object({ path: z.string()
 export type SpaceDeleted = z.infer<typeof SpaceDeleted>;
 
 /** A space's tabs, as its URL names them. */
-export const SpaceTab = z.enum(["chat", "files", "site", "terminals", "tasks", "subspaces", "summary"]);
+export const SpaceTab = z.enum(["chat", "files", "site", "terminals", "tracker", "tasks", "subspaces", "summary"]);
 export type SpaceTab = z.infer<typeof SpaceTab>;
 
 /** A space's tab pinned to the row at the top. */

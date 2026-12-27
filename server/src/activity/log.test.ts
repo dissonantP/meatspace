@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActivityEvent } from "@meatspace/shared";
@@ -128,4 +128,67 @@ test("refuses session ids that aren't plain, and cuts long summaries", () => {
   expect(log.has("../x")).toBe(false);
   expect(summarize({ a: 1 })).toBe('{"a":1}');
   expect(summarize("x".repeat(5000))).toHaveLength(2001);
+});
+
+const from = (n: number, more?: true) => ({ holder: "h", n, ...(more && { more }) });
+
+test("what one event led to is written at once, with the event on every line", () => {
+  const config = dir();
+  const log = new ActivityLog(config);
+  log.record("s", { type: "prompt", text: "from the server" });
+  log.handling("s", { holder: "h", n: 7 }, () => {
+    log.record("s", { type: "error", message: "one" });
+    log.record("s", { type: "turn_end", stopReason: "end_turn" });
+    // Not in the file yet, but known to who asks meanwhile.
+    expect(
+      readFileSync(join(config, "log", "s.jsonl"), "utf8")
+        .trim()
+        .split("\n"),
+    ).toHaveLength(1);
+    expect(log.read("s", 0, 10).events.map((e) => e.type)).toEqual(["prompt", "error", "turn_end"]);
+  });
+  expect(new ActivityLog(config).read("s", 0, 10).events.map((e) => [e.seq, e.event])).toEqual([
+    [1, undefined],
+    [2, from(7, true)],
+    [3, from(7)],
+  ]);
+});
+
+test("a message has the event of its last chunk, whichever one completes it", () => {
+  const log = new ActivityLog(dir());
+  const chunk = (n: number, text: string) =>
+    log.handling("s", { holder: "h", n }, () => log.record("s", { type: "chunk", role: "agent", text }));
+  chunk(1, "Hel");
+  chunk(2, "lo");
+  expect(log.messageOpen("s")).toBe(true);
+  log.handling("s", { holder: "h", n: 3 }, () => log.record("s", { type: "turn_end", stopReason: "end_turn" }));
+  expect(log.messageOpen("s")).toBe(false);
+  expect(log.read("s", 0, 10).events.map((e) => [e.type, e.event])).toEqual([
+    ["message", from(2)],
+    ["turn_end", from(3)],
+  ]);
+});
+
+test("an event whose write was cut off counts as not logged, and can be logged again", () => {
+  const config = dir();
+  const file = join(config, "log", "s.jsonl");
+  const both = (log: ActivityLog) =>
+    log.handling("s", { holder: "h", n: 1 }, () => {
+      log.record("s", { type: "error", message: "one" });
+      log.record("s", { type: "turn_end", stopReason: "end_turn" });
+    });
+  const first = new ActivityLog(config);
+  first.record("s", { type: "prompt", text: "hi" });
+  both(first);
+  const lines = readFileSync(file, "utf8").split("\n");
+  writeFileSync(file, `${lines.slice(0, 2).join("\n")}\n${lines[2]?.slice(0, 20)}`);
+
+  const again = new ActivityLog(config);
+  expect(again.read("s", 0, 10).events.map((e) => e.type)).toEqual(["prompt"]);
+  both(again);
+  expect(again.read("s", 0, 10).events.map((e) => [e.seq, e.type])).toEqual([
+    [1, "prompt"],
+    [2, "error"],
+    [3, "turn_end"],
+  ]);
 });

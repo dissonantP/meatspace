@@ -1,26 +1,19 @@
-import { once } from "node:events";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-// MCP-over-ACP, which serves our tools to the agent, is only in the unstable entry point.
-import type { McpServerAdapter } from "@agentclientprotocol/sdk/experimental/mcp-server";
+import type { McpServerAcpDeclaration } from "@agentclientprotocol/sdk/unstable";
+import { effortOf, modelOf, type RoleFields, type SessionModel } from "@meatspace/shared";
+import type { AgentCli, SessionSetup } from "./cli/cli";
+import type { HolderClient, ToolsHandler } from "./holder/client";
 import {
-  type McpMessageParams,
-  McpOverAcpProvider,
-  type McpServerRegistration,
-} from "@agentclientprotocol/sdk/unstable";
-import { effortOf, modelOf, type RoleFields, type SessionModel, type SkillOverrides } from "@meatspace/shared";
-import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./async-tasks";
-import type { AgentCli } from "./cli/cli";
-import { HostError } from "./host-exec";
-import type { AgentProcess } from "./process";
-
-/**
- * The one place that spawns agent processes and speaks ACP. A Runtime is one ACP agent process
- * (normally the shared adapter of one agent CLI, see ./cli) hosting any number of sessions, with this
- * server as its client.
- */
+  type AgentRequest,
+  type CommandBody,
+  type ExitStatus,
+  fromWire,
+  type RequestAnswer,
+  type SessionEvent,
+} from "./holder/protocol";
+import { AgentLostError } from "./process";
 
 /** How to start the agent process; `env` replaces ours. */
 export type AgentCommand = { command: string; args: string[]; env?: NodeJS.ProcessEnv };
@@ -58,230 +51,154 @@ export function claudeAdapterCommand(): AgentCommand {
   return adapterCommand(join(dirname(pkgPath), bin));
 }
 
-/** The machine an agent ran on came back without it: its client, or the machine, was restarted. */
-export class AgentLostError extends HostError {}
-
-/** What the agent asks of us. */
+/** What the agent says and asks. */
 export type RuntimeHandlers = {
+  /** Something happened in a session: runs `handle`, which calls the others here for what it brought. */
+  event(event: SessionEvent, handle: () => void): void;
   update(notification: acp.SessionNotification): void;
-  /** Must settle; `signal` aborts if the agent withdraws the request. */
-  requestPermission(request: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>;
-  /** A structured question (we only advertise form mode). Must settle, like requestPermission. */
-  createElicitation(request: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse>;
+  /** It waits for the user, until `answer` is called with this `request`. */
+  request(sessionId: string, request: string, ask: AgentRequest): void;
+  /** That request has its answer, or none if the agent withdrew it. */
+  settled(sessionId: string, request: string, answer?: RequestAnswer): void;
   /** The process is gone; every session it hosted is lost. Not called after kill(). */
   exit(exit: AgentExit): void;
 };
 
 /**
- * Why an agent process is gone, and how it exited: its exit code, or the signal that ended it.
- * That settles later than the loss itself, as the connection usually closes before the process exits.
- * A process still running when its connection closed is killed, so its signal is Meatspace's.
+ * Why an agent process is gone, and how it exited, which settles later than the loss itself: the connection usually
+ * closes before the process exits.
  */
 export type AgentExit = {
   reason: string;
   status: Promise<ExitStatus>;
   /** It ended with its machine's client, not by itself: its sessions can be loaded again. */
   lost?: boolean;
+  /** Its sessions' events of it. */
+  events?: SessionEvent[];
 };
-export type ExitStatus = { exitCode?: number; signal?: string };
-
-/**
- * How long an agent process has to answer initialize. The adapter answers in seconds, over ssh
- * too; a command that hasn't in this long started something that isn't an ACP agent.
- */
-const START_TIMEOUT_MS = 30_000;
-
-/** Rejects once `signal` aborts: with "no answer" on a timeout, else with the abort's reason. */
-const gaveUp = (signal: AbortSignal) =>
-  new Promise<never>((_, reject) =>
-    signal.addEventListener(
-      "abort",
-      () =>
-        reject(
-          signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
-            ? new Error("the command started, but no agent answered (is it the claude-agent-acp adapter?)")
-            : new Error("stopped"),
-        ),
-      { once: true },
-    ),
-  );
 
 /** A role a session runs as: its prompt, model and tools, as they were when the session started. */
 export type SessionRole = RoleFields & { id: string };
 
-/** One session's tools (see ../chain/tools.ts): handles their MCP requests, and closes them. */
-export type ToolsHandler = Pick<McpServerAdapter, "handler" | "close">;
+/** What a session is started or loaded with; its tools are served as long as it's loaded. */
+export type SessionStart = Omit<SessionSetup, "tools"> & { tools?: ToolsHandler | undefined };
 
-/** Tools served to the agent for one session. */
-export type ServedTools = Pick<McpServerRegistration, "declaration" | "dispose">;
-
-/** The session's MCP servers: its tools, if it has any. The stable schema doesn't list `acp` servers yet. */
-const mcpServers = (tools?: ServedTools) => (tools ? [tools.declaration as unknown as acp.McpServer] : []);
+/** How a prompt's turn ended. */
+export type PromptEnd = { stopReason: acp.StopReason } | { error: Error };
 
 /** The agent refused a role's model, e.g. one it doesn't offer. */
 export class RoleModelError extends Error {}
 
+/**
+ * One running adapter of an agent CLI, hosting any number of sessions, as the server uses it: through the holder that
+ * runs it (./holder), in Meatspace's own terms, which ./cli puts into the CLI's and back.
+ */
 export class Runtime {
-  private killed = false;
+  /** Why it takes nothing any more. */
+  private failure: Error | undefined;
+  /** The tools served to each session. */
+  private readonly served = new Map<string, McpServerAcpDeclaration>();
 
   private constructor(
-    private readonly child: AgentProcess,
-    private readonly agent: acp.ClientContext,
-    private readonly mcp: McpOverAcpProvider,
+    private readonly holder: HolderClient,
+    private readonly adapter: string,
     private readonly cli: AgentCli,
   ) {}
 
-  /**
-   * Starts the agent process and waits for it to answer ACP's initialize. A command that starts
-   * something else (a shell, an ssh with no command) never answers: the start gives up after
-   * START_TIMEOUT_MS, or when `signal` aborts (its host removed, the server closing).
-   */
+  /** Starts the CLI's adapter; fails if it doesn't, or when `signal` aborts (its host removed, the server closing). */
   static async start(
-    spawn: () => AgentProcess,
+    holder: HolderClient,
     handlers: RuntimeHandlers,
     cli: AgentCli,
     signal?: AbortSignal,
   ): Promise<Runtime> {
-    const child = spawn();
-    const { stdin, stdout, stderr } = child;
-    // Its stderr goes to ours; its last line says why a start failed (e.g. ssh's "Could not resolve hostname").
-    let errText = "";
-    stderr.on("data", (b: Buffer) => {
-      process.stderr.write(b);
-      errText = (errText + b.toString()).split("\n").slice(-2).join("\n");
-    });
-    const lastErr = () => errText.trim().split("\n").at(-1) ?? "";
-    // A write to an adapter that has just died is an EPIPE; the exit handler below deals with that
-    // agent, and an unhandled stream error would take the whole server down.
-    stdin.on("error", () => undefined);
-    const mcp = new McpOverAcpProvider();
-
-    const update = (notification: acp.SessionNotification) => {
-      const ours = cli.update(notification);
-      if (ours) handlers.update(ours);
-    };
-
-    const app = acp
-      .client({ name: "meatspace" })
-      .onNotification(acp.methods.client.session.update, ({ params }) => update(params))
-      // The async task updates, which the stream below sends this way (see ./async-tasks.ts).
-      .onNotification(ASYNC_TASK_METHOD, sessionNotificationOf, ({ params }) => update(params))
-      .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) =>
-        handlers.requestPermission({ ...params, options: cli.permissionOptions(params.options) }, signal),
-      )
-      .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) =>
-        handlers.createElicitation(params, signal),
-      )
-      // The provider checks the envelope itself.
-      .onRequest("mcp/message", (params) => params as McpMessageParams, mcp.handleRequest);
-    const stream = acp.ndJsonStream(Writable.toWeb(stdin), Readable.toWeb(stdout));
-    const connection = app.connect({
-      writable: stream.writable,
-      readable: stream.readable.pipeThrough(
-        new TransformStream({ transform: (m, out) => out.enqueue(routeAsyncTasks(m)) }),
-      ),
-    });
-    const runtime = new Runtime(child, connection.agent, mcp, cli);
-
-    // The process is gone when it exits or when its connection closes, whichever comes first.
-    // The connection's signal aborts before its pending requests fail, so the sessions are marked
-    // dead before a failed prompt is seen, and nothing (an inbox delivery, say) is sent into it.
+    let exited: (status: ExitStatus) => void = () => undefined;
     const status = new Promise<ExitStatus>((resolve) => {
-      child.once("error", () => resolve({}));
-      child.once("exit", (code, signal) => resolve(signal ? { signal } : code !== null ? { exitCode: code } : {}));
+      exited = resolve;
     });
-    const exited = new Promise<string>((resolve) => {
-      child.once("error", (e) =>
-        resolve(e instanceof AgentLostError ? e.message : `agent process failed: ${e.message}`),
-      );
-      child.once("exit", (code, signal) => resolve(`agent process exited (${signal ?? `code ${code}`})`));
-      connection.signal.addEventListener("abort", () => resolve("agent connection closed"), { once: true });
-    });
-    let clientLost = false;
-    child.once("error", (e) => {
-      clientLost = e instanceof AgentLostError;
-    });
-    const failure = (reason: string) => (clientLost ? new AgentLostError(reason) : new Error(reason));
-    let gone = false;
-    const lost = (reason: string) => {
-      if (gone) return;
-      gone = true;
-      connection.close(failure(reason));
-      if (runtime.killed) return;
-      handlers.exit({ reason, status, ...(clientLost && { lost: true }) });
-      // A process whose connection closed may still be running.
-      runtime.kill();
-    };
-    connection.signal.addEventListener("abort", () => lost("agent connection closed"), { once: true });
-    void exited.then(lost);
-
+    const { id, started } = holder.startAdapter<acp.InitializeResponse>(
+      // None of ACP's file-system or terminal capabilities: the agent uses its own tools.
+      { type: "adapter_start", cli: cli.id, clientCapabilities: cli.clientCapabilities },
+      {
+        event: (event) => handlers.event(event, () => runtime.handle(event, handlers)),
+        gone: ({ reason, lost, events }) => {
+          runtime.end(lost ? new AgentLostError(reason) : new Error(reason));
+          handlers.exit({ reason, status, events, ...(lost && { lost }) });
+        },
+        exited,
+      },
+    );
+    const runtime = new Runtime(holder, id, cli);
+    const stop = () => runtime.kill();
+    signal?.addEventListener("abort", stop, { once: true });
     try {
-      const init = await Promise.race([
-        connection.agent.request(acp.methods.agent.initialize, {
-          protocolVersion: acp.PROTOCOL_VERSION,
-          // None of ACP's file-system or terminal capabilities: the agent uses its own tools.
-          clientCapabilities: cli.clientCapabilities,
-          clientInfo: { name: "meatspace", version: "0" },
-        }),
-        exited.then((reason) => Promise.reject(failure(reason))),
-        gaveUp(AbortSignal.any([AbortSignal.timeout(START_TIMEOUT_MS), ...(signal ? [signal] : [])])),
-      ]);
-      if (!init.agentCapabilities?.loadSession) throw new Error("the agent can't load sessions");
-      await cli.check?.(connection.agent);
+      const { agentCapabilities } = await started;
+      if (!agentCapabilities?.loadSession) throw new Error("the agent can't load sessions");
+      await cli.check?.((method) => runtime.request({ type: "adapter_request", adapter: id, method, params: {} }));
+      return runtime;
     } catch (e) {
       runtime.kill();
-      // What it printed before it went says why better than the connection closing does.
-      // Its own exit too: something it left running may still hold the pipe.
-      if (!stderr.closed) await Promise.race([once(stderr, "close"), status]);
-      throw lastErr() ? new Error(lastErr()) : e;
+      throw e;
+    } finally {
+      signal?.removeEventListener("abort", stop);
     }
-    return runtime;
   }
 
-  /**
-   * Serves MCP tools to the agent over this connection (MCP-over-ACP), under an id of their own
-   * that is unguessable and unique to this registration. Pass the declaration to newSession or
-   * loadSession: the adapter gives only that session's Claude process the way to call it, so
-   * each session's tools act as that session alone. Dispose of it when the session closes.
-   */
-  serveTools(tools: ToolsHandler): ServedTools {
-    const registration = this.mcp.registerServer(this.agent, { name: "meatspace", handler: tools.handler });
-    return {
-      declaration: registration.declaration,
-      // Closing the tools first ends the `subscriptions/listen` request Claude holds open, which
-      // the registration's dispose waits for. Its cancel can't be relied on to end it: the adapter
-      // doesn't cancel it on session/close, and the MCP SDK's request follows the abort signal only
-      // weakly, so after a garbage collection it never ends. Then a wake, which waits for the
-      // close, would hang.
-      dispose: async () => {
-        try {
-          await tools.close();
-        } finally {
-          await registration.dispose();
-        }
-      },
-    };
+  private handle(event: SessionEvent, handlers: RuntimeHandlers) {
+    switch (event.type) {
+      case "update": {
+        const ours = this.cli.update(event.update);
+        if (ours) handlers.update(ours);
+        return;
+      }
+      case "request": {
+        const { kind, params } = event;
+        const ask: AgentRequest =
+          kind === "permission"
+            ? { kind, params: { ...params, options: this.cli.permissionOptions(params.options) } }
+            : { kind, params };
+        return handlers.request(event.session, event.request, ask);
+      }
+      case "answered":
+        return handlers.settled(event.session, event.request, event.answer);
+      case "withdrawn":
+        return handlers.settled(event.session, event.request);
+      case "done":
+        return this.holder.done(event.command, event.outcome);
+    }
+  }
+
+  private async request<T>(command: CommandBody): Promise<T> {
+    if (this.failure) throw this.failure;
+    return this.holder.request<T>(command);
+  }
+
+  private in(session: string) {
+    return { adapter: this.adapter, session };
   }
 
   /** A new session, and its modes and models if the agent has any. */
   async newSession(
-    cwd: string,
-    role?: SessionRole,
-    tools?: ServedTools,
-    skillOverrides?: SkillOverrides,
-    windowSize?: number,
-    readable?: readonly string[],
+    setup: SessionStart,
   ): Promise<{ sessionId: string; modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
-    const { sessionId, modes, configOptions } = await this.agent
-      .request(acp.methods.agent.session.new, {
-        cwd,
-        mcpServers: mcpServers(tools),
-        ...this.cli.sessionParams({ cwd, role, tools, skillOverrides, windowSize, readable }),
-      })
-      .catch(explainRequestError);
+    const { role } = setup;
+    const tools = setup.tools && this.holder.serve(setup.tools);
+    let sessionId: string;
+    let answer: acp.NewSessionResponse;
+    try {
+      const params = this.params(setup, tools);
+      answer = await this.request<acp.NewSessionResponse>({ type: "start", adapter: this.adapter, params }).catch(
+        explainRequestError,
+      );
+      ({ sessionId } = answer);
+    } catch (e) {
+      void this.unserve(tools);
+      throw e;
+    }
+    if (tools) this.served.set(sessionId, tools);
     try {
       const set = await this.applyModel(sessionId, role);
-      return { sessionId, ...this.offered(modes, configOptions, role), ...set };
+      return { sessionId, ...this.offered(answer.modes, answer.configOptions, role), ...set };
     } catch (e) {
       // Never registered, so don't leave it running in the shared process.
       await this.closeSession(sessionId).catch(() => undefined);
@@ -295,23 +212,32 @@ export class Runtime {
    */
   async loadSession(
     sessionId: string,
-    cwd: string,
-    role?: SessionRole,
-    tools?: ServedTools,
-    skillOverrides?: SkillOverrides,
-    windowSize?: number,
-    readable?: readonly string[],
+    setup: SessionStart,
   ): Promise<{ modes?: acp.SessionModeState; model?: SessionModel; effort?: SessionModel }> {
-    const res = await this.agent
-      .request(acp.methods.agent.session.load, {
-        sessionId,
-        cwd,
-        mcpServers: mcpServers(tools),
-        ...this.cli.sessionParams({ cwd, role, tools, skillOverrides, windowSize, readable }),
-      })
-      .catch(explainRequestError);
+    const { role } = setup;
+    const tools = setup.tools && this.holder.serve(setup.tools);
+    let answer: acp.LoadSessionResponse;
+    try {
+      const params = { sessionId, ...this.params(setup, tools) };
+      answer = await this.request<acp.LoadSessionResponse>({ type: "load", adapter: this.adapter, params }).catch(
+        explainRequestError,
+      );
+    } catch (e) {
+      void this.unserve(tools);
+      throw e;
+    }
+    if (tools) this.served.set(sessionId, tools);
     const set = await this.applyModel(sessionId, role);
-    return { ...this.offered(res.modes, res.configOptions, role), ...set };
+    return { ...this.offered(answer.modes, answer.configOptions, role), ...set };
+  }
+
+  private params({ tools: _, ...setup }: SessionStart, tools: McpServerAcpDeclaration | undefined) {
+    return {
+      cwd: setup.cwd,
+      // The stable schema doesn't list `acp` servers yet.
+      mcpServers: tools ? [tools as unknown as acp.McpServer] : [],
+      ...this.cli.sessionParams({ ...setup, tools: !!tools }),
+    };
   }
 
   /** What a new or loaded session offers, under Meatspace's names. */
@@ -330,11 +256,22 @@ export class Runtime {
 
   /** Closes the session in the agent, which stops its Claude process; loadSession brings it back. */
   async closeSession(sessionId: string): Promise<void> {
-    await this.agent.request(acp.methods.agent.session.close, { sessionId });
+    const tools = this.served.get(sessionId);
+    this.served.delete(sessionId);
+    try {
+      await this.request({ type: "close", ...this.in(sessionId) });
+    } finally {
+      // Only now, as the agent may use them until it's closed.
+      await this.unserve(tools);
+    }
+  }
+
+  private async unserve(tools: McpServerAcpDeclaration | undefined) {
+    if (tools) await this.holder.unserve(tools).catch((e) => console.error("agents: closing a session's tools:", e));
   }
 
   async setMode(sessionId: string, modeId: string): Promise<void> {
-    await this.agent.request(acp.methods.agent.session.setMode, { sessionId, modeId: this.cli.agentModeId(modeId) });
+    await this.request({ type: "set_mode", ...this.in(sessionId), modeId: this.cli.agentModeId(modeId) });
   }
 
   /**
@@ -355,31 +292,36 @@ export class Runtime {
    * Switches the session's model (its `model` config option); gives the models as they are after,
    * and the thinking levels, which the new model may offer differently.
    */
-  async setModel(sessionId: string, value: string) {
-    const res = await this.agent.request(acp.methods.agent.session.setConfigOption, {
-      sessionId,
-      configId: "model",
-      value,
-    });
-    return this.optionsOf(res.configOptions);
+  setModel(sessionId: string, value: string) {
+    return this.setOption(sessionId, "model", value);
   }
 
   /** Switches the session's thinking level (its `effort` config option). */
   async setEffort(sessionId: string, value: string): Promise<SessionModel | undefined> {
-    const res = await this.agent.request(acp.methods.agent.session.setConfigOption, {
-      sessionId,
-      configId: this.cli.effortId,
-      value,
-    });
-    return this.optionsOf(res.configOptions).effort;
+    return (await this.setOption(sessionId, this.cli.effortId, value)).effort;
   }
 
-  async prompt(sessionId: string, prompt: acp.ContentBlock[]): Promise<acp.StopReason> {
-    const res = await this.agent.request(acp.methods.agent.session.prompt, {
-      sessionId,
-      prompt: this.asTaken(sessionId, prompt),
+  private async setOption(sessionId: string, configId: string, value: string) {
+    const { configOptions } = await this.request<acp.SetSessionConfigOptionResponse>({
+      type: "set_option",
+      ...this.in(sessionId),
+      configId,
+      value,
     });
-    return res.stopReason;
+    return this.optionsOf(configOptions);
+  }
+
+  /** Runs a turn; `done` is called once, within the event of its end. */
+  prompt(sessionId: string, prompt: acp.ContentBlock[], done: (end: PromptEnd) => void) {
+    const { failure } = this;
+    if (failure) return queueMicrotask(() => done({ error: failure }));
+    this.holder.send({ type: "prompt", ...this.in(sessionId), prompt: this.asTaken(sessionId, prompt) }, (outcome) =>
+      done(
+        "error" in outcome
+          ? { error: fromWire(outcome.error) }
+          : { stopReason: (outcome.result as acp.PromptResponse).stopReason },
+      ),
+    );
   }
 
   /**
@@ -387,12 +329,12 @@ export class Runtime {
    * whether it went in: false when no turn is running there (it's a prompt's to send, not a steer's).
    */
   async steer(sessionId: string, prompt: acp.ContentBlock[]): Promise<boolean> {
-    const res = await this.agent.request<{ outcome: string }>("_session/steering", {
-      sessionId,
+    const { outcome } = await this.request<{ outcome: string }>({
+      type: "steer",
+      ...this.in(sessionId),
       prompt: this.asTaken(sessionId, prompt),
-      _meta: { steering: { idleBehavior: "promptRequired" } },
     });
-    return res.outcome === "injected";
+    return outcome === "injected";
   }
 
   private asTaken(sessionId: string, prompt: acp.ContentBlock[]): acp.ContentBlock[] {
@@ -400,17 +342,23 @@ export class Runtime {
   }
 
   async cancel(sessionId: string): Promise<void> {
-    await this.agent.notify(acp.methods.agent.session.cancel, { sessionId });
+    await this.request({ type: "cancel", ...this.in(sessionId) });
   }
 
-  /** Resolves once the process, if it was out of reach, is back or has ended. */
-  async settled(): Promise<void> {
-    await this.child.settled?.();
+  /** Answers what the agent waits on. Only the first answer counts, which `settled` then brings. */
+  answer(request: string, answer: RequestAnswer) {
+    if (!this.failure) this.holder.send({ type: "answer", request, answer });
   }
 
   kill() {
-    if (this.killed) return;
-    this.killed = true;
-    this.child.stop();
+    if (this.failure) return;
+    this.end(new Error("stopped"));
+    this.holder.stopAdapter(this.adapter);
+  }
+
+  private end(failure: Error) {
+    this.failure ??= failure;
+    for (const tools of this.served.values()) void this.unserve(tools);
+    this.served.clear();
   }
 }

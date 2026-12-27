@@ -458,9 +458,8 @@ test("states: an adapter killed from outside is crashed with the signal that end
   const space = await s.create();
   await s.post(`/${space.id}/agent/prompt`, { text: "wait" });
   await s.untilState(space, "working");
-  const runtimes = (s.agents as unknown as { runtimes: Map<string, Promise<{ child: ChildProcess }>> }).runtimes;
-  const runtime = await runtimes.get("local");
-  runtime?.child.kill("SIGKILL");
+  const { processes } = s.agents as unknown as { processes: Map<string, ChildProcess> };
+  expect(processes.get("local")?.kill("SIGKILL")).toBe(true);
   const crashed = await vi.waitFor(
     async () => {
       const now = await s.stateOf(space);

@@ -92,6 +92,8 @@ export function agentsWithChain(
     readableDirs: [attachmentsRoot(dataDir)],
     spaceFolder: (id) => spaces.folders.folder(id),
     record,
+    handling: activity.handling,
+    messageOpen: activity.messageOpen,
     history: (id) => activity.events(id),
     tools: (id, host) =>
       makeTools(

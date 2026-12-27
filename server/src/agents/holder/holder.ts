@@ -1,0 +1,449 @@
+import { randomUUID } from "node:crypto";
+import * as acp from "@agentclientprotocol/sdk";
+import {
+  isMcpServerAcp,
+  type McpOperationContext,
+  type McpOutcome,
+  type McpServerRegistration,
+} from "@agentclientprotocol/sdk/unstable";
+import type { AgentCliId } from "@meatspace/shared";
+import type { AgentProcess } from "../process";
+import { Adapter } from "./adapter";
+import { EventStore } from "./event-store";
+import {
+  type AgentRequest,
+  type Attachment,
+  type Command,
+  type CommandBody,
+  fromWire,
+  type HolderInterface,
+  type HolderMessage,
+  type Outcome,
+  type RequestAnswer,
+  type SessionEvent,
+  type SessionHappening,
+  type Snapshot,
+  type ToolCall,
+  toWire,
+} from "./protocol";
+
+type Running = {
+  id: string;
+  cli: AgentCliId;
+  process: Adapter;
+  /** It answered initialize. */
+  ready: boolean;
+};
+
+type Session = {
+  id: string;
+  adapter: Running;
+  tools: McpServerRegistration[];
+  mode?: string;
+  /** The prompt command it's on. */
+  prompt?: string;
+  closing?: Promise<void>;
+};
+
+type OpenRequest = {
+  session: Session;
+  request: AgentRequest;
+  settle(answer: RequestAnswer): void;
+  cancelled: RequestAnswer;
+};
+
+type OpenCall = {
+  message: ToolCall;
+  adapter: Running;
+  notify: McpOperationContext["notify"];
+  resolve(outcome: McpOutcome): void;
+  reject(e: unknown): void;
+};
+
+type On<T extends CommandBody["type"]> = Extract<Command, { type: T }>;
+
+/**
+ * Runs the agents of one machine: the adapter processes, the ACP connections to them, and what can't be made again
+ * while an agent runs (its sessions, its open requests and tool calls, the events the server hasn't confirmed). The
+ * server uses agents only through what `attach` gives (see ./protocol.ts), so this can become a process of its own.
+ * It knows nothing of what differs between Claude and Codex, and of ACP's updates it reads only the mode.
+ */
+export class Holder implements HolderInterface {
+  private readonly id = randomUUID();
+  private generation = 0;
+  private listener: ((message: HolderMessage) => void) | undefined;
+  private readonly queue: HolderMessage[] = [];
+  private delivering = false;
+  private readonly adapters = new Map<string, Running>();
+  private readonly sessions = new Map<string, Session>();
+  private readonly requests = new Map<string, OpenRequest>();
+  private readonly calls = new Map<string, OpenCall>();
+
+  constructor(
+    /** Runs a CLI's adapter. */
+    private readonly spawn: (cli: AgentCliId) => AgentProcess,
+    private readonly events = new EventStore(),
+  ) {}
+
+  attach(listener: (message: HolderMessage) => void): Attachment {
+    if (this.listener) throw new Error("another server is attached");
+    this.listener = listener;
+    const generation = ++this.generation;
+    const current = () => {
+      if (this.generation !== generation || !this.listener) throw new Error("this server isn't attached any more");
+    };
+    return {
+      holder: this.id,
+      generation,
+      snapshot: this.snapshot(),
+      events: this.events.unconfirmed(),
+      send: (command) => {
+        current();
+        void this.run(command);
+      },
+      confirm: (session, n) => {
+        current();
+        this.events.confirm(session, n);
+      },
+      detach: () => {
+        current();
+        this.listener = undefined;
+        this.queue.length = 0;
+      },
+    };
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      adapters: [...this.adapters.values()].map(({ id, cli, ready }) => ({ adapter: id, cli, ready })),
+      sessions: [...this.sessions.values()].map(({ id, adapter, mode, prompt }) => ({
+        session: id,
+        adapter: adapter.id,
+        n: this.events.last(id),
+        ...(mode !== undefined && { mode }),
+        ...(prompt !== undefined && { prompt }),
+      })),
+      requests: [...this.requests].map(([request, open]) => ({ request, session: open.session.id, ...open.request })),
+      calls: [...this.calls.values()].map(({ message }) => message),
+    };
+  }
+
+  /**
+   * Gives the server a message at once, but never one within another: what comes of handling a message waits until
+   * that's done.
+   */
+  private deliver(message: HolderMessage) {
+    if (!this.listener) return;
+    this.queue.push(message);
+    if (this.delivering) return;
+    this.delivering = true;
+    try {
+      for (let next = this.queue.shift(); next; next = this.queue.shift()) {
+        try {
+          this.listener?.(next);
+        } catch (e) {
+          console.error(`agents: handling ${next.type} failed:`, e);
+        }
+      }
+    } finally {
+      this.delivering = false;
+    }
+  }
+
+  private happened(session: Session, happening: SessionHappening): SessionEvent {
+    const event = this.events.add(session.id, session.adapter.id, happening);
+    this.deliver({ type: "event", event });
+    return event;
+  }
+
+  private async run(command: Command) {
+    // These have no end of their own: an answer's is the event, a tool's nothing.
+    if (command.type === "answer") return this.answer(command);
+    if (command.type === "tool_notify" || command.type === "tool_answer") return this.toolSays(command);
+    let outcome: Outcome;
+    let session: Session | undefined;
+    try {
+      session = "session" in command ? this.loaded(command) : undefined;
+      const result = await this.execute(command, session);
+      if (command.type === "start") session = this.sessions.get((result as acp.NewSessionResponse).sessionId);
+      if (command.type === "load")
+        session = this.loaded({ adapter: command.adapter, session: command.params.sessionId });
+      outcome = { result: result ?? null };
+    } catch (e) {
+      outcome = { error: toWire(e) };
+    }
+    if (session?.prompt === command.id) delete session.prompt;
+    if (session && this.sessions.get(session.id) === session)
+      this.happened(session, { type: "done", command: command.id, outcome });
+    else this.deliver({ type: "done", command: command.id, outcome });
+    if (command.type === "close" && session) this.drop(session);
+  }
+
+  private execute(command: Command, session: Session | undefined): unknown {
+    switch (command.type) {
+      case "adapter_start":
+        return this.startAdapter(command);
+      case "adapter_stop":
+        return this.stopAdapter(command.adapter);
+      case "adapter_request":
+        return this.adapter(command.adapter).process.agent.request(command.method, command.params);
+      case "start":
+        return this.start(command);
+      case "load":
+        return this.load(command);
+    }
+    if (!session) {
+      // It's closed already.
+      if (command.type === "close" || command.type === "cancel") return undefined;
+      throw new Error("the session isn't loaded");
+    }
+    const { agent } = session.adapter.process;
+    const sessionId = session.id;
+    switch (command.type) {
+      case "close":
+        return this.close(session);
+      case "prompt":
+        session.prompt = command.id;
+        return agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: command.prompt });
+      case "steer":
+        return agent.request("_session/steering", {
+          sessionId,
+          prompt: command.prompt,
+          _meta: { steering: { idleBehavior: "promptRequired" } },
+        });
+      case "cancel":
+        return agent.notify(acp.methods.agent.session.cancel, { sessionId });
+      case "set_mode":
+        return agent
+          .request(acp.methods.agent.session.setMode, { sessionId, modeId: command.modeId })
+          .then((result) => {
+            session.mode = command.modeId;
+            return result;
+          });
+      case "set_option":
+        return agent.request(acp.methods.agent.session.setConfigOption, {
+          sessionId,
+          configId: command.configId,
+          value: command.value,
+        });
+    }
+  }
+
+  private adapter(id: string): Running {
+    const adapter = this.adapters.get(id);
+    if (!adapter) throw new Error("the agent process isn't running");
+    return adapter;
+  }
+
+  private loaded({ adapter, session }: { adapter: string; session: string }): Session | undefined {
+    const s = this.sessions.get(session);
+    return s?.adapter.id === adapter ? s : undefined;
+  }
+
+  private async startAdapter({ id, cli, clientCapabilities }: On<"adapter_start">) {
+    const adapter: Running = {
+      id,
+      cli,
+      ready: false,
+      process: new Adapter(this.spawn(cli), {
+        update: (notification) => this.update(adapter, notification),
+        permission: (params, signal) =>
+          this.ask(adapter, params.sessionId, { kind: "permission", params }, signal, {
+            outcome: { outcome: "cancelled" },
+          }),
+        question: (params, signal) =>
+          this.ask(
+            adapter,
+            "sessionId" in params ? String(params.sessionId) : undefined,
+            { kind: "question", params },
+            signal,
+            {
+              action: "cancel",
+            },
+          ),
+        // One that ends before it's ready is a start that failed.
+        gone: (reason, lost) => adapter.ready && this.gone(adapter, reason, lost),
+        exited: (status) => this.deliver({ type: "adapter_exited", adapter: id, status }),
+      }),
+    };
+    this.adapters.set(id, adapter);
+    try {
+      const answer = await adapter.process.initialize(clientCapabilities);
+      adapter.ready = true;
+      return answer;
+    } catch (e) {
+      this.adapters.delete(id);
+      throw e;
+    }
+  }
+
+  private stopAdapter(id: string) {
+    const adapter = this.adapters.get(id);
+    if (!adapter) return;
+    this.adapters.delete(id);
+    for (const session of this.on(adapter)) {
+      this.drop(session);
+      // The server ended it, so it needs nothing more of it.
+      this.events.confirm(session.id, this.events.last(session.id));
+    }
+    for (const [call, open] of [...this.calls]) if (open.adapter === adapter) this.dropCall(call, new Error("stopped"));
+    adapter.process.kill();
+  }
+
+  private gone(adapter: Running, reason: string, lost: boolean) {
+    if (!this.adapters.delete(adapter.id)) return;
+    const why = { reason, ...(lost && { lost: true as const }) };
+    const events = this.on(adapter).map((session) => {
+      this.drop(session);
+      return this.events.add(session.id, adapter.id, { type: "gone", ...why });
+    });
+    this.deliver({ type: "adapter_gone", adapter: adapter.id, ...why, events });
+  }
+
+  private on(adapter: Running) {
+    return [...this.sessions.values()].filter((s) => s.adapter === adapter);
+  }
+
+  private async start({ adapter: id, params }: On<"start">) {
+    const adapter = this.adapter(id);
+    const tools = this.serve(adapter, params.mcpServers);
+    try {
+      const answer = await adapter.process.agent.request(acp.methods.agent.session.new, params);
+      if (this.sessions.has(answer.sessionId)) throw new Error(`session ${answer.sessionId} is loaded already`);
+      const session: Session = { id: answer.sessionId, adapter, tools };
+      if (answer.modes) session.mode = answer.modes.currentModeId;
+      if (this.adapters.get(id) === adapter) this.sessions.set(session.id, session);
+      return answer;
+    } catch (e) {
+      await disposeAll(tools);
+      throw e;
+    }
+  }
+
+  private async load({ adapter: id, params }: On<"load">) {
+    await this.sessions.get(params.sessionId)?.closing?.catch(() => undefined);
+    const adapter = this.adapter(id);
+    if (this.sessions.has(params.sessionId)) throw new Error(`session ${params.sessionId} is loaded already`);
+    const session: Session = { id: params.sessionId, adapter, tools: this.serve(adapter, params.mcpServers) };
+    // From the start, as the adapter replays its history as updates before it answers.
+    this.sessions.set(session.id, session);
+    try {
+      const answer = await adapter.process.agent.request(acp.methods.agent.session.load, params);
+      if (answer.modes) session.mode = answer.modes.currentModeId;
+      return answer;
+    } catch (e) {
+      // Part of it may be loaded.
+      await this.close(session).catch(() => undefined);
+      this.drop(session);
+      throw e;
+    }
+  }
+
+  private close(session: Session): Promise<void> {
+    session.closing ??= (async () => {
+      try {
+        await session.adapter.process.agent.request(acp.methods.agent.session.close, { sessionId: session.id });
+      } finally {
+        for (const [id, open] of [...this.requests]) if (open.session === session) this.withdraw(id);
+        // Only now, as the agent may use its tools until it's closed.
+        await disposeAll(session.tools);
+      }
+    })();
+    return session.closing;
+  }
+
+  /** It isn't loaded any more, and nothing it waited for matters. */
+  private drop(session: Session) {
+    for (const [id, open] of [...this.requests]) {
+      if (open.session !== session) continue;
+      this.requests.delete(id);
+      open.settle(open.cancelled);
+    }
+    if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
+  }
+
+  private update(adapter: Running, notification: acp.SessionNotification) {
+    const session = this.loaded({ adapter: adapter.id, session: notification.sessionId });
+    // Also what a new session says before its start is answered: no one knows it yet.
+    if (!session) return;
+    if (notification.update.sessionUpdate === "current_mode_update") session.mode = notification.update.currentModeId;
+    this.happened(session, { type: "update", update: notification });
+  }
+
+  /** Waits for the server's answer, however long; `cancelled` if the agent withdraws the request. */
+  private async ask<A extends RequestAnswer>(
+    adapter: Running,
+    sessionId: string | undefined,
+    request: AgentRequest,
+    signal: AbortSignal,
+    cancelled: A,
+  ): Promise<A> {
+    const session = sessionId === undefined ? undefined : this.loaded({ adapter: adapter.id, session: sessionId });
+    if (!session || signal.aborted) return cancelled;
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      this.requests.set(id, { session, request, cancelled, settle: resolve as OpenRequest["settle"] });
+      signal.addEventListener("abort", () => this.withdraw(id), { once: true });
+      this.happened(session, { type: "request", request: id, ...request });
+    });
+  }
+
+  private withdraw(id: string) {
+    const open = this.requests.get(id);
+    if (!open) return;
+    this.requests.delete(id);
+    this.happened(open.session, { type: "withdrawn", request: id });
+    open.settle(open.cancelled);
+  }
+
+  private answer({ request, answer }: On<"answer">) {
+    const open = this.requests.get(request);
+    if (!open) return;
+    this.requests.delete(request);
+    this.happened(open.session, { type: "answered", request, answer });
+    open.settle(answer);
+  }
+
+  private serve(adapter: Running, servers: acp.McpServer[]): McpServerRegistration[] {
+    return (servers as unknown[])
+      .filter(isMcpServerAcp)
+      .map((server) => adapter.process.serve(server, (context) => this.callTool(adapter, context)));
+  }
+
+  /** The server runs the tool. This waits only as long as the agent does, so closing a session never hangs on a tool. */
+  private callTool(adapter: Running, { signal, notify, ...context }: McpOperationContext): Promise<McpOutcome> {
+    const call = randomUUID();
+    const message: ToolCall = { type: "tool_call", call, server: context.serverId, context };
+    return new Promise((resolve, reject) => {
+      this.calls.set(call, { message, adapter, notify, resolve, reject });
+      signal.addEventListener("abort", () => this.dropCall(call, signal.reason), { once: true });
+      this.deliver(message);
+    });
+  }
+
+  private dropCall(call: string, reason: unknown) {
+    const open = this.calls.get(call);
+    if (!open) return;
+    this.calls.delete(call);
+    this.deliver({ type: "tool_call_gone", call });
+    open.reject(reason);
+  }
+
+  private toolSays(command: On<"tool_notify" | "tool_answer">) {
+    const open = this.calls.get(command.call);
+    if (!open) return;
+    if (command.type === "tool_notify") {
+      // Failing means that the connection is closing, which ends the call by itself.
+      void open.notify(command.method, command.params).catch(() => undefined);
+      return;
+    }
+    this.calls.delete(command.call);
+    if ("failed" in command.outcome) open.reject(fromWire(command.outcome.failed));
+    else open.resolve(command.outcome);
+  }
+}
+
+/** Ends their calls first, which each dispose waits for. */
+const disposeAll = async (tools: McpServerRegistration[]) => {
+  await Promise.all(tools.map((t) => t.dispose()));
+};

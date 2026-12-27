@@ -62,6 +62,8 @@ export function makeTestAgents(
     command: fakeAgentCommand(dir),
     codex: codex?.(dir),
     record: activity.record,
+    handling: activity.handling,
+    messageOpen: activity.messageOpen,
     history: (id) => activity.events(id),
     ...opts,
   });

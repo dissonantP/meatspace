@@ -155,6 +155,11 @@ export const ActivityEvent = z.intersection(
     seq: z.number().int().min(1),
     pos: z.number().int().min(1),
     ts: z.iso.datetime(),
+    /**
+     * What it came from, if an agent said it: event `n` of the session in the process that holds the agents (the
+     * server's agents/holder). `more`: the next line is from the same event; without that one, neither counts.
+     */
+    event: z.object({ holder: z.string(), n: z.number().int(), more: z.literal(true).optional() }).optional(),
   }),
   ActivityPayload,
 );

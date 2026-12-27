@@ -4,6 +4,7 @@ import type { IconName } from "../ui/icons";
 /** A space's tabs, in the order the strip shows them, with the icon a pin of each shows. */
 export const TABS = [
   { value: "chat", label: "Chat", icon: "chat" },
+  { value: "tracker", label: "Tasks", icon: "board" },
   { value: "files", label: "Files", icon: "folder" },
   { value: "site", label: "Site", icon: "globe" },
   { value: "terminals", label: "Terminals", icon: "term" },

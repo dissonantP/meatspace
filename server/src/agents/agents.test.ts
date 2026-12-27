@@ -19,6 +19,7 @@ import { InboxStore } from "../chain/inbox";
 import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { idleCompactMinTokens, sessionMeta } from "./cli/claude";
+import { turnCutOffByRestart } from "./history";
 import { AgentManager } from "./manager";
 import { rebuild } from "./rebuild";
 import { Registry } from "./registry";
@@ -882,8 +883,7 @@ test("folders the session may read without asking go in as additional directorie
 });
 
 test("a session with tools gets turn hooks that call its pending_briefing and turn_stopped tools", () => {
-  const tools = { declaration: {}, dispose: async () => undefined } as unknown as Parameters<typeof sessionMeta>[2];
-  expect(sessionMeta(undefined, {}, tools)._meta.claudeCode.options).toMatchObject({
+  expect(sessionMeta(undefined, {}, true)._meta.claudeCode.options).toMatchObject({
     settings: {
       hooks: {
         UserPromptSubmit: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "pending_briefing" }] }],
@@ -1016,6 +1016,42 @@ test("a session with a Monitor running shows it and isn't put to sleep until it 
   now = 120 * MINUTE;
   expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([session.id]);
   await chat.close();
+});
+
+test("a session in a turn only its hook told of isn't put to sleep while it shows work, but is once it's silent", async () => {
+  let now = 0;
+  const server = makeServer(undefined, () => now);
+  const { id } = await createSession(server);
+  const chat = await watch(server, id);
+  await server.post(`/sessions/${id}/prompt`, { text: "works later" });
+  await chat.until((v) => v.session?.state === "running");
+  await chat.until(idle);
+  await server.agents.autonomousBriefing(id);
+  now = 29 * MINUTE;
+  writeFileSync(join(server.dirs.transcripts, "work"), "");
+  await chat.until((v) => texts(v).includes("agent: still working"));
+  now = 58 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+  expect((await server.post(`/sessions/${id}/sleep`)).status).toBe(409);
+  // Its idle time counts from its end.
+  server.agents.autonomousTurnStopped(id);
+  now = 87 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+
+  // One that never ends counts from its last sign of work.
+  await server.agents.autonomousBriefing(id);
+  now = 118 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([id]);
+  await chat.close();
+});
+
+test("a turn the server's stop kills is one a restart cut off, though it fails", async () => {
+  const server = makeServer();
+  const { id } = await createSession(server);
+  await server.post(`/sessions/${id}/prompt`, { text: "wait" });
+  await server.agents.close();
+  await expect.poll(() => activityTypes(server, id)).toContain("turn_over");
+  expect(turnCutOffByRestart(server.activity.events(id))).toBe(true);
 });
 
 test("a session with a background subagent running shows as waiting and isn't put to sleep until its report turn", async () => {
@@ -1176,6 +1212,7 @@ test("the log alone gives the turn run again after a login, and what a crash lef
   writeFileSync(loggedOut, "");
   await prompt("wait");
   await expect.poll(() => server.agents.hostsWaitingForLogin().size).toBe(1);
+  expect(server.agents.turnsWaitingForLogin()).toEqual([id]);
   expect(fromLog()).toBeUndefined();
   await server.post(`/sessions/${id}/sleep`);
   await chat.until(asleep);

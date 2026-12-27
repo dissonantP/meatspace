@@ -8,6 +8,20 @@ export type PromptedFor = {
   fast: boolean;
 };
 
+/**
+ * Whom the reply being written is for, and whether the agent asked anything meanwhile: a reply that's owed to the user,
+ * or in which it asked something, shows even if flagged as not worth showing.
+ */
+export type Reply = {
+  /** The user is owed it: they sent the prompt, or wrote into the turn. */
+  answersUser: boolean;
+  /** Another agent started the turn. */
+  byAgent: boolean;
+  /** It asked the user something, or said it needs them. */
+  asked: boolean;
+};
+export type RepliesTo = Omit<Reply, "asked">;
+
 /** A turn of one of our prompts. `stopped`: Stop was pressed since it began. */
 export type PromptedTurn = PromptedFor & { kind: "prompted"; stopped: boolean };
 
@@ -25,6 +39,8 @@ export type Turn = PromptedTurn | OwnTurn | HookTurn;
 /** The turn a session is in, if any. Each has its own object, so what comes after an await can tell if it's still on. */
 export class TurnTracker {
   private turn: Turn | undefined;
+  /** Kept beside the turn: an agent can also write and ask in one we haven't been told of. */
+  private owed: Reply = nobodys();
 
   /** `onHooked` is called when `hooked` changes. */
   constructor(private readonly onHooked: (hooked: boolean) => void = () => {}) {}
@@ -43,8 +59,13 @@ export class TurnTracker {
     return this.turn?.kind === "hook" || !!this.own?.hooked;
   }
 
-  startPrompted(what: PromptedFor): PromptedTurn {
+  get reply(): Readonly<Reply> {
+    return this.owed;
+  }
+
+  startPrompted(what: PromptedFor, { answersUser, byAgent }: RepliesTo): PromptedTurn {
     const turn: PromptedTurn = { kind: "prompted", ...what, stopped: false };
+    this.owed = { answersUser, byAgent, asked: false };
     this.set(turn);
     return turn;
   }
@@ -62,8 +83,22 @@ export class TurnTracker {
     this.set(this.turn ?? { kind: "hook" });
   }
 
-  end() {
+  /** A message went into the turn. `answersUser`: the user's. */
+  steered(answersUser: boolean) {
+    this.owed.answersUser ||= answersUser;
+  }
+
+  /** The agent asked the user something, or said it needs them. */
+  asks() {
+    this.owed.asked = true;
+  }
+
+  /** Ends the turn; gives whom its reply was for. */
+  end(): Reply {
+    const reply = this.owed;
+    this.owed = nobodys();
     this.set(undefined);
+    return reply;
   }
 
   private set(turn: Turn | undefined) {
@@ -71,3 +106,5 @@ export class TurnTracker {
     this.onHooked(this.hooked);
   }
 }
+
+const nobodys = (): Reply => ({ answersUser: false, byAgent: false, asked: false });

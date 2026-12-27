@@ -70,7 +70,7 @@ async function startServer(dir = temp(), hosts?: Record<string, AnyHostSettings>
     await waitFor(() => expect(agents.get(id)?.state).toBe("idle"));
   };
   const up = () => waitFor(() => expect(agents.hostInfo().find((h) => h.name === "box")?.connected).toBe(true));
-  return { dir, agents, machines, events, admin, stop, chat, up };
+  return { dir, agents, activity, machines, events, admin, stop, chat, up };
 }
 type Server = Awaited<ReturnType<typeof startServer>>;
 
@@ -147,17 +147,22 @@ test("a running turn goes on through a dropped connection, and nothing of it is 
 test("the client restarting cuts its sessions off, and the next prompt loads them again", async () => {
   const server = await startServer();
   const box = machine(server);
+  writeFileSync(join(box.agent, "effort"), "");
   const end = box.start();
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
   await server.chat(id, "hello");
-  await server.agents.prompt(id, "wait");
+  // At low effort, which isn't put back once the agent is gone.
+  await server.agents.prompt(id, "tool", { fast: true });
+  const logged = () => server.activity.events(id).map((e) => e.type);
+  await waitFor(() => expect(logged()).toContain("permission_request"));
   await end();
   await waitFor(() => expect(server.machines.connected("box")).toBe(false));
   box.start();
   await waitFor(() => expect(server.events).toContainEqual({ type: "cut_off", id }));
   await server.up();
   expect(server.agents.get(id)?.state).toBe("idle");
+  expect(logged()).not.toContain("error");
   await server.chat(id, "back");
 });
 

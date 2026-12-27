@@ -15,6 +15,7 @@ import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
+import { TasksTab } from "../tracker/TasksTab";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { usePhone } from "../ui/phone";
 import { spaceColorStyle } from "../ui/SpaceColorField";
@@ -393,6 +394,8 @@ function TabBody({
       return <Summary spaceId={space.id} />;
     case "terminals":
       return <Terminals key={space.id} space={space} open={terminal} onOpen={onTerminal} />;
+    case "tracker":
+      return <TasksTab key={space.id} spaces={spaces} spaceId={space.id} />;
     case "tasks":
       return <WorkflowsTab key={space.id} spaces={spaces} spaceId={space.id} onEdit={onEditWorkflow} />;
     case "site":

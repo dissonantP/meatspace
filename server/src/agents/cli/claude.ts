@@ -1,6 +1,6 @@
 import type { SkillOverrides } from "@meatspace/shared";
 import { ASYNC_TASKS_CAPABILITY_META, turnChange } from "../async-tasks";
-import type { ServedTools, SessionRole } from "../runtime";
+import type { SessionRole } from "../runtime";
 import { type AgentCli, isContext } from "./cli";
 
 /** Idle compaction (the adapter's) only runs above this share of a session's context window. */
@@ -53,7 +53,7 @@ const TOOL_TIMES = {
 export function sessionMeta(
   role: SessionRole | undefined,
   skillOverrides: SkillOverrides = {},
-  tools?: ServedTools,
+  tools?: boolean,
   windowSize?: number,
   readable?: readonly string[],
 ) {

@@ -1,5 +1,6 @@
 import type { ActivityEvent } from "@meatspace/shared";
 import { BackgroundWork } from "./background";
+import { lastTurnFromLog } from "./history";
 import { TurnTracker } from "./turn";
 
 /**
@@ -9,7 +10,7 @@ import { TurnTracker } from "./turn";
 export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; work: BackgroundWork } {
   const turn = new TurnTracker();
   let work = new BackgroundWork();
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
     switch (e.type) {
       case "session_created":
       case "session_loaded":
@@ -22,10 +23,18 @@ export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; 
         work = new BackgroundWork();
         break;
       case "prompt":
-        if (!e.steering) turn.startPrompted({ fromUser: !!e.fromUser, update: !!e.update, fast: !!e.fast });
+        if (e.steering) turn.steered(!!e.answersUser);
+        else
+          turn.startPrompted(
+            { fromUser: !!e.fromUser, update: !!e.update, fast: !!e.fast },
+            { answersUser: !!e.answersUser, byAgent: !!e.byAgent },
+          );
         break;
       case "turn_retry":
-        turn.startPrompted({ fromUser: e.fromUser, update: e.update, fast: false });
+        turn.startPrompted(
+          { fromUser: e.fromUser, update: e.update, fast: false },
+          lastTurnFromLog(events.slice(0, i)),
+        );
         break;
       case "own_turn":
         turn.hookRan();
@@ -38,6 +47,11 @@ export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; 
         if (e.taskType === "turn") turn.startOwn(e.taskId);
         else if (turn.own?.taskId === e.taskId) turn.end();
         else work.apply(e);
+        break;
+      case "permission_request":
+      case "question_request":
+      case "needs_you":
+        turn.asks();
         break;
       case "message":
         if (turn.own) turn.own.worked = true;

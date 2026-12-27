@@ -289,8 +289,8 @@ for (const { id, host } of agents.list()) {
   const text = lostBy(id, lost.includes(id), work);
   if (text) resumes.set(id, text);
 }
-// Those going on, with a cut-off turn or lost work to hear of, still owe what they owed.
-chain.start(new Set([...lost, ...resumes.keys(), ...waitingElsewhere]));
+// Those going on, with a cut-off turn, lost work to hear of or a turn that waits for a login, still owe what they owed.
+chain.start(new Set([...lost, ...resumes.keys(), ...waitingElsewhere, ...agents.turnsWaitingForLogin()]));
 const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.

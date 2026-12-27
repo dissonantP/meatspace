@@ -115,6 +115,16 @@ test("turns that didn't end normally are told apart: a stop, or no end logged (a
   ).toEqual(["Stopped", "Cut off by a Meatspace restart", "Cut off by a Meatspace restart"]);
 });
 
+test("a turn that failed isn't one a restart cut off", () => {
+  const failed: ActivityPayload[] = [{ type: "prompt", text: "a" }, { type: "turn_over" }];
+  expect(interruptsFromLog(log(...failed, { type: "prompt", text: "b" }))).toEqual(["Cut off by a Meatspace restart"]);
+  expect(interruptsFromLog(log(...failed))).toEqual([]);
+  // The server's stop killed the agent, which failed the turn.
+  expect(
+    interruptsFromLog(log({ type: "prompt", text: "a" }, { type: "server_stopping" }, { type: "turn_over" })),
+  ).toEqual(["Cut off by a Meatspace restart"]);
+});
+
 test("a steering prompt reads back marked, and isn't a turn of its own", () => {
   const events = log(
     { type: "prompt", text: "start" },

@@ -79,7 +79,7 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
       if (e.stopReason !== "end_turn") unhide();
       newTurn();
     } else if (
-      // A turn that failed has no end logged, only why.
+      // A turn that failed logs why, before it's over.
       e.type === "error" ||
       e.type === "session_crashed" ||
       (e.type === "background_task" && e.taskType === "turn" && e.state === "failed")
@@ -173,18 +173,43 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
 }
 
 /**
+ * Reads a log's events in order, saying which start or end a turn of one of our prompts. A `turn_over` that ends a turn
+ * only its hook told of doesn't: a prompt's turn that a restart cut off before it is still to be resumed. Nor does one
+ * while the server is stopping: the stop killed the agent, which failed its turn.
+ */
+function promptedTurns(): (e: ActivityEvent) => "start" | "end" | undefined {
+  let hooked = false;
+  let stopping = false;
+  return (e) => {
+    if (e.type === "server_stopping") stopping = true;
+    else if (e.type === "session_loaded" || e.type === "session_created" || e.type === "session_woken")
+      stopping = false;
+    if ((e.type === "prompt" && !e.steering) || e.type === "turn_retry") {
+      hooked = false;
+      return "start";
+    }
+    if (e.type === "own_turn") hooked = true;
+    if (e.type === "turn_over" && hooked) hooked = false;
+    else if (e.type === "turn_end" || (e.type === "turn_over" && !stopping)) return "end";
+    return undefined;
+  };
+}
+
+/**
  * What cut off each turn that didn't end normally, in order: the user's stop, or a Meatspace restart
- * (a turn with no end logged). Matches the interrupt markers Claude Code writes into the transcript.
+ * (a turn with no end logged; one that failed has one). Matches the interrupt markers Claude Code writes into the transcript.
  */
 export function interruptsFromLog(events: readonly ActivityEvent[]): string[] {
   const out: string[] = [];
+  const read = promptedTurns();
   let open = false;
   for (const e of events) {
-    if (e.type === "prompt" && !e.steering) {
+    const turn = read(e);
+    if (turn === "start") {
       if (open) out.push(CUT_OFF_BY_RESTART);
       open = true;
-    } else if (e.type === "turn_end") {
-      if (open && e.stopReason === "cancelled") out.push(STOPPED);
+    } else if (turn === "end") {
+      if (open && e.type === "turn_end" && e.stopReason === "cancelled") out.push(STOPPED);
       open = false;
     }
   }
@@ -193,19 +218,20 @@ export function interruptsFromLog(events: readonly ActivityEvent[]): string[] {
 }
 
 /**
- * Whether the log's last turn never ended (no end, crash or removal logged after its prompt): a restart cut it off.
+ * Whether the log's last turn never ended (no end, failure, crash or removal logged after its prompt): a restart cut it off.
  * An agent that died while the server was stopping (`server_stopping` logged) was killed by the stop, not crashed.
  */
 export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
+  const read = promptedTurns();
   let open = false;
   let stopping = false;
   for (const e of events) {
+    const turn = read(e);
     if (e.type === "server_stopping") stopping = true;
     else if (e.type === "session_loaded" || e.type === "session_created" || e.type === "session_woken")
       stopping = false;
-    else if (e.type === "prompt" && !e.steering) open = true;
-    else if (e.type === "turn_end" || e.type === "session_ended" || (e.type === "session_crashed" && !stopping))
-      open = false;
+    else if (turn === "start") open = true;
+    else if (turn === "end" || e.type === "session_ended" || (e.type === "session_crashed" && !stopping)) open = false;
   }
   return open;
 }

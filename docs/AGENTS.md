@@ -2,7 +2,7 @@
 
 ## Agents
 
-Agents run over ACP (Agent Client Protocol), on Claude Code or Codex (see "Codex" below; the rest of this section describes Claude's). For each CLI the server starts one shared adapter process (a pinned npm dependency) the first time a session of it is created or opened; [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) runs one Claude process per session using the local `claude` login. `server/src/agents/runtime.ts` is the only code that spawns processes or speaks ACP.
+Agents run over ACP (Agent Client Protocol), on Claude Code or Codex (see "Codex" below; the rest of this section describes Claude's). For each CLI the server starts one shared adapter process (a pinned npm dependency) the first time a session of it is created or opened; [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) runs one Claude process per session using the local `claude` login. The holder (below) is the only code that speaks ACP with them.
 
 - Sessions are listed in `<config>/data/sessions.json`; their history is Claude's own transcript, replayed with ACP `session/load` when a session is opened after a restart.
 - A session's working folder must be at or under `~/Desktop/Projects` (set `MEATSPACE_PROJECTS`).
@@ -24,6 +24,13 @@ A space can run on [codex-acp](https://github.com/agentclientprotocol/codex-acp)
 - A session is given the user's `~/.claude/CLAUDE.md`, active output style, skills and agents, and the role's prompt. What Claude's hooks bring (the workflow list, `/<name>` instructions, the reminder after a compaction) goes on the prompt itself.
 - Modes: Ask (Meatspace's own permission profile: read only in the space's folder, no network), Auto and Bypass permissions. Accept edits and Plan start in Ask, as does a role with a tool list.
 - The user's agents are written as Codex agent types. Codex can't give one its own sandbox, so a trusted `PreToolUse` hook holds a limited one to its own shell, edit, web and MCP tools. Hosted web search isn't held by it. The ones Codex can't hold aren't written.
+
+## The holder
+
+The holder (`server/src/agents/holder/`) owns what can't be made again while an agent runs: the adapter processes, the ACP connections, the loaded sessions with the prompt each is on, the open requests and tool calls, and the events the server hasn't confirmed. The server uses agents only through its interface (`protocol.ts`): it attaches, sends commands, gets each session's events by number, and confirms them once it needs them no more. For now the holder runs inside the server, one for each host, so agents still end when Meatspace does. The interface is plain JSON so that it can become a process of its own.
+
+- What the updates mean, and everything that differs between Claude and Codex, stays in the server.
+- Unconfirmed events are only ever in the holder's memory, never on disk, as they are the chats' content.
 
 ## Other hosts
 

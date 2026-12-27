@@ -10,6 +10,9 @@ export type ActivityInput =
 /** The one function the agent runtime records activity through. It never throws. */
 export type RecordActivity = (sessionId: string, input: ActivityInput) => void;
 
+/** One of the numbered events a session's agent sends (see ../agents/holder). */
+export type EventRef = { holder: string; n: number };
+
 /** Longest summary of a tool's input or output, or a question's answer. */
 const MAX_SUMMARY = 2000;
 
@@ -33,6 +36,9 @@ const page = <T>(events: T[], limit: number, latest: boolean) =>
  * its session and the next `pos` of the whole log, both carried on across restarts. Chunks are
  * held until their message is complete (anything else for the session, or a chunk of another
  * message), then written whole.
+ *
+ * What one event of an agent's led to is written at once (see `handling`), and each of its lines names the event; an
+ * event whose lines aren't all there, as the write was cut off, counts as not logged.
  */
 export class ActivityLog {
   private readonly dir: string;
@@ -45,7 +51,12 @@ export class ActivityLog {
   private start?: string;
   /** Sessions whose file may end in half a line (after a failed write or a crash): the next write starts a fresh one. */
   private readonly torn = new Set<string>();
-  private readonly open = new Map<string, { role: "agent" | "thought"; messageId?: string | null; text: string }>();
+  private readonly open = new Map<
+    string,
+    { role: "agent" | "thought"; messageId?: string | null; text: string; event?: EventRef | undefined }
+  >();
+  /** The event being handled in a session, and its lines so far. */
+  private readonly groups = new Map<string, { event: EventRef; lines: ActivityEvent[] }>();
 
   constructor(dataDir: string) {
     this.dir = join(dataDir, "log");
@@ -66,6 +77,27 @@ export class ActivityLog {
   /** Records `input`. A failed write goes to stderr rather than being thrown: the log mustn't stop the agents. */
   readonly record: RecordActivity = (sessionId, input) => this.safely(sessionId, () => this.take(sessionId, input));
 
+  /** Runs `handle`, writing all that it records for the session at once, as coming from `event`. */
+  readonly handling = (sessionId: string, event: EventRef, handle: () => void) => {
+    const lines: ActivityEvent[] = [];
+    this.groups.set(sessionId, { event, lines });
+    try {
+      handle();
+    } finally {
+      this.groups.delete(sessionId);
+      // All of an event's lines but the last say that there's more of it.
+      const marked = lines.map((line, i) =>
+        line.event && line.event.n === lines[i + 1]?.event?.n
+          ? { ...line, event: { ...line.event, more: true as const } }
+          : line,
+      );
+      if (marked.length) this.safely(sessionId, () => this.append(sessionId, marked));
+    }
+  };
+
+  /** Whether a message of the session's is held until it's complete. */
+  readonly messageOpen = (sessionId: string): boolean => this.open.has(sessionId);
+
   /** Writes every held message, e.g. before the server exits. */
   flushAll() {
     for (const id of [...this.open.keys()]) this.safely(id, () => this.flush(id));
@@ -73,7 +105,9 @@ export class ActivityLog {
 
   /** Whether the session has any events. */
   has(sessionId: string): boolean {
-    return SESSION_ID.test(sessionId) && existsSync(this.file(sessionId));
+    return this.groups.get(sessionId)?.lines.length
+      ? true
+      : SESSION_ID.test(sessionId) && existsSync(this.file(sessionId));
   }
 
   /** The pos of the last event written: the session's, or the whole log's without one (0 if none). */
@@ -132,30 +166,47 @@ export class ActivityLog {
     const open = this.open.get(sessionId);
     if (open && open.role === input.role && (open.messageId ?? null) === (input.messageId ?? null)) {
       open.text += input.text;
+      open.event = this.groups.get(sessionId)?.event;
       return;
     }
     this.flush(sessionId);
-    this.open.set(sessionId, { role: input.role, messageId: input.messageId, text: input.text });
+    const event = this.groups.get(sessionId)?.event;
+    this.open.set(sessionId, { role: input.role, messageId: input.messageId, text: input.text, event });
   }
 
   private flush(sessionId: string) {
     const open = this.open.get(sessionId);
     if (!open) return;
     this.open.delete(sessionId);
-    this.write(sessionId, { type: "message", role: open.role, text: open.text });
+    // The event of its last chunk, whichever one shows that it's complete.
+    this.write(sessionId, { type: "message", role: open.role, text: open.text }, open.event);
   }
 
-  private write(sessionId: string, payload: ActivityPayload) {
-    const file = this.file(sessionId);
-    const seq = (this.seqs.get(sessionId) ?? 0) + 1;
-    const pos = this.pos + 1;
-    const event: ActivityEvent = { v: ACTIVITY_VERSION, sessionId, seq, pos, ts: new Date().toISOString(), ...payload };
-    appendFileSync(file, `${this.torn.has(sessionId) ? "\n" : ""}${JSON.stringify(event)}\n`, { mode: 0o600 });
+  private write(sessionId: string, payload: ActivityPayload, from?: EventRef) {
+    this.file(sessionId);
+    const group = this.groups.get(sessionId);
+    const event = payload.type === "message" ? from : group?.event;
+    const line: ActivityEvent = {
+      v: ACTIVITY_VERSION,
+      sessionId,
+      seq: (this.seqs.get(sessionId) ?? 0) + 1,
+      pos: this.pos + 1,
+      ts: new Date().toISOString(),
+      ...(event && { event }),
+      ...payload,
+    };
+    if (group) group.lines.push(line);
+    else this.append(sessionId, [line]);
+    this.seqs.set(sessionId, line.seq);
+    this.pos = line.pos;
+    this.lastPos.set(sessionId, line.pos);
+    this.start ??= line.ts;
+  }
+
+  private append(sessionId: string, lines: ActivityEvent[]) {
+    const text = lines.map((line) => `${JSON.stringify(line)}\n`).join("");
+    appendFileSync(this.file(sessionId), `${this.torn.has(sessionId) ? "\n" : ""}${text}`, { mode: 0o600 });
     this.torn.delete(sessionId);
-    this.seqs.set(sessionId, seq);
-    this.pos = pos;
-    this.lastPos.set(sessionId, pos);
-    this.start ??= event.ts;
   }
 
   /** The ids that have a log: sessions, and tasks as `task-<id>`. */
@@ -165,25 +216,44 @@ export class ActivityLog {
       .map((f) => f.slice(0, -EXT.length));
   }
 
-  /** A session's events in order; lines that don't parse (half-written ones) are skipped. */
+  /** A session's events in order; lines that don't parse (half-written ones) are skipped, as are an event's that has more to come and doesn't. */
   events(sessionId: string): ActivityEvent[] {
     const file = this.file(sessionId);
-    if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .flatMap((line) => {
-        if (!line) return [];
-        try {
-          const parsed = ActivityEvent.safeParse(JSON.parse(line));
-          return parsed.success ? [parsed.data] : [];
-        } catch {
-          return [];
-        }
-      });
+    const written = existsSync(file) ? wholeEvents(readFileSync(file, "utf8").split("\n").flatMap(parsed)) : [];
+    return [...written, ...(this.groups.get(sessionId)?.lines ?? [])];
   }
 
   private file(sessionId: string) {
     if (!SESSION_ID.test(sessionId)) throw new Error(`bad session id: ${sessionId}`);
     return join(this.dir, `${sessionId}${EXT}`);
   }
+}
+
+function parsed(line: string): ActivityEvent[] {
+  if (!line) return [];
+  try {
+    const event = ActivityEvent.safeParse(JSON.parse(line));
+    return event.success ? [event.data] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Without the lines of an event whose last one isn't there. */
+function wholeEvents(lines: ActivityEvent[]): ActivityEvent[] {
+  const whole: ActivityEvent[] = [];
+  let part: ActivityEvent[] = [];
+  for (const line of lines) {
+    const { event } = line;
+    const before = part.at(-1);
+    // Handled again after the write was cut off, an event's lines take the same seqs again.
+    const goesOn =
+      before?.event?.n === event?.n && before?.event?.holder === event?.holder && line.seq > (before?.seq ?? 0);
+    if (!goesOn) part = [];
+    part.push(line);
+    if (event?.more) continue;
+    whole.push(...part);
+    part = [];
+  }
+  return whole;
 }
