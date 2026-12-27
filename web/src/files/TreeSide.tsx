@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useCallback, useState } from "react";
 import { IconButton } from "../ui/Icon";
-import { useDragWidth } from "../ui/useDragWidth";
+import { useDragSize } from "../ui/useDragSize";
 
 const WIDTH_KEY = "meatspace.filesTreeWidth";
 const COLLAPSED_KEY = "meatspace.filesTreeCollapsed";
@@ -41,7 +41,7 @@ export function TreeSide({
     setSaved(w);
     write(WIDTH_KEY, String(w));
   }, []);
-  const { panel, width, grab } = useDragWidth<HTMLDivElement>(saved, save, "right");
+  const { panel, size: width, grab } = useDragSize<HTMLDivElement>(saved, save, "right");
   const collapse = (to: boolean) => {
     setCollapsed(to);
     write(COLLAPSED_KEY, String(to));

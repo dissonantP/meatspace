@@ -27,6 +27,9 @@ export const senderName = (entry: DeliveredEntry, spaceOf: (id: string) => Space
   (entry.sender && `Script: ${entry.sender}`) ??
   KIND_LABELS[entry.kind];
 
+/** The inbox entries that are another agent's words; a task, a script and the like aren't. */
+export const FROM_AGENTS = new Set<InboxKind | undefined>(["brief", "message", "report", "auto_report"]);
+
 /** The kinds that aren't an agent's words, so what looks like styling in them was meant as it's written. */
 const NOT_BY_AGENTS = new Set<InboxKind | undefined>([undefined, "user", "script", "site", "task", "workflow"]);
 

@@ -60,6 +60,11 @@ test("turns have a strong rule between them, and your messages stand apart", asy
     if (!turn || !yours || !agents) throw new Error("the second turn isn't drawn");
     expect(yours.x).toBeGreaterThan(agents.x);
     expect(turn.x + turn.width - (yours.x + yours.width)).toBeLessThan(yours.x - turn.x);
+    // The turn another agent's report started is patterned (task 465); yours aren't.
+    const theirs = chat(page).locator(".ms-chat-turn-agent");
+    await expect(theirs).toHaveCount(1);
+    await expect(theirs).toHaveCSS("background-image", /repeating-linear-gradient/);
+    await expect(turns.first()).toHaveCSS("background-image", "none");
     await page.screenshot({ path: info.outputPath(`turns-${name}.png`) });
   }
 });

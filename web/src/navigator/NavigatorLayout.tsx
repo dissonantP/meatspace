@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useDragWidth } from "../ui/useDragWidth";
+import { useDragSize } from "../ui/useDragSize";
 import type { NavigatorState } from "./useNavigator";
 import "./navigator.css";
 
@@ -16,7 +16,7 @@ export function NavigatorLayout({
   navigator: ReactNode;
   children: ReactNode;
 }) {
-  const { panel, width, grab } = useDragWidth<HTMLElement>(nav.width, nav.setWidth, "right");
+  const { panel, size: width, grab } = useDragSize<HTMLElement>(nav.width, nav.setWidth, "right");
   return (
     <div className="ms-nav-layout" data-nav={nav.open ? "open" : "closed"}>
       {nav.open && (

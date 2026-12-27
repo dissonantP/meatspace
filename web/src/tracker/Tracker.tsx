@@ -11,6 +11,7 @@ import { RenameDialog } from "../ui/RenameDialog";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { usePolled } from "../usePolled";
+import { BoardLines } from "./BoardLines";
 import { Card, type Places } from "./Card";
 import { CardDialog, type Changing } from "./CardDialog";
 import { cardMenu } from "./cardMenu";
@@ -83,9 +84,15 @@ export function Board({
   spaces,
   space,
   onHere,
+  lines,
+  dense,
 }: {
   spaces: Spaces;
   space: string | undefined;
+  /** Its cards as one line each, in place of columns. */
+  lines?: boolean;
+  /** Its cards have one button, the menu, with Feedback in it. */
+  dense?: boolean;
   /** A card was tapped that leads to what's already open, under the board. */
   onHere?: () => void;
 }) {
@@ -138,46 +145,55 @@ export function Board({
   };
 
   if (!board) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
+  const cardOf = (card: TrackerCard) => {
+    const feedback = canTell(card) ? () => setChanging({ card, what: "feedback" }) : undefined;
+    let menu = menuOf(card);
+    if (dense && feedback) menu = [{ label: "Feedback", icon: "chat", onSelect: feedback }, ...(menu ?? [])];
+    return (
+      <Card
+        key={card.key}
+        card={card}
+        places={places}
+        here={card.space.id === space}
+        menu={menu}
+        onFeedback={dense ? undefined : feedback}
+      />
+    );
+  };
+  const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   const firstFilled = COLUMNS.find(({ list }) => board[list].length)?.list;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
       {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
-      <div className="ms-board">
-        {COLUMNS.map(({ list, label }) => (
-          <section
-            key={list}
-            ref={list === firstFilled ? filled : undefined}
-            className="ms-board-col"
-            data-list={list}
-            aria-label={label}
-          >
-            <h2 className="ms-board-head">
-              {list === "done" && older ? "Done" : label}
-              <b>{board[list].length}</b>
-              {list === "open" && space && (
-                <IconButton name="plus" label="Add task" className="ghost" onClick={() => setAdding(true)} />
+      {lines ? (
+        <BoardLines board={board} card={cardOf} onAdd={space ? () => setAdding(true) : undefined} onOlder={showOlder} />
+      ) : (
+        <div className="ms-board">
+          {COLUMNS.map(({ list, label }) => (
+            <section
+              key={list}
+              ref={list === firstFilled ? filled : undefined}
+              className="ms-board-col"
+              data-list={list}
+              aria-label={label}
+            >
+              <h2 className="ms-board-head">
+                {list === "done" && older ? "Done" : label}
+                <b>{board[list].length}</b>
+                {list === "open" && space && (
+                  <IconButton name="plus" label="Add task" className="ghost" onClick={() => setAdding(true)} />
+                )}
+              </h2>
+              <ul>{board[list].map(cardOf)}</ul>
+              {list === "done" && showOlder && (
+                <button type="button" className="ghost ms-board-older" onClick={showOlder}>
+                  Show older
+                </button>
               )}
-            </h2>
-            <ul>
-              {board[list].map((card) => (
-                <Card
-                  key={card.key}
-                  card={card}
-                  places={places}
-                  here={card.space.id === space}
-                  menu={menuOf(card)}
-                  onFeedback={canTell(card) ? () => setChanging({ card, what: "feedback" }) : undefined}
-                />
-              ))}
-            </ul>
-            {list === "done" && board.older && !older && (
-              <button type="button" className="ghost ms-board-older" onClick={() => setOlder(true)}>
-                Show older
-              </button>
-            )}
-          </section>
-        ))}
-      </div>
+            </section>
+          ))}
+        </div>
+      )}
       {adding && space && (
         <RenameDialog
           title="Add task"

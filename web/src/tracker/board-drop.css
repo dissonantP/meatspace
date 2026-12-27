@@ -1,0 +1,196 @@
+/* The space's board, dropped down between its header and the open tab (BoardDrop.tsx). Only tokens. */
+
+/* As tall as its unfinished cards, up to a part of the window, unless dragged; it gives way in a short window, so the
+   message box always shows. Edge to edge, like the Tasks tab. */
+.ms-board-drop {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: var(--board-drop-max-h);
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  background: var(--bg);
+}
+.ms-board-drop[data-sized] {
+  min-height: calc(3 * var(--row-h));
+  max-height: none;
+}
+.ms-board-drop + .ms-space-split {
+  --composer-max-h: var(--under-board-composer-max-h);
+  min-height: var(--under-board-min-h);
+}
+.ms-board-drop .ms-state {
+  padding: var(--sp-3);
+}
+
+/* Its lower edge: a strip of its own, with the rule under the board and a mark to take hold of. */
+.ms-grab.ms-board-grab {
+  position: relative;
+  flex: none;
+  width: auto;
+  height: var(--grab);
+  border-bottom: var(--bw-mark) solid var(--border-strong);
+  cursor: row-resize;
+}
+.ms-grab.ms-board-grab::after {
+  inset: 50% auto auto 50%;
+  width: calc(2 * var(--row-h));
+  height: var(--bw-mark);
+  translate: -50% -50%;
+  background: var(--border-strong);
+}
+.ms-grab.ms-board-grab[data-dragging]::after {
+  background: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .ms-grab.ms-board-grab {
+    height: calc(1.5 * var(--grab));
+  }
+}
+
+/* Much denser than on a page of its own. */
+.ms-board-drop .ms-board {
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4);
+  scroll-padding-left: var(--sp-4);
+}
+.ms-board-drop .ms-board > .ms-board-col:has(li) {
+  flex-basis: var(--board-drop-col-w);
+}
+.ms-board-drop .ms-board-head {
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-2) 0 var(--sp-1);
+  font-size: var(--fs-s);
+}
+.ms-board-drop .ms-board-col > ul {
+  gap: var(--sp-2);
+}
+.ms-board-drop .ms-card {
+  gap: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-s);
+}
+.ms-board-drop .ms-card:has(.ms-card-actions) {
+  flex: none;
+  justify-content: center;
+  min-height: var(--row-h);
+}
+.ms-board-drop .ms-card:has(> .ms-card-line) > .ms-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ms-board-drop .ms-card-more > button {
+  min-height: calc(var(--row-h) * 0.75);
+  height: auto;
+  text-align: left;
+  white-space: normal;
+}
+/* Its one button, the menu, is beside the last line, so the title has the card's whole width. */
+.ms-board-drop .ms-card-more:has(> [aria-expanded="false"]):has(+ .ms-card-actions) {
+  margin-bottom: 0;
+  padding-right: var(--row-h);
+}
+
+/* Finished cards don't make it tall: they scroll in the height the others give, or a couple's if there are none. */
+.ms-board-drop .ms-board-col[data-list="done"] {
+  display: flex;
+  flex-direction: column;
+}
+.ms-board-drop .ms-board-col[data-list="done"] > ul {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  contain: size;
+}
+.ms-board-drop .ms-board:has([data-list="done"] li) {
+  min-height: calc(4.5 * var(--row-h));
+}
+
+/* On a phone (BoardLines.tsx): a line a card, only a few lines high until a card is opened or the edge dragged. */
+@media (max-width: 700px) {
+  .ms-board-drop {
+    /* Three lines and half of the next, which shows there are more. */
+    max-height: calc(3.5 * 0.85 * var(--row-h) + 1.5 * var(--sp-5));
+  }
+  .ms-board-drop:not([data-sized]):has(.ms-board-line > ul) {
+    max-height: var(--board-drop-max-h);
+  }
+  .ms-board-drop .ms-grab.ms-board-grab {
+    height: calc(1.5 * var(--sp-5));
+  }
+}
+.ms-board-lines,
+.ms-board-line > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-board-lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ms-board-drop button.ms-board-line-head.ghost {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-3);
+  width: 100%;
+  height: calc(0.85 * var(--row-h));
+  min-height: 0;
+  flex: none;
+  color: var(--fg);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-bottom: var(--bw) solid var(--hair);
+  font-size: var(--fs-s);
+  text-align: left;
+}
+.ms-board-line-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* What needs the user is filled, as its card is. */
+.ms-board-line[data-list="blocked"] {
+  --c: var(--sc-amber);
+}
+.ms-board-drop .ms-board-line[data-list="blocked"] > .ms-board-line-head {
+  color: var(--bg);
+  background: var(--c);
+  font-weight: var(--fw-bold);
+}
+.ms-board-line[data-list="blocked"] > .ms-board-line-head > .ms-mark {
+  color: inherit;
+}
+.ms-board-line[data-list="done"] > .ms-board-line-head,
+.ms-board-line[data-list="sleeping"] > .ms-board-line-head {
+  color: var(--muted);
+}
+/* An opened card takes its line's place, with what closes it in its corner. */
+.ms-board-line:has(> ul) {
+  position: relative;
+}
+.ms-board-line > button.icon {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+}
+.ms-board-drop .ms-board-line .ms-card.ms-card > .ms-card-title {
+  padding-right: var(--row-h);
+}
+.ms-board-line[data-list="blocked"] > button.icon {
+  color: var(--bg);
+}
+.ms-board-line-ask {
+  font-weight: var(--fw);
+}

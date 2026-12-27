@@ -1,4 +1,4 @@
-/* A panel's resizable edge (useDragWidth.ts): a grab zone straddling its border, above what's in it.
+/* A panel's resizable edge (useDragSize.ts): a grab zone straddling its border, above what's in it.
    Each panel puts it on its own side. Only tokens. */
 .ms-grab {
   position: absolute;

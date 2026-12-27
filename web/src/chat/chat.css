@@ -162,3 +162,33 @@
 .ms-chat-turn-inbox .ms-xrow {
   max-width: none;
 }
+/* Another agent's message and what the agent did about it: more compact than your turns, on a slight diagonal pattern
+   that fills it from rule to rule. The stripes are the background with a little of the text's color in it, so they show
+   in any scheme without costing the text its contrast. */
+.ms-chat-turn-agent {
+  --stripe: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  gap: var(--sp-1);
+  padding-block: var(--sp-4);
+  font-size: var(--fs-s);
+  line-height: 1.35;
+  background: repeating-linear-gradient(135deg, var(--stripe) 0 var(--sp-2), var(--bg) var(--sp-2) var(--sp-4));
+}
+.ms-chat-turn + .ms-chat-turn-agent {
+  padding-top: var(--sp-4);
+}
+/* The log's gap before the next turn is the pattern's too. */
+.ms-chat-turn-agent:has(+ .ms-chat-turn, + .ms-chat-pending) {
+  padding-bottom: var(--sp-4);
+  margin-bottom: calc(-1 * var(--chat-gap));
+}
+.ms-chat-turn-agent .ms-md,
+.ms-chat-turn-agent .ms-row {
+  font-size: inherit;
+}
+/* The message itself is solid, so no stripe runs behind it. */
+.ms-chat-turn-agent > .ms-chat-rows:first-child {
+  background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--bg);
+}
+.ms-chat-turn-agent .ms-md :is(p, ul, ol, .ms-md-code, blockquote, table) {
+  margin-block: var(--sp-2);
+}

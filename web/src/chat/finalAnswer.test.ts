@@ -43,4 +43,8 @@ describe("turnsOf", () => {
     const [t, b1, b2, u, a] = [tool("t"), briefing("b1"), briefing("b2"), user("u"), agent("a")];
     expect(turnsOf([t, b1, b2, u, a])).toEqual([[t], [b1, b2, u, a]]);
   });
+  it("keeps briefings on top of an inbox entry in its turn", () => {
+    const [t, b, i, a] = [tool("t"), briefing("b"), inbox("i"), agent("a")];
+    expect(turnsOf([t, b, i, a])).toEqual([[t], [b, i, a]]);
+  });
 });

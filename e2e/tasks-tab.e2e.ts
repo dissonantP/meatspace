@@ -46,13 +46,39 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   const button = page.getByRole("button", { name: "Task board" });
   const board = page.getByRole("region", { name: "Task board" });
   await expect(board).toBeHidden();
-  for (const close of [() => button.click(), () => page.goBack(), () => board.getByText("Plant the beans").click()]) {
+  // On a phone a card is a line, which opens to the card.
+  const phone = (page.viewportSize()?.width ?? 0) < 700;
+  const tapCard = async () => {
+    if (phone) await board.getByRole("button", { name: "Plant the beans" }).click();
+    await board.getByRole("link", { name: "Plant the beans" }).click();
+  };
+  for (const close of [() => button.click(), () => page.goBack(), tapCard]) {
     await button.click();
     await expect(board.getByText("Plant the beans")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     await close();
     await expect(board).toBeHidden();
   }
+  // Its lower edge drags, and the height is remembered. A tap on it leaves it as tall as its cards.
+  await button.click();
+  const grab = board.getByRole("separator", { name: "Resize the task board" });
+  const height = async () => Math.round((await board.boundingBox())?.height ?? 0);
+  const fitted = await height();
+  await grab.click();
+  expect(await page.evaluate(() => localStorage.getItem("meatspace.boardHeight"))).toBeNull();
+  const box = await grab.boundingBox();
+  if (!box) throw new Error("no grab");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 120, { steps: 4 });
+  await page.mouse.up();
+  expect(await height()).toBe(fitted + 120);
+  await page.reload();
+  await expect(grab).toBeVisible();
+  await expect.poll(height).toBe(fitted + 120);
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport();
+  await button.click();
   // Going to another tab leaves it behind, also when you come back.
   await button.click();
   await expect(board).toBeVisible();
@@ -61,7 +87,7 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     await expect(board).toBeHidden();
   }
   // In view without scrolling the tabs, on a folded phone too. The tab's name opens the page, and the board is gone there.
-  if ((page.viewportSize()?.width ?? 0) < 700) await page.setViewportSize({ width: 344, height: 882 });
+  if (phone) await page.setViewportSize({ width: 344, height: 882 });
   await page.goto(`/s/${id}`);
   await expect(button).toBeInViewport({ ratio: 0.9 });
   await button.click();

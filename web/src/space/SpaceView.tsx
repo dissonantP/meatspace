@@ -15,8 +15,8 @@ import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
+import { BoardDrop } from "../tracker/BoardDrop";
 import { TasksTab } from "../tracker/TasksTab";
-import { Board } from "../tracker/Tracker";
 import { IconButton } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { usePhone } from "../ui/phone";
@@ -25,7 +25,7 @@ import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Tabs, tabId } from "../ui/Tabs";
 import { useAtLeast } from "../ui/useAtLeast";
-import { useDragWidth } from "../ui/useDragWidth";
+import { useDragSize } from "../ui/useDragSize";
 import { OpenFileContext } from "./openFile";
 import { PinButton } from "./PinButton";
 import { Subspaces } from "./Subspaces";
@@ -110,7 +110,7 @@ function SpaceView(props: Props & { space: Space }) {
   const roomy = useAtLeast(section, probe);
   const beside = roomy && !phone && tab === "chat";
   const side = useSide<TabName>(SIDE_VALUES, "summary");
-  const { panel: pane, width, grab } = useDragWidth<HTMLElement>(side.width, side.setWidth, "left");
+  const { panel: pane, size: width, grab } = useDragSize<HTMLElement>(side.width, side.setWidth, "left");
   const sidePanel = useId();
   // The pane's own space, when it isn't this one (nor gone).
   const other = side.space && side.space !== space.id ? spaces.space(side.space) : undefined;
@@ -234,11 +234,7 @@ function SpaceView(props: Props & { space: Space }) {
             )}
           </div>
         </header>
-        {dropped && (
-          <section id={dropId} className="ms-board-drop" aria-label="Task board">
-            <Board key={space.id} spaces={spaces} space={space.id} onHere={drop.leave} />
-          </section>
-        )}
+        {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} onHere={drop.leave} />}
         <div className="ms-space-split ms-pane" {...content}>
           <div
             className="ms-space-body"

@@ -31,7 +31,7 @@ import { Composer } from "./Composer";
 import { CrashCard } from "./CrashCard";
 import { ImageViewer, Thumb } from "./ImageViewer";
 import { BriefingRow, InboxRow } from "./InboxRow";
-import { senderName } from "./inboxEntries";
+import { FROM_AGENTS, senderName } from "./inboxEntries";
 import { LoginCard } from "./LoginCard";
 import { isOpen, markOf, PermissionCard } from "./PermissionCard";
 import { Plan } from "./Plan";
@@ -163,10 +163,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
               ? foldTurn(turn, working && n === turns.length - 1)
               : foldQuiet(turn);
             return (
-              <section
-                key={turn[0]?.at}
-                className={`ms-chat-turn${turn[0] && isInboxRun(turn[0]) ? " ms-chat-turn-inbox" : ""}`}
-              >
+              <section key={turn[0]?.at} className={turnClass(turn)}>
                 {head.map(render)}
                 {folded.length > 0 && (
                   <ToolGroup count={stepsOf(folded)} muted={folded.some(isQuietRun)} at={folded[0]?.at}>
@@ -369,6 +366,14 @@ export const isInboxRun = (run: Run) => run.rows?.[0]?.item.kind === "inbox";
 /** Briefings that went on top of your message, before it. */
 const isBriefingRun = (run: Run) => run.rows?.[0]?.item.kind === "briefing";
 
+/** A turn another agent's message started looks apart from the rest (task 465). */
+function turnClass(turn: Run[]) {
+  const item = turn.find((run) => !isBriefingRun(run))?.rows?.[0]?.item;
+  if (item?.kind !== "inbox") return "ms-chat-turn";
+  const agents = FROM_AGENTS.has(item.entry?.kind);
+  return `ms-chat-turn ms-chat-turn-inbox${agents ? " ms-chat-turn-agent" : ""}`;
+}
+
 /** What opens a turn: the briefings on your message, then the message, or the inbox entry. */
 const headOf = (turn: Run[]): Run[] => {
   const briefings = turn.findIndex((run) => !isBriefingRun(run));
@@ -376,15 +381,20 @@ const headOf = (turn: Run[]): Run[] => {
 };
 
 /**
- * The runs split into turns: each begins at a message of yours, with the briefings on top of it, or an
- * inbox entry, with what the agent did after it.
+ * The runs split into turns: each begins at a message of yours or an inbox entry, with the briefings on
+ * top of it, and holds what the agent did after it.
  */
 export function turnsOf(runs: Run[]): Run[][] {
   const turns: Run[][] = [];
   for (const run of runs) {
     const last = turns.at(-1);
     const opened = last?.every(isBriefingRun);
-    if (!last || isInboxRun(run) || (run.message?.role === "user" && !opened) || (isBriefingRun(run) && !opened))
+    if (
+      !last ||
+      (isInboxRun(run) && !opened) ||
+      (run.message?.role === "user" && !opened) ||
+      (isBriefingRun(run) && !opened)
+    )
       turns.push([run]);
     else last.push(run);
   }
