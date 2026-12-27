@@ -248,6 +248,9 @@ test("a marked space needs the user for what it's on, in its reply's words, or f
   s.tracker.block(s.work, page, "Pick a  color", "agent");
   s.add("Make a list");
   expect(needs()).toMatchObject({ request: page, ask: { kind: "asked", text: "Pick a color" } });
+  // What's asked is shown without the code it came with.
+  s.tracker.block(s.work, page, "Run this:\n```fish\ncd ~/beds\n```", "agent");
+  expect(needs()).toMatchObject({ ask: { text: "Run this:" } });
   // Asked after that: something else.
   s.said[s.work] = { text: "And the size?", at: "2099-01-01T00:00:00.000Z" };
   expect(needs()).toMatchObject({ ask: { text: "And the size?" } });

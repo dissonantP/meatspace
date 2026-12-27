@@ -64,6 +64,12 @@ export class Scheduler {
     return due !== undefined && Number.isFinite(due) ? due : undefined;
   }
 
+  /** If the job came due and didn't run, it doesn't run for that any more, only when it's next due. */
+  skipMissed(id: string) {
+    const due = this.due(id);
+    if (due !== undefined && due <= this.clock.now()) this.mark(id);
+  }
+
   /** Starts running the jobs; the returned function stops them. */
   start(): () => void {
     this.started = true;

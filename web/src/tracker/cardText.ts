@@ -69,14 +69,6 @@ function askOf({ kind, text: said }: Ask): string {
   }
 }
 
-/** What the agent said with what it asks, where a card's line can't have all of it. */
-export function wholeAsk({ ask }: TrackerCard): string | undefined {
-  if (!ask?.text || ask.whole) return ask?.whole;
-  // Indented, it's code to Markdown, whatever is in it.
-  if (ask.kind === "permission") return ask.text.length > SHORT ? ask.text.replace(/^/gm, "    ") : undefined;
-  return plain(ask.text).length > SHORT ? ask.text : undefined;
-}
-
 /** The subtask, however far down, that waits for the user with what the card says it waits for. */
 function askerOf(card: TrackerCard, ask: Ask): TrackerCard | undefined {
   const under = card.subtasks?.find(
@@ -86,11 +78,21 @@ function askerOf(card: TrackerCard, ask: Ask): TrackerCard | undefined {
 }
 
 /** How many of a card's subtasks are done, and how much waits for the user if that's more than its line says. */
-export function subtasksOf({ status, asks = [] }: TrackerCard, subtasks: TrackerCard[]): string {
-  const done = subtasks.filter((c) => c.status === "done").length;
-  const blocked = status === "blocked" && asks.length > 1 ? `, ${asks.length} blocked on you` : "";
-  return `${done} of ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"} done${blocked}`;
+export function subtasksOf(card: TrackerCard, subtasks: TrackerCard[]): string {
+  const blocked = blockedIn(card);
+  const on = blocked ? `, ${blocked} blocked on you` : "";
+  return `${doneIn(subtasks)} of ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"} done${on}`;
 }
+
+/** The same as short as a card's line takes it: `2/4`. */
+export function countOf(card: TrackerCard, subtasks: TrackerCard[]): string {
+  const blocked = blockedIn(card);
+  return `${doneIn(subtasks)}/${subtasks.length}${blocked ? `, ${blocked} blocked` : ""}`;
+}
+
+const doneIn = (cards: TrackerCard[]) => cards.filter((c) => c.status === "done").length;
+/** How many it waits on the user for, when that's more than the one it says. */
+const blockedIn = ({ status, asks = [] }: TrackerCard) => (status === "blocked" && asks.length > 1 ? asks.length : 0);
 
 function startOf({ on, at }: NonNullable<TrackerCard["starts"]>, now: number): string {
   if (on === "agent_free") return "Starts when the agent is free";

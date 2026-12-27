@@ -3,14 +3,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { SECRET, SOCKET } from "./places";
-import {
-  type Attached,
-  type Attachment,
-  type HolderInterface,
-  type HolderMessage,
-  PROTOCOL,
-  type ToHolder,
-} from "./protocol";
+import type { Attached, Attachment, HolderInterface, HolderMessage, ToHolder } from "./protocol";
+import { speaks } from "./versions";
 
 /** How long to try again while the holder starts, or hasn't seen yet that the server before this one ended. */
 const TRY_FOR_MS = 15_000;
@@ -72,8 +66,10 @@ export class RemoteHolder implements HolderInterface {
           return;
         }
         const head = message as Attached;
-        if (head.protocol !== PROTOCOL) {
-          reject(new OtherProtocolError(`what runs the agents speaks version ${head.protocol}, not ${PROTOCOL}`));
+        if (!speaks(head.protocol)) {
+          reject(
+            new OtherProtocolError(`what runs the agents speaks version ${head.protocol}, which this server doesn't`),
+          );
           return ws.close();
         }
         attached = true;

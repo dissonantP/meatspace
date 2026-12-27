@@ -12,7 +12,11 @@ import { SpaceStore } from "./store";
 afterEach(stopServers);
 
 /** The keeper over a real space store; `agent` is the session of the space it's about, and `judge` answers in the test's order. */
-function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-")), lastReply?: () => string | undefined) {
+function setup(
+  dir = mkdtempSync(join(tmpdir(), "meatspace-needs-")),
+  lastReply?: () => string | undefined,
+  onHold = false,
+) {
   const spaces = new SpaceStore(dir, () => ({}));
   const space =
     spaces.list().find((s) => s.parentId === HOME_SPACE_ID) ??
@@ -38,7 +42,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-")), lastReply?
     new Promise<string>((resolve, reject) =>
       asked.push({ prompt, answer: (a) => (typeof a === "string" ? resolve(a) : reject(a)) }),
     );
-  const needs = new NeedsYou(dir, spaces, agents, judge, lastReply, () => on.request);
+  const needs = new NeedsYou(dir, spaces, agents, judge, lastReply, () => on.request, onHold);
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
     dir,
@@ -282,7 +286,6 @@ test("what a marked space asked is known, and since when, until it's settled", a
   const { at, ...ask } = s.askOf();
   expect(ask).toEqual({
     text: "It's ready. Which one?",
-    whole: "Two ways: a or b.\n\nIt's ready. Which one?",
     about: { request: "page" },
   });
   expect(at).toBeDefined();
@@ -333,3 +336,20 @@ test("on a real server: marked by a question, cleared by the user's message, and
   expect(marked()).toBe(true);
   expect((await s.activityOf(agent)).some((e) => e.type === "needs_you")).toBe(true);
 }, 30_000);
+
+test("on hold, a turn the judge must decide waits for the start after it", async () => {
+  const held = setup(undefined, undefined, true);
+  await held.end("Tell me whether to delete it.");
+  expect(held.asked).toEqual([]);
+  expect(held.marked()).toBe(false);
+  const next = setup(held.dir);
+  await until(() => next.asked.length, "the judge being asked");
+});
+
+test("on hold, a plain question marks the space though a turn before it waits for the judge", async () => {
+  const held = setup(undefined, undefined, true);
+  await held.end("Tell me whether to delete it.");
+  await held.end("Shall I delete it?");
+  await until(held.marked, "the mark");
+  expect(held.asked).toEqual([]);
+});

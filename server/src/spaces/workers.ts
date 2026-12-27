@@ -42,6 +42,7 @@ export const WorkerJob = z.object({
   name: z.string(),
   request: z.string().optional(),
   spaceId: z.string().optional(),
+  at: z.iso.datetime().optional(),
 });
 export type WorkerJob = z.infer<typeof WorkerJob>;
 
@@ -80,7 +81,8 @@ export class SpaceWorkers {
   ): Promise<StartedWorker | StartingWorker> {
     const { tracker, jobs, working } = this.opts;
     // As it's called: by the time the worker is made, the caller's turn may be about something else.
-    const job: WorkerJob = { id, callerId, name: req.name, request: tracker.requestOf(callerId) };
+    const at = new Date().toISOString();
+    const job: WorkerJob = { id, callerId, name: req.name, request: tracker.requestOf(callerId), at };
     const requestIn = tracker.handOver(callerId, req.task);
     jobs.put(job);
     const work = working(() => this.make(job, req, requestIn));
@@ -118,35 +120,41 @@ export class SpaceWorkers {
     };
   }
 
-  /** Tells the agents whose workers were being made when Meatspace stopped what came of them. */
-  tellCutOff() {
+  /**
+   * Tells the agents whose workers were being made when Meatspace stopped what came of them. `heldSince`: when a hold
+   * since that stop began, if one did.
+   */
+  tellCutOff(heldSince?: string) {
     const { jobs, chain, agents, spaces } = this.opts;
     for (const job of jobs.cutOff) {
-      const { id, callerId, spaceId } = job;
+      const { id, callerId, spaceId, at = heldSince } = job;
       if (!agents.get(callerId)) {
         jobs.remove(id);
         continue;
       }
       const made = spaceId && spaces.has(spaceId) ? spaceId : undefined;
-      if (made && chain.isSent(id)) this.tell(job, `is ready: space ${made}. It has its brief.`);
+      if (made && chain.isSent(id)) this.tell(job, `is ready: space ${made}. It has its brief.`, at);
       else if (made)
         this.tell(
           job,
           `didn't start: Meatspace stopped meanwhile. Its space ${made} is there, but nobody has the brief.`,
+          at,
         );
       else
         this.tell(
           job,
           "didn't start: Meatspace stopped meanwhile. A space for it may be there: check before you try again.",
+          at,
         );
     }
   }
 
-  /** Messages the caller what came of the job, which is over then. */
-  private tell({ id, callerId, name, request }: WorkerJob, outcome: string) {
+  /** Messages the caller what came of the job, which is over then. `at`: when it was cut off, if a stop did that. */
+  private tell({ id, callerId, name, request }: WorkerJob, outcome: string, at?: string) {
     try {
       this.opts.chain.send({
         to: callerId,
+        createdAt: at,
         from: null,
         kind: "message",
         text: `Your worker "${name}" ${outcome}`,

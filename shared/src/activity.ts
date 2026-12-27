@@ -27,8 +27,11 @@ export const ActivityPayload = z.discriminatedUnion("type", [
    * instructions it has, to compare with those a later server would give it.
    */
   z.object({ type: z.literal("session_ready"), holder: z.string(), setup: z.string().optional() }),
-  /** Put to sleep after no input for a while: its Claude process was stopped. */
-  z.object({ type: z.literal("session_slept") }),
+  /**
+   * Put to sleep: its Claude process was stopped, after no input for a while or (`update`) for a new version of what
+   * runs it, which loses a wakeup it had set.
+   */
+  z.object({ type: z.literal("session_slept"), update: z.literal(true).optional() }),
   /** Loaded again from its transcript after sleeping (by a wake or a prompt). */
   z.object({ type: z.literal("session_woken") }),
   /** Ended by the user: its process was stopped and it was forgotten. */
@@ -97,8 +100,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     replied: z.boolean().optional(),
   }),
   z.object({ type: z.literal("turn_told") }),
-  /** The agent has itself woken later, at `at`: until then its process has to stay. */
-  z.object({ type: z.literal("wakeup_set"), at: z.string() }),
+  /** The agent has itself woken later, at `at`: until then its process has to stay. `lost`: it won't be, and is told so. */
+  z.object({ type: z.literal("wakeup_set"), at: z.string(), lost: z.literal(true).optional() }),
   /** The last prompt, which failed for an expired login, runs again; its fields are as the prompt's. */
   z.object({
     type: z.literal("turn_retry"),

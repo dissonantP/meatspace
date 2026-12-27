@@ -30,8 +30,11 @@ export type AdapterListener = {
   exited(status: ExitStatus): void;
 };
 
-/** A tool call that hasn't ended: it's running, or its answer is on its way to the agent. */
-type Call = { control: AbortController; answering: boolean; answered: (() => void)[] };
+/**
+ * A call that hasn't ended: it's running, or its answer is on its way to the agent. `isTool`: it calls a tool. Others
+ * only ask what there is, or listen for changes to it for as long as the session is loaded.
+ */
+type Call = { isTool: boolean; control: AbortController; answering: boolean; answered: (() => void)[] };
 
 /** How many of one machine's calls may run at a time. */
 const MAX_CALLS = 1000;
@@ -114,6 +117,11 @@ export class HolderClient {
   /** The tool calls that were open when it attached, by the server's ids. */
   get openCalls(): string[] {
     return this.attachment.snapshot.calls.map(({ call }) => callId(this.host, call));
+  }
+
+  /** Whether anything between here and the holder isn't done: a command, a tool call or what it said last. */
+  get isBusy(): boolean {
+    return !!this.early || this.waiting.size > 0 || [...this.calls.values()].some((call) => call.isTool);
   }
 
   /** Takes no more tool calls: they stay with the holder. */
@@ -277,7 +285,12 @@ export class HolderClient {
     if (this.stopping && context.method === "tools/call") return;
     // A second one under its id would take its place, and the limit wouldn't count it.
     if (this.calls.has(call)) return;
-    const open: Call = { control: new AbortController(), answering: false, answered: [] };
+    const open: Call = {
+      isTool: context.method === "tools/call",
+      control: new AbortController(),
+      answering: false,
+      answered: [],
+    };
     const full = this.calls.size >= MAX_CALLS;
     this.calls.set(call, open);
     // One the agent gave up on has no use for an answer.

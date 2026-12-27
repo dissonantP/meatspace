@@ -1,7 +1,7 @@
 # What runs Meatspace's agents on this machine, apart from the server (meatspace.service) so that they go on while that is
 # replaced. install.sh fills in the folder of its own copy (see scripts/pack-holder.ts),
-# and restarts it only when that copy or this file has changed: a restart ends every agent, and the server resumes them
-# from their transcripts. It gets none of the server's settings, or a server that an agent starts would take them as its
+# and when that copy or this file has changed, the server has it end once no agent is at anything, so that it starts anew;
+# the agents go on from their transcripts. It gets none of the server's settings, or a server that an agent starts would take them as its
 # own.
 #
 # The agents are its children, so there is no tight MemoryMax and no NoNewPrivileges: they behave as they would in the

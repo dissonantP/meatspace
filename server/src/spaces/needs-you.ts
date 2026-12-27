@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
-import { closingQuestion, lastParagraph } from "../chain/question";
+import { askedIn, closingQuestion, replyEnd } from "../chain/question";
 import type { Summarizer } from "../chain/summarizer";
 import { writeJsonFile } from "../json-file";
 import type { SpaceStore } from "./store";
@@ -79,6 +79,8 @@ export class NeedsYou {
     lastReply?: (spaceId: string) => string | undefined,
     /** The request an agent is on. */
     requestOf?: (sessionId: string) => string | undefined,
+    /** The server is on hold: turns that `judge` must decide wait for the start after it. */
+    private readonly onHold = false,
   ) {
     this.file = join(dataDir, "needs-you.json");
     this.states = new Map(
@@ -101,7 +103,7 @@ export class NeedsYou {
       state.said = [];
       if (e.stopReason === "end_turn" && !e.quiet && e.reply)
         state.turns.push({
-          reply: end(e.reply, KEPT),
+          reply: replyEnd(e.reply, KEPT),
           question: closingQuestion(e.reply) !== undefined,
           about: { request: requestOf?.(e.id) },
           said,
@@ -129,17 +131,16 @@ export class NeedsYou {
     for (const id of this.states.keys()) void this.work(id);
   }
 
-  /** What a marked space asked: its closing question, or else its last paragraph, and `whole`, all that was kept. `about`: missing if it isn't known. */
+  /** What a marked space asked: its closing question, or else its last paragraph of words. `about`: missing if it isn't known. */
   askOf(spaceId: string): {
     text?: string;
-    whole?: string;
     about?: { request?: string | undefined };
     at?: string;
     byHand?: boolean;
   } {
     const { asked, about, at, byHand } = this.states.get(spaceId) ?? {};
     return {
-      ...(asked && { text: closingQuestion(asked) ?? lastParagraph(asked), whole: asked }),
+      ...(asked && { text: askedIn(asked) }),
       ...(about && { about }),
       ...(at && { at }),
       ...(byHand && { byHand }),
@@ -152,7 +153,7 @@ export class NeedsYou {
     if (state.at || state.asked !== undefined || state.byHand || state.turns.length) return;
     const reply = lastReply?.(spaceId);
     if (!reply) return;
-    state.asked = end(reply, KEPT);
+    state.asked = replyEnd(reply, KEPT);
     this.save();
   }
 
@@ -184,6 +185,12 @@ export class NeedsYou {
     try {
       for (;;) {
         const state = this.state(spaceId);
+        // On hold only what's clear without the judge: that settles it whatever the turns before it were.
+        if (this.onHold) {
+          const clear = state.turns.findIndex((t) => t.stated !== undefined || this.asksPlainly(t));
+          if (clear < 0) return;
+          state.turns.splice(0, clear);
+        }
         const [turn] = state.turns;
         if (!turn) return;
         const needed = await this.needed(spaceId, state, turn);
@@ -212,9 +219,13 @@ export class NeedsYou {
 
   /** Whether the user is needed after `turn`: it `asks` something, what was asked before is still `open`, or `no`. */
   private needed(spaceId: string, state: State, turn: Turn) {
-    if (turn.stated || (turn.by !== "agent" && turn.question)) return "asks";
+    if (turn.stated || this.asksPlainly(turn)) return "asks";
     if (turn.stated === false) return "no";
     return this.judged(spaceId, state, turn);
+  }
+
+  private asksPlainly({ by, question }: Turn) {
+    return by !== "agent" && question;
   }
 
   private async judged(spaceId: string, { asked }: State, turn: Turn): Promise<"asks" | "open" | "no" | "unknown"> {

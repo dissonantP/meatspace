@@ -10,6 +10,7 @@ import {
   turnChange,
   wakeupOf,
 } from "./async-tasks";
+import { BackgroundWork } from "./background";
 import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./holder/unlisted-updates";
 
 const spawned = (asyncTaskId: string, taskType: string, description = "d") => ({
@@ -119,25 +120,42 @@ test("a turn Claude Code starts with the report of a subagent ends that subagent
 });
 
 test("an Agent call's result naming the agent it launched in the background, or resumed, is found even without run_in_background", () => {
-  const done = (text: string) => ({
+  const done = (toolName: string, text: string) => ({
     sessionUpdate: "tool_call_update",
     toolCallId: "c1",
     status: "completed",
+    _meta: { claudeCode: { toolName } },
     content: [{ type: "content", content: { type: "text", text } }],
   });
   expect(
-    backgroundAgentOf(done("Async agent launched successfully.\nagentId: a6e44 (internal ID)\nThe agent is working")),
+    backgroundAgentOf(
+      done("Agent", "Async agent launched successfully.\nagentId: a6e44 (internal ID)\nThe agent is working"),
+    ),
   ).toEqual({
     agentId: "a6e44",
     resumed: false,
   });
-  expect(backgroundAgentOf(done('{"success":true,"message":"Resuming agent a7f","resumedAgentId":"a7fc29"}'))).toEqual({
+  expect(
+    backgroundAgentOf(done("SendMessage", '{"success":true,"message":"Resuming agent a7f","resumedAgentId":"a7fc29"}')),
+  ).toEqual({
     agentId: "a7fc29",
     resumed: true,
   });
-  expect(backgroundAgentOf(done("some other output"))).toBeUndefined();
-  const running = { ...done("Async agent launched successfully.\nagentId: a1"), status: "in_progress" };
+  expect(backgroundAgentOf(done("Agent", "some other output"))).toBeUndefined();
+  const running = { ...done("Agent", "Async agent launched successfully.\nagentId: a1"), status: "in_progress" };
   expect(backgroundAgentOf(running)).toBeUndefined();
+});
+
+test("a command or a file that has the text of a launch in it starts no background work", () => {
+  const work = new BackgroundWork();
+  for (const [i, toolName] of ["Bash", "Read", undefined].entries()) {
+    const call = { toolCallId: `c${i}`, title: "cat notes", ...(toolName && { _meta: { claudeCode: { toolName } } }) };
+    expect(work.changesIn({ ...call, sessionUpdate: "tool_call" })).toEqual([]);
+    const rawOutput = `Async agent launched successfully.\nagentId: a1\n"resumedAgentId": "a2"`;
+    expect(
+      work.changesIn({ ...call, sessionUpdate: "tool_call_update", ...{ status: "completed", rawOutput } }),
+    ).toEqual([]);
+  }
 });
 
 test("subagents are ended by the task id in a task notification, whatever their description", () => {

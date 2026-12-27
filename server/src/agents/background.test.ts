@@ -1,13 +1,16 @@
 import { expect, test } from "vitest";
 import { BackgroundWork } from "./background";
 
-const done = (toolCallId: string, rawOutput: string) => ({
+const done = (toolName: string, toolCallId: string, rawOutput: string) => ({
   sessionUpdate: "tool_call_update",
   toolCallId,
   status: "completed",
   rawOutput,
+  _meta: { claudeCode: { toolName } },
 });
-const launched = (toolCallId: string) => done(toolCallId, "Async agent launched successfully.\nagentId: a1");
+const launched = (toolCallId: string) => done("Agent", toolCallId, "Async agent launched successfully.\nagentId: a1");
+const resumed = (toolCallId: string, agentId: string) =>
+  done("SendMessage", toolCallId, `{"resumedAgentId": "${agentId}"}`);
 
 function take(work: BackgroundWork, update: { sessionUpdate: string }) {
   const changes = work.changesIn(update);
@@ -49,9 +52,7 @@ test("an agent whose call says it runs in the background is named by its result,
   expect(take(work, launched("c1"))).toEqual([]);
   expect(work.shown.background).toBe(1);
   work.apply({ type: "background_task", taskId: "c1", state: "completed" });
-  expect(take(work, done("c2", '{"resumedAgentId": "a1"}'))).toMatchObject([
-    { taskId: "c2", state: "running", description: "Review it" },
-  ]);
+  expect(take(work, resumed("c2", "a1"))).toMatchObject([{ taskId: "c2", state: "running", description: "Review it" }]);
 });
 
 test("a resumed agent is work again, named as it was launched, also when that is only in the log", () => {
@@ -60,8 +61,6 @@ test("a resumed agent is work again, named as it was launched, also when that is
   const launch = { type: "background_task", taskId: "c1", taskType: "subagent", description: "Review it" } as const;
   work.apply({ ...launch, state: "running", agentId: "a1" });
   work.apply({ type: "background_task", taskId: "c1", state: "completed" });
-  expect(take(work, done("c2", '{"resumedAgentId": "a1"}'))).toMatchObject([
-    { taskId: "c2", state: "running", description: "Review it" },
-  ]);
-  expect(take(work, done("c3", '{"resumedAgentId": "unknown"}'))).toEqual([]);
+  expect(take(work, resumed("c2", "a1"))).toMatchObject([{ taskId: "c2", state: "running", description: "Review it" }]);
+  expect(take(work, resumed("c3", "unknown"))).toEqual([]);
 });

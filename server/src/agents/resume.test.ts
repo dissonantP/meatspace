@@ -233,3 +233,15 @@ test("work the transcript says ended is closed, not lost, and a stop it has no n
   expect(lost.map((t) => t.taskId)).toEqual(["shell", "gone"]);
   expect(ended.map((t) => t.taskId)).toEqual(["sub"]);
 });
+
+test("a wakeup that a restart lost is told of, once", () => {
+  const at = "2026-01-01T12:10:00.000Z";
+  const set: ActivityPayload = { type: "wakeup_set", at };
+  const nothing = { ended: [], notified: [] };
+  const timed = (...payloads: ActivityPayload[]) =>
+    log(...payloads).map((e) => ({ ...e, ts: "2026-01-01T12:00:00.000Z" }));
+  expect(lostWork(timed(set, { type: "server_stopping" }), nothing).wakeup).toBe(at);
+  expect(lostWork(timed(set, { ...set, lost: true }), nothing).wakeup).toBeUndefined();
+  expect(resumePrompt(false, [], at)).toMatch(new RegExp(`^A Meatspace restart lost the wakeup .* ${at}`));
+  expect(resumePrompt(true, [], at).startsWith(RESUME_PROMPT)).toBe(true);
+});

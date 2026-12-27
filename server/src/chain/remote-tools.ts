@@ -1,9 +1,9 @@
-import { QUIET_TOKEN, SpaceId, type SpaceNode } from "@meatspace/shared";
+import { SpaceId, type SpaceNode } from "@meatspace/shared";
 import { z } from "zod";
 import { currentCall, onceAnswered } from "../agents/holder/current-call";
 import { agentName, RateLimit } from "../agents/off-machine";
 import { ChainError } from "./chain";
-import { reportDescription, STYLING_INSTRUCTIONS, type Tool, type ToolsOptions } from "./tools";
+import { READER_INSTRUCTIONS, reportDescription, STYLING_INSTRUCTIONS, type Tool, type ToolsOptions } from "./tools";
 import { TRACKER_INSTRUCTIONS, trackerNews, trackerTools } from "./tracker-tool";
 
 /** What the hooks send `turn_stopped`: the API error, from StopFailure. */
@@ -148,7 +148,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
 export const remoteInstructions = (host: string) =>
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not the one Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
-    `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
+    READER_INSTRUCTIONS,
     "Through Meatspace you can only communicate. whoami: your space and manager. list_spaces: find other spaces. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TRACKER_INSTRUCTIONS,
     STYLING_INSTRUCTIONS,

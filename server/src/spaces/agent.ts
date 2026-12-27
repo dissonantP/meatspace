@@ -36,6 +36,7 @@ export const FirstMessage = z.object({
   text: z.string(),
   preamble: z.string().optional(),
   request: z.string().optional(),
+  at: z.iso.datetime().optional(),
 });
 export type FirstMessage = z.infer<typeof FirstMessage>;
 
@@ -313,7 +314,7 @@ export class SpaceAgents {
     const { id, from, text, request } = entry;
     const { firstMessages } = this.opts;
     const preamble = this.takePreamble(spaceId, (preamble) => {
-      if (id && from) firstMessages?.put({ id, spaceId, from, text, request, preamble });
+      if (id && from) firstMessages?.put({ id, spaceId, from, text, request, preamble, at: new Date().toISOString() });
     });
     try {
       const session = await this.start(spaceId);
@@ -329,16 +330,24 @@ export class SpaceAgents {
 
   /**
    * Finishes the first messages the last stop cut off: one whose space got its agent goes to it. For another, nobody
-   * was told it was sent: only the space's preamble comes back.
+   * was told it was sent: only the space's preamble comes back. `heldSince`: when a hold since that stop began, if one did.
    */
-  sendCutOff() {
-    for (const { id, spaceId, preamble, ...entry } of this.opts.firstMessages?.cutOff ?? []) {
+  sendCutOff(heldSince?: string) {
+    for (const { id, spaceId, preamble, at = heldSince, ...entry } of this.opts.firstMessages?.cutOff ?? []) {
       try {
         if (this.opts.spaces.has(spaceId)) {
           const agent = this.of(spaceId);
           const text = preamble ? `${preamble}\n\n${entry.text}` : entry.text;
           if (agent && !this.opts.chain.sent(id, entry.from, entry.text))
-            this.opts.chain.send({ ...entry, request: entry.request, id, to: agent.id, kind: "message", text });
+            this.opts.chain.send({
+              ...entry,
+              request: entry.request,
+              id,
+              createdAt: at,
+              to: agent.id,
+              kind: "message",
+              text,
+            });
           else if (!agent && preamble && !this.opts.spaces.get(spaceId).settings.preamble)
             this.opts.spaces.change(spaceId, { settings: { preamble } });
         }
@@ -478,8 +487,8 @@ export class SpaceAgents {
   }
 
   /** Delivers a message still waiting for the space's agent into the turn that's running now (steering). */
-  sendNow(spaceId: string, entryId: string) {
-    return this.opts.chain.sendNow(this.mustOf(spaceId).id, entryId);
+  sendNow(spaceId: string, entryId: string, byUser: boolean) {
+    return this.opts.chain.sendNow(this.mustOf(spaceId).id, entryId, byUser);
   }
 
   /** Moves a message still waiting for the space's agent one place earlier or later. */

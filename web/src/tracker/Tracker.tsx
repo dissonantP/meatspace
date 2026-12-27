@@ -7,11 +7,12 @@ import { href, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { getTask } from "../tasks/tasks";
 import { IconButton } from "../ui/Icon";
+import type { MenuItem } from "../ui/Menu";
 import { RenameDialog } from "../ui/RenameDialog";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { usePolled } from "../usePolled";
-import { Card, type Places } from "./Card";
+import { Card, CompactCard, type Places } from "./Card";
 import { CardDialog, type Changing } from "./CardDialog";
 import { CompactBoard } from "./CompactBoard";
 import { cardMenu } from "./cardMenu";
@@ -115,19 +116,25 @@ export function Board({
     void act(async () =>
       setChanging({ card, what: "edit", ...(card.schedule && { schedule: await getTask(card.schedule) }) }),
     );
-  const menuOf = (card: TrackerCard) =>
-    cardMenu(card, {
+  /** A crashed agent takes no messages until it's restarted, in its chat. */
+  const canTell = ({ space, ask }: TrackerCard) => !space.gone && ask?.kind !== "crash";
+  const menuOf = (card: TrackerCard): MenuItem[] => [
+    ...(canTell(card)
+      ? [{ label: "Feedback", icon: "chat" as const, onSelect: () => setChanging({ card, what: "feedback" }) }]
+      : []),
+    ...(cardMenu(card, {
       act: (what) => void act(what),
       onEdit: () => edit(card),
       onRemove: () => setChanging({ card, what: "remove" }),
-    });
-  /** A crashed agent takes no messages until it's restarted, in its chat. */
-  const canTell = ({ space, ask }: TrackerCard) => !space.gone && ask?.kind !== "crash";
+    }) ?? []),
+  ];
   const places: Places = {
-    chatOf: ({ opens, space }) => {
-      const to = opens ?? space.id;
-      return spaces.space(to) ? { view: "space", space: to, tab: "chat" } : undefined;
+    // Where the user is needed, else whoever's doing it, else its own space.
+    chatOf: ({ status, opens, by, space }) => {
+      const asks = status === "blocked" || status === "sleeping";
+      return places.chatIn((asks ? opens : (by?.[0]?.id ?? opens)) ?? space.id);
     },
+    chatIn: (to) => (spaces.space(to) ? { view: "space", space: to, tab: "chat" } : undefined),
     onChat: (to) => {
       if (href(to) === location.pathname) onHere?.();
     },
@@ -135,16 +142,10 @@ export function Board({
   };
 
   if (!board) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
-  const cardOf = (card: TrackerCard) => (
-    <Card
-      key={card.key}
-      card={card}
-      places={places}
-      here={card.space.id === space}
-      menu={menuOf(card)}
-      onFeedback={canTell(card) ? () => setChanging({ card, what: "feedback" }) : undefined}
-    />
-  );
+  const cardOf = (card: TrackerCard) => {
+    const Shown = compact ? CompactCard : Card;
+    return <Shown key={card.key} card={card} places={places} here={card.space.id === space} menu={menuOf(card)} />;
+  };
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   const firstFilled = COLUMNS.find(({ list }) => board[list].length)?.list;
   return (

@@ -8,11 +8,12 @@ export const RestartWaiting = z.object({
 });
 export type RestartWaiting = z.infer<typeof RestartWaiting>;
 
-/** `bootId` is new on each server start; `restarting` is set once a deploy has announced a restart, `waiting` while one waits for the agents to finish. */
+/** `bootId` is new on each server start; `restarting` is set once a deploy has announced a restart, `waiting` while one waits for the agents to finish. `onHold`: nothing starts by itself (the server was started so). */
 export const HealthResponse = z.object({
   status: z.literal("ok"),
   bootId: z.string(),
   restarting: z.boolean().optional(),
+  onHold: z.boolean().optional(),
   // Another build's shape mustn't fail the whole answer: the app sees restarts by the boot id.
   waiting: RestartWaiting.optional().catch(undefined),
 });

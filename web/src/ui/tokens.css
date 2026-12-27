@@ -83,6 +83,8 @@
   /* Two weights: regular, and strong (600) for the space's title, a selected row and real headings only. */
   --fw-bold: 600;
   --lh: 1.4;
+  /* A card's and a column heading's, on the tracker's boards. */
+  --lh-tight: 1.25;
   /* The one title size (a space, a dialog, Admin, a doc), only a little above body and told apart by weight. */
   /* Phones zoom into a field whose text is under 16px. */
 

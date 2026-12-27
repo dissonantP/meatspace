@@ -16,7 +16,8 @@
 #      $SERVICES_DIR/Meatstick/config), MEATSPACE_NODE (see
 #      deploy/run.sh), MEATSPACE_UNIT_DIR (default ~/.config/systemd/user; when set, systemctl
 #      is not touched, for tests), MEATSPACE_AGENTS_DIR (where what runs the agents is
-#      installed, default ~/.local/share/meatspace-agents).
+#      installed, default ~/.local/share/meatspace-agents), MEATSPACE_AGENTS_NOW (when set, a new
+#      version of that ends the agents at once, rather than waiting until none is at anything).
 set -euo pipefail
 
 # Each MEATSPACE_* setting falls back to its MEATSTICK_* name, the one before the rename.
@@ -27,6 +28,9 @@ UNIT_DIR=$(env_of UNIT_DIR); UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 UNIT="$UNIT_DIR/meatspace.service"
 # What runs the agents: a copy of its own for each version, so a build never touches the one that runs.
 AGENTS_UNIT="$UNIT_DIR/meatspace-agents.service"
+# Tells the server that a new one waits to take over (server/src/agents/holder-update.ts). It's in the running one's
+# folder, so it goes with it.
+AGENTS_WAIT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meatspace-agents/update-waits"
 AGENTS_DIR=$(env_of AGENTS_DIR)
 [[ -n $AGENTS_DIR ]] || { if [[ -n $(env_of UNIT_DIR) ]]; then AGENTS_DIR=$UNIT_DIR/meatspace-agents; else AGENTS_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/meatspace-agents; fi; }
 HOST=$(env_of HOST); HOST=${HOST:-10.200.252.1}
@@ -45,7 +49,7 @@ STEPS=(
   "build	user	Install dependencies and build the UI"
   "config	user	Make the config folder private (0700)"
   "password	user	Set the login password (prompts)"
-  "agents	user	Install, enable and start what runs the agents (a new version ends them)"
+  "agents	user	Install, enable and start what runs the agents"
   "service	user	Install, enable and start the meatspace user service"
   "smoke	user	Smoke test: the server accepts connections"
   "bind	user	Verify the server listens only on meatstick-net's gateway"
@@ -114,31 +118,54 @@ check_password() {
   echo "password set in $f"
 }
 
-# Its version goes by what it's made of (scripts/pack-holder.ts), so most builds leave the one that runs current. A new
-# one ends the agents, which resume from their transcripts.
+# Its version goes by what it's made of (scripts/pack-holder.ts), so most builds leave the one that runs current. A new one
+# is put beside it and takes over once no agent is at anything, which the server sees to.
 check_agents() {
-  local agents_id pid
+  local agents_id
+  agents_installed || return
+  use_systemd || { echo "$AGENTS_UNIT is current (systemctl skipped)"; return 0; }
+  if agents_current; then echo "meatspace-agents.service runs this version ($agents_id)"; return 0; fi
+  [[ -n $(agents_pid) && -e $AGENTS_WAIT ]] || { echo "meatspace-agents.service doesn't run this version, or not on $(node_bin)"; return 1; }
+  echo "this version ($agents_id) takes over once no agent is at anything (at once: ./deploy.sh --now)"
+}
+# Sets $agents_id too.
+agents_installed() {
   agents_id=$(with_node node "$ROOT/scripts/pack-holder.ts" id 2>/dev/null) || { echo "it isn't built"; return 1; }
   [[ -f $AGENTS_UNIT ]] || { echo "$AGENTS_UNIT missing"; return 1; }
   [[ "$(render_unit meatspace-agents.service)" == "$(cat "$AGENTS_UNIT")" ]] || { echo "$AGENTS_UNIT is for another version, or differs from deploy/meatspace-agents.service"; return 1; }
   [[ -d $AGENTS_DIR/$agents_id ]] || { echo "$AGENTS_DIR/$agents_id missing"; return 1; }
-  use_systemd || { echo "$AGENTS_UNIT is current (systemctl skipped)"; return 0; }
-  pid=$(systemctl --user show -p MainPID --value meatspace-agents.service)
-  [[ ${pid:-0} != 0 && $(readlink "/proc/$pid/cwd") == "$(readlink -f "$AGENTS_DIR/$agents_id")" ]] || { echo "meatspace-agents.service doesn't run this version"; return 1; }
-  # It starts the agents with its own node, which an update may have removed.
-  [[ $(readlink "/proc/$pid/exe") == "$(readlink -f "$(node_bin)")" ]] || { echo "meatspace-agents.service runs on another node than $(node_bin)"; return 1; }
-  systemctl --user is-enabled -q meatspace-agents.service || { echo "meatspace-agents.service isn't enabled"; return 1; }
-  echo "meatspace-agents.service runs this version ($agents_id)"
+  ! use_systemd || systemctl --user is-enabled -q meatspace-agents.service || { echo "meatspace-agents.service isn't enabled"; return 1; }
+}
+agents_pid() { local pid; pid=$(systemctl --user show -p MainPID --value meatspace-agents.service); [[ ${pid:-0} == 0 ]] || echo "$pid"; }
+# Whether the one that runs is this version, on the node it would be started with now.
+agents_current() {
+  local pid; pid=$(agents_pid)
+  [[ -n $pid && $(readlink "/proc/$pid/cwd") == "$(readlink -f "$AGENTS_DIR/$agents_id")" && $(readlink "/proc/$pid/exe") == "$(readlink -f "$(node_bin)")" ]]
+}
+# Puts this version in place, and says in $agents_next what the one that runs needs: nothing, "wait" for a quiet moment,
+# or a restart "now".
+prepare_agents() {
+  local agents_id
+  agents_next=''
+  if ! agents_installed >/dev/null; then install_agents; agents_next=wait
+  elif use_systemd && { ! agents_current || [[ -e $AGENTS_WAIT ]]; }; then agents_next=wait; fi
+  use_systemd || agents_next=''
+  [[ -z $agents_next ]] || { [[ -z $(env_of AGENTS_NOW) ]] && "$ROOT/deploy/agents-go-on.sh"; } || agents_next=now
 }
 apply_agents() {
-  if ! check_agents >/dev/null; then
-    install_agents
-    if use_systemd; then
-      if systemctl --user is-active -q meatspace.service; then restart_with_agents
-      else systemctl --user restart meatspace-agents.service; fi
-    fi
-  fi
+  local agents_next
+  prepare_agents
+  case $agents_next in
+    now) if systemctl --user is-active -q meatspace.service; then restart_with_agents
+         else systemctl --user restart meatspace-agents.service; fi ;;
+    wait) agents_wait ;;
+  esac
   drop_old_agents
+}
+# How long it has waited goes by the file's age.
+agents_wait() {
+  [[ -e $AGENTS_WAIT ]] || : >"$AGENTS_WAIT"
+  echo "What runs the agents has a new version, which takes over once none is at anything."
 }
 # The server stops first, or it would take its agents' end for a crash. systemd runs this, not this script: that may have
 # been started by an agent, and end with it, which would leave the server stopped. (One restart of both doesn't wait for
@@ -157,14 +184,22 @@ install_agents() {
     systemctl --user enable meatspace-agents.service
   fi
 }
-# Once this version runs: the copies before it, and nothing else that may be in there.
+# The copies that are neither this version nor the one that still runs, and nothing else that may be in there.
 drop_old_agents() {
-  # Just restarted, it may not have got to its own folder yet.
-  check_agents >/dev/null || { sleep 2; check_agents >/dev/null; } || return 0
-  local old agents_id; agents_id=$(with_node node "$ROOT/scripts/pack-holder.ts" id)
+  local old runs='' agents_id
+  agents_installed >/dev/null || return 0
+  if use_systemd; then
+    runs=$(running_copy) || { sleep 2; runs=$(running_copy); } || return 0
+  fi
   for old in "$AGENTS_DIR"/*; do
-    [[ ! -d $old || ! ${old##*/} =~ ^[0-9a-f]{12}(\.new)?$ || ${old##*/} == "$agents_id" ]] || rm -rf "$old"
+    [[ ! -d $old || ! ${old##*/} =~ ^[0-9a-f]{12}(\.new)?$ || ${old##*/} == "$agents_id" || ${old##*/} == "$runs" ]] || rm -rf "$old"
   done
+}
+# The name of its folder. Just restarted, it may not have got there yet.
+running_copy() {
+  local pid cwd
+  pid=$(agents_pid) && [[ -n $pid ]] && cwd=$(readlink "/proc/$pid/cwd") || return 1
+  [[ ${cwd##*/} =~ ^[0-9a-f]{12}$ ]] && echo "${cwd##*/}"
 }
 
 # The unit is rewritten every time (it depends on this checkout). Linger keeps the user manager,
@@ -177,14 +212,16 @@ retire_legacy_unit() {
 }
 apply_service() {
   node_bin >/dev/null || { echo "node not found (set MEATSPACE_NODE)" >&2; return 1; }
-  local new_agents=''
-  check_agents >/dev/null || { install_agents; new_agents=yes; }
+  local agents_next
+  prepare_agents
   write_unit meatspace.service
   if use_systemd; then
     retire_legacy_unit
     systemctl --user daemon-reload
     systemctl --user enable meatspace.service
-    if [[ $new_agents ]]; then restart_with_agents; else systemctl --user restart meatspace.service; fi
+    if [[ $agents_next == now ]]; then restart_with_agents; else systemctl --user restart meatspace.service; fi
+    # Only now, for the new server to see to.
+    [[ $agents_next != wait ]] || agents_wait
     loginctl enable-linger "$USER" || echo "could not enable linger; the service stops when you log out" >&2
   fi
   drop_old_agents

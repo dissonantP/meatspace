@@ -33,9 +33,9 @@ function board(o: {
     tracker: {
       requests,
       landing: (_: string, about?: string) => about,
-      upFrom: (id?: string) => {
-        const up = requests.filter((r) => r.id === id);
-        return [...up, ...requests.filter((r) => up[0]?.parent === r.id)];
+      upFrom: (id?: string): StoredRequest[] => {
+        const r = requests.find((x) => x.id === id);
+        return r ? [r, ...options.tracker.upFrom(r.parent)] : [];
       },
       workOf: (id: string) => ({
         request: o.on?.[id] && "r",
@@ -165,6 +165,9 @@ test("a request shows its parts in other spaces, and stands as the most pressing
     ...none,
     blocked: [{ ...card, ask: { text: "Which one?" }, subtasks: [{ id: "part", status: "blocked" }] }],
   });
+  // It names who's doing it, when that isn't only its own space.
+  expect(board({ more, on: working }).open[0]?.by).toEqual([{ id: "helper", name: "helper" }]);
+  expect(board({ on: { home: { state: { state: "working" } } } }).open[0]?.by).toBeUndefined();
   // The helper's own board has just its part.
   expect(board({ more, space: "helper" }).open).toMatchObject([{ id: "part" }]);
   // Finished with a part still open: that one is listed by itself.

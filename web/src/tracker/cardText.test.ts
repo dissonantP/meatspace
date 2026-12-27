@@ -1,7 +1,7 @@
 import type { TrackerCard } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import { clock, day } from "../ui/time";
-import { feedbackOn, lasting, lineOf, subtasksOf, wholeAsk } from "./cardText";
+import { countOf, feedbackOn, lasting, lineOf, subtasksOf } from "./cardText";
 
 const now = Date.parse("2026-03-04T12:00:00Z");
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -57,14 +57,6 @@ test("feedback says which card it's about", () => {
   );
 });
 
-test("a card opens to all that was said when its line doesn't have it", () => {
-  expect(wholeAsk(card({ ask: { kind: "asked", text: "Which?" } }))).toBeUndefined();
-  expect(wholeAsk(card({ ask: { kind: "asked", text: "Which?", whole: "Two ways.\n\nWhich?" } }))).toContain(
-    "Two ways",
-  );
-  expect(wholeAsk(card({ ask: { kind: "asked", text: "long ".repeat(50) } }))).toBeDefined();
-});
-
 test("a long ask is cut to its question, or to its end; a permission keeps its start", () => {
   const long = "Some words on it. ".repeat(20);
   const said = (kind: "asked" | "permission", text: string) => lineOf(card({ ask: { kind, text } }));
@@ -82,8 +74,6 @@ test("a permission shows the command as it is", () => {
   expect(lineOf(card({ ask: { kind: "permission", text } }))).toBe(
     "Needs permission: rm -rf /srv/**/cache __pycache__ `x`",
   );
-  const long = `${text}\n${"a ".repeat(200)}`;
-  expect(wholeAsk(card({ ask: { kind: "permission", text: long } }))).toMatch(/^ {4}rm -rf \/srv\/\*\*\/cache\n/);
 });
 
 test("a login is said of the subtask it stops, not of one that waits too", () => {
@@ -109,5 +99,7 @@ test("it says how many subtasks are done, and that more than one thing waits for
   expect(subtasksOf(card({ status: "blocked", asks: ["a", "b"] }), [done, card({})])).toBe(
     "1 of 2 subtasks done, 2 blocked on you",
   );
+  expect(countOf(card({}), [done, card({})])).toBe("1/2");
+  expect(countOf(card({ status: "blocked", asks: ["a", "b"] }), [done])).toBe("1/1, 2 blocked");
   expect(subtasksOf(card({ status: "sleeping", asks: ["a", "b"] }), [done])).toBe("1 of 1 subtask done");
 });

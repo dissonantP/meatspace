@@ -39,17 +39,17 @@ function setUp(
   };
   program(
     join(dir, "install.sh"),
-    `[ "$*" != "check agents" ] || { [ -e "${dir}/agents-current" ]; exit; }; echo "install $*" >>"${log}"; [ "$*" != "apply build" ] || [ ! -e "${dir}/agents-change" ] || rm "${dir}/agents-current"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
+    `echo "install $*" >>"${log}"; [ "$*" != "apply service" ] || echo "$MEATSPACE_AGENTS_NOW" >"${dir}/now"; [ "$*" != "apply build" ] || [ ! -e "${dir}/agents-end" ] || rm "${dir}/agents-go-on"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
   );
   program(join(dir, "scripts/publish.sh"), "true");
-  // `agents-current`: what's built is what runs the agents. `agents-change`: main has another version of it, which
-  // `agents-unseen` keeps out of the diff.
+  // `agents-go-on`: this server can talk to what runs the agents. `versions-change`: main changes which it can talk to.
+  // `agents-end`: the build turns out not to.
+  mkdirSync(join(dir, "deploy"));
+  program(join(dir, "deploy/agents-go-on.sh"), `[ -e "${dir}/agents-go-on" ]`);
   program(
     join(bin, "git"),
-    `case $1 in fetch) ;; diff) [ ! -e "${dir}/agents-change" ] || [ -e "${dir}/agents-unseen" ] ;; *) echo "git $1" >>"${log}" ;; esac`,
+    `case $1 in fetch) ;; diff) [ ! -e "${dir}/versions-change" ] ;; *) echo "git $1" >>"${log}" ;; esac`,
   );
-  mkdirSync(join(dir, "server/dist/agents"), { recursive: true });
-  writeFileSync(join(dir, "server/dist/agents/sources"), "server/src/agents/holder/main.ts\n");
   program(join(bin, "sleep"), "exec /bin/sleep 0.05");
   const asks: { from?: string; until: number; keepsAgents: boolean }[] = [];
   if (answer) {
@@ -80,7 +80,9 @@ function setUp(
     return { done, output: () => output, stop: () => child.kill() };
   };
   const steps = () => readFileSync(log, "utf8").trim().split("\n");
-  return { deploy, asks, steps, dir, config };
+  /** Whether what runs the agents was told to be replaced at once. */
+  const now = () => readFileSync(join(dir, "now"), "utf8").trim();
+  return { deploy, asks, steps, now, dir, config };
 }
 const RESTART = ["POST restarting", "install apply service", "install check smoke"];
 const DEPLOY = ["git pull", "install apply build", ...RESTART];
@@ -100,27 +102,29 @@ test("it builds once no agent works, looks again after the build, then restarts"
   expect(new Set(s.asks.slice(0, 3).map((a) => a.until)).size).toBe(1);
   expect((s.asks[3]?.until ?? 0) - Date.now()).toBeLessThanOrEqual(5 * 60_000);
   expect(s.asks[0]?.from).toBe("project-space");
-  // Nothing says that what runs the agents stays as it is.
+  // Nothing says that the agents go on.
   expect(new Set(s.asks.map((a) => a.keepsAgents))).toEqual(new Set([false]));
 });
 
 test("agents that go on over the restart aren't waited for", async () => {
   const s = setUp(() => ({ ready: true }));
-  writeFileSync(join(s.dir, "agents-current"), "");
+  writeFileSync(join(s.dir, "agents-go-on"), "");
   expect(await s.deploy().done).toBe(0);
   expect(s.asks.map((a) => a.keepsAgents)).toEqual([true, true]);
+  expect(s.now()).toBe("");
 });
 
-test("they are when main changes what runs them, in full if only the build showed it", async () => {
+test("they are if the new server may not know what runs them, in full if only the build showed it", async () => {
   const minutesLeft = (until = 0) => (until - Date.now()) / 60_000;
-  const seen = setUp(() => ({ ready: true }));
-  for (const f of ["agents-current", "agents-change"]) writeFileSync(join(seen.dir, f), "");
-  expect(await seen.deploy().done).toBe(0);
-  expect(seen.asks.map((a) => a.keepsAgents)).toEqual([false, false]);
-  expect(minutesLeft(seen.asks[1]?.until)).toBeLessThanOrEqual(5);
+  // It does after all, as the build shows.
+  const maybe = setUp(() => ({ ready: true }));
+  for (const f of ["agents-go-on", "versions-change"]) writeFileSync(join(maybe.dir, f), "");
+  expect(await maybe.deploy().done).toBe(0);
+  expect(maybe.asks.map((a) => a.keepsAgents)).toEqual([false, true]);
+  expect(minutesLeft(maybe.asks[1]?.until)).toBeLessThanOrEqual(5);
 
   const unseen = setUp(() => ({ ready: true }));
-  for (const f of ["agents-current", "agents-change", "agents-unseen"]) writeFileSync(join(unseen.dir, f), "");
+  for (const f of ["agents-go-on", "agents-end"]) writeFileSync(join(unseen.dir, f), "");
   expect(await unseen.deploy().done).toBe(0);
   expect(unseen.asks.map((a) => a.keepsAgents)).toEqual([true, false]);
   expect(minutesLeft(unseen.asks[1]?.until)).toBeGreaterThan(28);
@@ -131,6 +135,7 @@ test("--now doesn't ask, and without a server there's nobody to wait for", async
   expect(await now.deploy("--now").done).toBe(0);
   expect(now.asks).toEqual([]);
   expect(now.steps()).toEqual(DEPLOY);
+  expect(now.now()).toBe("yes");
 
   const down = setUp();
   expect(await down.deploy().done).toBe(0);

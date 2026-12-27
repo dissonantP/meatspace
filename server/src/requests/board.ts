@@ -184,6 +184,12 @@ export function boardOf(
       ...(r.doneAt ? [] : asksOf(status, blocksFor(r))),
       ...subtasks.filter((c) => (c.status === "blocked") === (status === "blocked")).flatMap((c) => c.asks ?? []),
     ];
+    const working = now.filter((s) => s.working && s.request && tracker.upFrom(s.request).some((a) => a.id === r.id));
+    const by = r.doneAt
+      ? []
+      : [...new Set([...(opens ? [opens] : []), ...working.map((s) => s.id)])].filter(
+          (id) => id !== r.home && spaces.has(id),
+        );
     return {
       key: r.id,
       id: r.id,
@@ -196,6 +202,7 @@ export function boardOf(
       ...(standing.starts && { starts: standing.starts }),
       ...(standing.elsewhere && { elsewhere: true }),
       ...(opens && opens !== r.home && { opens }),
+      ...(by.length && { by: by.map(spaceOf) }),
       ...(r.doneAt && { doneAt: r.doneAt }),
       ...(r.end && { end: r.end }),
       ...(subtasks.length && { subtasks }),

@@ -3,6 +3,7 @@ import {
   type acp,
   type ChatItem,
   type DeliveredEntry,
+  FROM_AGENTS,
   inboxEntryOf,
   LOCAL_HOST,
   type PermissionItem,
@@ -31,7 +32,7 @@ import { Composer } from "./Composer";
 import { CrashCard } from "./CrashCard";
 import { ImageViewer, Thumb } from "./ImageViewer";
 import { BriefingRow, InboxRow } from "./InboxRow";
-import { FROM_AGENTS, senderName } from "./inboxEntries";
+import { senderName } from "./inboxEntries";
 import { LoginCard } from "./LoginCard";
 import { isOpen, markOf, PermissionCard } from "./PermissionCard";
 import { Plan } from "./Plan";
@@ -162,15 +163,22 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
             const { head, folded, tail } = collapse
               ? foldTurn(turn, working && n === turns.length - 1)
               : foldQuiet(turn);
-            return (
-              <section key={turn[0]?.at} className={turnClass(turn)}>
-                {head.map(render)}
-                {folded.length > 0 && (
-                  <ToolGroup count={stepsOf(folded)} muted={folded.some(isQuietRun)} at={folded[0]?.at}>
+            const part = (run: Run): Part => ({ at: run.at, apart: isStep(run), node: render(run) });
+            const parts = head.map(part);
+            if (folded[0])
+              parts.push({
+                at: folded[0].at,
+                apart: true,
+                node: (
+                  <ToolGroup key="steps" count={stepsOf(folded)} muted={folded.some(isQuietRun)} at={folded[0].at}>
                     {folded.map(render)}
                   </ToolGroup>
-                )}
-                {tail.map(render)}
+                ),
+              });
+            parts.push(...tail.map(part));
+            return (
+              <section key={turn[0]?.at} className={turnClass(turn)}>
+                {isFromAgent(turn) ? setApart(parts) : parts.map((p) => p.node)}
               </section>
             );
           })}
@@ -366,12 +374,40 @@ export const isInboxRun = (run: Run) => run.rows?.[0]?.item.kind === "inbox";
 /** Briefings that went on top of your message, before it. */
 const isBriefingRun = (run: Run) => run.rows?.[0]?.item.kind === "briefing";
 
-/** A turn another agent's message started looks apart from the rest (task 465). */
-function turnClass(turn: Run[]) {
+/** The inbox entry that started a turn, if one did. */
+function openerOf(turn: Run[]) {
   const item = turn.find((run) => !isBriefingRun(run))?.rows?.[0]?.item;
-  if (item?.kind !== "inbox") return "ms-chat-turn";
-  const agents = FROM_AGENTS.has(item.entry?.kind);
-  return `ms-chat-turn ms-chat-turn-inbox${agents ? " ms-chat-turn-agent" : ""}`;
+  return item?.kind === "inbox" ? item : undefined;
+}
+const turnClass = (turn: Run[]) => (openerOf(turn) ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn");
+const isFromAgent = (turn: Run[]) => FROM_AGENTS.has(openerOf(turn)?.entry?.kind);
+
+/** A piece of a turn as drawn; `apart` if it's the agents' business rather than written to you. */
+type Part = { at: string; apart: boolean; node: ReactNode };
+
+/** Not a reply and not a card waiting on you. */
+const isStep = (run: Run) => !run.message && !isCard(run);
+
+/**
+ * In a turn another agent's message started, that message and the steps it set off look apart (task 465);
+ * what's written to you looks as it always does (task 470). Neighbors that look apart share one box.
+ */
+function setApart(parts: Part[]): ReactNode[] {
+  const groups: Part[][] = [];
+  for (const part of parts) {
+    const last = groups.at(-1);
+    if (last && last[0]?.apart === part.apart) last.push(part);
+    else groups.push([part]);
+  }
+  return groups.flatMap((group) =>
+    group[0]?.apart ? (
+      <div key={group[0].at} className="ms-chat-agents">
+        {group.map((p) => p.node)}
+      </div>
+    ) : (
+      group.map((p) => p.node)
+    ),
+  );
 }
 
 /** What opens a turn: the briefings on your message, then the message, or the inbox entry. */

@@ -21,7 +21,6 @@ import {
   type HolderInterface,
   type HolderMessage,
   type Outcome,
-  PROTOCOL,
   type RequestAnswer,
   type SessionEvent,
   type SessionHappening,
@@ -29,6 +28,7 @@ import {
   type ToolCall,
   toWire,
 } from "./protocol";
+import { PROTOCOL } from "./versions";
 
 type Running = {
   id: string;

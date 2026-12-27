@@ -121,3 +121,6 @@ export function commandOf(prompt: string, commands: readonly { name: string }[])
 
 /** The id of the inbox entry a prompt delivered, if it delivered one. */
 export const inboxEntryOf = (prompt: string) => /^\[Meatspace inbox, entry ([^\]\s]+)\]/.exec(prompt)?.[1];
+
+/** The inbox entries that are another agent's words; a task, a script and the like aren't. */
+export const FROM_AGENTS = new Set<InboxKind | undefined>(["brief", "message", "report", "auto_report"]);

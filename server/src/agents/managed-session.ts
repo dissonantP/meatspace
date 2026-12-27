@@ -55,6 +55,8 @@ export class ManagedSession {
   work = new BackgroundWork();
   /** When the agent has itself woken (ms), which only its process knows of. */
   wakesAt: number | undefined;
+  /** When it asked for that (ms). */
+  wakeSetAt: number | undefined;
 
   constructor(readonly id: string) {}
 
@@ -63,6 +65,7 @@ export class ManagedSession {
     this.turn.end();
     this.work = new BackgroundWork();
     this.wakesAt = undefined;
+    this.wakeSetAt = undefined;
     this.loaded = undefined;
     this.lastInput = undefined;
   }

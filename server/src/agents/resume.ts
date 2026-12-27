@@ -2,6 +2,7 @@ import { type ActivityEvent, LOCAL_HOST } from "@meatspace/shared";
 import type { EndedTasks } from "./async-tasks";
 import { turnCutOffByRestart } from "./history";
 import { type AgentEvent, ConflictError, HostError } from "./manager";
+import { pendingWakeup } from "./wakeups";
 
 export const RESUME_PROMPT =
   "Your turn was cut off by a Meatspace restart. Continue where you left off; if you had already finished, just say so briefly.";
@@ -44,8 +45,8 @@ export function lostTasks(events: readonly ActivityEvent[], stopConfirmed: StopC
   return [...open.values()];
 }
 
-/** The tasks a restart took, and those that had ended before it. */
-export type LostWork = { lost: LostTask[]; ended: LostTask[] };
+/** The tasks a restart took, those that had ended before it, and when the agent was to be woken, which it won't be. */
+export type LostWork = { lost: LostTask[]; ended: LostTask[]; wakeup?: string | undefined };
 
 /**
  * What a restart took of the background work in the log `events`, given what the transcript says of the tasks
@@ -55,11 +56,15 @@ export type LostWork = { lost: LostTask[]; ended: LostTask[] };
 export function lostWork(events: readonly ActivityEvent[], { ended, notified }: EndedTasks): LostWork {
   const tasks = lostTasks(events, (id) => notified.includes(id));
   const over = (t: LostTask) => t.taskType !== "turn" && ended.includes(t.taskId);
-  return { lost: tasks.filter((t) => !over(t)), ended: tasks.filter(over) };
+  return { lost: tasks.filter((t) => !over(t)), ended: tasks.filter(over), wakeup: pendingWakeup(events) };
 }
 
-/** What the resumed agent is told: its turn was cut off, and/or which background work was lost. */
-export function resumePrompt(cutOffTurn: boolean, allTasks: readonly LostTask[]): string {
+/** What an agent is told whose wakeup was lost, so that it can set it again. */
+const lostWakeupText = (at: string) =>
+  `A Meatspace restart lost the wakeup you had scheduled for ${at}: it won't come. Schedule it again if you still need it.`;
+
+/** What the resumed agent is told: its turn was cut off, and/or which background work and wakeup were lost. */
+export function resumePrompt(cutOffTurn: boolean, allTasks: readonly LostTask[], wakeup?: string): string {
   // A turn Claude Code started by itself (a subagent's report, say) is a cut-off turn too.
   const cutOff = cutOffTurn || allTasks.some((t) => t.taskType === "turn");
   const tasks = allTasks.filter((t) => t.taskType !== "turn");
@@ -67,7 +72,7 @@ export function resumePrompt(cutOffTurn: boolean, allTasks: readonly LostTask[])
   const lost = tasks.length
     ? `A Meatspace restart killed your background work (it will not finish or report back):\n${lines.join("\n")}\nStart again whatever of it you still need.`
     : "";
-  return [cutOff ? RESUME_PROMPT : "", lost].filter(Boolean).join("\n\n");
+  return [cutOff ? RESUME_PROMPT : "", lost, wakeup ? lostWakeupText(wakeup) : ""].filter(Boolean).join("\n\n");
 }
 
 /** The pause between resumes. */

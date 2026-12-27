@@ -67,11 +67,13 @@ export class ResumeElsewhere {
     const now = this.opts.log(id);
     const last = events.at(-1)?.seq ?? 0;
     const stillOpen = new Set(lostTasks(now).map((t) => t.taskId));
-    const { lost, ended } = lostWork(events, said);
+    const { lost, ended, wakeup } = lostWork(events, said);
     const cutOffTurn = turnCutOffByRestart(events) && !now.some((e) => e.seq > last && movedOn(e));
     this.opts.resume(id, cutOffTurn, {
       lost: lost.filter((t) => stillOpen.has(t.taskId)),
       ended: ended.filter((t) => stillOpen.has(t.taskId)),
+      // Not if the agent has set another since, or was told.
+      wakeup: now.some((e) => e.seq > last && e.type === "wakeup_set") ? undefined : wakeup,
     });
   }
 }

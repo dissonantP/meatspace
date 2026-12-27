@@ -16,6 +16,16 @@ test("the notice says what's most pressing", () => {
   });
 });
 
+test("a server on hold is told last, and only while nothing else is up", () => {
+  const none = { restarting: false, restarted: false, lost: false, onHold: true };
+  expect(noticeOf(none)).toMatchObject({ text: expect.stringMatching(/On hold/), hold: true });
+  expect(noticeOf({ ...none, restarted: true })).toMatchObject({ text: "Meatspace restarted" });
+  expect(noticeOf({ ...none, lost: true })).toMatchObject({ lost: true });
+  expect(noticeOf({ ...none, waiting: { until: 1, working: [] } })).toMatchObject({
+    text: expect.stringMatching(/about to restart/),
+  });
+});
+
 test("entryOf reads the entry script only, so preloads added later don't count, and differs between builds", () => {
   const page = (hash: string) =>
     `<script type="module" crossorigin src="/assets/index-${hash}.js"></script><link rel="modulepreload" href="/assets/x-${hash}.js">`;

@@ -7,11 +7,9 @@ import { AgentLostError } from "./process";
 /**
  * What the server and the holder (./holder.ts) say to each other. All of it is plain JSON, as the holder may be a
  * process of its own (./remote.ts, ./serve.ts); nothing in it is Claude's or Codex's, or Meatspace's names for things.
- * A holder goes on while the server is replaced, so a change here has to work with the holder of the version before, or
- * it needs another PROTOCOL. Until a holder can hand its agents over to the next (step 6 of the task), a deploy that
- * changes anything here ends every agent, so the two never meet.
+ * A holder goes on while the server is replaced, so a server meets holders of versions before its own: what changes here
+ * has to go by ./versions.ts.
  */
-export const PROTOCOL = 1;
 
 /**
  * Something the server has the holder do. `id` is the server's own; the end of every command names it. The holder does

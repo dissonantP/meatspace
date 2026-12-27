@@ -1,4 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import { fakeAgentCommand } from "./agents/testing/fake";
 import { makeTestConfig, TEST_PASSWORD } from "./auth/testing";
 
 // The built server killed at each point of a prompt, a turn's end and a tool call, while its agents go on in a process of
-// their own; and what the next one makes of it.
+// their own; and what the next one makes of it. Also a start on hold after both ended.
 
 const server = resolve(import.meta.dirname, "..");
 
@@ -69,13 +70,19 @@ async function machine() {
   for (const cli of ["claude", "codex"]) program(cli, "exit 1");
   writeFileSync(at("killer.mjs"), KILLER);
   const config = await makeTestConfig();
-  const holder = new Holder(() => spawnAgent(fakeAgentCommand(at("claude"))));
-  const served = await serveHolder(holder, at("hold"));
+  const runAgents = async () => {
+    const holder = new Holder(() => spawnAgent(fakeAgentCommand(at("claude"))));
+    const served = await serveHolder(holder, at("hold"));
+    return async () => {
+      holder.end();
+      await served.close();
+    };
+  };
+  let endAgents = await runAgents();
   let running: ChildProcess | undefined;
   onTestFinished(async () => {
     running?.kill("SIGKILL");
-    holder.end();
-    await served.close();
+    await endAgents();
     rmSync(dir, { recursive: true, force: true });
     rmSync(config, { recursive: true, force: true });
   });
@@ -164,7 +171,17 @@ async function machine() {
     const file = join(config, "data/tool-calls.jsonl");
     return existsSync(file) ? readFileSync(file, "utf8") : "";
   };
-  return { start, log, toolCalls, program };
+  /** Ends the server and all its agents at once, as a power cut does. */
+  const reboot = async () => {
+    const child = running;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await once(child, "exit");
+    }
+    await endAgents();
+    endAgents = await runAgents();
+  };
+  return { start, log, toolCalls, program, reboot, config };
 }
 
 type Machine = Awaited<ReturnType<typeof machine>>;
@@ -378,3 +395,87 @@ test.each(messages)(
     expect(said(m, to.id).filter((t) => t.includes("over to you"))).toHaveLength(1);
   },
 );
+
+test("on hold after a reboot nothing goes on by itself, a restart later too, until it's released", {
+  timeout: 90_000,
+}, async () => {
+  const m = await machine();
+  const first = await m.start();
+  const [work, other, third] = [
+    (await first.createSpace("Work")).id,
+    (await first.createSpace("Other")).id,
+    (await first.createSpace("Third")).id,
+  ];
+  const ids: Record<string, string> = {};
+  for (const space of [work, other, third]) {
+    await first.prompt(space, "hello");
+    ids[space] = (await first.idle(space)).id;
+  }
+  const of = (space: string) => ids[space] ?? "";
+  const tell = (to: string, text: string) => `mcp message_agent ${JSON.stringify({ spaceId: to, text })}`;
+  // A turn that's cut off, with a message from an agent and one from the user waiting for its end; and an overdue task.
+  await first.prompt(work, "wait");
+  await first.prompt(other, tell(work, "from before"));
+  await first.idle(other);
+  await first.prompt(work, "the user's own");
+  const action = { kind: "prompt", text: "from the schedule" };
+  const task = await first.call("/tasks", { name: "t", spaceId: third, schedule: "0 0 1 1 *", action });
+  await m.reboot();
+  const clocks = join(m.config, "data/schedule.json");
+  const lastRuns = existsSync(clocks) ? JSON.parse(readFileSync(clocks, "utf8")) : {};
+  writeFileSync(clocks, JSON.stringify({ ...lastRuns, [`task:${task.id}`]: Date.now() - 800 * 86_400_000 }));
+
+  // What an older version left of a first message and a worker that were on their way: without the time.
+  const onTheirWay = {
+    "first-messages.json": { id: randomUUID(), spaceId: work, from: of(other), text: "a first message" },
+    "worker-jobs.json": { id: randomUUID(), callerId: of(work), name: "Helper" },
+  };
+  const left = () =>
+    Object.keys(onTheirWay).map((f) => JSON.parse(readFileSync(join(m.config, "data", f), "utf8")).length);
+  for (const [file, job] of Object.entries(onTheirWay))
+    writeFileSync(join(m.config, "data", file), JSON.stringify([job]));
+
+  const marker = join(m.config, "on-hold");
+  writeFileSync(marker, "");
+  const prompts = () => [work, third].map((space) => count(m, of(space), "prompt"));
+  const before = prompts();
+  const nothingStarts = async (server: Server) => {
+    expect(await server.call("/health")).toMatchObject({ onHold: true });
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(prompts()).toEqual(before);
+    expect(m.log(`task-${task.id}`)).toEqual([]);
+    expect(left()).toEqual([1, 1]);
+  };
+  const held = await m.start();
+  await nothingStarts(held);
+  // The user can chat. The agent is told of the hold, and what it sends waits.
+  await held.prompt(other, "anyone there?");
+  await vi.waitFor(
+    () => expect(said(m, of(other)).at(-1)).toMatch(/Meatspace is on hold[\s\S]*anyone there\?/),
+    10_000,
+  );
+  await held.idle(other);
+  await held.prompt(other, tell(third, "from the hold"));
+  await vi.waitFor(() => expect(said(m, of(other)).at(-1)).toMatch(/entryId/), 10_000);
+  await held.stopped();
+  const again = await m.start();
+  await nothingStarts(again);
+  await again.stopped();
+
+  rmSync(marker);
+  const next = await m.start();
+  expect(await next.call("/health")).not.toHaveProperty("onHold");
+  const answers = (space: string, text: string) => said(m, of(space)).filter((t) => t.includes(text));
+  await vi.waitFor(() => {
+    expect(answers(work, "The turn you go on with is from before Meatspace was put on hold")).toHaveLength(1);
+    for (const text of ["from before", "a first message", 'Your worker "Helper" didn\'t start'])
+      expect(answers(work, text)).toContainEqual(expect.stringMatching(/sent before Meatspace was put on hold/));
+    expect(answers(work, "the user's own")).toEqual([expect.not.stringContaining("on hold")]);
+    expect(answers(third, "from the hold")).toEqual([expect.not.stringContaining("put on hold")]);
+  }, 20_000);
+  // The run it missed isn't made up for.
+  expect(m.log(`task-${task.id}`)).toEqual([]);
+  expect(Date.parse((await next.call(`/tasks/${task.id}`)).nextRun)).toBeGreaterThan(Date.now());
+  expect(JSON.parse(readFileSync(join(m.config, "data/held-since.json"), "utf8"))).toMatchObject({ released: true });
+  expect(left()).toEqual([0, 0]);
+});

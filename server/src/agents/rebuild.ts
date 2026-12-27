@@ -11,11 +11,18 @@ import { TurnTracker } from "./turn";
 export function rebuild(
   events: readonly ActivityEvent[],
   turn = new TurnTracker(),
-): { turn: TurnTracker; work: BackgroundWork; from: number; wakesAt: number | undefined } {
+): {
+  turn: TurnTracker;
+  work: BackgroundWork;
+  from: number;
+  wakesAt: number | undefined;
+  wakeSetAt: number | undefined;
+} {
   let work = new BackgroundWork();
   let from = events.length;
   let text = "";
   let wakesAt: number | undefined;
+  let wakeSetAt: number | undefined;
   for (const [i, e] of events.entries()) {
     const before = turn.current;
     switch (e.type) {
@@ -29,9 +36,11 @@ export function rebuild(
         turn.end();
         work = new BackgroundWork();
         wakesAt = undefined;
+        wakeSetAt = undefined;
         break;
       case "wakeup_set":
-        wakesAt = Date.parse(e.at);
+        wakesAt = e.lost ? undefined : Date.parse(e.at);
+        wakeSetAt = wakesAt && Date.parse(e.ts);
         break;
       case "prompt":
         if (e.steering) {
@@ -84,5 +93,5 @@ export function rebuild(
     }
     if (turn.current && turn.current !== before) from = i;
   }
-  return { turn, work, from: turn.current ? from : events.length, wakesAt };
+  return { turn, work, from: turn.current ? from : events.length, wakesAt, wakeSetAt };
 }

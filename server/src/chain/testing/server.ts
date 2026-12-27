@@ -102,12 +102,17 @@ export function makeServer(
     judge,
     summaryWaitMs,
     holder,
+    onHold = false,
+    heldSince,
   }: {
     describeIdle?: boolean;
     judge?: Summarizer;
     summaryWaitMs?: number;
     /** Its agents run there, and go on without it: call `begin` once it's made, as main.ts does at its start. */
     holder?: HolderInterface;
+    /** Started on hold, or the start after that: what main.ts then leaves out of its start is left out here too. */
+    onHold?: boolean;
+    heldSince?: string;
   } = {},
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
@@ -160,6 +165,8 @@ export function makeServer(
     inputChars,
     scheduler,
     dataDir: dirs.config,
+    onHold,
+    ...(heldSince && { heldSince }),
     now,
     spaces: { store: spaces, folders },
     api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
@@ -174,16 +181,18 @@ export function makeServer(
     scheduler,
     activity,
     dataDir: dirs.config,
+    onHold,
     workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
     usedWorkflow: (space, flow) => flows.uses.add(space, flow),
   });
   const stops: (() => void)[] = [];
   const start = (goingOn?: ReadonlySet<string>) => {
-    stops.push(chain.start(goingOn), subscriptions.start());
+    stops.push(chain.start(goingOn), ...(onHold ? [] : [subscriptions.start()]));
     tasks.start();
+    if (heldSince) tasks.skipMissed();
     agents.goOn();
     if (goingOn) spaceAgents.goOn(goingOn);
-    stops.push(scheduler.start(), ...(describeIdle ? [descriptions.start()] : []));
+    if (!onHold) stops.push(scheduler.start(), ...(describeIdle ? [descriptions.start()] : []));
   };
   if (!holder) start();
   const server = {

@@ -7,7 +7,7 @@ import { clock } from "../ui/time";
 import type { ServerNotice } from "./serverNotice";
 
 /**
- * A notice under the top bar while the server restarts, waits to, or can't be reached (see useServerNotice); it goes by
+ * A notice under the top bar while the server restarts, waits to, is on hold, or can't be reached (see useServerNotice); it goes by
  * itself. It takes a row of its own, so it covers nothing.
  */
 export function ConnectionLost({
@@ -21,7 +21,7 @@ export function ConnectionLost({
   if ("working" in notice) return <Waiting {...notice} routeTo={routeTo} />;
   return (
     <div className="ms-server-notice" data-lost={notice.lost} role={notice.lost ? "alert" : "status"}>
-      <Glyph name={notice.lost ? "plugoff" : "clock"} />
+      <Glyph name={notice.lost ? "plugoff" : notice.hold ? "pause" : "clock"} />
       <span>{notice.text}</span>
     </div>
   );

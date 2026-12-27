@@ -3,6 +3,7 @@ import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
+import { withoutCode } from "../chain/question";
 import type { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
 import { clip, oneLine, RequestStore, type SpaceWork, type StoredRequest } from "./store";
@@ -112,7 +113,6 @@ export class Tracker {
       ask: {
         kind: said.byHand && !named ? "marked" : "asked",
         ...(text && { text }),
-        ...(said.whole && said.whole !== text && { whole: said.whole }),
       },
       // Not known for one marked before this was kept; a time that changed would make it a new ask.
       at: said.at ?? named?.at,
@@ -219,7 +219,11 @@ export class Tracker {
   block(spaceId: string, id: string, what: string, by: string) {
     this.must(id);
     this.opts.spaces.change(spaceId, { settings: { needsYou: true } }, by);
-    this.store.space(spaceId).needs = { request: id, what: oneLine(what), at: new Date().toISOString() };
+    this.store.space(spaceId).needs = {
+      request: id,
+      what: oneLine(withoutCode(what)) || oneLine(what),
+      at: new Date().toISOString(),
+    };
     this.store.save();
   }
 

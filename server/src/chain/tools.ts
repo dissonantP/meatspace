@@ -418,11 +418,14 @@ const BRANCH_SUMMARY_WAIT_MS = 25_000;
 export const STYLING_INSTRUCTIONS =
   'Your replies in chat are Markdown and can have HTML with inline CSS in them, for any colors, fonts, sizes, boxes and layouts, e.g. <span style="color:teal">text</span>. <mark>, class="ok", "bad", "warn" or "muted", and in a style var(--ok), var(--danger), var(--accent), var(--muted), var(--panel), var(--border), var(--sc-red) (or amber, green, cyan, blue, violet, pink, slate) take their colors from the user\'s color scheme. Text colors are adjusted to stay readable; on a background of your own, text is black or white unless you give it a fixed color. Markdown inside a block tag needs a blank line before and after it. Scripts, pictures, positioning, transforms and animations are left out, and links keep their own look. It only shows in chat replies, not in messages to other agents.';
 
+/** What every agent's instructions say about who reads its replies. */
+export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents: what they must read or do goes in your reply, written to make sense without that talk. A reply with nothing for them starts with ${QUIET_TOKEN}, and Meatspace won't show it to them.`;
+
 /** What every agent's system prompt says about Meatspace; the details stay in each tool's description. */
 export const instructions = (supportSpaceId?: string) =>
   [
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
-    `If your reply has nothing new and there's no reason to show it, start it with ${QUIET_TOKEN} and Meatspace won't show it to the user.`,
+    READER_INSTRUCTIONS,
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     TRACKER_INSTRUCTIONS,
     HANDING_INSTRUCTIONS,

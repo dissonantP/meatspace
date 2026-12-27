@@ -14,6 +14,7 @@ import { backgroundCli, type DetectClis, detectClis, readyClis } from "./agents/
 import { codexLogin } from "./agents/codex-login";
 import { adapterCommand } from "./agents/holder/adapters";
 import { RemoteHolder } from "./agents/holder/remote";
+import { HolderUpdate } from "./agents/holder-update";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
@@ -33,6 +34,7 @@ import {
 } from "./agents/resume";
 import { ResumeElsewhere } from "./agents/resume-elsewhere";
 import { readTranscript } from "./agents/transcripts";
+import { pendingWakeup } from "./agents/wakeups";
 import { createApp } from "./app";
 import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
@@ -42,13 +44,15 @@ import { agentsWithChain } from "./chain";
 import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
-import { commandSummarizer, type Summarizer, SummarizerSetting } from "./chain/summarizer";
+import { commandSummarizer, type Summarizer, SummarizerError, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
 import { dropOwnSettings, loadConfig } from "./config";
 import { DayEndSetting } from "./daily/day-end";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
 import { FlowStore } from "./flows/store";
+import { lifecycle } from "./health/lifecycle";
+import { released, startHold } from "./health/on-hold";
 import { RestartWait } from "./health/restart-wait";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
@@ -119,6 +123,9 @@ for (const name of migrated.clashes)
 const spaceDefaults = new SpaceDefaultsSetting(config.configDir);
 const { dataDir } = config;
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+const { onHold, heldSince, releasing } = startHold(config.configDir, dataDir);
+lifecycle.onHold = onHold;
+if (onHold) console.log("on hold: nothing starts by itself");
 const codexHomeDir = join(config.configDir, "codex-home");
 const codexLogins = codexLogin(codexHomeDir, () => readCodexUsage(codexHomeDir));
 /** The agent CLIs on this machine; Codex's login is asked about too. */
@@ -171,9 +178,10 @@ const prompts = new ReportingPrompts(config.configDir);
 // Host scripts post messages with the token in the config folder.
 const scriptToken = new ScriptToken(config.configDir);
 const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
-/** Runs the background work's command; `limits` over what Admin sets. */
-const background = (limits: Partial<ReturnType<typeof summarizer.all>> = {}) =>
-  commandSummarizer(
+/** Runs the background work's command; `limits` over what Admin sets. Not on hold. */
+const background = (limits: Partial<ReturnType<typeof summarizer.all>> = {}): Summarizer => {
+  if (onHold) return () => Promise.reject(new SummarizerError("Meatspace is on hold"));
+  return commandSummarizer(
     () => ({ ...summarizer.all(), ...limits }),
     summarizerDir,
     async (s) => {
@@ -181,6 +189,7 @@ const background = (limits: Partial<ReturnType<typeof summarizer.all>> = {}) =>
       return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
     },
   );
+};
 const summarize = background();
 // Short, and with a queue of its own so it doesn't wait behind briefings.
 const judge = background({ timeoutSeconds: 30, concurrency: 1 });
@@ -247,6 +256,8 @@ const {
   inputChars: settings.summaries.contextTokens,
   scheduler,
   dataDir,
+  onHold,
+  ...(heldSince && { heldSince }),
   supportSpaceId: settings.supportSpaceId,
   spaces: { store: spaces, folders: spaceFolders },
   api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
@@ -287,19 +298,21 @@ const waitingElsewhere: string[] = [];
 // Another host's transcripts are there: a file here by a session id its agent chose would be someone else's.
 const localTranscript = (id: string) => readTranscript(join(config.claudeDir, "projects"), id);
 /** What the session is told of what a restart took from it, once: undefined if that's nothing. */
-function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended }: LostWork) {
+function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended, wakeup }: LostWork) {
   for (const { taskId } of ended) activity.record(id, { type: "background_task", taskId, state: "completed" });
   // One the limit cut off waits for the reset (see LimitResumer), unless it has lost work to hear of.
   const cutOff = cutOffTurn && !agents.isCutOffByLimit(id);
-  if (!cutOff && !tasks.length) return undefined;
+  if (!cutOff && !tasks.length && !wakeup) return undefined;
   for (const { taskId } of tasks) activity.record(id, { type: "background_task", taskId, state: "lost" });
-  return resumePrompt(cutOff, tasks);
+  if (wakeup) activity.record(id, { type: "wakeup_set", at: wakeup, lost: true });
+  return resumePrompt(cutOff, tasks, wakeup);
 }
 for (const { id, host } of agents.list()) {
-  if (taken.has(id)) continue;
+  // On hold, all of it stays as it is in the logs, for the start after it.
+  if (onHold || taken.has(id)) continue;
   const events = activity.events(id);
   if (isRemote({ host })) {
-    if (lostTasks(events).length) waitingElsewhere.push(id);
+    if (lostTasks(events).length || pendingWakeup(events)) waitingElsewhere.push(id);
     continue;
   }
   const open = lostTasks(events).map((t) => t.taskId);
@@ -309,9 +322,14 @@ for (const { id, host } of agents.list()) {
 }
 // Those going on, with a cut-off turn, lost work to hear of or a turn that waits for a login, still owe what they owed.
 chain.start(new Set([...taken, ...lost, ...resumes.keys(), ...waitingElsewhere, ...agents.turnsWaitingForLogin()]));
-spaceAgents.sendCutOff();
-workers.tellCutOff();
-const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
+if (!onHold) {
+  spaceAgents.sendCutOff(heldSince);
+  workers.tellCutOff(heldSince);
+}
+// The sessions whose cut-off turn is from before this start.
+const fromLastRun = new Set([...resumes.keys(), ...agents.list().flatMap((s) => (isRemote(s) ? [s.id] : []))]);
+const sendResume = (id: string, text: string) =>
+  agents.prompt(id, text, { continues: true, fromLastRun: fromLastRun.has(id) });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
 const { defer: deferResume, waiting: deferred } = resumeAfterTurn(agents, sendResume, resumeFailed);
@@ -322,6 +340,17 @@ void resumeTurns(resumes, sendResume, RESUME_GAP_MS, undefined, (id, e) =>
   resumesLeft--;
 });
 let resuming = Promise.resolve();
+/** Resumes one more session, after the others. */
+function resumeLater(id: string, text: string) {
+  resumesLeft++;
+  resuming = resuming.then(async () => {
+    await sendResume(id, text).catch((e) => deferResume(id, text, e));
+    await new Promise((r) => setTimeout(r, RESUME_GAP_MS));
+    resumesLeft--;
+  });
+}
+/** Whether turns a restart cut off are still to be resumed, or run. */
+const isResuming = () => resumesLeft > 0 || [...deferred.keys()].some((id) => agents.get(id)?.state === "running");
 const elsewhere = new ResumeElsewhere({
   log: (id) => activity.events(id),
   ended: async (id, host, taskIds) =>
@@ -329,25 +358,23 @@ const elsewhere = new ResumeElsewhere({
   isAway: (e) => e instanceof DisconnectedError,
   resume: (id, cutOffTurn, work) => {
     const text = agents.get(id) && lostBy(id, cutOffTurn, work);
-    if (!text) return;
-    resumesLeft++;
-    resuming = resuming.then(async () => {
-      await sendResume(id, text).catch((e) => deferResume(id, text, e));
-      await new Promise((r) => setTimeout(r, RESUME_GAP_MS));
-      resumesLeft--;
-    });
+    if (text) resumeLater(id, text);
   },
 });
 machines.on("change", (host) => elsewhere.again(host));
-for (const { id, host } of agents.list()) if (host && isRemote({ host })) elsewhere.cutOff(id, host);
+for (const { id, host } of onHold ? [] : agents.list()) if (host && isRemote({ host })) elsewhere.cutOff(id, host);
 // What runs the agents of a machine restarting, this one's too, does to them what a restart of this server does to those it runs itself.
 agents.on((e) => {
-  if (e.type !== "cut_off") return;
+  if (e.type !== "cut_off" || onHold) return;
+  fromLastRun.delete(e.id);
   const session = agents.get(e.id);
   if (session) elsewhere.cutOff(e.id, session.host ?? LOCAL_HOST);
 });
-subscriptions.start();
-descriptions.start();
+// Both have things written on what they hear.
+if (!onHold) {
+  subscriptions.start();
+  descriptions.start();
+}
 const tasks = new Tasks({
   agents,
   chain,
@@ -358,6 +385,7 @@ const tasks = new Tasks({
   scheduler,
   activity,
   dataDir,
+  onHold,
   workflow: runnableWorkflow(
     flows,
     roles,
@@ -367,6 +395,7 @@ const tasks = new Tasks({
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();
+if (releasing) tasks.skipMissed();
 agents.goOn();
 spaceAgents.goOn(taken);
 // Once, as the record of which spaces use which workflows starts: what was used before it.
@@ -374,8 +403,12 @@ if (flows.uses.isNew)
   flows.uses.fill(
     pastUses({ flows: flows.list(), spaces: spaces.list(), sessions: agents.list(), tasks: tasks.list(), activity }),
   );
-let stopSchedule = scheduler.start();
+/** On hold, its clocks stay as they are. */
+const startSchedule = () => (onHold ? () => {} : scheduler.start());
+let stopSchedule = startSchedule();
+if (releasing && heldSince) released(dataDir, heldSince);
 const spaceName = (id?: string) => (id && spaces.has(id) ? spaces.get(id).name : undefined);
+let holderUpdate: HolderUpdate | undefined;
 // A deploy waits here until no agent is working. What it holds back meanwhile is on disk: the inboxes, the schedule's
 // clocks (what came due runs at the next start) and the marks of turns the limit cut off.
 const restartWait = new RestartWait({
@@ -390,9 +423,8 @@ const restartWait = new RestartWait({
       doing: "a scheduled command",
     })),
     // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
-    ...(resumesLeft || [...deferred.keys()].some((id) => agents.get(id)?.state === "running")
-      ? [{ name: "turns the last restart cut off", doing: "resuming" }]
-      : []),
+    ...(isResuming() ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
+    ...(holderUpdate?.isSwitching ? [{ name: "the agents", doing: "moving to a new version of what runs them" }] : []),
   ],
   hold: (waitsFor) => {
     stopSchedule();
@@ -400,12 +432,28 @@ const restartWait = new RestartWait({
     return {
       changed,
       release: () => {
-        if (!stopping) stopSchedule = scheduler.start();
+        if (!stopping) stopSchedule = startSchedule();
         release();
       },
     };
   },
 });
+if (agentsFolder) {
+  const update = new HolderUpdate(agentsFolder, {
+    renew: (since, end) => agents.renewHolder(since, end),
+    // The end of a deploy's wait is a restart of this server, which would come in the middle.
+    busy: () => stopping || restartWait.holding || isResuming(),
+    lost: ({ id, at }) => {
+      // The agent can't be told any more, or not on hold: left in the log, the next server tells it.
+      if (stopping || onHold) return;
+      fromLastRun.delete(id);
+      const text = agents.get(id) && lostBy(id, false, { lost: [], ended: [], wakeup: at });
+      if (text) resumeLater(id, text);
+    },
+  });
+  holderUpdate = update;
+  setInterval(() => void update.look().catch((e) => console.error("agents: their update:", e)), 10_000).unref();
+}
 // The hosts spaces are on are tried now and on every check, so one that's down shows as offline.
 const checkHosts = () => {
   void agents.checkHosts(spaces.hosts());
@@ -477,7 +525,8 @@ const limitResumer = new LimitResumer({
 });
 const { defer: deferLimitResume } = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
 setInterval(() => {
-  if (!restartWait.holding && !stopping) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
+  if (!onHold && !restartWait.holding && !stopping)
+    void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
 }, 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.

@@ -62,9 +62,13 @@ export class InboxStore {
     return this.entries.find((e) => e.id === id);
   }
 
-  /** Adds an entry, with an id of its own unless it's given one that no other has. */
-  add({ id = randomUUID(), ...entry }: Omit<InboxEntry, "id" | "createdAt"> & { id?: string | undefined }): InboxEntry {
-    const added = InboxEntry.parse({ ...entry, id, createdAt: new Date().toISOString() });
+  /** Adds an entry, with an id of its own unless it's given one that no other has. `createdAt`: now, if left out. */
+  add({
+    id = randomUUID(),
+    createdAt = new Date().toISOString(),
+    ...entry
+  }: Omit<InboxEntry, "id" | "createdAt"> & { id?: string | undefined; createdAt?: string | undefined }): InboxEntry {
+    const added = InboxEntry.parse({ ...entry, id, createdAt });
     this.entries = [...this.entries, added];
     this.save();
     return added;

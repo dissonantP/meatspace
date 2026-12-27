@@ -115,7 +115,8 @@ const textOf = (v: unknown): string =>
 
 /**
  * Claude Code runs an Agent call in the background by itself (its input often has no `run_in_background`), and
- * resumes one with SendMessage; either way the finished call's result says so and names the agent.
+ * resumes one with SendMessage; either way the finished call's result says so and names the agent. Only theirs count:
+ * a command or a file can have the same text in it.
  */
 export function backgroundAgentOf(update: {
   sessionUpdate: string;
@@ -124,11 +125,13 @@ export function backgroundAgentOf(update: {
   if ((u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") || u.status !== "completed") {
     return undefined;
   }
+  const tool = toolNameOf(u);
+  const resumed = tool === "SendMessage";
+  if (!resumed && tool !== "Agent" && tool !== "Task") return undefined;
   const text = `${textOf(u.rawOutput)}\n${textOf(u.content)}`;
-  const launched = /Async agent launched successfully[\s\S]*?agentId: (\w+)/.exec(text);
-  if (launched?.[1]) return { agentId: launched[1], resumed: false };
-  const resumed = /"resumedAgentId":\s*"(\w+)"/.exec(text);
-  return resumed?.[1] ? { agentId: resumed[1], resumed: true } : undefined;
+  const says = resumed ? /"resumedAgentId":\s*"(\w+)"/ : /Async agent launched successfully[\s\S]*?agentId: (\w+)/;
+  const agentId = says.exec(text)?.[1];
+  return agentId ? { agentId, resumed } : undefined;
 }
 
 /** The ids of the running subagents (task id to its description) that an update, a turn Claude Code starts, reports as ended. */

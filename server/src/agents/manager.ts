@@ -55,6 +55,7 @@ import { withFreshModels } from "./shared-models";
 import { lastLogged, neverSent, openSteers, readyIn, type SteerSent, showAsLogged, untoldEnd } from "./take-over";
 import { copyTranscript } from "./transcripts";
 import type { OwnTurn, PromptedFor, PromptedTurn, RepliesTo } from "./turn";
+import { pendingWakeup } from "./wakeups";
 
 /** A request the session can't take in its current state, e.g. a prompt while a turn is running. */
 export class ConflictError extends Error {}
@@ -91,6 +92,8 @@ const AUTONOMOUS_GRACE_MS = 60_000;
 const WAKEUP_GRACE_MS = 5 * 60_000;
 /** How long a turn that Claude Code starts by itself waits for its briefing's summary; then it goes on without. */
 const SUMMARY_WAIT_MS = 2 * 60_000;
+/** How long closing every session may take before what runs them is ended all the same. */
+const CLOSE_ALL_MS = 10_000;
 /** Claude Code's session ids. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The updates that show a model turn at work; housekeeping (usage, commands, the notice's own text) doesn't. */
@@ -156,6 +159,10 @@ export type AgentManagerOptions = {
   brief?: (sessionId: string, opts?: { plain?: boolean }) => Promise<Briefing | undefined>;
   /** Whether briefings are written ahead on their own, as changes land (default: yes). Tests that count summaries turn it off. */
   briefAhead?: boolean;
+  /** The server started on hold (see startHold): turns that waited for a login then don't run, and agents are told of it. */
+  onHold?: boolean | undefined;
+  /** When the hold before this start began: a turn cut off before it goes on with a word of warning. */
+  heldSince?: string | undefined;
   /** How long a turn Claude Code starts by itself waits for its briefing's summary (default: 2 minutes). */
   summaryWaitMs?: number;
   /** The skill visibility every session starts or loads with, read at each start (see sessionMeta). None if left out. */
@@ -181,6 +188,9 @@ export type Briefing = { text?: string; accept(): void };
 
 /** What a turn or message is about: a request on the tracker, if any, and in a line what started it. `fromHost`: the other machine whose agent sent it. */
 export type TurnAbout = { request?: string | undefined; title?: string | undefined; fromHost?: string | undefined };
+
+/** An agent that was to be woken at `at`, as it had asked, and won't be. */
+export type LostWakeup = { id: string; at: string };
 
 /**
  * What happens to sessions, for the chain of command (inboxes and automatic reports). `ready`: a
@@ -260,6 +270,7 @@ export class AgentManager {
   constructor(private readonly opts: AgentManagerOptions) {
     this.now = opts.now ?? Date.now;
     this.hosts = new Map([...Object.entries(opts.hosts ?? {}), [LOCAL_HOST, localHost(opts.command, opts.roots)]]);
+    this.heldRetries = new Map(opts.onHold ? this.turnsWaitingForLogin().map((id) => [id, false]) : []);
   }
 
   /** What's known of the session, from now on if it's the first time. */
@@ -380,7 +391,7 @@ export class AgentManager {
     const session = this.stateOf(id);
     if (!session) return undefined;
     const offline = this.offline(session.host ?? LOCAL_HOST);
-    const loginRequired = !!this.opts.registry.get(id)?.loginWait;
+    const loginRequired = this.waitsForLogin(id);
     if (!offline && !loginRequired) return session;
     return { ...session, ...(offline && { offline }), ...(loginRequired && { loginRequired }) };
   }
@@ -395,8 +406,11 @@ export class AgentManager {
    * that failed, then `host_up` delivers what waits in their inboxes.
    */
   loginRestored(host: string, cli: AgentCliId = "claude") {
-    const waiting = this.waitingForLogin().filter((r) => (r.host ?? LOCAL_HOST) === host && cliOf(r) === cli);
-    if (!waiting.length) return;
+    const back = this.waitingForLogin().filter((r) => (r.host ?? LOCAL_HOST) === host && cliOf(r) === cli);
+    if (!back.length) return;
+    // On hold, turns from before it wait for the start after it, but the user can write to those agents.
+    const waiting = back.filter(({ id }) => !this.heldRetries.has(id));
+    for (const { id } of back) if (this.heldRetries.has(id)) this.heldRetries.set(id, true);
     for (const { id } of waiting) this.opts.registry.update(id, { loginWait: undefined });
     // The failed turns start first, so what waits in the inboxes comes after them.
     const retries = waiting.flatMap(({ id, loginWait }) =>
@@ -424,6 +438,7 @@ export class AgentManager {
       if (this.cliFor(loaded.cli).needsContext) this.workflowsTold(id).set(undefined);
       const prompt: acp.ContentBlock[] = [
         ...this.contextFor(loaded, id, retry.text),
+        ...(this.isCommand(id, retry.text) ? [] : this.holdBlocks(id, true)),
         { type: "text", text: retry.text },
       ];
       const repliesTo = this.lastTurn(id);
@@ -438,12 +453,22 @@ export class AgentManager {
 
   /** Hosts with sessions waiting for a login. */
   hostsWaitingForLogin(): Set<string> {
-    return new Set(this.waitingForLogin().map((r) => r.host ?? LOCAL_HOST));
+    return new Set(this.waitingForLogin().flatMap((r) => (this.waitsForLogin(r.id) ? [r.host ?? LOCAL_HOST] : [])));
   }
 
   /** The sessions whose turn failed for the login and runs again after it, a restart in between or not. */
   turnsWaitingForLogin(): string[] {
     return this.waitingForLogin().flatMap(({ id, loginWait }) => (loginWait?.retry ? [id] : []));
+  }
+
+  private readonly startedAt = new Date().toISOString();
+  /** The sessions told that the turn they go on with is from before the hold. */
+  private readonly toldOfHold = new Set<string>();
+  /** With the server on hold, the sessions whose turn failed for the login before it, and whether the login is back. */
+  private readonly heldRetries: Map<string, boolean>;
+
+  private waitsForLogin(id: string) {
+    return !!this.opts.registry.get(id)?.loginWait && !this.heldRetries.get(id);
   }
 
   private waitingForLogin() {
@@ -452,12 +477,17 @@ export class AgentManager {
 
   /** Marks the session as waiting for a login, keeping `retry`, the turn that failed, if any. */
   private waitForLogin(id: string, retry?: LoginRetry) {
-    this.opts.registry.update(id, { loginWait: retry ? { retry } : {} });
+    // The turn from before the hold stays, if there's no newer one.
+    if (!retry && this.heldRetries.has(id)) this.heldRetries.set(id, false);
+    else {
+      this.heldRetries.delete(id);
+      this.opts.registry.update(id, { loginWait: retry ? { retry } : {} });
+    }
     this.emit({ type: "login_required", id });
   }
 
   private refuseWaitingForLogin(id: string) {
-    if (this.opts.registry.get(id)?.loginWait) throw new LoginRequiredError("the agent CLI isn't logged in");
+    if (this.waitsForLogin(id)) throw new LoginRequiredError("the agent CLI isn't logged in");
   }
 
   /**
@@ -631,9 +661,10 @@ export class AgentManager {
     const folder = this.resolveFolder(cwd, host);
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const mode = asked ?? role?.permissionMode ?? DEFAULT_MODE;
-    const runtime = await this.ensureRuntime(host, cli);
     const recordRole = role && roleRecord(role);
     const setup = await this.setupOf({ cwd: folder, cli, role: recordRole }, host);
+    // Nothing is awaited between this and asking it for the session: until then it doesn't show that it's needed.
+    const runtime = await this.ensureRuntime(host, cli);
     // The tools are served before the session exists, so they learn its id once it does.
     let started: string | undefined;
     const {
@@ -931,7 +962,8 @@ export class AgentManager {
    * from the user (their message, or a task of theirs that shows in What's new), not another agent.
    * `update`: the turn gives the space new updates (default: when `fromUser`); other agents' turns set it, bar briefings.
    * `sentByUser`: the user sent it just now, so its reply always shows (default: `fromUser`; a schedule of theirs isn't).
-   * `continues`: Meatspace carrying on the last turn, so its reply is owed to whoever that one's was.
+   * `continues`: Meatspace carrying on the last turn, so its reply is owed to whoever that one's was. `fromLastRun`:
+   * the turn it carries on is from before this start, though what waited in the inbox may have gone since.
    * `skipBriefing`: no briefing, so the next prompt gets what this one would have.
    */
   async prompt(
@@ -942,6 +974,7 @@ export class AgentManager {
       update: news,
       skipBriefing = false,
       continues = false,
+      fromLastRun = false,
       sentByUser,
       byAgent: fromAgent = false,
       wrote = text,
@@ -954,6 +987,7 @@ export class AgentManager {
       update?: boolean;
       skipBriefing?: boolean;
       continues?: boolean;
+      fromLastRun?: boolean;
       sentByUser?: boolean;
       /** Another agent sent it. */
       byAgent?: boolean;
@@ -1021,7 +1055,13 @@ export class AgentManager {
     }
     // No await between the state check and `running`, so a second prompt is refused.
     const loaded = idle();
-    const context = [...this.contextFor(loaded, id, text), ...conversationBlocks(conversation)];
+    const context = [
+      ...this.contextFor(loaded, id, text),
+      ...conversationBlocks(conversation),
+      ...(this.isCommand(id, text) ? [] : this.holdBlocks(id, continues, fromLastRun)),
+    ];
+    // It goes in place of the turn that waited for the login.
+    if (this.heldRetries.delete(id)) this.opts.registry.update(id, { loginWait: undefined });
     const handover = text.startsWith("/") ? undefined : loaded.live.session.handover;
     if (handover) text = `${handover}\n\n${text}`;
     if (briefing?.text) text = `${briefing.text}\n\n${text}`;
@@ -1065,6 +1105,22 @@ export class AgentManager {
   /** The user's message is with the agent, or waits for it. */
   userWrote(id: string, text: string, { waiting }: { waiting?: true } = {}) {
     this.emit({ type: "user_message", id, text, ...(waiting && { waiting }) });
+  }
+
+  /**
+   * What the agent is told of a hold: that there is one, or that the turn it goes on with (`continues`) is from before
+   * one. That's its last, or with `fromLastRun` the last but for what its inbox has delivered since this start.
+   */
+  private holdBlocks(id: string, continues: boolean, fromLastRun = false): acp.ContentBlock[] {
+    const { onHold, heldSince } = this.opts;
+    if (onHold) return [contextBlock(ON_HOLD_NOTE)];
+    if (!heldSince || !continues || this.toldOfHold.has(id)) return [];
+    const last = this.opts
+      .history?.(id)
+      .findLast((e) => e.type === "prompt" && !(fromLastRun && e.entry && e.ts >= this.startedAt));
+    if (!last || last.ts >= heldSince) return [];
+    this.toldOfHold.add(id);
+    return [contextBlock(heldSinceNote(heldSince))];
   }
 
   /** Who the session's last turn was for, from the log: the live session forgets on a reload. */
@@ -1637,6 +1693,7 @@ export class AgentManager {
 
   /** Runs one of the session's slash commands: the prompt `/name args`. Wakes a sleeping session first. */
   async runCommand(id: string, name: string, args = "", { fromUser = false, byAgent = false } = {}) {
+    if (this.opts.onHold && byAgent) throw new ConflictError("Meatspace is on hold: only the user can run a command");
     this.refuseCrashedSpaceAgent(id);
     await this.open(id);
     if (!this.isCommand(id, `/${name}`)) throw new NotFoundError(`no command /${name}`);
@@ -1684,15 +1741,23 @@ export class AgentManager {
   }
 
   /** Whether nothing that needs the session's process goes on, but for a turn that only its hook told of. */
-  private isQuiet(s: ManagedSession, { live, host }: Loaded): boolean {
+  private isQuiet(s: ManagedSession, loaded: Loaded): boolean {
+    return this.isIdle(s, loaded) && !this.awaitsWakeup(s);
+  }
+
+  /** As `isQuiet`, but its agent may be waiting to be woken. */
+  private isIdle(s: ManagedSession, { live, host }: Loaded): boolean {
     return (
       !s.loading &&
       live.session.state === "idle" &&
       this.hosts.get(host)?.machine?.connected() !== false &&
       !live.hasPending &&
-      !s.work.running.length &&
-      !(s.wakesAt && s.wakesAt + WAKEUP_GRACE_MS > this.now())
+      !s.work.running.length
     );
+  }
+
+  private awaitsWakeup({ wakesAt }: ManagedSession): boolean {
+    return !!wakesAt && wakesAt + WAKEUP_GRACE_MS > this.now();
   }
 
   /**
@@ -1729,9 +1794,9 @@ export class AgentManager {
 
   /**
    * Closes the session in the agent, which stops its Claude process. It stays shown (state
-   * `asleep`) until a wake or a prompt loads it again; the registry remembers it's asleep.
+   * `asleep`) until a wake or a prompt loads it again; the registry remembers it's asleep. `update`: see `renewHolder`.
    */
-  private async sleep(id: string) {
+  private async sleep(id: string, update = false) {
     const s = this.sessions.get(id);
     if (!s?.loaded) return;
     const { live, runtime } = s.loaded;
@@ -1742,7 +1807,7 @@ export class AgentManager {
     this.recordOffered(live);
     live.setSession({ ...live.session, state: "asleep", background: undefined, backgroundWork: undefined });
     this.opts.registry.update(id, { asleep: true });
-    this.opts.record(id, { type: "session_slept" });
+    this.opts.record(id, { type: "session_slept", ...(update && { update }) });
     const closed = runtime.closeSession(id).catch((e: Error) => live.addError(`closing failed: ${e.message}`));
     s.asleep = { live, closed };
     await closed;
@@ -2252,6 +2317,42 @@ export class AgentManager {
     return this.loadedOn(host, cli, id)?.live;
   }
 
+  /**
+   * Moves this machine's agents to the new version of what runs them that is installed, if none of them is at anything
+   * right now; else gives undefined. `end` ends the process they're in, whose unit then starts the new one. Their
+   * sessions are put to sleep first, and whatever needs one meanwhile waits for the new process to load it.
+   * A wakeup that an agent set before `since` is waited for. One set later isn't, or an agent that has itself woken
+   * again and again would never let this happen: `lost` are those. `renewed` rejects if the new process doesn't answer.
+   */
+  renewHolder(
+    since: number,
+    end: (pid: number) => Promise<void>,
+  ): { lost: LostWakeup[]; renewed: Promise<void> } | undefined {
+    const host = LOCAL_HOST;
+    const old = this.attached.get(host);
+    if (!this.opts.holder || !old || old.isBusy || this.stopping || this.closed) return undefined;
+    if (CLIS.some((cli) => this.starts.has(runtimeKey(host, cli)))) return undefined;
+    const isHere = ({ id }: ManagedSession) => (this.opts.registry.get(id)?.host ?? LOCAL_HOST) === host;
+    if ([...this.sessions.values()].some((s) => (s.loading || s.briefing) && isHere(s))) return undefined;
+    const here = this.allLoaded().filter(({ loaded }) => loaded.host === host);
+    const holdsUp = ({ s, loaded }: (typeof here)[number]) =>
+      s.turn.current || !this.isIdle(s, loaded) || (this.awaitsWakeup(s) && !(s.wakeSetAt && s.wakeSetAt >= since));
+    if (here.some(holdsUp)) return undefined;
+    const lost = here.flatMap(({ s: { id } }) => {
+      const at = pendingWakeup(this.opts.history?.(id) ?? []);
+      return at ? [{ id, at }] : [];
+    });
+    // All of it is synchronous until the new one is what everybody gets, so nothing starts in the old one.
+    const closed = Promise.all(here.map(({ s }) => this.sleep(s.id, true)));
+    this.forgetRuntimes(host);
+    this.attached.delete(host);
+    const ended = Promise.race([closed, new Promise((r) => setTimeout(r, CLOSE_ALL_MS).unref())])
+      .then(() => end(old.attachment.pid))
+      // One that couldn't be ended takes no other server while it has this one.
+      .finally(() => old.detach());
+    return { lost, renewed: this.attachOwn((holder) => this.stopAll(holder), ended).then(() => undefined) };
+  }
+
   /** What runs the host's agents. */
   private holderOf(host: string): Promise<HolderClient> {
     const known = this.holders.get(host);
@@ -2274,8 +2375,11 @@ export class AgentManager {
     return holder;
   }
 
-  /** Attaches to the process that runs this machine's agents; `first` sees to what's there, before anything goes on. */
-  private attachOwn(first: (holder: HolderClient) => void): Promise<HolderClient> {
+  /**
+   * Attaches to the process that runs this machine's agents, once `after` has resolved; `first` sees to what's there,
+   * before anything goes on.
+   */
+  private attachOwn(first: (holder: HolderClient) => void, after?: Promise<void>): Promise<HolderClient> {
     const host = LOCAL_HOST;
     const { connect } = this.opts.holder!;
     const forget = () => {
@@ -2283,7 +2387,8 @@ export class AgentManager {
       this.holders.delete(host);
       this.attached.delete(host);
     };
-    const holder: Promise<HolderClient> = HolderClient.attach(connect, host, forget).then(
+    const attach = () => HolderClient.attach(connect, host, forget);
+    const holder: Promise<HolderClient> = (after ? after.then(attach) : attach()).then(
       (client) => {
         this.attached.set(host, client);
         if (this.stopping) client.takeNoCalls();
@@ -2445,9 +2550,10 @@ export class AgentManager {
     const host = LOCAL_HOST;
     const cli = cliOf(record);
     const s = this.managed(id);
-    const { work, from, wakesAt } = rebuild(log, s.turn);
+    const { work, from, wakesAt, wakeSetAt } = rebuild(log, s.turn);
     s.work = work;
     s.wakesAt = wakesAt;
+    s.wakeSetAt = wakeSetAt;
     const live = this.liveSession(toSession(record, "idle"));
     const commands = record.offered?.commands;
     if (commands?.length) live.applyUpdate({ sessionUpdate: "available_commands_update", availableCommands: commands });
@@ -2554,7 +2660,8 @@ export class AgentManager {
     if (!live.isReplaying) this.trackUnreported(s, live, update);
     const wakesIn = live.isReplaying ? undefined : wakeupOf(update);
     if (wakesIn !== undefined) {
-      s.wakesAt = this.now() + wakesIn;
+      s.wakeSetAt = this.now();
+      s.wakesAt = s.wakeSetAt + wakesIn;
       this.opts.record(sessionId, { type: "wakeup_set", at: new Date(s.wakesAt).toISOString() });
     }
     if (update.sessionUpdate === "session_info_update" && update.title) {
@@ -2823,6 +2930,14 @@ const contextBlock = (text: string): acp.ContentBlock => ({ type: "text", text: 
 const CONVERSATION_NOTE =
   "The user said this in conversation mode: they're talking with you by voice. Always respond to them right away " +
   "instead of doing the work and then responding. It needs to feel conversational, so work should happen elsewhere.";
+
+const ON_HOLD_NOTE =
+  "Meatspace is on hold: nothing in it starts by itself, and the user is looking around. Do only what they ask now, " +
+  "and don't go on with earlier work unless they ask. What you send to other spaces, workers you start too, waits until the hold is over.";
+
+const heldSinceNote = (since: string) =>
+  `The turn you go on with is from before Meatspace was put on hold (${since}). What it was doing may have been done since, ` +
+  "here or on another machine: check that before you do anything that can't be undone or shouldn't happen twice.";
 
 const conversationBlocks = (conversation: boolean) => (conversation ? [contextBlock(CONVERSATION_NOTE)] : []);
 

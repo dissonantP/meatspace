@@ -16,8 +16,6 @@ export const TrackerAsk = z.object({
   kind: z.enum(["asked", "marked", "permission", "question", "login", "crash"]),
   /** What they have to do or decide, if that's known. */
   text: z.string().optional(),
-  /** All that was said with it, if that's more. */
-  whole: z.string().optional(),
 });
 export type TrackerAsk = z.infer<typeof TrackerAsk>;
 
@@ -27,6 +25,13 @@ export type TrackerAsk = z.infer<typeof TrackerAsk>;
  */
 export const RequestStatus = z.enum(["blocked", "running", "queued", "sleeping", "open", "done"]);
 export type RequestStatus = z.infer<typeof RequestStatus>;
+
+const CardSpace = z.object({
+  id: SpaceId,
+  name: z.string(),
+  color: SpaceColor.optional(),
+  gone: z.boolean().optional(),
+});
 
 /** A card on the tracker: a request of the user's, or (without `id`) something of a space's that belongs to none. */
 export const TrackerCard = z.object({
@@ -39,9 +44,11 @@ export const TrackerCard = z.object({
   message: z.object({ id: z.string(), text: z.string() }).optional(),
   schedule: z.string().optional(),
   /** The space it belongs to. A finished request outlives it, with `gone`. */
-  space: z.object({ id: SpaceId, name: z.string(), color: SpaceColor.optional(), gone: z.boolean().optional() }),
+  space: CardSpace,
   /** The space it opens, if not that one: where the user is needed. */
   opens: SpaceId.optional(),
+  /** Spaces other than its own that are doing it: working on it or a part of it, or asking the user about it. */
+  by: z.array(CardSpace).optional(),
   /** With its subtasks: as the most pressing of them. */
   status: RequestStatus,
   /** Why it's blocked on the user, or was before they put it aside. */

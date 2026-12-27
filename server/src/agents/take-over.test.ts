@@ -5,6 +5,7 @@ import type { ChatItem } from "@meatspace/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { RoleStore } from "../roles/store";
+import type { ToolsHandler } from "./holder/client";
 import { Holder } from "./holder/holder";
 import { spawnAgent } from "./holder/process";
 import type { HolderInterface, HolderMessage } from "./holder/protocol";
@@ -13,6 +14,7 @@ import { serveHolder } from "./holder/serve";
 import { type AgentEvent, AgentManager, type AgentManagerOptions } from "./manager";
 import { Registry } from "./registry";
 import { fakeAgentCommand } from "./testing/fake";
+import { pendingWakeup } from "./wakeups";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "meatspace-take-over-"));
 
@@ -443,4 +445,59 @@ test("agents are lost with the process they run in, and can be loaded in the nex
   await first.agents.wake(id);
   await first.agents.prompt(id, "again", { fromUser: true });
   await vi.waitFor(async () => expect((await first.chat(id)).at(-1)).toBe("agent: echo: again"));
+});
+
+test("what runs the agents is replaced only once none is at anything, and they go on in the new one", async () => {
+  const { dir, start, restartHolder } = await machine();
+  const handler = vi.fn(async ({ method, signal }: Parameters<ToolsHandler["handler"]>[0]) => {
+    // As the real ones: open for as long as the session is loaded.
+    if (method === "subscriptions/listen") await new Promise((r) => signal.addEventListener("abort", r));
+    return { result: {} };
+  });
+  const { agents, state, chat, activity, events } = await start({
+    tools: () => ({ handler, close: async () => undefined, described: async () => "one" }),
+  });
+  agents.goOn();
+  const [{ id }, { id: other }] = [await agents.create(dir), await agents.create(dir)];
+  const end = vi.fn(restartHolder);
+  await agents.prompt(id, "slowly", { fromUser: true });
+  expect(agents.renewHolder(Date.now(), end)).toBeUndefined();
+  await vi.waitFor(() => expect(state(id)).toBe("idle"), 5000);
+
+  const renewed = agents.renewHolder(Date.now(), end);
+  // Whoever writes in the middle of it waits for the new one.
+  const written = agents.prompt(id, "during", { fromUser: true });
+  expect(renewed?.lost).toEqual([]);
+  await renewed?.renewed;
+  await written;
+  await vi.waitFor(async () => expect((await chat(id)).at(-1)).toBe("agent: echo: during"));
+  await agents.prompt(other, "after", { fromUser: true });
+  await vi.waitFor(async () => expect((await chat(other)).at(-1)).toBe("agent: echo: after"));
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(handler.mock.calls.map(([call]) => call.method)).toContain("subscriptions/listen");
+  expect(events).not.toContain("cut_off");
+  expect(lines(activity, id)).not.toContain("session_crashed");
+});
+
+test("a wakeup set before an update came up is waited for, and one set since is lost and said to be", async () => {
+  const { dir, start, restartHolder } = await machine();
+  const { agents, state, chat, activity } = await start();
+  agents.goOn();
+  const { id } = await agents.create(dir);
+  const before = Date.now();
+  await agents.prompt(id, "wake me in 600", { fromUser: true });
+  await vi.waitFor(() => expect(state(id)).toBe("idle"));
+  expect(agents.renewHolder(Date.now() + 1000, restartHolder)).toBeUndefined();
+  const at = activity.events(id).flatMap((e) => (e.type === "wakeup_set" ? [e.at] : []))[0];
+  // Should this server end in the middle, the next one still finds it.
+  const update = agents.renewHolder(before, async () => {
+    throw new Error("won't end");
+  });
+  expect(update?.lost).toEqual([{ id, at }]);
+  await expect(update?.renewed).rejects.toThrow("won't end");
+  expect(pendingWakeup(activity.events(id))).toBe(at);
+  // The old one can be used again.
+  await agents.prompt(id, "again", { fromUser: true });
+  await vi.waitFor(async () => expect((await chat(id)).at(-1)).toBe("agent: echo: again"));
+  expect(pendingWakeup(activity.events(id))).toBeUndefined();
 });

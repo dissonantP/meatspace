@@ -47,12 +47,9 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   const button = page.getByRole("button", { name: "Task board" });
   const board = page.getByRole("region", { name: "Task board" });
   await expect(board).toBeHidden();
-  // Dropped down, a card is its title alone, which opens to the whole card.
+  // Dropped down, a card is its title, which opens the chat.
   const phone = (page.viewportSize()?.width ?? 0) < 700;
-  const tapCard = async () => {
-    await board.getByRole("button", { name: "Plant the beans" }).click();
-    await board.getByRole("link", { name: "Plant the beans" }).click();
-  };
+  const tapCard = () => board.getByRole("link", { name: "Plant the beans" }).click();
   for (const close of [() => button.click(), () => page.goBack(), tapCard]) {
     await button.click();
     await expect(board.getByText("Plant the beans")).toBeVisible();

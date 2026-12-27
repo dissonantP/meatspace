@@ -44,6 +44,8 @@ export type TasksOptions = {
   workflow: RunnableWorkflow;
   /** Told of each workflow a schedule runs in its space. */
   usedWorkflow: (spaceId: string, flowId: string) => void;
+  /** The server started on hold (see startHold): only the user runs a task. */
+  onHold?: boolean;
 };
 
 const jobId = (id: string) => `task:${id}`;
@@ -130,6 +132,11 @@ export class Tasks {
     for (const t of this.tasks) this.schedule(t);
   }
 
+  /** Runs that came due while the server was down, or on hold, aren't made up for. Before the scheduler starts. */
+  skipMissed() {
+    for (const t of this.tasks) this.opts.scheduler.skipMissed(jobId(t.id));
+  }
+
   private async goOn(task: Task, entry: string) {
     const { inbox, agents, activity } = this.opts;
     const sent = inbox.get(entry);
@@ -209,6 +216,7 @@ export class Tasks {
   runNow(id: string, { byUser = false } = {}) {
     const task = this.find(id);
     if (!task.enabled) throw new TaskConflictError("the task is disabled");
+    if (this.opts.onHold && !byUser) throw new TaskConflictError("Meatspace is on hold: only the user can run a task");
     if (this.running.has(id)) throw new TaskConflictError("the task is already running");
     void this.run(task, "now", byUser);
   }

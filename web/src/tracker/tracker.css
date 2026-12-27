@@ -33,12 +33,12 @@
    so what there is comes into view. */
 .ms-board {
   display: flex;
-  gap: var(--sp-5);
+  gap: var(--sp-3);
   flex: 1;
   min-height: 0;
-  padding: 0 var(--sp-5) var(--sp-5);
+  padding: 0 var(--sp-3) var(--sp-3);
   overflow: auto;
-  scroll-padding-left: var(--sp-5);
+  scroll-padding-left: var(--sp-3);
   scroll-snap-type: x proximity;
 }
 .ms-board > .ms-board-col {
@@ -67,35 +67,51 @@
 :is(.ms-board-col, .ms-compact-col)[data-list="done"] {
   --c: var(--sc-green);
 }
-/* A column's name stays as its cards scroll under it. */
-.ms-board-head {
+/* A column's heading, here and on the dropped-down board: its name stays as its cards scroll under it. */
+:is(.ms-board-head, .ms-compact-head) {
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  margin: 0 0 var(--sp-5);
-  padding: var(--sp-5) 0 var(--sp-3);
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
   font-size: var(--fs);
+  line-height: var(--lh-tight);
   font-weight: var(--fw-bold);
+  white-space: nowrap;
   background: var(--bg);
   border-bottom: var(--bw-mark) solid var(--c);
 }
-.ms-board-head b {
+:is(.ms-board-head, .ms-compact-head) b {
   color: var(--c);
 }
-/* A finger's worth, without making the heading taller than the others. */
-.ms-board-head > button {
-  margin: calc(-1 * var(--row-wrap-pad)) 0;
+.ms-board-head {
+  justify-content: space-between;
 }
-.ms-board-head:has(> button) > b {
+/* The plus is no taller than the words, so every heading is one height; what takes the tap reaches further. */
+:is(.ms-board-head, .ms-compact-head) > button.icon {
+  position: relative;
+  height: calc(var(--lh-tight) * var(--fs));
+  min-height: 0;
+  font: inherit;
+  margin: 0;
+  padding: 0;
+}
+:is(.ms-board-head, .ms-compact-head) > button.icon::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-2));
+}
+.ms-board-head:has(> button) > b,
+.ms-compact-head > button.icon {
   margin-left: auto;
 }
 .ms-board-col > ul {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-2);
   margin: 0;
   padding: 0;
   border: 0;
@@ -106,12 +122,15 @@
   color: var(--muted);
 }
 
+/* As dense as the dropped-down board's: the title, then one line with all else. */
 .ms-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-5);
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs);
+  line-height: var(--lh-tight);
   background: var(--raised);
   border: var(--bw) solid var(--border);
 }
@@ -136,64 +155,108 @@ a.ms-card-title:focus-visible::after {
 }
 .ms-card-line {
   display: flex;
-  gap: var(--sp-3);
-  font-size: var(--fs-s);
+  gap: var(--sp-2);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 /* A mark is on the first line of what it's beside. */
 .ms-card .ms-mark {
-  height: calc(var(--fs-s) * var(--lh));
+  height: calc(var(--lh-tight) * var(--fs));
 }
-/* A long question is cut here, also where it's all the card has for a title; the card opens to all of it. */
-.ms-card-says,
-.ms-card:not(:has(> .ms-card-line)) > .ms-card-title {
+/* What's asked is cut here; its chat has all of it, so one with no chat to open isn't cut. */
+.ms-card > .ms-card-says,
+.ms-card > a.ms-card-asks {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 3;
 }
-/* What a card opens to is above the title's link, which covers the card. */
-.ms-card-more {
+.ms-card:not(:has(> a.ms-card-title)) > .ms-card-says {
+  display: block;
+}
+/* Blocked is where it's read and answered, so more of it shows. */
+[data-list="blocked"] .ms-card > :is(.ms-card-says, a.ms-card-asks) {
+  -webkit-line-clamp: 6;
+}
+/* With only its menu under it, that goes beside the title's last line. */
+.ms-card:not(:has(> .ms-card-says)):has(> .ms-card-foot > .ms-card-actions:only-child) {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+.ms-card:has(> .ms-card-foot > .ms-card-actions:only-child) > .ms-card-title {
+  flex: 1;
+  min-width: 0;
+}
+.ms-card-foot,
+.ms-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-width: 0;
+}
+/* The menu stays at the end of the last line, whatever wraps beside it. */
+.ms-card-foot:has(> .ms-card-actions) {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+}
+.ms-card-facts {
+  flex: 1;
+}
+/* What's in it is above the title's link, which covers the card. */
+:is(.ms-card-foot, .ms-card-facts, .ms-card-by) > :is(a, button),
+.ms-card-actions > button {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  font-size: var(--fs-s);
 }
-.ms-card-more > button {
+/* A finger's worth around what's small, since what's around it opens something else. */
+:is(.ms-card-foot, .ms-card-facts, .ms-card-by) > :is(a, button)::after,
+.ms-card-actions > button::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-3)) 0;
+}
+.ms-card-foot button.ghost {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  min-height: var(--row-h);
+  gap: var(--sp-1);
+  height: calc(var(--lh-tight) * var(--fs));
+  min-height: 0;
   padding: 0;
-  font-size: var(--fs-s);
+  font-size: var(--fs);
   color: inherit;
 }
-.ms-card-whole {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+.ms-card-actions {
+  display: flex;
+  margin-left: auto;
+}
+/* As narrow as its icon, so it stays on the foot's line. */
+.ms-card-actions > button.icon {
+  justify-content: center;
+  width: var(--icon);
+  min-width: 0;
+}
+.ms-card-actions > button::after {
+  inset: calc(-1 * var(--sp-3)) calc(-0.5 * var(--sp-3));
+}
+/* A thumb needs more than the icon. */
+@media (pointer: coarse) {
+  .ms-card-actions > button.icon {
+    width: calc(1.5 * var(--icon));
+  }
 }
 .ms-subtasks {
   display: flex;
   flex-direction: column;
-  align-self: stretch;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   margin: var(--sp-2) 0 0;
   padding: 0;
   list-style: none;
 }
-.ms-card-more + .ms-card-foot {
-  margin-top: var(--sp-3);
-}
-.ms-card-more + .ms-card-more {
-  margin-top: calc(-1 * var(--sp-3));
-}
 .ms-subtasks .ms-subtasks {
-  margin: var(--sp-4) 0 0 var(--sp-4);
+  margin: var(--sp-3) 0 0 var(--sp-4);
 }
 /* A subtask's own title link covers it, as its card's does the card. */
 .ms-subtask {
@@ -206,50 +269,11 @@ a.ms-card-title:focus-visible::after {
 .ms-subtask > :not(.ms-mark) {
   grid-column: 2;
 }
-.ms-subtask > .ms-card-says {
+.ms-subtask .ms-card-says {
   color: var(--muted);
 }
-[data-status="running"] > .ms-card-says {
+:is(.ms-card-line, .ms-subtask .ms-card-says)[data-status="running"] {
   color: var(--st-working);
-}
-.ms-subtask > a.ms-tag {
-  position: relative;
-  z-index: 1;
-}
-.ms-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.ms-card-foot > a {
-  position: relative;
-  z-index: 1;
-}
-/* A finger's worth around the name, since what's around it opens something else. */
-.ms-card-foot > a::after {
-  content: "";
-  position: absolute;
-  inset: calc(-1 * var(--sp-4)) 0 calc(-1 * var(--sp-5));
-}
-/* Its buttons are in the card's corner, beside its last line, so a card is as tall without them. */
-.ms-card-actions {
-  position: absolute;
-  z-index: 1;
-  right: 0;
-  bottom: var(--sp-1);
-  display: flex;
-}
-.ms-card:has(.ms-card-actions) > :nth-last-child(1 of :not(.ms-card-actions)):not(.ms-card-more) {
-  padding-right: var(--row-h);
-}
-.ms-card:has(.ms-card-actions > button + button) > :nth-last-child(1 of :not(.ms-card-actions)):not(.ms-card-more) {
-  padding-right: calc(2 * var(--row-h));
-}
-/* Under what a card opens to, which needs its width. */
-.ms-card-more:has(+ .ms-card-actions) {
-  margin-bottom: var(--row-h);
 }
 @media (hover: hover) {
   .ms-card:has(a.ms-card-title):hover {
@@ -257,12 +281,22 @@ a.ms-card-title:focus-visible::after {
   }
 }
 
+.ms-card-by {
+  display: inline-flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
 /* A space's name on its color. */
 .ms-tag {
   min-width: 0;
+  white-space: normal;
   padding: 0 var(--sp-3);
   overflow-wrap: anywhere;
-  font-size: var(--fs-s);
+  font-size: var(--fs);
   font-weight: var(--fw-bold);
   text-decoration: none;
   color: var(--fg);
@@ -285,29 +319,31 @@ a.ms-card-title:focus-visible::after {
   background: var(--c);
   border-color: var(--c);
 }
-[data-list="blocked"] :is(.ms-card-line, .ms-card-says, .ms-mark, .ms-st, .ms-card-actions > button.icon) {
+[data-list="blocked"] :is(.ms-card, .ms-compact-card) :is(.ms-card-line, .ms-card-says, .ms-mark, .ms-st) {
   color: inherit;
 }
 /* Its running mark is a ring in the card's own ink, without the dark disc it has elsewhere. */
-[data-list="blocked"] .ms-card .ms-st::before {
+[data-list="blocked"] :is(.ms-card, .ms-compact-card) .ms-st::before {
   background: none;
 }
-[data-list="blocked"] .ms-card-more > button.ghost:is(*, :hover) {
+[data-list="blocked"] .ms-card-foot button.ghost:is(*, :hover),
+[data-list="blocked"] .ms-compact-card > button:is(*, :hover) {
   color: inherit;
   background: none;
   border-color: transparent;
 }
 @media (hover: hover) {
-  .ms-card-more > button:hover {
+  .ms-card-more:hover {
     text-decoration: underline;
   }
 }
-[data-list="blocked"] .ms-card-actions > button.icon:is(:hover, [aria-expanded="true"]) {
+[data-list="blocked"] .ms-card-actions button.icon:is(:hover, [aria-expanded="true"]) {
   color: var(--fg);
+  background: var(--bg);
 }
 /* An outline within the filled card is in its ink. */
 [data-list="blocked"] .ms-subtask > a.ms-card-title:focus-visible::after,
-[data-list="blocked"] .ms-card-more > button:focus-visible {
+[data-list="blocked"] .ms-card-foot button:focus-visible {
   outline-color: currentColor;
 }
 [data-list="blocked"] .ms-tag {

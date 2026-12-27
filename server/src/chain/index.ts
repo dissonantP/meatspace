@@ -54,6 +54,9 @@ export function agentsWithChain(
     spaces: { store: SpaceStore; folders: SpaceFolders };
     /** The app's own API, for the app_api tool; left out by tests that don't use it. */
     api?: AppApi;
+    /** The server started on hold (see startHold), or this is the start after that, and when it began. */
+    onHold?: boolean;
+    heldSince?: string;
     /** The space whose agent handles problems with the agent tools (see settings.supportSpaceId). */
     supportSpaceId?: string;
   },
@@ -86,12 +89,18 @@ export function agentsWithChain(
     flows,
     api,
     supportSpaceId,
+    onHold,
+    heldSince,
     ...rest
   } = opts;
   const record = activity.record;
   const calls = new ToolCalls(dataDir);
   const agents: AgentManager = new AgentManager({
     ...rest,
+    onHold,
+    heldSince,
+    // On hold, briefings are the plain facts: a summary would call a model.
+    ...(onHold && { briefAhead: false }),
     workflowNames: () => flows?.list().map((f) => f.name) ?? [],
     readableDirs: [attachmentsRoot(dataDir)],
     spaceFolder: (id) => spaces.folders.folder(id),
@@ -124,7 +133,7 @@ export function agentsWithChain(
         host,
       ),
     holderAttached: (host, openCalls) => calls.attached(host, openCalls),
-    brief: (id, o) => subscriptions.prepare(id, o),
+    brief: (id, o) => subscriptions.prepare(id, onHold ? { plain: true } : o),
     context: {
       prompt: (id, text) => context.prompt(id, text),
       compacted: (id) => context.compacted(id),
@@ -137,6 +146,8 @@ export function agentsWithChain(
     record,
     requestOf: (id) => tracker.requestOf(id),
     history: (id) => activity.events(id),
+    onHold,
+    heldSince,
   });
   const summaries = new BranchSummaries({
     spaces: spaces.store,
@@ -185,7 +196,7 @@ export function agentsWithChain(
     const said = id && activity.events(id).findLast((e) => e.type === "message" && e.role === "agent");
     return said && said.type === "message" ? plainReply(said.text) : undefined;
   };
-  const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id));
+  const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou });
   const context = sessionContext({ agents, roles: opts.roles, flows, tracker });
   const spaceAgents = new SpaceAgents({
@@ -203,7 +214,7 @@ export function agentsWithChain(
     pendingBriefing: (id) => {
       const pending = subscriptions.pendingBriefing(id);
       // The chip promises one: have it written, so the next message carries it (nothing is written ahead after a restart).
-      if (pending) void agents.prepareBriefing(id);
+      if (pending && !onHold) void agents.prepareBriefing(id);
       return pending;
     },
   });

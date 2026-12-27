@@ -112,7 +112,7 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
       })
       // Delivers a waiting message into the running turn now (steering).
       .post("/:id/agent/queue/:entry/send-now", async (c) => {
-        await spaceAgents.sendNow(space(c), c.req.param("entry"));
+        await spaceAgents.sendNow(space(c), c.req.param("entry"), !c.get("agentSession"));
         return c.body(null, 204);
       })
       .post("/:id/agent/queue/:entry/move", withBody(MoveQueuedRequest), (c) => {

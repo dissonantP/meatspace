@@ -53,7 +53,7 @@
   flex: 1;
 }
 
-/* The server can't be reached or restarts (ConnectionLost.tsx): a row under the top bar, so it covers nothing. */
+/* The server can't be reached, restarts or is on hold (ConnectionLost.tsx): a row under the top bar, so it covers nothing. */
 .ms-server-notice {
   display: flex;
   flex: none;
