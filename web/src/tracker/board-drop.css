@@ -52,145 +52,256 @@
   }
 }
 
-/* Much denser than on a page of its own. */
-.ms-board-drop .ms-board {
-  gap: var(--sp-4);
-  padding: 0 var(--sp-4);
-  scroll-padding-left: var(--sp-4);
-}
-.ms-board-drop .ms-board > .ms-board-col:has(li) {
-  flex-basis: var(--board-drop-col-w);
-}
-.ms-board-drop .ms-board-head {
-  margin-bottom: var(--sp-2);
-  padding: var(--sp-2) 0 var(--sp-1);
-  font-size: var(--fs-s);
-}
-.ms-board-drop .ms-board-col > ul {
+/* All the columns on screen at once (CompactBoard.tsx): they share the width, an empty one a sliver. */
+.ms-compact {
+  display: flex;
   gap: var(--sp-2);
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--sp-3);
+  overflow: hidden auto;
 }
-.ms-board-drop .ms-card {
-  gap: 0;
-  padding: var(--sp-2) var(--sp-3);
+.ms-compact:has([data-list="done"] li) {
+  min-height: calc(3.5 * var(--row-h));
+}
+.ms-compact-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ms-compact-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-1) 0;
   font-size: var(--fs-s);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  background: var(--bg);
+  border-bottom: var(--bw-mark) solid var(--c);
 }
-.ms-board-drop .ms-card:has(.ms-card-actions) {
-  flex: none;
-  justify-content: center;
-  min-height: var(--row-h);
+.ms-compact-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.ms-board-drop .ms-card:has(> .ms-card-line) > .ms-card-title {
+.ms-compact-head b {
+  color: var(--c);
+}
+/* The plus is no taller than the words, so every heading is one height; what takes the tap reaches further. */
+.ms-compact-head {
+  line-height: 1.25;
+}
+.ms-board-drop .ms-compact-head > button.icon {
+  position: relative;
+  height: calc(1.25 * var(--fs-s));
+  min-height: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+.ms-compact-head > button.icon::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-2));
+}
+/* A heading that folds its column: the whole of it is the button. */
+.ms-board-drop .ms-compact-head > button.ms-compact-fold {
+  display: flex;
+  flex-direction: inherit;
+  align-items: center;
+  gap: inherit;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+/* Folded, a tap anywhere down the strip opens it. */
+.ms-compact-col[data-folded] {
+  position: relative;
+}
+.ms-compact-col[data-folded] > .ms-compact-head {
+  position: static;
+}
+.ms-compact-col[data-folded] .ms-compact-fold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ms-compact-col > ul[hidden] {
+  display: none;
+}
+.ms-compact-col > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-compact-col > ul > li {
+  padding: 0;
+  border: 0;
+}
+.ms-board-drop button.ms-small.ghost {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-.ms-board-drop .ms-card-more > button {
-  min-height: calc(var(--row-h) * 0.75);
+  width: 100%;
   height: auto;
+  min-height: 0;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  line-height: 1.25;
   text-align: left;
   white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--raised);
+  border: var(--bw) solid var(--border);
 }
-/* Its one button, the menu, is beside the last line, so the title has the card's whole width. */
-.ms-board-drop .ms-card-more:has(> [aria-expanded="false"]):has(+ .ms-card-actions) {
-  margin-bottom: 0;
-  padding-right: var(--row-h);
+/* The mark leads the first line, so the lines under it have the card's whole width. */
+.ms-small > .ms-mark {
+  display: inline-flex;
+  width: auto;
+  vertical-align: middle;
+  margin-right: var(--sp-2);
+}
+.ms-board-drop [data-list="blocked"] button.ms-small.ghost {
+  color: var(--bg);
+  background: var(--c);
+  border-color: var(--c);
+  font-weight: var(--fw-bold);
+}
+.ms-compact-col[data-list="blocked"] .ms-mark {
+  color: inherit;
+}
+.ms-board-drop [data-list="queued"] button.ms-small.ghost {
+  background: none;
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+.ms-board-drop :is([data-list="sleeping"], [data-list="done"]) button.ms-small.ghost {
+  color: var(--muted);
+  background: var(--panel);
+}
+.ms-board-drop button.ms-small.ghost[aria-expanded="true"] {
+  border-color: var(--fg);
+  outline: var(--bw) solid var(--fg);
 }
 
-/* Finished cards don't make it tall: they scroll in the height the others give, or a couple's if there are none. */
-.ms-board-drop .ms-board-col[data-list="done"] {
+/* An empty column, or a folded one, is only its name, read downwards. */
+.ms-compact-col[data-thin] {
+  flex: none;
+}
+.ms-compact-col[data-thin] > .ms-compact-head {
+  flex-direction: column;
+  width: var(--row-h);
+  border-bottom: 0;
+  border-top: var(--bw-mark) solid var(--c);
+  color: var(--muted);
+}
+.ms-compact-col[data-thin] > .ms-compact-head span {
+  writing-mode: vertical-rl;
+}
+.ms-board-drop .ms-compact-col[data-thin] > .ms-compact-head > button.icon {
+  margin: 0;
+}
+
+/* Finished cards don't make it tall: they scroll in the height the others give, or a few's if there are none. */
+.ms-compact-col[data-list="done"]:not([data-thin]) {
   display: flex;
   flex-direction: column;
 }
-.ms-board-drop .ms-board-col[data-list="done"] > ul {
+.ms-compact-col[data-list="done"] > ul {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   contain: size;
 }
-.ms-board-drop .ms-board:has([data-list="done"] li) {
-  min-height: calc(4.5 * var(--row-h));
+.ms-compact-col[data-list="done"] > ul > li {
+  flex: none;
 }
 
-/* On a phone (BoardLines.tsx): a line a card, only a few lines high until a card is opened or the edge dragged. */
+/* Dragged short, the columns give way to the height asked for, and scroll. */
+.ms-board-drop[data-sized] .ms-compact {
+  min-height: 0;
+}
+
+/* The tapped card, whole, over the columns. */
+.ms-compact-open {
+  /* The filled card's color, which on the full page its column gives. */
+  --c: var(--sc-amber);
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-compact-open > ul {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--sp-2) calc(var(--row-h) + var(--sp-3)) var(--sp-2) var(--sp-3);
+  list-style: none;
+}
+.ms-compact-open .ms-card {
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+}
+.ms-compact-open > button.icon {
+  position: absolute;
+  z-index: 2;
+  top: var(--sp-2);
+  right: var(--sp-3);
+}
+.ms-board-drop:not([data-sized]):has(.ms-compact-open) {
+  max-height: calc(var(--board-drop-max-h) + 4 * var(--row-h));
+}
+
+/* A folded phone: five columns in very little width, so what's live gets more of it than what's finished or asleep. */
 @media (max-width: 700px) {
   .ms-board-drop {
-    /* Three lines and half of the next, which shows there are more. */
-    max-height: calc(3.5 * 0.85 * var(--row-h) + 1.5 * var(--sp-5));
-  }
-  .ms-board-drop:not([data-sized]):has(.ms-board-line > ul) {
-    max-height: var(--board-drop-max-h);
+    max-height: calc(4.5 * var(--row-h));
   }
   .ms-board-drop .ms-grab.ms-board-grab {
     height: calc(1.5 * var(--sp-5));
   }
-}
-.ms-board-lines,
-.ms-board-line > ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ms-board-lines {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.ms-board-drop button.ms-board-line-head.ghost {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--sp-3);
-  width: 100%;
-  height: calc(0.85 * var(--row-h));
-  min-height: 0;
-  flex: none;
-  color: var(--fg);
-  padding: 0 var(--sp-4);
-  border: 0;
-  border-bottom: var(--bw) solid var(--hair);
-  font-size: var(--fs-s);
-  text-align: left;
-}
-.ms-board-line-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* What needs the user is filled, as its card is. */
-.ms-board-line[data-list="blocked"] {
-  --c: var(--sc-amber);
-}
-.ms-board-drop .ms-board-line[data-list="blocked"] > .ms-board-line-head {
-  color: var(--bg);
-  background: var(--c);
-  font-weight: var(--fw-bold);
-}
-.ms-board-line[data-list="blocked"] > .ms-board-line-head > .ms-mark {
-  color: inherit;
-}
-.ms-board-line[data-list="done"] > .ms-board-line-head,
-.ms-board-line[data-list="sleeping"] > .ms-board-line-head {
-  color: var(--muted);
-}
-/* An opened card takes its line's place, with what closes it in its corner. */
-.ms-board-line:has(> ul) {
-  position: relative;
-}
-.ms-board-line > button.icon {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  right: 0;
-}
-.ms-board-drop .ms-board-line .ms-card.ms-card > .ms-card-title {
-  padding-right: var(--row-h);
-}
-.ms-board-line[data-list="blocked"] > button.icon {
-  color: var(--bg);
-}
-.ms-board-line-ask {
-  font-weight: var(--fw);
+  .ms-compact {
+    gap: var(--sp-1);
+    padding: 0 var(--sp-1);
+  }
+  /* A column is never narrower than its whole name. */
+  .ms-compact-col:not([data-thin]) {
+    min-width: min-content;
+  }
+  .ms-compact-head span {
+    overflow: visible;
+  }
+  /* Narrow, so the column's whole name fits beside it. */
+  .ms-board-drop .ms-compact-head > button.icon {
+    width: var(--icon);
+    min-width: 0;
+  }
+  .ms-compact-head {
+    gap: var(--sp-1);
+  }
+  .ms-compact-col:is([data-list="blocked"], [data-list="open"]):not([data-thin]) {
+    flex-grow: 1.35;
+  }
+  .ms-compact-col:is([data-list="sleeping"], [data-list="done"]):not([data-thin]) {
+    flex-grow: 0.8;
+  }
+  .ms-compact-col[data-thin] > .ms-compact-head {
+    width: calc(0.6 * var(--row-h));
+  }
+  .ms-board-drop button.ms-small.ghost {
+    -webkit-line-clamp: 3;
+    padding: var(--sp-1) var(--sp-2);
+  }
 }

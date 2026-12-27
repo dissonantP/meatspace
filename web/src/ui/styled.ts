@@ -58,7 +58,8 @@ export const rehypeKnownTags = () => (tree: Root) => {
           at = tag.index + tag[0].length;
         }
         child.value = value + child.value.slice(at).replaceAll("<", "&lt;");
-      } else if (child.type === "element") walk(child);
+        // A box read as Markdown (boxMarkdown.ts) is a root of its own inside the tree.
+      } else if (child.type === "element" || (child.type as string) === "root") walk(child as Element);
     }
   };
   walk(tree);

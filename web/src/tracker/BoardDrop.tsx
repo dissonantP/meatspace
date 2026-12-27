@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { Spaces } from "../spaces/spaces";
-import { usePhone } from "../ui/phone";
 import { useDragSize } from "../ui/useDragSize";
 import { Board } from "./Tracker";
 import "./board-drop.css";
@@ -27,7 +26,7 @@ function useSavedHeight() {
   return [height, save] as const;
 }
 
-/** A space's board dropped down over its tab: dense, short, a line a card on a phone, and its lower edge drags. */
+/** A space's board dropped down over its tab: small cards, short, and its lower edge drags. */
 export function BoardDrop({
   id,
   spaces,
@@ -39,7 +38,6 @@ export function BoardDrop({
   space: string;
   onHere: () => void;
 }) {
-  const phone = usePhone();
   const [saved, save] = useSavedHeight();
   const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom");
   return (
@@ -51,7 +49,7 @@ export function BoardDrop({
       data-sized={size !== undefined || undefined}
       style={size === undefined ? undefined : { height: size }}
     >
-      <Board key={space} spaces={spaces} space={space} onHere={onHere} lines={phone} dense />
+      <Board key={space} spaces={spaces} space={space} onHere={onHere} compact />
       <hr className="ms-grab ms-board-grab" aria-label="Resize the task board" {...grab} />
     </section>
   );

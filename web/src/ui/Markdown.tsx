@@ -16,6 +16,7 @@ import remarkGfm from "remark-gfm";
 import { FILE_PATH } from "../chat/imagePaths";
 import { Link } from "../Link";
 import { appRoute, siteRoute } from "../route";
+import { boxHandlers, remarkBoxMarkdown } from "./boxMarkdown";
 import { IconButton } from "./Icon";
 import { type ImageLinks, useImageLinks } from "./imageLinks";
 import { rehypeKnownTags, rehypeLinks, rehypeShallow, rehypeStyles, SCHEMA, styledText } from "./styled";
@@ -136,6 +137,8 @@ class Drawn extends Component<{ text: string; children: ReactNode }, { failed?: 
 }
 
 const REMARK = [remarkGfm];
+const STYLED_REMARK = [remarkGfm, remarkBoxMarkdown];
+const BOX = { handlers: boxHandlers } as Options["remarkRehypeOptions"];
 type Plugins = NonNullable<Options["rehypePlugins"]>;
 const STYLED: Plugins = [rehypeKnownTags, rehypeRaw, [rehypeSanitize, SCHEMA], rehypeLinks, rehypeStyles];
 
@@ -200,7 +203,8 @@ export const Markdown = memo(function Markdown({
     <div className={classes}>
       <Drawn text={text}>
         <ReactMarkdown
-          remarkPlugins={REMARK}
+          remarkPlugins={html ? STYLED_REMARK : REMARK}
+          remarkRehypeOptions={html ? BOX : undefined}
           rehypePlugins={[...(html ? STYLED : []), rehypeShallow, ...plugins]}
           components={parts}
         >

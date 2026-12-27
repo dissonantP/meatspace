@@ -162,24 +162,41 @@
 .ms-chat-turn-inbox .ms-xrow {
   max-width: none;
 }
-/* Another agent's message and what the agent did about it: more compact than your turns, on a slight diagonal pattern
-   that fills it from rule to rule. The stripes are the background with a little of the text's color in it, so they show
-   in any scheme without costing the text its contrast. */
+/* Another agent's message and what the agent did about it: more compact than your turns, filled with a color of its own
+   and a diagonal pattern, from rule to rule. The fill is the background with enough blue in it to tell at a glance in any
+   scheme, and muted text is lifted so it still reads on it. */
+.ms-chat-turn-agent,
+.ms-chat-turn-agent + .ms-chat-working {
+  --fill: color-mix(in srgb, var(--sc-blue) 18%, var(--bg));
+  --stripe: color-mix(in srgb, var(--sc-blue) 32%, var(--bg));
+  --muted: color-mix(in srgb, var(--fg) 75%, var(--fill));
+  background: repeating-linear-gradient(135deg, var(--stripe) 0 var(--sp-2), var(--fill) var(--sp-2) var(--sp-4));
+}
 .ms-chat-turn-agent {
-  --stripe: color-mix(in srgb, var(--fg) 5%, var(--bg));
   gap: var(--sp-1);
-  padding-block: var(--sp-4);
+  padding-block: var(--sp-2);
   font-size: var(--fs-s);
   line-height: 1.35;
-  background: repeating-linear-gradient(135deg, var(--stripe) 0 var(--sp-2), var(--bg) var(--sp-2) var(--sp-4));
 }
 .ms-chat-turn + .ms-chat-turn-agent {
-  padding-top: var(--sp-4);
+  padding-top: var(--sp-2);
+}
+/* A run of them is one stretch of the same fill, so a thin rule is enough between two. */
+.ms-chat-turn-agent + .ms-chat-turn-agent {
+  border-top: var(--bw) solid var(--sc-blue);
 }
 /* The log's gap before the next turn is the pattern's too. */
 .ms-chat-turn-agent:has(+ .ms-chat-turn, + .ms-chat-pending) {
-  padding-bottom: var(--sp-4);
+  padding-bottom: var(--sp-2);
   margin-bottom: calc(-1 * var(--chat-gap));
+}
+/* While it's still working, the line that says so is part of the turn. */
+.ms-chat-turn-agent:has(+ .ms-chat-working) {
+  padding-bottom: 0;
+  margin-bottom: calc(-1 * var(--chat-gap));
+}
+.ms-chat-turn-agent + .ms-chat-working {
+  padding: 0 var(--sp-3);
 }
 .ms-chat-turn-agent .ms-md,
 .ms-chat-turn-agent .ms-row {
@@ -187,7 +204,27 @@
 }
 /* The message itself is solid, so no stripe runs behind it. */
 .ms-chat-turn-agent > .ms-chat-rows:first-child {
-  background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--bg);
+  background: var(--fill);
+  border-left-color: var(--sc-blue);
+}
+.ms-chat-turn-agent .ms-xrow :is(.ms-row, .ms-row-open) {
+  height: calc(0.75 * var(--row-h));
+}
+.ms-chat-turn-agent .ms-xrow .ms-row-text {
+  line-height: calc(0.75 * var(--row-h));
+}
+/* Colored words are lifted too, as muted text is. */
+.ms-chat-turn-agent :is(.ms-tool-mark.bad, .ms-status-mark.bad, .ms-say-bad) {
+  color: color-mix(in srgb, var(--danger) 65%, var(--fg));
+}
+.ms-chat-turn-agent + .ms-chat-working .ms-st {
+  color: color-mix(in srgb, var(--st-working) 55%, var(--fg));
+}
+.ms-chat-turn-agent .ms-md:not(.ms-say) a {
+  color: color-mix(in srgb, var(--link) 65%, var(--fg));
+}
+.ms-chat-turn-agent .ms-say {
+  --say-link: color-mix(in srgb, var(--link) 65%, var(--fg));
 }
 .ms-chat-turn-agent .ms-md :is(p, ul, ol, .ms-md-code, blockquote, table) {
   margin-block: var(--sp-2);

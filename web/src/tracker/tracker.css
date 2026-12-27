@@ -49,19 +49,22 @@
   flex: none;
 }
 .ms-board-col {
-  --c: var(--sc-amber);
   min-width: 0;
 }
-.ms-board-col[data-list="open"] {
+/* A column's color, here and on the dropped-down board (board-drop.css). */
+:is(.ms-board-col, .ms-compact-col) {
+  --c: var(--sc-amber);
+}
+:is(.ms-board-col, .ms-compact-col)[data-list="open"] {
   --c: var(--fg);
 }
-.ms-board-col[data-list="queued"] {
+:is(.ms-board-col, .ms-compact-col)[data-list="queued"] {
   --c: var(--sc-blue);
 }
-.ms-board-col[data-list="sleeping"] {
+:is(.ms-board-col, .ms-compact-col)[data-list="sleeping"] {
   --c: var(--muted);
 }
-.ms-board-col[data-list="done"] {
+:is(.ms-board-col, .ms-compact-col)[data-list="done"] {
   --c: var(--sc-green);
 }
 /* A column's name stays as its cards scroll under it. */

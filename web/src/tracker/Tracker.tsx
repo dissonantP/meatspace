@@ -11,22 +11,15 @@ import { RenameDialog } from "../ui/RenameDialog";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { usePolled } from "../usePolled";
-import { BoardLines } from "./BoardLines";
 import { Card, type Places } from "./Card";
 import { CardDialog, type Changing } from "./CardDialog";
+import { CompactBoard } from "./CompactBoard";
 import { cardMenu } from "./cardMenu";
+import { COLUMNS } from "./columns";
 import "./tracker.css";
 
 const POLL_MS = 5_000;
 const parse = (body: unknown) => TrackerShape.parse(body);
-
-const COLUMNS = [
-  { list: "blocked", label: "Blocked on you" },
-  { list: "open", label: "Open" },
-  { list: "queued", label: "Queued" },
-  { list: "sleeping", label: "Sleeping" },
-  { list: "done", label: "Done, last day" },
-] as const;
 
 /**
  * The tracker: what the user has asked for, across all spaces, as cards in columns by how each stands. With `space`,
@@ -84,15 +77,12 @@ export function Board({
   spaces,
   space,
   onHere,
-  lines,
-  dense,
+  compact,
 }: {
   spaces: Spaces;
   space: string | undefined;
-  /** Its cards as one line each, in place of columns. */
-  lines?: boolean;
-  /** Its cards have one button, the menu, with Feedback in it. */
-  dense?: boolean;
+  /** Small cards with all columns on screen, for the board dropped down over a tab. */
+  compact?: boolean;
   /** A card was tapped that leads to what's already open, under the board. */
   onHere?: () => void;
 }) {
@@ -145,28 +135,29 @@ export function Board({
   };
 
   if (!board) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
-  const cardOf = (card: TrackerCard) => {
-    const feedback = canTell(card) ? () => setChanging({ card, what: "feedback" }) : undefined;
-    let menu = menuOf(card);
-    if (dense && feedback) menu = [{ label: "Feedback", icon: "chat", onSelect: feedback }, ...(menu ?? [])];
-    return (
-      <Card
-        key={card.key}
-        card={card}
-        places={places}
-        here={card.space.id === space}
-        menu={menu}
-        onFeedback={dense ? undefined : feedback}
-      />
-    );
-  };
+  const cardOf = (card: TrackerCard) => (
+    <Card
+      key={card.key}
+      card={card}
+      places={places}
+      here={card.space.id === space}
+      menu={menuOf(card)}
+      onFeedback={canTell(card) ? () => setChanging({ card, what: "feedback" }) : undefined}
+    />
+  );
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   const firstFilled = COLUMNS.find(({ list }) => board[list].length)?.list;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
       {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
-      {lines ? (
-        <BoardLines board={board} card={cardOf} onAdd={space ? () => setAdding(true) : undefined} onOlder={showOlder} />
+      {compact ? (
+        <CompactBoard
+          board={board}
+          card={cardOf}
+          onAdd={space ? () => setAdding(true) : undefined}
+          onOlder={showOlder}
+          older={!!older}
+        />
       ) : (
         <div className="ms-board">
           {COLUMNS.map(({ list, label }) => (

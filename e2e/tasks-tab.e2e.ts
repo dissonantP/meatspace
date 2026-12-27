@@ -25,7 +25,8 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await page.route("**/api/requests?**", (route) => {
     const own = new URL(route.request().url()).searchParams.get("space") === id;
     const open = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
-    return route.fulfill({ json: { blocked: [], open, queued: [], sleeping: [], done: [], older: false } });
+    const done = [{ ...card("Order seed", id), status: "done" }];
+    return route.fulfill({ json: { blocked: [], open, queued: [], sleeping: [], done, older: false } });
   });
 
   await page.goto(`/s/${id}`);
@@ -46,10 +47,10 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   const button = page.getByRole("button", { name: "Task board" });
   const board = page.getByRole("region", { name: "Task board" });
   await expect(board).toBeHidden();
-  // On a phone a card is a line, which opens to the card.
+  // Dropped down, a card is its title alone, which opens to the whole card.
   const phone = (page.viewportSize()?.width ?? 0) < 700;
   const tapCard = async () => {
-    if (phone) await board.getByRole("button", { name: "Plant the beans" }).click();
+    await board.getByRole("button", { name: "Plant the beans" }).click();
     await board.getByRole("link", { name: "Plant the beans" }).click();
   };
   for (const close of [() => button.click(), () => page.goBack(), tapCard]) {
@@ -78,6 +79,16 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(grab).toBeVisible();
   await expect.poll(height).toBe(fitted + 120);
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport();
+  // Dragged all the way up it stops at its lowest, its edge still there to pull.
+  const low = await grab.boundingBox();
+  if (!low) throw new Error("no grab");
+  await page.mouse.move(x, low.y + low.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 0, { steps: 4 });
+  await page.mouse.up();
+  expect(await height()).toBeGreaterThan(0);
+  expect(await height()).toBeLessThan(fitted + 120);
+  await expect(grab).toBeInViewport();
   await button.click();
   // Going to another tab leaves it behind, also when you come back.
   await button.click();
@@ -92,6 +103,12 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(button).toBeInViewport({ ratio: 0.9 });
   await button.click();
   await expect(board).toBeVisible();
+  // There what's finished is a strip until it's tapped.
+  if (phone) {
+    await expect(board.getByText("Order seed")).toBeHidden();
+    await board.getByRole("button", { name: "Done 1" }).click();
+  }
+  await expect(board.getByText("Order seed")).toBeVisible();
   await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Tasks" }).click();
   await expect(panel.getByText("Plant the beans")).toBeVisible();
   await expect(board).toBeHidden();

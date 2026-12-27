@@ -226,8 +226,6 @@
   --under-board-min-h: calc(var(--under-board-composer-max-h) + 1.5 * var(--row-h) + 2 * var(--sp-5));
   /* The tracker: the least a column gets before the board scrolls sideways. */
   --board-col-w: calc(14 * var(--u));
-  /* A column of the dropped-down board, narrower so they all fit a laptop. */
-  --board-drop-col-w: calc(11 * var(--u));
   /* The daily goals' calendar. */
   --daily-cal-w: calc(18 * var(--u));
   --docs-tree-min-w: calc(6 * var(--u));
@@ -258,7 +256,6 @@
   .ms,
   .ms-pane {
     --board-col-w: 74vw;
-    --board-drop-col-w: 74vw;
   }
 }
 

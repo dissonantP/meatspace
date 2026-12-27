@@ -317,3 +317,75 @@ describe("a style", () => {
     expect(page("background:linear-gradient(red, blue) 0 0 / 5px 5px no-repeat")).toBe("");
   });
 });
+
+describe("Markdown in a box without blank lines", () => {
+  it("shows its links, bold and code", () => {
+    const html = draw('<div style="padding:8px">Done.<br>[Compact board](/s/abc) is **on** it, see `a.txt`. </div>');
+    expect(html).toContain('href="/s/abc"');
+    expect(html).not.toContain("[Compact board]");
+    expect(html).toContain("<strong>on</strong>");
+    expect(html).toContain("<code>a.txt</code>");
+    expect(html).toContain('style="padding:8px"');
+  });
+
+  it("does so over several lines, indented and in nested boxes, without making blocks of them", () => {
+    const html = draw("<div>\n    <b>One</b>\n    <span>[two](https://example.com)</span>\n- three\n</div>");
+    expect(html).toContain('href="https://example.com"');
+    expect(html).not.toMatch(/<(pre|ul|li|p)\b/);
+    expect(html).toContain("- three");
+  });
+
+  it("adds no spaces between the pieces", () => {
+    const html = draw("<div>**a**b [x](/s/abc). d`e`</div>");
+    expect(html.replace(/<[^>]*>/g, "")).toBe("ab x. de");
+  });
+
+  it("keeps a link written as HTML, and adds no line breaks", () => {
+    const html = draw('<div>  \n<a href="/s/abc">www.example.com</a> **b**  \n</div>');
+    expect(html).toContain('href="/s/abc"');
+    expect(html).not.toContain('href="http://www.example.com"');
+    expect(html).not.toContain("<br");
+  });
+
+  it("keeps the spaces around code and links, and emphasis around a link", () => {
+    const html = draw('<div>**x** <code>y</code> z <a href="/s/a">this</a> now **<a href="/s/b">b</a>**</div>');
+    expect(html.replace(/<[^>]*>/g, "")).toBe("x y z this now b");
+    expect(html).toContain("<strong><a ");
+  });
+
+  it("shows tags that aren't markup as text", () => {
+    const html = draw("<div>**b** <script>x</script> Array<T> <your-id></div>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("Array&lt;T&gt;");
+    expect(html).toContain("&lt;your-id&gt;");
+  });
+
+  it("leaves code and preformatted text as written", () => {
+    const html = draw("<div><code>**a** [b](c)</code> <pre>\n**d**\n[e](f)\n</pre> **g**</div>");
+    expect(html).toContain("<code>**a** [b](c)</code>");
+    expect(html).toContain("**d**\n[e](f)");
+    expect(html).toContain("<strong>g</strong>");
+    expect(html).not.toContain("<a ");
+  });
+
+  it("keeps out what's kept out, unsafe addresses too", () => {
+    const html = draw(
+      [
+        '<div onclick="x()">[a](javascript:alert(1)) <javascript:alert(2)> [b](data:text/html,x)',
+        "![c](javascript:alert(3)) <script>**alert(4)**</script> <iframe src=x></iframe>",
+        '<a href="javascript:alert(5)">**d**</a> [e](&#106;avascript:alert(6))</div>',
+      ].join("\n"),
+    );
+    expect(html).not.toMatch(/<(script|iframe|img)\b/);
+    expect(html).not.toMatch(/<[^>]*(onclick|javascript:|data:)/);
+  });
+
+  it("shows a box that's still coming in, cut anywhere", () => {
+    const full = '<div style="padding:8px">**Bold** [link](/s/abc) <code>x*y</code></div>';
+    for (let n = 0; n <= full.length; n++) {
+      const html = renderToStaticMarkup(<Markdown text={full.slice(0, n)} styled streaming />);
+      expect(html).not.toContain("&lt;div");
+      expect(html).not.toContain("&lt;/");
+    }
+  });
+});
