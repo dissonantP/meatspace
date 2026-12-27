@@ -14,6 +14,9 @@ import {
 /** A failure whose message is safe to show and log: one from parsing a login file quotes its tokens. */
 export class AccountError extends Error {}
 
+/** Claude Code held its locks for too long. */
+export class BusyError extends AccountError {}
+
 type Json = Record<string, unknown>;
 
 export const isObject = (value: unknown): value is Json =>

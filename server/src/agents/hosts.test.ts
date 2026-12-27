@@ -10,6 +10,7 @@ import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
 import { Chain } from "../chain/chain";
 import { InboxStore } from "../chain/inbox";
+import { chatOnly } from "../machines/levels";
 import { RoleStore } from "../roles/store";
 import { loadSettings } from "../settings";
 import { SpaceStore } from "../spaces/store";
@@ -54,6 +55,7 @@ function makeServer(dirs: ReturnType<typeof makeDirs>, now?: () => number) {
     command: fakeAgentCommand(dirs.local),
     hosts: {
       box: remoteHost({
+        level: "chat-only",
         command: [
           "sh",
           "-c",
@@ -72,7 +74,7 @@ function makeServer(dirs: ReturnType<typeof makeDirs>, now?: () => number) {
   running.push(agents);
   const inbox = new InboxStore(dirs.config);
   const spaces = new SpaceStore(dirs.config, () => ({}));
-  const chain = new Chain({ spaces, agents, inbox, record: activity.record });
+  const chain = new Chain({ spaces, agents, inbox, record: activity.record, levels: chatOnly() });
   const app = createApp({
     auth,
     agents,

@@ -1,11 +1,13 @@
 import { expect, test, vi } from "vitest";
-import { entryOf, IDLE_MS, noticeOf, reloadIfNewBuild, safeToReload } from "./serverNotice";
+import { unstored } from "../ui/autosave";
+import { entryOf, holdsText, IDLE_MS, noticeOf, reloadIfNewBuild, safeToReload } from "./serverNotice";
 
 test("the notice says what's most pressing", () => {
   const none = { restarting: false, restarted: false, lost: false };
   expect(noticeOf(none)).toBeUndefined();
   expect(noticeOf({ ...none, lost: true })).toEqual({ text: expect.stringMatching(/lost/), lost: true });
   expect(noticeOf({ ...none, restarted: true, lost: true })).toEqual({ text: "Meatspace restarted" });
+  expect(noticeOf({ ...none, stale: true })).toEqual({ text: expect.stringMatching(/new version/), reload: true });
   const waiting = { until: 0, working: [{ spaceId: "a", name: "A" }] };
   expect(noticeOf({ ...none, waiting })).toBe(waiting);
   expect(noticeOf({ ...none, waiting: { until: 0, working: [] } })).toEqual({
@@ -50,7 +52,9 @@ test("a failed read of the page is tried again until it shows the new build, the
     .mockImplementation(async () => new Response('<script type="module" src="/assets/index-b2.js"></script>'));
   vi.stubGlobal("fetch", fetched);
   vi.stubGlobal("location", { reload });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined });
   vi.stubGlobal("document", {
+    querySelectorAll: () => [],
     querySelector: (q: string) => (q.startsWith("script") ? { getAttribute: () => "/assets/index-a1.js" } : null),
   });
   await reloadIfNewBuild();
@@ -58,5 +62,23 @@ test("a failed read of the page is tried again until it shows the new build, the
   expect(fetched).toHaveBeenCalledTimes(3);
   expect(reload).toHaveBeenCalledTimes(1);
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("an edit not yet saved and a changed or unreadable Site frame count as something a reload would lose", () => {
+  const frames: unknown[] = [];
+  vi.stubGlobal("document", { querySelectorAll: () => frames });
+  expect(holdsText()).toBe(false);
+  const saver = {};
+  unstored.add(saver);
+  expect(holdsText()).toBe(true);
+  unstored.delete(saver);
+  const field = { type: "text", value: "", defaultValue: "" };
+  frames.push({ contentDocument: { querySelectorAll: () => [field] } });
+  expect(holdsText()).toBe(false);
+  field.value = "hi";
+  expect(holdsText()).toBe(true);
+  frames.splice(0, 1, { contentDocument: null });
+  expect(holdsText()).toBe(true);
   vi.unstubAllGlobals();
 });

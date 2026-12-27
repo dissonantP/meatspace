@@ -21,6 +21,7 @@ import { createApp } from "../app";
 import { SESSION_COOKIE } from "../auth/session";
 import { makeTestAuth } from "../auth/testing";
 import { Chain } from "../chain/chain";
+import { chatOnly } from "../machines/levels";
 import type { TerminalBackend } from "../terminals/backend";
 import { HerdrCoreBackend } from "../terminals/herdr-core/backend";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
@@ -56,7 +57,7 @@ function makeServer(terminals: TerminalBackend = new FakeTerminalBackend()) {
     checkHost: (host) => agents.checkHost(host),
     remote: (host) => agents.remoteFolders(host),
   });
-  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record });
+  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record, levels: chatOnly() });
   stops.push(chain.start());
   const spaceAgents = new SpaceAgents({
     spaces: store,

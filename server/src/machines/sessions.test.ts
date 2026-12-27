@@ -16,6 +16,7 @@ import { run } from "../client/run";
 import { RoleStore } from "../roles/store";
 import { loadSettings } from "../settings";
 import { useHosts } from "./hosts";
+import { chatOnly } from "./levels";
 import { Machines } from "./machines";
 import { fakeBox } from "./testing/box";
 
@@ -51,6 +52,7 @@ async function startServer(dir = temp(), hosts?: Record<string, AnyHostSettings>
   const admin = new HostAdmin(
     dir,
     agents,
+    chatOnly(),
     () => false,
     undefined,
     apply,
@@ -241,7 +243,7 @@ test("a file attached to a message is saved on the machine", async () => {
 test("a host set up over SSH goes over to its client, sessions and all, and back", async () => {
   const [work, agent] = [temp(), temp()];
   const { command, args } = fakeAgentCommand(agent);
-  const ssh: AnyHostSettings = { command: [command, ...args], roots: [work] };
+  const ssh: AnyHostSettings = { level: "chat-only", command: [command, ...args], roots: [work] };
   const server = await startServer(undefined, { box: ssh });
   const { id } = await server.agents.create(work, { host: "box" });
   await server.chat(id, "over ssh");
@@ -266,7 +268,7 @@ test("a host set up over SSH goes over to its client, sessions and all, and back
     await running;
   });
   server.admin.save("box", { client: true, prefix: box.prefix });
-  expect(loadSettings(server.dir).hosts.box).toEqual({ client: true, prefix: box.prefix });
+  expect(loadSettings(server.dir).hosts.box).toEqual({ level: "chat-only", client: true, prefix: box.prefix });
   // The turn over SSH is cut off, to be resumed, rather than left on a process nothing asks any more.
   await waitFor(() => expect(server.events).toContainEqual({ type: "cut_off", id }));
   await server.up();

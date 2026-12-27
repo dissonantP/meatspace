@@ -26,6 +26,7 @@ import { makeTestAuth } from "../../auth/testing";
 import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
 import { FlowStore } from "../../flows/store";
+import { levelsIn, MachineLevels } from "../../machines/levels";
 import { notificationsFor } from "../../notify";
 import { sendAlerts } from "../../notify/alerts";
 import { PushoverError } from "../../notify/pushover";
@@ -135,6 +136,7 @@ export function makeServer(
   const prompts = new ReportingPrompts(dirs.config);
   const summarizer = new SummarizerSetting(dirs.config);
   const agentsAcross = new AgentsAcrossSetting(dirs.config);
+  const levels = new MachineLevels(() => levelsIn(dirs.config));
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
   const {
     agents,
@@ -152,6 +154,7 @@ export function makeServer(
     across,
   } = agentsWithChain({
     agentsAcross: () => agentsAcross.get(),
+    levels,
     dayEnd: new DayEndSetting(dirs.config),
     registry: new Registry(dirs.config),
     roles,
@@ -246,11 +249,12 @@ export function makeServer(
     flows,
     spaces: { store: spaces, folders },
     spaceAgents,
-    hosts: new HostAdmin(dirs.config, agents, (host) => spaces.hosts().has(host)),
+    hosts: new HostAdmin(dirs.config, agents, levels, (host) => spaces.hosts().has(host)),
     activity,
     pins: new PinsSetting(dirs.config),
     agentsAcross,
     across,
+    levels,
     subscriptions,
     spaceSummaries,
     descriptions,

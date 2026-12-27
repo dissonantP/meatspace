@@ -2,7 +2,9 @@ import { type AgentSession, RequestTitle } from "@meatspace/shared";
 import { z } from "zod";
 import type { Once } from "../agents/holder/current-call";
 import { quoted } from "../flows/context";
+import type { MachineLevels } from "../machines/levels";
 import type { StoredRequest } from "../requests/store";
+import { titleFor, WITHHELD } from "../requests/told";
 import { hostOf, type Tracker } from "../requests/tracker";
 import { ChainError } from "./chain";
 import type { Tool } from "./tools";
@@ -21,13 +23,7 @@ export const TaskHanded = RequestTitle.optional().describe(
 );
 
 const FULL = "your space has too many open tasks: finish those that are done first";
-export const WITHHELD = "(written on another machine; the user can see it)";
-
 type Caller = Pick<AgentSession, "id" | "spaceId" | "host">;
-
-/** Neither machine trusts the other: an agent isn't given what one on another machine wrote. */
-export const titleFor = (host: string | undefined, r: StoredRequest) =>
-  r.byUser || r.host === host ? r.title : undefined;
 
 /** How many of a space's tasks its agent is told after the user changed them; the tool lists them all. */
 const TOLD = 10;
@@ -36,10 +32,10 @@ const TOLD = 10;
  * How its space's work stands, as an agent is told it. The words may be another agent's (one the space had before), so
  * each is quoted, with only the user's marked as theirs.
  */
-function told({ current, others, userEdited }: ReturnType<Tracker["tell"]>, session: Caller) {
+function told(levels: MachineLevels, { current, others, userEdited }: ReturnType<Tracker["tell"]>, session: Caller) {
   const host = hostOf(session);
   const line = (r: StoredRequest) => {
-    const title = titleFor(host, r);
+    const title = titleFor(levels, host, r);
     return `${title === undefined ? WITHHELD : quoted(title)}${r.byUser ? " (the user's words)" : ""}, id ${r.id}`;
   };
   return [
@@ -63,21 +59,27 @@ function told({ current, others, userEdited }: ReturnType<Tracker["tell"]>, sess
 }
 
 /** What a turn starts with about the space's tasks, if there are any or the user changed them. A change of theirs wakes no agent by itself: a task with nothing going on for it does (see TaskStarter). */
-export function trackerNews(tracker: Tracker | undefined, session: Caller | undefined, once?: Once) {
+export function trackerNews(
+  tracker: Tracker | undefined,
+  levels: MachineLevels,
+  session: Caller | undefined,
+  once?: Once,
+) {
   if (!tracker || !session?.spaceId) return undefined;
-  const news = tracker.tell(session.spaceId, hostOf(session), once);
+  const news = tracker.tell(session.spaceId, levels.trusted(session) ? undefined : hostOf(session), once);
   const any = news.current || news.others.length || news.userEdited;
-  return any ? told(news, session) : undefined;
+  return any ? told(levels, news, session) : undefined;
 }
 
 /**
- * Registers the tool for the user's tasks, for the calling session's space. An agent on another machine (`remote`)
+ * Registers the tool for the user's tasks, for the calling session's space. An agent with the short list (`remote`)
  * only gets at those that belong to its space, and can't remove or move any. `within` refuses a machine that has sent
  * too much.
  */
 export function trackerTools(
   tool: Tool,
   tracker: Tracker,
+  levels: MachineLevels,
   mine: () => Caller,
   { remote = false, within = () => {} }: { remote?: boolean; within?: () => void } = {},
 ) {
@@ -113,7 +115,7 @@ export function trackerTools(
           .filter(mayUse)
           .map((r) => ({
             id: r.id,
-            title: titleFor(host, r) ?? WITHHELD,
+            title: titleFor(levels, host, r) ?? WITHHELD,
             finished: !!r.doneAt,
             ...(r.parent && { parent: r.parent }),
             ...(r.waits && { waitsFor: r.waits }),

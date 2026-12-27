@@ -17,7 +17,10 @@ import { modesUsersOnly, usersOnly } from "../auth/middleware";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import { withBody, withQuery } from "../http";
+import type { MachineLevels } from "../machines/levels";
+import { toldSession } from "../machines/told";
 import { BrokenRoleError, RoleNotFoundError } from "../roles/store";
+import type { SpaceStore } from "../spaces/store";
 import { type AgentManager, ConflictError, HostError, NotFoundError, SessionOptionError } from "./manager";
 import { callerMode } from "./modes";
 import { FolderError } from "./registry";
@@ -41,7 +44,13 @@ export function agentError(e: Error, c: Context): Response | undefined {
 }
 
 /** Agent sessions under /api/agents. */
-export const agentRoutes = (agents: AgentManager, inbox: InboxStore, chain?: Chain) =>
+export const agentRoutes = (
+  agents: AgentManager,
+  inbox: InboxStore,
+  levels: MachineLevels,
+  chain?: Chain,
+  spaces?: SpaceStore,
+) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) return c.json({ error: "invalid request body" }, 400);
@@ -50,12 +59,14 @@ export const agentRoutes = (agents: AgentManager, inbox: InboxStore, chain?: Cha
       if (res) return res;
       throw e;
     })
-    .get("/sessions", (c) => c.json(agents.list()))
+    .get("/sessions", (c) =>
+      c.json(c.get("agentSession") ? agents.list().map((s) => toldSession(levels, s)) : agents.list()),
+    )
     .post("/sessions", withBody(CreateSessionRequest), modesUsersOnly(), async (c) => {
       const { cwd, mode, role, host } = c.var.body;
       const caller = c.get("agentSession");
       // An agent's session runs in the agent's own mode, whatever its role's is.
-      const asked = caller ? callerMode(agents.get(caller)) : mode;
+      const asked = caller ? callerMode(agents.get(caller), spaces) : mode;
       return c.json(await agents.create(cwd, { mode: asked, roleId: role, host }), 201);
     })
     .get("/hosts", (c) => c.json(agents.hostNames()))

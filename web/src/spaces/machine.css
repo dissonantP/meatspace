@@ -1,0 +1,96 @@
+/* The machine a space runs on (MachineMark.tsx). Only tokens. */
+
+/* In a sidebar row's state slot, which starts the row's content. Out of the flow: the row and its name don't move. */
+.ms-row > .ms-machine[role="img"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--depth, 0) * var(--tree-step));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  line-height: 1;
+}
+/* A tree row is indented by its margin, so its content starts at its edge. */
+.ms-nav-tree .ms-row > .ms-machine[role="img"] {
+  left: 0;
+}
+.ms-row.selected > .ms-machine[role="img"] {
+  color: var(--hl-fg);
+}
+/* A state mark has the slot: the letter goes just left of it, over the stub's end, on the page's own background. */
+.ms-nav-tree .ms-row:has(.ms-st:not([data-state="idle"]), .ms-needs-you) > .ms-machine[role="img"] {
+  top: 25%;
+  bottom: 25%;
+  left: auto;
+  right: 100%;
+  width: auto;
+  padding: 0 var(--bw);
+  background: var(--bg);
+  color: var(--muted);
+}
+/* Pinned mode has no room left of the slot: the letter goes under the mark, which moves up off it. */
+.ms-nav-pins .ms-row:has(.ms-st:not([data-state="idle"]), .ms-needs-you) > .ms-machine[role="img"] {
+  align-items: flex-end;
+}
+.ms-nav-pins .ms-row:has(> .ms-machine) > .ms-icon:has(.ms-st:not([data-state="idle"]), .ms-needs-you) {
+  transform: translateY(calc(-1 * var(--sp-2)));
+}
+
+/* A search result has two lines and an empty slot before its state: the letter goes there, beside the name, so the
+   letters make one column and never meet a state mark. */
+.ms-search-results .ms-row > .ms-machine[role="img"] {
+  bottom: auto;
+  height: var(--row-h);
+}
+.ms-search-results [aria-selected="true"] > .ms-row > .ms-machine[role="img"] {
+  color: var(--hl-fg);
+}
+
+.ms-machine-chip {
+  display: inline-flex;
+  /* The title gives way first: the machine's name stays whole unless it's very long. */
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  max-width: 40%;
+  margin-left: var(--sp-4);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ms-machine-chip > .i {
+  flex: none;
+}
+.ms-machine-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The title and the machine after it (SpaceView.tsx): part of the title row, stacked on a phone. */
+.ms-space-heading {
+  display: contents;
+}
+@media (max-width: 700px) {
+  .ms-space-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .ms-space-heading > :is(.ms-machine-chip, .ms-offline-chip) {
+    max-width: 100%;
+    margin-left: 0;
+    font-size: var(--fs-s);
+  }
+  .ms-space-heading > .ms-machine-chip > .i {
+    display: none;
+  }
+}

@@ -12,7 +12,8 @@ import {
 } from "@meatspace/shared";
 import type { ActivityLog, RecordActivity } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { agentName } from "../agents/off-machine";
+import { agentName, otherHosts } from "../agents/off-machine";
+import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import { type Closed, Closures, type Place } from "./closures";
 import type { InboxStore } from "./inbox";
@@ -33,11 +34,15 @@ export type BriefingsOptions = {
   /** The most the summarizer takes in one prompt, in characters; a longer log keeps its newest lines. */
   inputChars: number;
   record: RecordActivity;
+  levels: MachineLevels;
   /** Where the roll-ups are kept. */
   dataDir: string;
   /** The time up to which Daily goals has read what closed; left out, nothing is kept for it. */
   dailyReadTo?: () => string | undefined;
 };
+
+/** The watcher that's the user, who isn't an agent session: every agent counts, and nothing is left out. */
+export const USER = "user";
 
 /** A session in a scope, and where it is: its space's path. */
 type Member = {
@@ -71,6 +76,8 @@ export type Change = Member & {
   crashedMidTurn: number;
   waiting: string[];
   reportedTo: string[];
+  /** Its agent isn't heard (see MachineLevels), so only what Meatspace itself saw is here, none of the agent's words. */
+  wordless?: true;
 };
 
 /** Closes as fact lines: routine ones (a manager closing its own reported-back space) folded into one count, the rest each. */
@@ -83,7 +90,7 @@ export const closedFacts = (closed: Closed[]): string[] => {
 };
 
 /** A child space's chunk, as a briefing reads it. */
-type Roll = { place: string[]; at: string; text?: string; error?: string };
+type Roll = { place: string[]; at: string; text?: string; error?: string; hosts?: string[] };
 
 /**
  * What changed in a scope since a cursor. `rolls` are the chunks of the spaces under a space scope
@@ -102,7 +109,8 @@ export type Found = { resolved: Resolved; changes: Change[]; rolls?: Roll[]; clo
  * Changes are finished turns, crashes, questions and reports. What a session's report
  * or automatic report already told the watcher through its inbox is left out: a turn of the
  * session's during which (or just after which) such an entry was posted. The watcher's own
- * session is never part of a scope.
+ * session is never part of a scope. Of an agent that isn't heard (see MachineLevels), only the user is told what it
+ * said: others hear that it waits, failed or crashed, not in which words.
  *
  * Subscriptions (./subscriptions.ts) keep the cursors and decide when briefings go.
  */
@@ -362,20 +370,54 @@ export class Briefings {
         reports,
         Math.min(until?.pos ?? Number.POSITIVE_INFINITY, cap),
       );
-      return change ? [change] : [];
+      return change ? [watcher === USER ? change : this.heardOf(change)] : [];
     });
   }
 
-  /** The chunks of space `id` that end after `after` and by `upTo`, each with its space. */
+  private heardOf(change: Change): Change {
+    return this.opts.levels.heard(change.session) ? change : wordless(change);
+  }
+
+  /** The machine a session is or was on, if it isn't this one. */
+  hostOf(sessionId: string): string | undefined {
+    return otherHosts([this.opts.agents.get(sessionId) ?? this.closures.session(sessionId) ?? {}])[0];
+  }
+
+  /** Whether agents may be told all the words `found` has. */
+  allHeard(found: Found): boolean {
+    return this.opts.levels.allHeard(this.hostsIn(found));
+  }
+
+  /** The other machines whose agents' words `found` has. */
+  private hostsIn({ changes, rolls = [] }: Found): string[] {
+    return otherHosts([
+      ...changes.filter((c) => !c.wordless).map((c) => c.session),
+      ...rolls.flatMap((r) => (r.hosts ?? []).map((host) => ({ host }))),
+    ]);
+  }
+
+  /**
+   * The chunks of space `id` that end after `after` and by `upTo`, each with its space. One with the words of a
+   * machine that's no longer heard comes without its summary, which can't be told apart.
+   */
   private chunksIn(id: string, after: number, upTo: number) {
     const chunks = this.rollups.get(id)?.chunks ?? [];
     const moved = this.movedPos(id);
-    return chunks.filter((c) => c.to > after && c.to <= upTo && c.to > moved).map((chunk) => ({ chunk, space: id }));
+    return chunks
+      .filter((c) => c.to > after && c.to <= upTo && c.to > moved)
+      .map((c) => {
+        const hosts = c.hosts ?? c.changes.flatMap((x) => this.hostOf(x.sessionId) ?? []);
+        const { text: _, ...bare } = c;
+        const chunk: Chunk = this.opts.levels.allHeard(hosts)
+          ? { ...c, hosts }
+          : { ...bare, hosts: [], error: "it had the words of a machine whose agents may no longer send any" };
+        return { chunk, space: id };
+      });
   }
 
   private hydrate(c: ChangeSummary): Change[] {
     const session = this.opts.agents.get(c.sessionId) ?? this.closures.session(c.sessionId);
-    return session ? [{ ...c, session, news: [] }] : [];
+    return session ? [this.heardOf({ ...c, session, news: [] })] : [];
   }
 
   /** The newest log position of any agent strictly under each space. */
@@ -449,9 +491,11 @@ export class Briefings {
       audience: "an agent that supervises this space",
       withFacts: false,
     });
-    // A failed summary isn't kept: the stretch is tried again by the next pull.
-    if (summary.error) return;
-    const chunk: Chunk = { from: cut.pos, to: until.pos, at: until.at, ...summary, changes, closed };
+    const hosts = this.hostsIn(found);
+    // A failed summary isn't kept: the stretch is tried again by the next pull. Nor is one with the words of a machine
+    // that was silenced while it was written.
+    if (summary.error || !this.opts.levels.allHeard(hosts)) return;
+    const chunk: Chunk = { from: cut.pos, to: until.pos, at: until.at, ...summary, changes, closed, hosts };
     this.rollups.set(id, { cut: until, chunks: [...chunks, chunk] });
   }
 
@@ -488,7 +532,7 @@ export class Briefings {
   /**
    * The briefing on what `found` holds, for `watcher`, to go on top of a prompt or in its inbox.
    * `since` says what the cursor was (e.g. "your last turn"), and `subscription` names the
-   * subscription, for one that isn't built in.
+   * subscription, for one that isn't built in. `quotes` are the other machines whose agents' words it has.
    */
   async write(
     watcher: string,
@@ -500,7 +544,7 @@ export class Briefings {
       factsFrom,
       plain,
     }: { since: string; subscription?: string; factsFrom?: Found; plain?: boolean },
-  ): Promise<{ text: string; summarized: boolean }> {
+  ): Promise<{ text: string; summarized: boolean; quotes: string[] }> {
     const { what, summary, facts } = await this.brief(watcher, found, `${since} (${localTime(cursor.at)})`, {
       factsFrom,
       plain,
@@ -520,7 +564,7 @@ export class Briefings {
       ...(facts.length ? ["Facts:", facts.join("\n")] : []),
       end,
     ].join("\n");
-    return { text: briefing, summarized: !summary.error };
+    return { text: briefing, summarized: !summary.error, quotes: this.hostsIn(found) };
   }
 
   /**
@@ -724,6 +768,17 @@ const summaryOf = (c: Change): ChangeSummary => ({
   waiting: c.waiting,
   reportedTo: c.reportedTo,
 });
+
+/** What's left of a change without its agent's words. */
+const wordless = (c: Change): Change => ({
+  ...c,
+  news: [],
+  waiting: c.waiting.length ? ["the user"] : [],
+  failed: c.failed.map(() => NO_DETAILS),
+  crashed: c.crashed.map(() => NO_DETAILS),
+  wordless: true,
+});
+const NO_DETAILS = "no details";
 
 /** One change per session, summing the ones that are of the same session. */
 export function mergeChanges(all: ChangeSummary[]): ChangeSummary[] {

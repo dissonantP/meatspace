@@ -22,7 +22,7 @@ export function PinnedList({
   const pins = usePins();
   const pinned = pins.shown(data);
   return (
-    <div className="ms-nav-list">
+    <div className="ms-nav-list ms-nav-pins">
       {!pinned.length && <EmptyState label="Nothing pinned" />}
       {pinned.map((shown) => {
         const { pin, space } = shown;

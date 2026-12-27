@@ -27,6 +27,7 @@ import { makeTestAuth } from "../auth/testing";
 import { Chain } from "../chain/chain";
 import { InboxStore } from "../chain/inbox";
 import { InstructionsStore } from "../instructions/store";
+import { chatOnly } from "../machines/levels";
 import { listenScriptSocket, scriptSocketPath } from "../net/script-socket";
 import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
@@ -62,8 +63,9 @@ function makeServer() {
     roots: [dir],
     command,
     hosts: {
-      box: remoteHost({ command: [command.command, ...command.args], roots: [boxRoot] }),
+      box: remoteHost({ level: "chat-only", command: [command.command, ...command.args], roots: [boxRoot] }),
       pi2: remoteHost({
+        level: "chat-only",
         command: [
           "sh",
           "-c",
@@ -89,7 +91,7 @@ function makeServer() {
     checkHost: (host) => agents.checkHost(host),
     remote: (host) => agents.remoteFolders(host),
   });
-  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record });
+  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record, levels: chatOnly() });
   stops.push(chain.start());
   const spaceAgents = new SpaceAgents({
     spaces: store,

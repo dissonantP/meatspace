@@ -17,8 +17,9 @@ import {
 } from "@meatspace/shared";
 import { z } from "zod";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
+import { callerMode } from "../agents/modes";
 import { isRemote, RateLimit } from "../agents/off-machine";
-import type { Chain } from "../chain/chain";
+import { type Chain, ChainError } from "../chain/chain";
 import { JobFile } from "../job-file";
 import type { Delivered } from "../machines/sites";
 import type { SiteMessage } from "../machines/sites-api";
@@ -180,9 +181,10 @@ export class SpaceAgents {
     return this.opts.agents.ofSpace(spaceId);
   }
 
-  /** Whether an agent running in permission mode `mode` may start the space's agent: not when the space's mode is another. */
-  mayStart(spaceId: string, mode: string): boolean {
-    return !!this.of(spaceId) || this.opts.spaces.get(spaceId).settings.permissionMode === mode;
+  /** Whether agent session `caller` may start the space's agent: not when the space's permission mode isn't its own. */
+  mayStart(spaceId: string, caller: string): boolean {
+    const { spaces, agents } = this.opts;
+    return !!this.of(spaceId) || spaces.get(spaceId).settings.permissionMode === callerMode(agents.get(caller), spaces);
   }
 
   /** The space's agent; NotFoundError if it has none yet. */
@@ -314,6 +316,9 @@ export class SpaceAgents {
   ): Promise<InboxEntry> {
     this.opts.spaces.get(spaceId);
     const { id, from, text, request } = entry;
+    // Before an agent is started for it.
+    const no = this.opts.chain.notSend(entry, { id: this.of(spaceId)?.id, spaceId });
+    if (no) throw new ChainError(no);
     const { firstMessages } = this.opts;
     const preamble = this.takePreamble(spaceId, (preamble) => {
       if (!id || !from) return;
@@ -343,7 +348,9 @@ export class SpaceAgents {
         if (this.opts.spaces.has(spaceId)) {
           const agent = this.of(spaceId);
           const text = preamble ? `${preamble}\n\n${entry.text}` : entry.text;
-          if (agent && !this.opts.chain.sent(id, entry.from, entry.text))
+          // Its machine's setting may have been changed since.
+          const refused = !!this.opts.chain.notSend({ ...entry, kind: "message" }, { id: agent?.id, spaceId });
+          if (!refused && agent && !this.opts.chain.sent(id, entry.from, entry.text))
             this.opts.chain.send({
               ...entry,
               request: entry.request,
@@ -353,7 +360,7 @@ export class SpaceAgents {
               kind: "message",
               text,
             });
-          else if (!agent && preamble && !this.opts.spaces.get(spaceId).settings.preamble)
+          else if ((refused || !agent) && preamble && !this.opts.spaces.get(spaceId).settings.preamble)
             this.opts.spaces.change(spaceId, { settings: { preamble } });
         }
         this.opts.firstMessages?.remove(id);

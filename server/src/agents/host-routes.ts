@@ -1,7 +1,7 @@
-import { AgentCliLoginRequest, AgentCliStatus, HostId, HostSettings } from "@meatspace/shared";
+import { AgentCliLoginRequest, AgentCliStatus, HostId, HostSettings, MachineLevel } from "@meatspace/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
@@ -18,8 +18,8 @@ const hostParam = (name: string) => {
 };
 
 /**
- * Admin › Hosts under /api/hosts: list, add or change one (PUT), remove one, and Check one. Their commands run on
- * this machine, so changing and checking hosts is the user's alone.
+ * Admin › Hosts under /api/hosts: list, add or change one (PUT), set what its agents may do (PUT level), remove one,
+ * and Check one. Their commands run on this machine, so changing and checking hosts is the user's alone.
  */
 export const hostRoutes = (hosts: HostAdmin) =>
   new Hono()
@@ -41,6 +41,9 @@ export const hostRoutes = (hosts: HostAdmin) =>
       c.json(
         hosts.save(hostParam(c.req.param("name")), c.var.body, { onlyNew: c.req.header("if-none-match") === "*" }),
       ),
+    )
+    .put("/:name/level", usersOnly, withBody(z.object({ level: MachineLevel })), (c) =>
+      c.json(hosts.setLevel(hostParam(c.req.param("name")), c.var.body.level)),
     )
     .delete("/:name", usersOnly, (c) => {
       hosts.remove(hostParam(c.req.param("name")));

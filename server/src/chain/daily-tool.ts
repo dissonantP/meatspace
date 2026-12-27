@@ -31,14 +31,14 @@ export function dailyTool(tool: Tool, daily: DailyGoals) {
         };
       }
       if (!day) return { today, todos, days };
-      const { you, agents } = daily.entry(day);
+      const { you, agents } = daily.told(day);
       return {
         note: NOTE,
         day,
         youDid: you ?? "(not written yet)",
         agentsDid: agents ?? "(not written yet)",
         todosFinished: todos.filter((t) => t.done === day).map((t) => t.text),
-        ...(messages && { messages: await daily.messages(day) }),
+        ...(messages && { messages: await daily.toldMessages(day) }),
       };
     },
     "freely",

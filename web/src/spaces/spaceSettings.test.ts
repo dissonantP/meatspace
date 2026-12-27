@@ -24,7 +24,7 @@ test("a save sends only what changed, with no role or model as null", () => {
     settings: { role: null, model: "opus" },
   });
   expect(changesFrom({ ...saved, host: "far", folder: { kind: "auto" } }, saved)).toEqual({
-    settings: { host: "far" },
+    settings: { host: "far", folder: { kind: "auto" } },
   });
   expect(changesFrom({ ...saved, folder: { kind: "existing", path: "/p" } }, saved)).toEqual({
     settings: { folder: { kind: "existing", path: "/p" } },

@@ -11,6 +11,7 @@ import { BOARD_STEP, FILES_START, type FilesPlace, navigate, type Route, useBack
 import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
+import { MachineChip } from "../spaces/MachineMark";
 import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
@@ -183,10 +184,15 @@ function SpaceView(props: Props & { space: Space }) {
               <StateIndicator state={space.state} dot />
             </span>
             <Breadcrumb ancestors={spaces.ancestorsOf(space)} routeTo={routeTo} />
-            <h1 className="ms-space-title">
-              <span className="ms-space-name">{space.name}</span>
-            </h1>
-            <OfflineChip host={space.offlineHost} />
+            {/* One line, but on a phone the machine goes under the title, so neither is cut short for the other. */}
+            <div className="ms-space-heading">
+              <h1 className="ms-space-title">
+                <span className="ms-space-name">{space.name}</span>
+              </h1>
+              {/* The offline chip names the machine itself. */}
+              {spaces.severalMachines && !space.offlineHost && <MachineChip space={space} />}
+              <OfflineChip host={space.offlineHost} />
+            </div>
             <Menu label="More" items={menuFor(space)} />
             {/* In the title row, which has room to spare: the tab row hasn't on a phone. */}
             <PinButton space={space} tab={tab} />
@@ -234,6 +240,7 @@ function SpaceView(props: Props & { space: Space }) {
                 />
                 <PinButton space={paneSpace} tab={paneTab} />
                 <PanePicker spaces={spaces} current={paneSpace} onPick={pickPaneSpace} />
+                {other && spaces.severalMachines && <MachineChip space={other} />}
                 {other && (
                   <button type="button" className="ms-pane-follow" onClick={() => followSpace(undefined, () => {})}>
                     Follow {space.name}

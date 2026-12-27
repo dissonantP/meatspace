@@ -97,7 +97,20 @@ export function TasksTable({
       kind: "slot",
       cell: (t) => t.showInWhatsNew && <Icon name="bell" label="Shows in What's new" />,
     },
-    { key: "name", header: "Name", kind: "main", cell: (t) => <TaskName task={t} flows={flows} inSpace={!!spaceId} /> },
+    {
+      key: "name",
+      header: "Name",
+      kind: "main",
+      cell: (t) => (
+        <TaskName
+          task={t}
+          flows={flows}
+          inSpace={!!spaceId}
+          space={spaces.space(t.spaceId)?.name}
+          onLastRun={() => setOpen({ task: t, lastRun: true })}
+        />
+      ),
+    },
     // Within a space, every row's space is that one, and when it runs is under its name, where a narrow
     // table keeps it.
     ...(spaceId
@@ -123,7 +136,7 @@ export function TasksTable({
     typeof open === "object" && "task" in open ? (tasks?.find((t) => t.id === open.task.id) ?? open.task) : undefined;
   if (!tasks) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
   return (
-    <div className="ms-tasks">
+    <div className={spaceId ? "ms-tasks" : "ms-tasks ms-tasks-all"}>
       {tasks.length > 0 && (
         <Table
           columns={columns}
@@ -174,16 +187,33 @@ const workflowGone = ({ action }: TaskView, flows?: FlowSummary[]) =>
   action.kind === "workflow" && !!flows && !flows.some((f) => f.id === action.workflow);
 
 /**
- * Its name, and under it what would be cut off beside it: in a space, when it runs and ran; the workflow
- * it runs when named otherwise; and whether that, its space (or Result to space) or the schedule is off or
- * gone.
+ * Its name, and under it what would be cut off beside it: in a space, when it runs and ran; in a narrow table
+ * of every space, its space and when it runs; the workflow it runs when named otherwise; and whether that, its
+ * space (or Result to space) or the schedule is off or gone.
  */
-function TaskName({ task, flows, inSpace }: { task: TaskView; flows?: FlowSummary[]; inSpace: boolean }) {
+function TaskName({
+  task,
+  flows,
+  inSpace,
+  space,
+  onLastRun,
+}: {
+  task: TaskView;
+  flows?: FlowSummary[];
+  inSpace: boolean;
+  space?: string;
+  onLastRun: () => void;
+}) {
   const { action } = task;
   const flow = action.kind === "workflow" ? flows?.find((f) => f.id === action.workflow) : undefined;
   const notes = [
+    // The narrowest tables have no columns for these two.
+    (task.running || task.lastOutcome) && { text: <LastRun task={task} onOpen={onLastRun} />, only: "ms-task-mark" },
+    task.showInWhatsNew && { text: <Icon name="bell" label="Shows in What's new" />, only: "ms-task-mark" },
     !task.enabled && { text: "off" },
-    inSpace && { text: <ScheduleText task={task} inWords /> },
+    // Outside a space, these two have columns of their own when the table is wide.
+    !inSpace && space && { text: space, only: "ms-task-narrow" },
+    { text: <ScheduleText task={task} />, only: inSpace ? "" : "ms-task-narrow" },
     inSpace && task.enabled && task.nextRun && { text: `next ${when(task.nextRun)}` },
     inSpace && task.lastRun && { text: `last ${when(task.lastRun)}` },
     flow && { text: flow.name === task.name ? "workflow" : `runs ${flow.name}` },
@@ -196,9 +226,9 @@ function TaskName({ task, flows, inSpace }: { task: TaskView; flows?: FlowSummar
       <span className="ms-task-title">{task.name}</span>
       {notes.length > 0 && (
         <span className="ms-task-notes">
-          {notes.map(({ text, bad }, i) => (
+          {notes.map(({ text, bad, only = "" }, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: plain text, with nothing of its own to keep.
-            <span key={i} className={bad ? "ms-task-error" : "ms-task-note"}>
+            <span key={i} className={`${bad ? "ms-task-error" : "ms-task-note"} ${only}`}>
               {text}
             </span>
           ))}
@@ -231,8 +261,10 @@ function LastRun({ task, onOpen }: { task: TaskView; onOpen: () => void }) {
   );
 }
 
-/** A heartbeat's schedule in words ("Every weekday at 9:00"), and with `inWords` any like it; any other as its cron. */
-function ScheduleText({ task, inWords }: { task: TaskView; inWords?: boolean }) {
-  const beat = inWords || task.action.kind === "prompt" ? heartbeatOf(task.schedule) : undefined;
-  return beat ? <span title={task.schedule}>{describeHeartbeat(beat)}</span> : <code>{task.schedule}</code>;
+/** When it runs: in words for a heartbeat's kind of schedule or a single time, else its cron; the tooltip has it as stored. */
+function ScheduleText({ task: { schedule } }: { task: TaskView }) {
+  const beat = heartbeatOf(schedule);
+  if (beat) return <span title={schedule}>{describeHeartbeat(beat)}</span>;
+  if (/^\d{4}-\d\d-\d\d[T ]/.test(schedule)) return <span title={schedule}>Once, {when(schedule)}</span>;
+  return <code title={schedule}>{schedule}</code>;
 }

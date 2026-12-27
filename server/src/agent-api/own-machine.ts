@@ -1,10 +1,11 @@
-import { type AgentSession, CreateSpaceRequest } from "@meatspace/shared";
+import { type AgentSession, CreateSpaceRequest, LOCAL_HOST, type Terminal } from "@meatspace/shared";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
-import { isRemote, spaceIsRemote } from "../agents/off-machine";
+import { agentName } from "../agents/off-machine";
 import type { Subscriptions } from "../chain/subscriptions";
-import { isElsewhere } from "../machines/terminals";
+import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
+import { heldBy } from "../machines/terminals";
 import type { AcrossMachines } from "../spaces/across-machines";
 import type { SpaceStore } from "../spaces/store";
 import type { Tasks } from "../tasks/tasks";
@@ -16,6 +17,7 @@ type Deps = {
   terminals: TerminalBackend;
   tasks?: Tasks | undefined;
   subscriptions?: Subscriptions | undefined;
+  levels: MachineLevels;
   /** Decides who makes and deletes spaces; there whenever `spaces` is. */
   across?: AcrossMachines | undefined;
 };
@@ -40,9 +42,9 @@ const READ_HERE = new Set(["", "agent", "agent/events", "agent/briefing", "summa
 
 /**
  * Keeps agents' API calls on their own machine (the user's cookie isn't limited), but for making and deleting spaces
- * as AcrossMachines allows. Agents on other hosts have nothing else of the API (their tools make those two calls for
- * them). Agents here are refused whatever acts on another host. It refuses by default: under spaces and sessions
- * anything on a remote one that isn't a listed read.
+ * as AcrossMachines allows. Agents on other hosts have none of the API unless theirs has full access (see
+ * MachineLevels); then they have Meatspace's machine and their own. Agents here are refused whatever acts on another
+ * host. It refuses by default: under spaces and sessions anything on a remote one that isn't a listed read.
  */
 export const ownMachineOnly = (deps: Deps) =>
   createMiddleware(async (c, next) => {
@@ -53,11 +55,14 @@ export const ownMachineOnly = (deps: Deps) =>
       const no = await refusal(c, deps, session);
       return no ? c.json({ error: no }, 403) : next();
     }
-    if (isRemote(session)) return c.json({ error: "agents on other machines can't use the app's API" }, 403);
+    const no = deps.levels.notApi(session);
+    if (no) return c.json({ error: no }, 403);
     const [area = ""] = c.req.path.slice("/api/".length).split("/");
     // A part of the API not listed here is closed to agents until it is, and reads as not there.
     if (!HOST_AREAS.has(area) && !NOT_ON_A_HOST.has(area)) return c.json({ error: "not found" }, 404);
-    if (!(await staysHere(c, deps))) return c.json({ error: ONLY_MESSAGES }, 403);
+    if (!(await staysHere(c, deps, session))) return c.json({ error: ONLY_MESSAGES }, 403);
+    const unheard = notHeard(c, deps);
+    if (unheard) return c.json({ error: unheard }, 403);
     await next();
   });
 
@@ -73,13 +78,11 @@ async function refusal(c: Context, deps: Deps, caller?: AgentSession): Promise<s
   if (!across || !spaces) return ONLY_MESSAGES;
   if (c.req.method === "POST") {
     const req = CreateSpaceRequest.safeParse(await c.req.json().catch(() => undefined));
-    if (req.success) return across.notCreate(caller, req.data);
-    // The route refuses it anyway, but an agent elsewhere needn't get that far.
-    return isRemote(caller) ? "that isn't a space to make" : undefined;
+    // The route refuses what isn't one.
+    return req.success ? across.notCreate(caller, req.data) : undefined;
   }
   const id = c.req.path.slice("/api/spaces/".length);
-  if (!spaces.has(id)) return isRemote(caller) ? `no space ${id}` : undefined;
-  if (!isRemote(caller) && !(await reachesElsewhere(id, deps))) return undefined;
+  if (!spaces.has(id) || !(await reachesElsewhere(id, deps, caller))) return undefined;
   const no = across.notDelete(caller, id, c.req.query("files") !== undefined);
   if (no) return no;
   // A terminal is the user's, and so is what runs in it. Deleting ends those on every machine, so all are asked.
@@ -90,14 +93,17 @@ async function refusal(c: Context, deps: Deps, caller?: AgentSession): Promise<s
     : undefined;
 }
 
-async function staysHere(c: Context, deps: Deps): Promise<boolean> {
+/** Whether the call acts only where `caller` may: on Meatspace's own machine and the caller's. */
+async function staysHere(c: Context, deps: Deps, caller?: AgentSession): Promise<boolean> {
   const read = c.req.method === "GET" || c.req.method === "HEAD";
   const [area = "", ...path] = c.req.path.slice("/api/".length).split("/");
   // A body the route would refuse anyway reads as empty.
   const body = async () => ((await c.req.json().catch(() => undefined)) ?? {}) as Record<string, never>;
-  const { agents, spaces } = deps;
-  const remoteSpace = (id: unknown) => typeof id === "string" && !!spaces?.has(id) && spaceIsRemote(spaces, agents, id);
-  const remoteSession = (id: unknown) => typeof id === "string" && isRemote(agents.get(id));
+  const { agents, spaces, levels } = deps;
+  const isOff = (x?: { host?: string | undefined }) => !levels.mayActOn(caller, x?.host);
+  const remoteSpace = (id: unknown) =>
+    typeof id === "string" && !!spaces?.has(id) && !levels.mayActOnSpace(caller, spaces, agents, id);
+  const remoteSession = (id: unknown) => typeof id === "string" && isOff(agents.get(id));
   switch (area) {
     case "spaces": {
       const [id, ...rest] = path;
@@ -106,32 +112,32 @@ async function staysHere(c: Context, deps: Deps): Promise<boolean> {
       // Moving one to another machine is the user's, whatever they let agents make there.
       if (rest[0] === "machine-move") return false;
       // What deleting it takes is found by looking in the folders, on whichever hosts they are.
-      if (read && rest.join("/") === "deletion") return !(await reachesElsewhere(id, deps));
+      if (read && rest.join("/") === "deletion") return !(await reachesElsewhere(id, deps, caller));
       if (read) return READ_HERE.has(rest.join("/")) || !remoteSpace(id);
       if (remoteSpace(id)) return false;
       const action = rest.join("/");
       if (c.req.method === "PATCH" && !action)
-        return !isRemote(((await body()) as { settings?: { host?: string } }).settings);
+        return !isOff(((await body()) as { settings?: { host?: string } }).settings);
       if (action === "move") {
         const to = ((await body()) as { parentId?: unknown }).parentId;
-        return !remoteSpace(to) && !(await reachesElsewhere(id, deps));
+        return !remoteSpace(to) && !(await reachesElsewhere(id, deps, caller));
       }
       return true;
     }
     case "agents": {
       const [kind, id] = path;
-      if (kind === "hosts") return !id || id === "local";
+      if (kind === "hosts") return !id || !isOff({ host: id });
       if (read) return true;
-      return id ? !remoteSession(id) : !isRemote(await body());
+      return id ? !remoteSession(id) : !isOff(await body());
     }
     case "terminals": {
       const [id] = path;
       // Before anything looks it up, which would ask the machine.
-      if (id && isElsewhere(id)) return false;
+      if (id && isOff({ host: heldBy(id) })) return false;
       if (read) return true;
       if (!id) return !remoteSpace(((await body()) as { spaceId?: unknown }).spaceId);
       const terminal = await deps.terminals.get(id);
-      return !terminal || !(terminal.remote || remoteSpace(terminal.spaceId));
+      return !terminal || (mayActOnTerminal(deps, caller, terminal) && !remoteSpace(terminal.spaceId));
     }
     case "tasks": {
       if (read) return true;
@@ -160,12 +166,38 @@ async function staysHere(c: Context, deps: Deps): Promise<boolean> {
   }
 }
 
-/** Whether deleting or moving the space touches another machine: a space, agent or terminal there, anywhere under it. */
-async function reachesElsewhere(id: string, { spaces, agents, terminals }: Deps) {
+/**
+ * Why agents aren't given what the call reads: it's what an agent said on a machine whose agents aren't heard (see
+ * MachineLevels). Reads of more than one agent (the space tree, a space's summary, the activity log, the tracker) see to it themselves.
+ */
+function notHeard(c: Context, { agents, spaces, levels }: Deps): string | undefined {
+  const [area, id = "", ...rest] = c.req.path.slice("/api/".length).split("/");
+  const why = (s?: AgentSession) =>
+    s && !levels.heard(s)
+      ? `${agentName(s)} said this, and the user's setting for that machine is "${LEVEL_NAMES[levels.of(s.host)]}", so other agents aren't given it`
+      : undefined;
+  if (area === "agents") return rest[0] && rest[1] ? why(agents.get(rest[0])) : undefined;
+  if (area !== "spaces" || !spaces?.has(id)) return undefined;
+  // The agent itself is read with its title withheld (see spaceAgentRoutes).
+  if (rest[0] === "agent" && rest[1]) return why(agents.ofSpace(id));
+  return undefined;
+}
+
+/** Whether deleting or moving the space touches another machine than Meatspace's and `caller`'s: a space, agent or terminal there, anywhere under it. */
+async function reachesElsewhere(id: string, deps: Deps, caller?: AgentSession) {
+  const { spaces, agents, terminals, levels } = deps;
   if (!spaces?.has(id)) return false;
   const under = spaces.subtree(id);
-  if ([...under].some((s) => spaceIsRemote(spaces, agents, s))) return true;
+  if ([...under].some((s) => !levels.mayActOnSpace(caller, spaces, agents, s))) return true;
   // Without herdr-core there are no terminals to end.
-  const open = await terminals.list(undefined, { hereOnly: true }).catch(() => []);
-  return open.some((t) => t.remote && under.has(t.spaceId));
+  const open = await terminals.list(undefined, { others: levels.ownOther(caller) }).catch(() => []);
+  return open.some((t) => under.has(t.spaceId) && !mayActOnTerminal(deps, caller, t));
+}
+
+/** Whether `caller` may act on the machine the terminal is on. */
+function mayActOnTerminal({ spaces, levels }: Deps, caller: AgentSession | undefined, t: Terminal): boolean {
+  if (!t.remote) return true;
+  // One held here for another machine doesn't say which: its space's, unless that has moved here since.
+  const host = heldBy(t.id) ?? (spaces?.has(t.spaceId) ? spaces.get(t.spaceId).settings.host : undefined);
+  return !!host && host !== LOCAL_HOST && levels.mayActOn(caller, host);
 }

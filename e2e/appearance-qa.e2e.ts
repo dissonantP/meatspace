@@ -124,6 +124,9 @@ test("A+ twice is the same size as Ctrl + twice, it grows the App's text, and th
   // A− down to the smallest size, where it stops.
   await size.getByRole("button", { name: "Smaller text" }).click();
   await expect(size.getByLabel("Text size")).toHaveText("89%");
+  await size.getByRole("button", { name: "Smaller text" }).click();
+  await size.getByRole("button", { name: "Smaller text" }).click();
+  await expect(size.getByLabel("Text size")).toHaveText("67%");
   await expect(size.getByRole("button", { name: "Smaller text" })).toBeDisabled();
   await size.getByRole("button", { name: /^Reset/ }).click();
   await page.reload();

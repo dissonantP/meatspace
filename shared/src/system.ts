@@ -20,7 +20,7 @@ export const Program = z.object({
 });
 export type Program = z.infer<typeof Program>;
 
-/** The machine running Meatspace: CPU use (percent of all cores) and memory, with its programs when asked for. */
+/** A machine: CPU use (percent of all cores) and memory, with its programs when asked for. */
 export const SystemLoad = z.object({
   cpu: z.number(),
   cores: z.number(),
@@ -28,3 +28,13 @@ export const SystemLoad = z.object({
   programs: z.array(Program).optional(),
 });
 export type SystemLoad = z.infer<typeof SystemLoad>;
+
+/**
+ * Why another machine's load can't be shown: it has no Meatspace client, can't be reached, runs a client too old to
+ * say, or didn't give an answer that can be used.
+ */
+export const Unavailable = z.enum(["no-client", "offline", "old-client", "failed"]);
+export type Unavailable = z.infer<typeof Unavailable>;
+
+/** What GET /api/system answers: the machine's load, or why there's none. */
+export type SystemReading = SystemLoad | { unavailable: Unavailable };

@@ -99,6 +99,8 @@
   --app-h: 100dvh;
   /* A pin's name ellipsizes past this. */
   --pin-name-max: calc(12 * var(--u));
+  /* A machine's name in the status bar ellipsizes past this. */
+  --machine-name-max: calc(10 * var(--u));
   /* The top bar's buttons on a phone, narrowed to leave the pins room. */
   --icon-narrow: calc(var(--row-h) * 0.8);
   --meter-w: calc(4 * var(--u));
@@ -135,6 +137,8 @@
   /* Admin: its section list, and a section's content, capped at about 44rem. */
   --admin-list-w: calc(14 * var(--u));
   --admin-w: calc(44 * var(--u));
+  /* Admin › All schedules, a table, gets more. */
+  --tasks-w: calc(72 * var(--u));
   /* App settings: the least width of a font choice and of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
   --font-pick-w: calc(12 * var(--u));
   --scheme-card-w: calc(8 * var(--u));

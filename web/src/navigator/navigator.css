@@ -262,25 +262,35 @@
   right: calc(-1 * var(--tree-gap));
   height: var(--bw);
 }
-/* With no state mark showing, the stub runs on through the empty slot to the name (not over the selection fill). */
-.ms-row:not(.selected):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
+/* With no state mark showing, the stub runs on through the empty slot to the name (not over the selection fill, nor
+   through a machine's letter there). */
+.ms-row:not(.selected, :has(> .ms-machine)):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
   right: calc(-1 * (var(--icon) + var(--tree-gap)));
 }
-/* The caret sits right after the name: small and muted. On touch every icon button in a row after the name (caret, unpin ×) has
-   a hit area 2.75 --u wide and tall (a ::after reaching past the row's edges), so a near miss doesn't land on the name's
-   full-row overlay; the caret's glyph is a bit larger. The width rule must out-rank the icon slot's
-   `.ms-nav-list .ms-row > button.icon` (--icon wide), or it never applies. */
+/* The caret sits right after the name: small and muted. On touch the name gets the room, so a control takes only a row's
+   height in width (--row-h, as icon buttons do elsewhere), and its hit area (a ::after) is taller than the row. The caret's
+   box is narrower than its hit area, which reaches past it on both sides, back over the name's end and on into any free
+   room, so a near miss doesn't open the space; ⋯, painted after it, keeps its whole box. Its glyph is a bit larger. The
+   width rules must out-rank the icon slot's `.ms-nav-list .ms-row > button.icon` (--icon wide), or they never apply. */
 .ms-nav-list .ms-row > .ms-nav-caret {
   color: var(--muted);
 }
 @media (pointer: coarse) {
   .ms-nav-list .ms-row > button.icon {
-    width: calc(2.75 * var(--u));
+    width: var(--row-h);
   }
   .ms-nav-list .ms-row > button.icon::after {
     content: "";
     position: absolute;
     inset: calc((var(--row-h) - 2.75 * var(--u)) / 2) 0;
+  }
+  .ms-nav-list .ms-row > button.icon.ms-nav-caret {
+    --caret-w: calc(1.625 * var(--u));
+    width: var(--caret-w);
+  }
+  .ms-nav-list .ms-row > button.icon.ms-nav-caret::after {
+    left: calc(var(--caret-w) - var(--row-h));
+    right: calc(var(--caret-w) - var(--row-h));
   }
   .ms-nav-caret .i {
     width: calc(var(--icon) * 1.25);

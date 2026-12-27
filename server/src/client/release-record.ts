@@ -1,8 +1,9 @@
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
-import { CodexInfo, SharedResult, SharedSet } from "@meatspace/shared";
+import { CodexInfo, SharedResult, SharedSet, SystemLoad } from "@meatspace/shared";
 import { z } from "zod";
 import { AgentState, Started } from "../machines/agents-api";
 import { PROTOCOL } from "../machines/hello";
+import { LentLogin, LoginAnswer } from "../machines/login-api";
 import { SiteMessages, SitesThere } from "../machines/sites-api";
 import { MachineTerminal, MachineTerminalChange, MachineTerminalRequest } from "../machines/terminals-api";
 import { Failure, FILES, RECORDS, WORK } from "../machines/work-api";
@@ -25,8 +26,11 @@ const exchanged = (): Record<string, z.ZodType> => ({
   "ACP version": z.literal(PROTOCOL_VERSION),
   "session options": z.enum(OPTIONS),
   codex: CodexInfo,
+  system: SystemLoad,
   "shared instructions": SharedSet,
   "shared result": SharedResult,
+  "claude login": LentLogin,
+  "claude login answer": LoginAnswer,
   "agent started": Started,
   "agent state": AgentState,
   "terminal request": MachineTerminalRequest,

@@ -2,7 +2,7 @@
 # Installs the Meatspace client on another machine, as you and not as root. `npm run build` puts the client itself in it
 # (scripts/pack-client.ts), which makes server/dist/meatspace-client.sh. Run that from the machine Meatspace is on:
 #
-#   ssh <machine> sh -s -- [--folder <folder>]... [--terminals | --no-terminals] < server/dist/meatspace-client.sh
+#   ssh <machine> sh -s -- [--folder <folder>]... [--terminals | --no-terminals] [--claude-accounts] < server/dist/meatspace-client.sh
 #
 # Running it again updates the client, and without a folder keeps what's set there. It asks nothing. Everything goes in
 # ~/.local/share/meatspace-client, with its own Node, but for the command in ~/.local/bin, the settings in

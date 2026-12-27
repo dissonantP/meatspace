@@ -1,6 +1,6 @@
-import { cpus, freemem, totalmem } from "node:os";
+import { cpus, totalmem } from "node:os";
 import type { Program, SystemLoad } from "@meatspace/shared";
-import { type Proc, readProcs } from "./procs";
+import { type Proc, readProcs, usedMemory } from "./procs";
 
 /** Clock ticks per second, as Linux reports CPU time in /proc (USER_HZ, 100 on every common build). */
 const TICKS = 100;
@@ -12,6 +12,9 @@ export type Owner = Pick<Program, "kind" | "name" | "spaceId">;
 export type Owners = (proc: Proc) => Owner | undefined;
 
 type Sample<T> = { at: number; value: T };
+
+/** A read this old isn't compared with: CPU use since then says little about now. */
+const STALE_MS = 15_000;
 
 /**
  * The machine's CPU and memory, with its programs when asked. CPU use is measured between one
@@ -33,7 +36,7 @@ export class LoadMonitor {
     return {
       cpu,
       cores: cpus().length,
-      memory: { used: totalmem() - freemem(), total: totalmem() },
+      memory: { used: await usedMemory(), total: totalmem() },
       ...(owners && procs ? { programs: group(procs.procs, owners, procs.cpuOf) } : {}),
     };
   }
@@ -45,7 +48,7 @@ export class LoadMonitor {
       const idle = times.reduce((n, t) => n + t.idle, 0);
       return { idle, total: times.reduce((n, t) => n + t.idle + t.user + t.nice + t.sys + t.irq, 0) };
     };
-    const prev = this.lastCpu ?? (await this.first(read));
+    const prev = await this.since(this.lastCpu, read);
     const now = read();
     this.lastCpu = { at: Date.now(), value: now };
     const total = now.total - prev.value.total;
@@ -55,8 +58,8 @@ export class LoadMonitor {
   /** The processes now, and each one's share of all cores since the last read. */
   private async procsSince() {
     const ticksOf = (procs: Proc[]) => new Map(procs.map((p) => [key(p), p.ticks]));
-    const prev = this.lastProcs ?? (await this.first(() => ticksOf(this.read())));
-    const procs = this.read();
+    const prev = await this.since(this.lastProcs, async () => ticksOf(await this.read()));
+    const procs = await this.read();
     this.lastProcs = { at: Date.now(), value: ticksOf(procs) };
     const seconds = (this.lastProcs.at - prev.at) / 1000 || 1;
     const cores = cpus().length;
@@ -67,8 +70,10 @@ export class LoadMonitor {
     return { procs, cpuOf };
   }
 
-  private async first<T>(read: () => T): Promise<Sample<T>> {
-    const sample = { at: Date.now(), value: read() };
+  /** What to compare a read with: the one before, or if that's none or old, one taken a moment before. */
+  private async since<T>(last: Sample<T> | undefined, read: () => T | Promise<T>): Promise<Sample<T>> {
+    if (last && Date.now() - last.at < STALE_MS) return last;
+    const sample = { at: Date.now(), value: await read() };
     await new Promise((r) => setTimeout(r, this.firstWaitMs));
     return sample;
   }
@@ -93,7 +98,8 @@ function group(procs: Proc[], owners: Owners, cpuOf: (p: Proc) => number): Progr
   const resolve = (p: Proc): { id: string; owner: Owner } | undefined => {
     if (ownerOf.has(p.pid)) return ownerOf.get(p.pid);
     const own = owners(p);
-    const parent = byPid.get(p.ppid);
+    // macOS may list its first process as its own parent.
+    const parent = p.ppid === p.pid ? undefined : byPid.get(p.ppid);
     const found = own ? { id: `${own.kind}:${p.pid}`, owner: own } : parent && resolve(parent);
     ownerOf.set(p.pid, found);
     return found;

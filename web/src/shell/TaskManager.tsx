@@ -1,13 +1,12 @@
-import { formatBytes, type Program, type ProgramKind, SystemLoad } from "@meatspace/shared";
+import { formatBytes, type Program, type ProgramKind } from "@meatspace/shared";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type Column, Table } from "../ui/Table";
 import { usePolled } from "../usePolled";
+import { loadUrl, NO_LOAD, parseReading } from "./load";
 import { percent } from "./numbers";
-
-const parseLoad = (body: unknown) => SystemLoad.parse(body);
 
 const KINDS: Record<ProgramKind, { label: string; icon?: IconName }> = {
   agent: { label: "Agent", icon: "role" },
@@ -35,15 +34,22 @@ const COLUMNS: Column<Program>[] = [
 /** Biggest first, so programs at the same CPU keep this order when sorted by it (the sort is stable). */
 const byMemory = (programs: Program[]) => [...programs].sort((a, b) => b.memory - a.memory);
 
-/** What runs on this machine and how much CPU and memory each program takes, refreshed live; busiest first, by CPU or memory. */
-export function TaskManager({ onClose }: { onClose: () => void }) {
-  const { value: load, error, refresh } = usePolled("/api/system?programs", parseLoad, 2_000);
+/** What runs on a machine and how much CPU and memory each program takes, refreshed live; busiest first, by CPU or memory. */
+export function TaskManager({ host, named, onClose }: { host: string; named: boolean; onClose: () => void }) {
+  const { value: load, error, refresh } = usePolled(loadUrl(host, { programs: true }), parseReading, 2_000);
   return (
-    <Dialog title="Task manager" onClose={onClose}>
+    <Dialog title={named ? `Task manager: ${host}` : "Task manager"} onClose={onClose}>
       {error && !load ? (
         <ErrorState message={error} onRetry={refresh} />
       ) : !load ? (
         <LoadingState />
+      ) : "unavailable" in load ? (
+        // Trying again helps only where the machine may answer; the rest takes something done to it.
+        load.unavailable === "no-client" || load.unavailable === "old-client" ? (
+          <EmptyState label={NO_LOAD[load.unavailable]} />
+        ) : (
+          <ErrorState message={NO_LOAD[load.unavailable]} onRetry={refresh} />
+        )
       ) : (
         <>
           <p className="ms-taskmanager-total">

@@ -12,11 +12,17 @@ export const useMachines = () => usePolled("/api/machines", parse, POLL_MS);
 
 /**
  * What to run on Meatspace's own machine to install the client on the one that `prefix` reaches, or update it: the script
- * `installer` goes to a shell there. Without `folders`, that machine keeps those it has.
+ * `installer` goes to a shell there. Without `folders`, that machine keeps those it has. `claudeAccounts` lets Meatspace
+ * set which Claude account it's on; without it, that stays as it is there.
  */
-export function installCommand(prefix: readonly string[], installer: string, folders: readonly string[] = []): string {
-  const shell = ["sh", ...(folders.length ? ["-s", "--", ...folders.flatMap((f) => ["--folder", f])] : [])];
+export function installCommand(
+  prefix: readonly string[],
+  installer: string,
+  { folders = [], claudeAccounts = false }: { folders?: readonly string[]; claudeAccounts?: boolean } = {},
+): string {
+  const flags = [...folders.flatMap((f) => ["--folder", f]), ...(claudeAccounts ? ["--claude-accounts"] : [])];
+  const shell = ["sh", ...(flags.length ? ["-s", "--", ...flags] : [])];
   // ssh hands the other machine's shell one line, which that splits into words again.
   const overSsh = /(^|\/)ssh$/.test(prefix[0] ?? "");
-  return `${joinWords([...prefix, ...(overSsh && folders.length ? [joinWords(shell)] : shell)])} < ${joinWords([installer])}`;
+  return `${joinWords([...prefix, ...(overSsh && flags.length ? [joinWords(shell)] : shell)])} < ${joinWords([installer])}`;
 }

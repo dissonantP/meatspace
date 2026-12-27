@@ -41,8 +41,8 @@ export interface TerminalBackend {
   spawn(opts: SpawnOptions): Promise<Terminal>;
   /** Give one of this app's terminals a new name; false when there is no such terminal. */
   rename(id: string, name: string): Promise<boolean>;
-  /** Every live terminal this app started, or the space's; with `hereOnly`, none on other machines, which aren't asked. */
-  list(spaceId?: string, opts?: { hereOnly?: boolean }): Promise<Terminal[]>;
+  /** Every live terminal this app started, or the space's; with `others`, of the other machines only those are asked. */
+  list(spaceId?: string, opts?: { others?: string[] }): Promise<Terminal[]>;
   /** One of this app's live terminals, or null. */
   get(id: string): Promise<Terminal | null>;
   /**

@@ -1,6 +1,7 @@
-import { HostId, type HostInfo, type HostSettings, LOCAL_HOST } from "@meatspace/shared";
+import { HostId, type HostInfo, type HostSettings, LOCAL_HOST, type MachineLevel } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText } from "../api";
+import type { SaveState } from "../ui/autosave";
 import { useAutosavedFile } from "../ui/autosave";
 import { DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog, type DialogAction } from "../ui/Dialog";
@@ -15,6 +16,7 @@ import {
   type HostDraft,
   newHostDraft,
   saveHost,
+  setLevel,
   settingsOf,
   toHostDraft,
   type Way,
@@ -135,6 +137,7 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
   /** The settings of the other way, while it's picked. */
   const [other, setOther] = useState<HostDraft>();
   const { save, saving, error, clearError } = useSave(onSwitched);
+  const level = useLevel(host.name);
   /**
    * A client's command to reach, while it's typed: saved only on leaving the field, as Meatspace dials what's saved,
    * and dropping the old connection stops the agents there.
@@ -166,6 +169,11 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
   // Saved first, so the list behind shows the edit.
   const close = () => void saveNow().finally(onClose);
   const remove = () => void saveNow().finally(() => onDelete(file ?? host));
+  const levelNow = level.picked ?? file?.level;
+  /** Whether full access is picked but not confirmed yet. */
+  const [confirming, setConfirming] = useState(false);
+  const pickLevel = (next: MachineLevel) => (next === "full" ? setConfirming(true) : void level.pick(next));
+  const picker = <LevelPicker level={levelNow} onPick={pickLevel} />;
   /** A switch is saved by hand. */
   const button: DialogAction = other
     ? {
@@ -175,61 +183,85 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
       }
     : {};
   return (
-    <Dialog
-      title={host.name}
-      onClose={close}
-      {...button}
-      footer={
-        <>
-          <DeleteButton onClick={remove} />
-          {draft && !other && <SaveStatus state={state} />}
-        </>
-      }
-    >
-      {loadError ? (
-        <ErrorState message={loadError} onRetry={reload} />
-      ) : !draft || !file ? (
-        <LoadingState />
-      ) : (
-        <>
-          <HowItConnects way={other ? otherWay : way} onChange={pick} />
-          {other ? (
-            <>
-              <SwitchNote name={host.name} way={otherWay} />
-              <WayFields way={otherWay} name={host.name} draft={other} onChange={setOther} />
-              {error && <ErrorState message={`Not saved: ${error}`} />}
-            </>
-          ) : way === "command" ? (
-            <>
-              <CommandFields draft={draft} onChange={setDraft} />
-              <CheckPanel host={file} beforeCheck={flush} />
-            </>
-          ) : (
-            <>
-              <PrefixField
-                name={host.name}
-                draft={{ ...draft, prefix: typed ?? draft.prefix }}
-                onChange={(d) => setTyped(d.prefix)}
-                onBlur={commit}
-              />
-              {machines.error && <ErrorState message={machines.error} onRetry={machines.refresh} />}
-              {machines.value && machine ? (
-                <MachineStatus
-                  host={{ ...host, prefix: file.prefix }}
-                  machine={machine}
-                  installer={machines.value.installer}
-                  beforeCheck={flush}
-                >
-                  <SitesAddress name={host.name} draft={draft} onChange={setDraft} />
-                </MachineStatus>
-              ) : (
-                !machines.error && <LoadingState />
-              )}
-            </>
-          )}
-        </>
+    <>
+      <Dialog
+        title={host.name}
+        onClose={close}
+        {...button}
+        footer={
+          <>
+            <DeleteButton onClick={remove} />
+            {draft && !other && <SaveStatus state={level.withState(state)} />}
+          </>
+        }
+      >
+        {loadError ? (
+          <ErrorState message={loadError} onRetry={reload} />
+        ) : !draft || !file ? (
+          <LoadingState />
+        ) : (
+          <>
+            <HowItConnects way={other ? otherWay : way} onChange={pick} />
+            {other ? (
+              <>
+                <SwitchNote name={host.name} way={otherWay} />
+                <WayFields way={otherWay} name={host.name} draft={other} onChange={setOther} />
+                {error && <ErrorState message={`Not saved: ${error}`} />}
+              </>
+            ) : way === "command" ? (
+              <>
+                <CommandFields draft={draft} onChange={setDraft} />
+                <CheckPanel host={file} beforeCheck={flush} />
+                {picker}
+              </>
+            ) : (
+              <>
+                <PrefixField
+                  name={host.name}
+                  draft={{ ...draft, prefix: typed ?? draft.prefix }}
+                  onChange={(d) => setTyped(d.prefix)}
+                  onBlur={commit}
+                />
+                {machines.error && <ErrorState message={machines.error} onRetry={machines.refresh} />}
+                {machines.value && machine ? (
+                  <MachineStatus
+                    host={{ ...host, prefix: file.prefix }}
+                    machine={machine}
+                    installer={machines.value.installer}
+                    beforeCheck={flush}
+                    level={picker}
+                  >
+                    <SitesAddress name={host.name} draft={draft} onChange={setDraft} />
+                  </MachineStatus>
+                ) : (
+                  <>
+                    {!machines.error && <LoadingState />}
+                    {picker}
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </Dialog>
+      {confirming && (
+        <Dialog
+          title={`Give ${host.name} full access?`}
+          narrow
+          primary="Give full access"
+          onPrimary={() => {
+            setConfirming(false);
+            void level.pick("full");
+          }}
+          onClose={() => setConfirming(false)}
+        >
+          <p className="ms-dialog-text">
+            Its agents will be able to run commands on Meatspace's host. Only do this if you trust {host.name}{" "}
+            completely.
+          </p>
+        </Dialog>
       )}
-    </Dialog>
+    </>
   );
 }
 
@@ -248,6 +280,65 @@ function SwitchNote({ name, way }: { name: string; way: Way }) {
     </>
   );
 }
+
+const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
+  { value: "isolated", label: "Isolated", about: "Can't send other agents anything, not even replies." },
+  { value: "replies-only", label: "Replies only", about: "Can only answer agents that message them first." },
+  {
+    value: "chat-only",
+    label: "Chat only",
+    about:
+      "Can message any agent, but can't use Meatspace's API. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.",
+  },
+  {
+    value: "full",
+    label: "Full access",
+    about:
+      "Can do everything agents on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.",
+  },
+];
+
+/** What the host's agents may do, once it's picked here: saved right away, and back to what it was if that fails. */
+function useLevel(name: string) {
+  const [picked, setPicked] = useState<MachineLevel>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const pick = async (next: MachineLevel) => {
+    // One at a time, so the last one picked is the one that's kept.
+    if (saving) return;
+    setSaving(true);
+    setError(undefined);
+    setPicked(next);
+    try {
+      await setLevel(name, next);
+    } catch (e) {
+      setPicked(picked);
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  /** The other settings' saving, with this one's. */
+  const withState = (state: SaveState): SaveState => ({
+    ...state,
+    saving: state.saving || saving,
+    error: state.error ?? error,
+    untouched: state.untouched && !picked,
+  });
+  return { picked, pick, withState };
+}
+
+type LevelPickerProps = { level: MachineLevel | undefined; onPick: (level: MachineLevel) => void };
+
+const LevelPicker = ({ level, onPick }: LevelPickerProps) => (
+  <RadioOptions
+    label="What its agents can do"
+    options={LEVELS}
+    value={level ?? ""}
+    onChange={(v) => onPick(v as MachineLevel)}
+    stacked
+  />
+);
 
 const WAYS = [
   { value: "client", label: "Meatspace client" },

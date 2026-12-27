@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, watchFile } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
@@ -10,7 +10,7 @@ import { endedAmong } from "./agents/async-tasks";
 import { codexAdapterCommand, codexCli, codexSetup } from "./agents/cli/codex";
 import { codexExec } from "./agents/cli/codex-exec";
 import { thisMachine } from "./agents/cli/codex-machine";
-import { backgroundCli, type DetectClis, detectClis, readyClis } from "./agents/clis";
+import { backgroundCli, type DetectClis, detectClis, oneAtATime, readyClis } from "./agents/clis";
 import { codexLogin } from "./agents/codex-login";
 import { adapterCommand } from "./agents/holder/adapters";
 import { RemoteHolder } from "./agents/holder/remote";
@@ -47,7 +47,8 @@ import { ReportingPrompts } from "./chain/prompts";
 import { SummaryRewrite } from "./chain/rewrite";
 import { commandSummarizer, type Summarizer, SummarizerError, SummarizerSetting } from "./chain/summarizer";
 import { instructions as toolInstructions } from "./chain/tools";
-import { useClaudeDir } from "./claude-accounts/paths";
+import { claudeAccounts } from "./claude-accounts/here";
+import { claudePaths, useClaudeDir } from "./claude-accounts/paths";
 import { AccountWatch } from "./claude-accounts/watch";
 import { dropOwnSettings, loadConfig } from "./config";
 import { DayEndSetting } from "./daily/day-end";
@@ -60,11 +61,14 @@ import { RestartWait } from "./health/restart-wait";
 import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
+import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
+import { levelsIn, MachineLevels } from "./machines/levels";
 import { DisconnectedError } from "./machines/link";
 import { Machines } from "./machines/machines";
 import { SharedSync } from "./machines/shared-sync";
 import { MachineSites } from "./machines/sites";
+import { systemReading } from "./machines/system";
 import { TerminalsEverywhere } from "./machines/terminals";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
@@ -88,7 +92,7 @@ import { SpaceStore } from "./spaces/store";
 import { TimingLog } from "./speech/timings";
 import { Transcriber } from "./speech/transcriber";
 import { LoadMonitor } from "./system/load";
-import { meatspaceOwners } from "./system/owners";
+import { loadReader } from "./system/read";
 import { Tasks } from "./tasks/tasks";
 import { HerdrCoreBackend } from "./terminals/herdr-core/backend";
 import { attachTerminalSockets } from "./terminals/socket";
@@ -138,7 +142,7 @@ if (onHold) console.log("on hold: nothing starts by itself");
 const codexHomeDir = join(config.configDir, "codex-home");
 const codexLogins = codexLogin(codexHomeDir, () => readCodexUsage(codexHomeDir));
 /** The agent CLIs on this machine; Codex's login is asked about too. */
-const detectHere = async () => codexLogins.checked(await detectClis());
+const detectHere = oneAtATime(async () => codexLogins.checked(await detectClis()));
 const detect: DetectClis = (work, host) => (host === LOCAL_HOST ? detectHere() : work.clis());
 const ready = readyClis(detectHere);
 const lookForClis = () => void ready.refresh().catch((e) => console.error("agent CLIs:", e));
@@ -168,6 +172,7 @@ const inbox = new InboxStore(dataDir);
 const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
 const agentsAcross = new AgentsAcrossSetting(config.configDir);
+const levels = new MachineLevels(() => levelsIn(config.configDir));
 const pins = new PinsSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");
@@ -240,6 +245,7 @@ const {
   skillOverrides: () => skillOverrides.get(),
   resumeAfterLimit: () => resumeAfterLimit.get(),
   agentsAcross: () => agentsAcross.get(),
+  levels,
   roots: localRoots(),
   command: adapterCommand("claude"),
   defaultCli: (host) =>
@@ -289,10 +295,13 @@ const machineSites = new MachineSites({
   addressOf: (machine) => agents.hostInfo().find(({ name }) => name === machine)?.sitesAddress,
   deliver: (machine, message) => spaceAgents.messageFromSite(machine, message),
 });
+// A machine may connect, or fail to, while startup still waits below: the hosts aren't checked for that, as their first
+// check there covers it.
+let hostsChanged = () => {};
 const applyHost = useHosts(machines, agents, {
   settings: () => loadSettings(config.configDir).hosts,
   codexInstructions,
-  onChange: () => checkHosts(),
+  onChange: () => hostsChanged(),
 });
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
@@ -302,6 +311,7 @@ const moves = new MachineMoves({
   spaceAgents,
   agents,
   machines,
+  levels,
   prefixOf: (host) => loadSettings(config.configDir).hosts[host]?.prefix,
   schedules: () => tasks.list(),
   terminals: (spaceId) => terminals.list(spaceId),
@@ -495,17 +505,19 @@ const checkHosts = () => {
   void agents.checkHosts(spaces.hosts());
   void usageElsewhere.look();
 };
+hostsChanged = checkHosts;
 checkHosts();
 // Shells live in herdr-core, or in another machine's client, so they outlive this server.
 const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
   spaces.has(spaceId) ? (spaces.get(spaceId).settings.host ?? LOCAL_HOST) : undefined,
 );
-const logins = new AgentLogins({ terminals, agents, detect });
+const logins = new AgentLogins({ terminals, agents, detect, borrows: (host) => accountShare.borrows(host) });
 // A session here that Codex refused for its login says more than its login status does.
 agents.on((e) => {
   if (e.type !== "login_required") return;
   const session = agents.get(e.id);
   if (session?.cli === "codex" && !isRemote(session)) codexLogins.refused();
+  if (session?.host && session.cli !== "codex") accountShare.loginFailed(session.host);
 });
 // Sessions that were waiting for a login before a restart go on now if it's back meanwhile.
 void logins.checkWaiting();
@@ -544,13 +556,17 @@ async function stop() {
   await agents.close();
   await machineSites.close();
   shared.close();
+  accountShare.close();
   await machines.close();
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.on(signal, () => void stop().finally(() => process.exit(0)));
-/** The usage of the plan an agent CLI is logged in with on a host. */
-const usageOf = (cli: AgentCliId, host: string) =>
-  host !== LOCAL_HOST ? agents.recordsOn(host).planUsage(cli) : cli === "codex" ? readCodex() : readUsage();
+/** The usage of the plan an agent CLI is logged in with on a host: this one's own for one on its Claude account. */
+const usageOf = (cli: AgentCliId, host: string) => {
+  const own = host !== LOCAL_HOST && !(cli === "claude" && accountShare.borrows(host));
+  if (own) return agents.recordsOn(host).planUsage(cli);
+  return cli === "codex" ? readCodex() : readUsage();
+};
 const limitResumer = new LimitResumer({
   agents,
   enabled: () => resumeAfterLimit.get(),
@@ -571,6 +587,7 @@ setInterval(() => {
 tracker.noteOldStops((id) => stoppedAt(activity.events(id)));
 const taskStarter = new TaskStarter({
   tracker,
+  levels,
   spaces,
   spaceAgents,
   agents,
@@ -599,14 +616,27 @@ const readCodex = cachedUsage(() =>
 const accountWatch = new AccountWatch(
   async (host) => (await agents.workOn(host)?.accounts.list()) ?? { accounts: [] },
   (host) => {
-    if (host === LOCAL_HOST) readUsage.clear();
+    if (host === LOCAL_HOST || accountShare.borrows(host)) readUsage.clear();
     limitResumer.accountChanged();
     taskStarter.forgetUsedUp();
     agents.accountChanged(host);
   },
 );
+const accountShare = new AccountShare({
+  machines,
+  configDir: config.configDir,
+  accounts: claudeAccounts,
+  // Asking Claude how its login is has it renew one that runs out, as `ready` does every minute.
+  renew: detectHere,
+  onChange: (host) => accountWatch.isAnother(host),
+  waits: (host) => agents.list().some((s) => s.host === host && s.cli !== "codex" && s.loginRequired),
+  goOn: (host) => agents.loginRestored(host),
+});
+// A login made or renewed here goes to the others right away.
+watchFile(claudePaths().credentials, { interval: 5000, persistent: false }, () => void accountShare.all());
 // Also what keeps the saved login as new as the live one, whose tokens Claude renews.
 const lookAtAccounts = () => {
+  void accountShare.all();
   for (const host of new Set([LOCAL_HOST, ...spaces.hosts()]))
     void accountWatch.look(host).catch((e) => {
       if (!(e instanceof HostError)) console.error(`looking at the Claude account on ${host}:`, e);
@@ -617,6 +647,13 @@ setInterval(lookAtAccounts, 120_000).unref();
 // The bar shows one plan: Claude's, or Codex's where only that one is ready.
 const usageCli = backgroundCli(detectHere);
 const readShownUsage = async () => ((await usageCli()) === "codex" ? readCodex() : readUsage());
+// This machine's own load, read as each client reads its.
+const localLoad = loadReader(new LoadMonitor(), async () => ({
+  pids: [process.pid, agents.holderPid],
+  // Without herdr-core its terminals just aren't told apart.
+  terminals: await terminals.list(undefined, { others: [] }).catch(() => []),
+  sessionIds: agents.list().map((s) => s.id),
+}));
 const app = createApp({
   ...config,
   prewarmDocs: true,
@@ -634,6 +671,7 @@ const app = createApp({
   hosts: new HostAdmin(
     config.configDir,
     agents,
+    levels,
     (host) => spaces.hosts().has(host),
     detect,
     applyHost,
@@ -646,6 +684,7 @@ const app = createApp({
   resumeAfterLimit,
   agentsAcross,
   across,
+  levels,
   pins,
   activity,
   instructions,
@@ -677,17 +716,15 @@ const app = createApp({
     ),
     usageElsewhere,
   ),
-  system: {
-    monitor: new LoadMonitor(),
-    owners: async () =>
-      meatspaceOwners({
-        serverPids: [process.pid, agents.holderPid],
-        // Without herdr-core its terminals just aren't told apart.
-        terminals: await terminals.list().catch(() => []),
-        sessions: agents.list(),
-        spaceName,
-      }),
-  },
+  system: systemReading({
+    work: (host) => {
+      if (host === LOCAL_HOST) return { load: localLoad };
+      return agents.hostNames().includes(host) ? agents.workOn(host) : undefined;
+    },
+    needsUpdate: (host) => machines.list().some((m) => m.name === host && m.needs === "update"),
+    sessions: () => agents.list(),
+    space: (id) => (spaces.has(id) ? { name: spaces.get(id).name, host: spaces.get(id).settings.host } : undefined),
+  }),
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
@@ -701,6 +738,7 @@ const app = createApp({
   },
   logins,
   accountWatch,
+  accountShare,
 });
 const server = serve(
   {

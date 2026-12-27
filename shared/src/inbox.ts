@@ -28,17 +28,21 @@ export type InboxKind = z.infer<typeof InboxKind>;
 /** One entry in an agent's inbox. It's delivered to the agent as a prompt, one at a time, between turns. */
 export const InboxEntry = z.object({
   id: z.string(),
-  /** The session it's for. */
+  /** The session it's for, and its space. */
   to: z.string(),
-  /** The session that sent it; null when Meatspace posted it. */
+  toSpace: SpaceId.optional(),
+  /** The session that sent it, and its space; null when Meatspace posted it. */
+  from: z.string().nullable(),
+  fromSpace: SpaceId.optional(),
   /** The other machine its sender is on, if it's not this one. */
   fromHost: z.string().optional(),
-  from: z.string().nullable(),
   kind: InboxKind,
   /** For an automatic report, the session it's about. */
   about: z.string().optional(),
   /** For a briefing, the subscription it's for. */
   subscription: z.string().optional(),
+  /** For a briefing, the other machines whose agents' words are in it. */
+  quotes: z.array(z.string()).optional(),
   /** For a script's message, the name the script gave itself. */
   sender: z.string().optional(),
   /** For a message from a Site on `fromHost`, its id there, so it isn't delivered twice. */

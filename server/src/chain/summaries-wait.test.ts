@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { chatOnly } from "../machines/levels";
 import { BranchSummaries } from "./summaries";
 
 // spaceWithin: a refresh slower than the wait answers with the last summary and finishes in the background.
@@ -14,6 +15,7 @@ test("spaceWithin gives the last summary when the refresh is slow, and the refre
     summarize: () => new Promise<string>((r) => (release = r)),
     prompts: { get: () => ({ text: "", safety: "" }) } as never,
     inputChars: 10_000,
+    levels: chatOnly(),
     dataDir: (await import("node:fs")).mkdtempSync("/tmp/sw-"),
   });
   const slow = await summaries.spaceWithin("home", 20);

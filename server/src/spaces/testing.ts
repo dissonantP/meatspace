@@ -1,5 +1,6 @@
 import type { makeTestAgents } from "../agents/testing/fake";
 import { Chain } from "../chain/chain";
+import { chatOnly } from "../machines/levels";
 import { SpaceAgents } from "./agent";
 import type { SpaceFolders } from "./folders";
 import type { SpaceStore } from "./store";
@@ -10,7 +11,7 @@ export const makeTestSpaceAgents = (kit: ReturnType<typeof makeTestAgents>, stor
   new SpaceAgents({
     spaces: store,
     agents: kit.agents,
-    chain: new Chain({ ...kit, spaces: store, record: kit.activity.record }),
+    chain: new Chain({ ...kit, spaces: store, record: kit.activity.record, levels: chatOnly() }),
     updates: new SpaceUpdates(kit.dir, store, kit.agents),
     folderOf: (id) => folders.agentFolder(id),
     attachmentsDir: (id) => folders.attachmentsDir(id),

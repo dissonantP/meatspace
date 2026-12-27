@@ -5,7 +5,9 @@ import {
   type HostInfo,
   type HostSettings,
   LOCAL_HOST,
+  type MachineLevel,
 } from "@meatspace/shared";
+import type { MachineLevels } from "../machines/levels";
 import { editSettings, loadSettings } from "../settings";
 import type { DetectClis } from "./clis";
 import { HostError } from "./host-exec";
@@ -23,6 +25,7 @@ export class HostAdmin {
   constructor(
     private readonly configDir: string,
     private readonly agents: AgentManager,
+    private readonly levels: MachineLevels,
     /** Whether any space is on the host. */
     private readonly spacesOn: (host: string) => boolean,
     /** Finds the agent CLIs on a host. */
@@ -37,12 +40,25 @@ export class HostAdmin {
   ) {}
 
   list(): HostInfo[] {
-    return this.agents.hostInfo();
+    return this.agents.hostInfo().map((h) => (h.name === LOCAL_HOST ? h : { ...h, level: this.levels.of(h.name) }));
+  }
+
+  /** Sets what the host's agents may do. It's no part of how the host is reached, so that goes on as it was. */
+  setLevel(name: string, level: MachineLevel): HostInfo {
+    if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
+    this.info(name);
+    editSettings(this.configDir, (raw) => {
+      const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;
+      raw.hosts = { ...hosts, [name]: { ...hosts[name], level } };
+    });
+    this.levels.changed(name);
+    return this.info(name);
   }
 
   /**
-   * Adds the host or changes its settings; anything else settings.json has for it (its sleep time)
-   * is kept. With `onlyNew`, a host of that name already there is refused rather than changed.
+   * Adds the host or changes its settings; anything else settings.json has for it (its sleep time and its level) is
+   * kept. A new one's agents can only reply. With `onlyNew`, a host of that name already there is refused rather than
+   * changed.
    */
   save(name: string, settings: HostSettings, { onlyNew = false } = {}): HostInfo {
     if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
@@ -51,8 +67,10 @@ export class HostAdmin {
       const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;
       // All of the old way it's reached goes, whichever that was.
       const kept = Object.entries(hosts[name] ?? {}).filter(([key]) => !SETTINGS.has(key));
-      raw.hosts = { ...hosts, [name]: { ...Object.fromEntries(kept), ...settings } };
+      const first = !hosts[name] && { level: "replies-only" };
+      raw.hosts = { ...hosts, [name]: { ...first, ...Object.fromEntries(kept), ...settings } };
     });
+    this.levels.changed(name);
     this.apply(name);
     return this.info(name);
   }
@@ -66,6 +84,7 @@ export class HostAdmin {
       const { [name]: _, ...rest } = (raw.hosts ?? {}) as Record<string, unknown>;
       raw.hosts = rest;
     });
+    this.levels.changed(name);
     this.apply(name);
   }
 
@@ -87,7 +106,7 @@ export class HostAdmin {
   }
 
   private info(name: string): HostInfo {
-    const info = this.agents.hostInfo().find((h) => h.name === name);
+    const info = this.list().find((h) => h.name === name);
     if (!info) throw new NotFoundError(`no host ${name}`);
     return info;
   }

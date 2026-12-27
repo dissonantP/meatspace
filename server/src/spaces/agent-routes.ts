@@ -14,10 +14,11 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import type { AgentManager } from "../agents/manager";
-import { callerMode } from "../agents/modes";
 import { agentError, sessionEvents } from "../agents/routes";
 import { usersOnly } from "../auth/middleware";
 import { idParam, withBody } from "../http";
+import type { MachineLevels } from "../machines/levels";
+import { toldSession } from "../machines/told";
 import { SpaceAgentError, type SpaceAgents } from "./agent";
 import { SpaceNotFoundError } from "./store";
 
@@ -31,7 +32,7 @@ const SpacePrompt = PromptRequest.pick({ text: true, skipBriefing: true, steer: 
  * and questions. And files attached to messages, under /:id/attachments: base64 in JSON, so the
  * 40MB limit is a 30MB file.
  */
-export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager) => {
+export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager, levels: MachineLevels) => {
   const space = (c: Context) => idParam(c, SpaceId, "space");
   const agentId = (c: Context) => spaceAgents.mustOf(space(c)).id;
   return (
@@ -45,7 +46,10 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
         if (res) return res;
         throw e;
       })
-      .get("/:id/agent", (c) => c.json(spaceAgents.of(space(c)) ?? null))
+      .get("/:id/agent", (c) => {
+        const session = spaceAgents.of(space(c));
+        return c.json((session && c.get("agentSession") ? toldSession(levels, session) : session) ?? null);
+      })
       .get("/:id/agent/work", async (c) => c.json(await spaceAgents.sessionWork(space(c))))
       .get("/:id/agent/work/:run", async (c) => c.json(await spaceAgents.finishedAgents(space(c), c.req.param("run"))))
       .get("/:id/agent/briefing", (c) => c.json(spaceAgents.pendingBriefing(space(c)) ?? null))
@@ -55,7 +59,7 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager)
         const { text, skipBriefing, steer, fast, conversation } = c.var.body;
         // An agent can't start another space's agent in a different mode than its own: how freely agents run is the user's call.
         const caller = c.get("agentSession");
-        if (caller && !spaceAgents.mayStart(space(c), callerMode(agents.get(caller))))
+        if (caller && !spaceAgents.mayStart(space(c), caller))
           throw new HTTPException(403, {
             message: "only the user can start an agent in a different permission mode than yours",
           });

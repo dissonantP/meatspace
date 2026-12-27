@@ -45,11 +45,13 @@ export function AllowedFoldersSection() {
             Agents on this machine may work in these folders and the folders under them, besides the projects folder and
             the spaces folder. Type a path (~ is your home folder) or browse from home.
           </InfoCard>
-          {list.folders.map((f) => (
-            <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
-              {f}
-            </Row>
-          ))}
+          <div className="ms-whole-rows">
+            {list.folders.map((f) => (
+              <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
+                {f}
+              </Row>
+            ))}
+          </div>
           <FolderField
             key={list.folders.length}
             label="Add folder"

@@ -484,6 +484,24 @@ acp
       await say(said[1] ?? "");
       return { stopReason: "end_turn" };
     }
+    // A turn as told, in JSON: each text a message of its own, 0 a tool call, null a wait until cancelled.
+    const turn = /^turn (.*)$/s.exec(text);
+    if (turn) {
+      for (const step of JSON.parse(turn[1] ?? "[]") as (string | 0 | null)[]) {
+        if (step === null) {
+          await new Promise<void>((resolve) => cancels.set(sessionId, resolve));
+          cancels.delete(sessionId);
+          return { stopReason: "cancelled" };
+        }
+        const toolCallId = randomUUID();
+        await send(
+          step === 0
+            ? { sessionUpdate: "tool_call", toolCallId, title: "git status", kind: "execute", status: "completed" }
+            : { sessionUpdate: "agent_message_chunk", messageId: toolCallId, content: { type: "text", text: step } },
+        );
+      }
+      return { stopReason: "end_turn" };
+    }
     const asked = /^ask user (.*)$/s.exec(text);
     if (asked && canAsk) {
       const input = JSON.parse(asked[1] ?? "{}");

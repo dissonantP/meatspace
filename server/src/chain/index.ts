@@ -7,6 +7,7 @@ import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
 import type { FlowStore } from "../flows/store";
 import { JobFile } from "../job-file";
+import { chatOnly, type MachineLevels } from "../machines/levels";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
 import { AcrossMachines } from "../spaces/across-machines";
@@ -62,6 +63,8 @@ export function agentsWithChain(
     supportSpaceId?: string;
     /** Which agents may make agents on other machines (see AgentsAcrossSetting); left out by tests that don't use it: none. */
     agentsAcross?: () => AgentsAcross;
+    /** What each other machine's agents may do; left out by tests that don't use it: chat only. */
+    levels?: MachineLevels;
   },
 ): {
   agents: AgentManager;
@@ -78,6 +81,7 @@ export function agentsWithChain(
   calls: ToolCalls;
   workers: SpaceWorkers;
   across: AcrossMachines;
+  levels: MachineLevels;
 } {
   const {
     inbox,
@@ -94,6 +98,7 @@ export function agentsWithChain(
     api,
     supportSpaceId,
     agentsAcross = () => "off",
+    levels = chatOnly(),
     onHold,
     heldSince,
     ...rest
@@ -127,6 +132,7 @@ export function agentsWithChain(
           spaceAgents,
           workers,
           across,
+          levels,
           prompts,
           descriptions,
           tracker,
@@ -145,12 +151,13 @@ export function agentsWithChain(
       compacted: (id) => context.compacted(id),
     },
   });
-  const across = new AcrossMachines({ spaces: spaces.store, agents, setting: agentsAcross });
+  const across = new AcrossMachines({ spaces: spaces.store, agents, setting: agentsAcross, levels });
   const chain = new Chain({
     spaces: spaces.store,
     agents,
     inbox,
     record,
+    levels,
     requestOf: (id) => tracker.requestOf(id),
     history: (id) => activity.events(id),
     onHold,
@@ -163,6 +170,7 @@ export function agentsWithChain(
     summarize,
     prompts,
     inputChars,
+    levels,
     dataDir,
   });
   const descriptions = new SpaceDescriptions({
@@ -172,6 +180,7 @@ export function agentsWithChain(
     summaries,
     summarize,
     prompts,
+    levels,
     dataDir,
   });
   const briefings = new Briefings({
@@ -183,10 +192,11 @@ export function agentsWithChain(
     prompts,
     inputChars,
     record,
+    levels,
     dataDir,
     dailyReadTo: () => daily.readTo(),
   });
-  const daily = new DailyGoals({ activity, briefings, scheduler, summarize, inputChars, dataDir, dayEnd });
+  const daily = new DailyGoals({ activity, briefings, scheduler, summarize, inputChars, levels, dataDir, dayEnd });
   const spaceSummaries = new SpaceSummaries({ spaces: spaces.store, activity, briefings, descriptions, dataDir });
   const subscriptions = new Subscriptions({
     spaces: spaces.store,
@@ -195,6 +205,7 @@ export function agentsWithChain(
     chain,
     scheduler,
     record,
+    levels,
     dataDir,
   });
   const updates = new SpaceUpdates(dataDir, spaces.store, agents);
@@ -205,7 +216,7 @@ export function agentsWithChain(
   };
   const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou });
-  const context = sessionContext({ agents, roles: opts.roles, flows, tracker });
+  const context = sessionContext({ agents, roles: opts.roles, flows, tracker, levels });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,
@@ -259,5 +270,6 @@ export function agentsWithChain(
     calls,
     workers,
     across,
+    levels,
   };
 }

@@ -17,6 +17,10 @@ export class AgentSessions {
   /** The line it's in the middle of, as it came. */
   private partial: string[] = [];
 
+  ids() {
+    return [...this.open.keys()];
+  }
+
   modeOf(session: string) {
     return this.open.get(session);
   }

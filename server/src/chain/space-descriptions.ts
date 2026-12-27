@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
+import { otherHosts } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
+import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import type { InboxStore } from "./inbox";
 import type { PromptSource } from "./prompts";
@@ -13,7 +15,10 @@ import type { Summarizer } from "./summarizer";
 const BACKOFF_MIN = 60_000;
 const BACKOFF_MAX = 30 * 60_000;
 
-const Stored = z.record(z.string(), z.string());
+/** A description, and the other machines whose agents' work it was written from; one from before those were kept is its text alone. */
+const Written = z.object({ text: z.string(), hosts: z.array(z.string()) });
+type Written = z.infer<typeof Written>;
+const Stored = z.record(z.string(), z.union([z.string(), Written]));
 
 export type SpaceDescriptionsOptions = {
   spaces: SpaceStore;
@@ -22,6 +27,7 @@ export type SpaceDescriptionsOptions = {
   summaries: BranchSummaries;
   summarize: Summarizer;
   prompts: PromptSource;
+  levels: MachineLevels;
   dataDir: string;
 };
 
@@ -32,10 +38,13 @@ export type SpaceDescriptionsOptions = {
  * the user, or by its agent through its tool) overrides it until cleared, and while it does the
  * automatic one isn't refreshed. Once started, descriptions are refreshed as spaces go idle, so
  * they're kept up to date without anyone reading a summary.
+ *
+ * Agents read them, so they're written without the work of agents on machines that aren't heard (see MachineLevels).
+ * One written before its machine's level was lowered doesn't count any more, and is written again.
  */
 export class SpaceDescriptions {
   private readonly file: string;
-  private readonly auto: Map<string, string>;
+  private readonly auto: Map<string, string | Written>;
   /** Per space, the summary last folded in (or being folded in now), and the run doing it, which the next one waits for. */
   private readonly folding = new Map<string, { summary: string; run: Promise<boolean> }>();
 
@@ -52,7 +61,8 @@ export class SpaceDescriptions {
    * have gone idle, and their descriptions are refreshed from their branch summaries.
    */
   start(): () => void {
-    const { spaces, agents, inbox } = this.opts;
+    const { spaces, agents, inbox, levels } = this.opts;
+    levels.onChange(() => void this.rewriteUnheard());
     return agents.on((e) => {
       if (e.type !== "turn_end" || inbox.next(e.id)) return;
       // A space with a turn running under it has one under every space above it too.
@@ -63,6 +73,15 @@ export class SpaceDescriptions {
       )
         void this.describe(id);
     });
+  }
+
+  /** Writes the ones again that don't count any more, one after the other. */
+  private async rewriteUnheard() {
+    for (const id of [...this.auto.keys()]) {
+      if (!this.opts.spaces.has(id) || this.autoOf(id) !== undefined) continue;
+      this.folding.delete(id);
+      await this.describe(id);
+    }
   }
 
   private busy(spaceId: string) {
@@ -89,7 +108,10 @@ export class SpaceDescriptions {
     if (this.describing.has(spaceId) || (this.backoff.get(spaceId)?.until ?? 0) > Date.now()) return;
     this.describing.add(spaceId);
     try {
-      const summary = await this.opts.summaries.space(spaceId);
+      const { summaries } = this.opts;
+      // The user's stays up to date too, where it isn't the same one.
+      await summaries.space(spaceId);
+      const summary = await summaries.heard(spaceId);
       if (summary && (await this.refresh(spaceId, summary))) this.backoff.delete(spaceId);
       else if (summary) this.failed(spaceId);
       else this.backoff.delete(spaceId);
@@ -103,12 +125,23 @@ export class SpaceDescriptions {
 
   /** The automatic description, if one's been written. */
   autoOf(spaceId: string): string | undefined {
-    return this.auto.get(spaceId);
+    const written = this.auto.get(spaceId);
+    if (written === undefined) return undefined;
+    const { text, hosts } = typeof written === "string" ? { text: written, hosts: this.hostsNow(spaceId) } : written;
+    return this.opts.levels.allHeard(hosts) ? text : undefined;
+  }
+
+  /** The other machines with an agent in the space or under it. */
+  private hostsNow(spaceId: string): string[] {
+    const { spaces, agents } = this.opts;
+    if (!spaces.has(spaceId)) return [];
+    const under = spaces.subtree(spaceId);
+    return otherHosts(agents.list().filter((s) => s.spaceId && under.has(s.spaceId)));
   }
 
   /** The description that counts: the one set in its settings, or else the automatic one. */
   of(spaceId: string): string | undefined {
-    return this.opts.spaces.get(spaceId).settings.description ?? this.auto.get(spaceId);
+    return this.opts.spaces.get(spaceId).settings.description ?? this.autoOf(spaceId);
   }
 
   /** `of`, as a field to spread into a response: none when there's no description yet. */
@@ -136,9 +169,16 @@ export class SpaceDescriptions {
 
   /** Whether it went through (a description set or a space gone counts as done). */
   private async fold(spaceId: string, summary: string): Promise<boolean> {
-    const { spaces, summarize, prompts } = this.opts;
+    const { spaces, summarize, prompts, summaries, levels } = this.opts;
     if (!spaces.has(spaceId) || spaces.get(spaceId).settings.description !== undefined) return true;
-    const previous = this.auto.get(spaceId);
+    const previous = this.autoOf(spaceId);
+    const before = previous === undefined ? undefined : this.auto.get(spaceId);
+    const hosts = [
+      ...new Set([
+        ...(typeof before === "string" ? this.hostsNow(spaceId) : (before?.hosts ?? [])),
+        ...summaries.heardHosts(spaceId),
+      ]),
+    ];
     let text: string;
     try {
       text = await summarize(
@@ -162,9 +202,14 @@ export class SpaceDescriptions {
       if (this.folding.get(spaceId)?.summary === summary) this.folding.delete(spaceId);
       return false;
     }
+    // A machine it's written from was silenced meanwhile: the next summary is without it.
+    if (!levels.allHeard(hosts)) {
+      if (this.folding.get(spaceId)?.summary === summary) this.folding.delete(spaceId);
+      return false;
+    }
     // A description set or a space deleted while it was written wins.
     if (!spaces.has(spaceId) || spaces.get(spaceId).settings.description !== undefined) return true;
-    this.auto.set(spaceId, text);
+    this.auto.set(spaceId, { text, hosts });
     for (const id of this.auto.keys()) if (!spaces.has(id)) this.auto.delete(id);
     for (const id of this.folding.keys()) if (!spaces.has(id)) this.folding.delete(id);
     for (const id of this.backoff.keys()) if (!spaces.has(id)) this.backoff.delete(id);

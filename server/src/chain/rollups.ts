@@ -33,6 +33,8 @@ export const Chunk = z.object({
   changes: z.array(ChangeSummary),
   /** Spaces and sessions that closed in the stretch. */
   closed: z.array(Closed).optional(),
+  /** The other machines whose agents' words are in it. */
+  hosts: z.array(z.string()).optional(),
 });
 export type Chunk = z.infer<typeof Chunk>;
 

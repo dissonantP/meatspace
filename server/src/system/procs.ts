@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { freemem, platform, totalmem } from "node:os";
 import { basename } from "node:path";
+import { readMacProcs, readMacUsedMemory } from "./mac";
 
 /** One process as /proc has it: its program's name, CPU time so far (clock ticks) and resident memory (bytes). */
 export type Proc = {
@@ -17,8 +19,15 @@ export type Proc = {
 let page: number | undefined;
 const pageSize = () => (page ??= Number(execFileSync("getconf", ["PAGESIZE"], { encoding: "utf8" })));
 
-/** Every process on this machine (Linux /proc); those that exit while being read are left out. */
-export function readProcs(): Proc[] {
+const onMac = platform() === "darwin";
+
+/** The memory in use, in bytes. */
+export const usedMemory = (): number | Promise<number> => (onMac ? readMacUsedMemory() : totalmem() - freemem());
+
+/** Every process on this machine (Linux /proc, or `ps` on macOS); those that exit while being read are left out. */
+export const readProcs = (): Proc[] | Promise<Proc[]> => (onMac ? readMacProcs() : readLinuxProcs());
+
+export function readLinuxProcs(): Proc[] {
   return readdirSync("/proc").flatMap((entry) => {
     if (!/^\d+$/.test(entry)) return [];
     try {

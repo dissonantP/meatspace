@@ -13,6 +13,8 @@ import { agentName, isRemote, spaceIsRemote } from "../agents/off-machine";
 import type { DailyGoals } from "../daily/daily";
 import { fetchWorkflow } from "../flows/context";
 import type { FlowStore } from "../flows/store";
+import type { MachineLevels } from "../machines/levels";
+import { toldStatus } from "../machines/told";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
 import { ISOLATED_SITE_HOWTO, SITE_HOWTO } from "../site/handlers";
@@ -62,6 +64,8 @@ export type ToolsOptions = {
   spaceAgents: SpaceAgents;
   workers: SpaceWorkers;
   across: AcrossMachines;
+  /** What each other machine's agents may do. */
+  levels: MachineLevels;
   calls: ToolCalls;
   /** The report tool's description, as edited in Admin; read when the session's tools are made. */
   prompts: PromptSource;
@@ -84,9 +88,10 @@ export type ToolsOptions = {
  * describe their own space and keep its tasks, look up the user's todos and past days, start workers as child spaces of their own space, and create, sleep, wake, cancel and delete the spaces below it. With `api`, app_api does anything
  * else the UI can, through the same HTTP API, as the session.
  *
- * A session on another host (`host`) gets the short list in remote-tools.ts instead. One here acts only on this
- * machine: of a space or agent on another, it can read what's kept here and send it a message. Making spaces on another
- * machine, starting their agents and deleting them is the exception, while the user's setting allows it (AcrossMachines).
+ * A session on another host (`host`) gets the short list in remote-tools.ts instead, unless its machine has full
+ * access (MachineLevels). One with the full list acts only on this machine and its own: of a space or agent on another,
+ * it can read what's kept here and send it a message. Making spaces on another machine, starting their agents and
+ * deleting them is the exception, while the user's setting allows it (AcrossMachines).
  */
 export function makeTools(opts: ToolsOptions, self: () => string, host?: string): ToolsHandler {
   const {
@@ -101,6 +106,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     spaceAgents,
     workers,
     across,
+    levels,
     prompts,
     descriptions,
     tracker,
@@ -126,10 +132,11 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     ...(s.role ? { role: s.role.id } : {}),
     waitingInInbox: inbox.of(s.id).filter((e) => !e.deliveredAt).length,
   });
-  const elsewhere = (id: string) => spaceIsRemote(spaces, agents, id);
+  /** Whether the space is on a machine the caller may not act on. */
+  const elsewhere = (id: string) => !levels.mayActOnSpace(mine(), spaces, agents, id);
   /** A space's docs by name, or why they can't be listed (e.g. its folder is on another host). */
   const docs = async (id: string) => {
-    if (elsewhere(id)) return { docsError: "its folder is on another machine" };
+    if (spaceIsRemote(spaces, agents, id)) return { docsError: "its folder is on another machine" };
     try {
       return { docs: await folders.docs(id) };
     } catch (e) {
@@ -137,7 +144,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     }
   };
   /** The space's site, for its agent to build. */
-  const siteOf = ({ id, settings: { siteFolder, folder, host } }: Space) => {
+  const siteOf = ({ id, settings: { siteFolder, folder } }: Space) => {
     const howItWorks = isRemote({ host }) ? SITE_HOWTO + ISOLATED_SITE_HOWTO : SITE_HOWTO;
     return siteFolder && folder?.path
       ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks } }
@@ -150,11 +157,11 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       id,
       name,
       ...descriptions.field(id),
-      ...spaceAgents.stateOf(id),
+      ...toldStatus(levels, session, spaceAgents.stateOf(id)),
       ...(settings.folder?.path ? { folder: settings.folder.path } : {}),
       agent: session ? agent(session) : null,
       ...(await docs(id)),
-      summary: summaries.lastWritten(id) ?? "",
+      summary: summaries.lastHeard(id) ?? "",
     };
   };
   /** A space in list_spaces: its handle (the id message_agent takes), name, description and state, and its children. */
@@ -174,11 +181,16 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
     state: spaceAgents.stateOf(id).state,
     children: children.map(listed),
   });
-  const remote = isRemote({ host });
-  const server = () => {
+  /** Made anew for each request, so by the level the machine has then. `calling`: it's for a tool call. */
+  const server = (calling = false) => {
+    const trusted = levels.trusted({ host });
     const s = new McpServer(
       { name: "meatspace", version: "1" },
-      { instructions: remote ? remoteInstructions(host as string) : instructions(supportSpaceId) },
+      {
+        instructions: trusted
+          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined)
+          : remoteInstructions(host as string, levels.of(host)),
+      },
     );
     const answer = async (run: () => unknown) => {
       try {
@@ -203,11 +215,23 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         if (how === "by id") return answer(() => calls.working(() => run(input)));
         return calls.once({ session: self(), tool: name }, () => run(input), answer);
       });
-    if (remote) {
-      remoteTools(opts, self, tool, host as string);
-      return s;
+    if (trusted) fullTools(tool);
+    else {
+      const given = new Set<string>();
+      remoteTools(opts, self, (name, ...rest) => tool(given.add(name) && name, ...rest), host as string);
+      // An agent that got the full list before its machine's level was lowered is told why the rest is refused.
+      const refuse: Tool = (name, description) =>
+        given.has(name) ||
+        s.registerTool(name, { description, inputSchema: z.looseObject({}) }, () =>
+          answer(() => {
+            throw new ChainError(levels.notApi({ host }) as string);
+          }),
+        );
+      if (calling) fullTools(refuse);
     }
-
+    return s;
+  };
+  const fullTools = (tool: Tool) => {
     tool(
       "whoami",
       "Who you are in Meatspace: your session, your space and your manager (the agent of the nearest space above yours), and your space's site if it has one: its folder, its permalink and how its pages and handlers work.",
@@ -250,7 +274,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       },
       "freely",
     );
-    trackerTools(tool, tracker, mine);
+    trackerTools(tool, tracker, levels, mine);
     dailyTool(tool, daily);
     tool(
       "inspect_space",
@@ -306,7 +330,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       );
     tool(
       "message_agent",
-      "Send a message to a space's agent's inbox. By default it's delivered between its turns, waking it if it's asleep. With `steer` (only for an agent on this machine), it's delivered into the turn the agent is running now, which takes it mid-turn and may change course (use it for a correction or something urgent; the normal queue is the default), or as a normal prompt if the agent is idle. A space with no agent yet gets one started, if its permission mode is the same as yours; on another machine, also only if you, or a space you made, made it, and the user's setting lets agents do that. Otherwise only the user can start it.",
+      "Send a message to a space's agent's inbox. By default it's delivered between its turns, waking it if it's asleep. With `steer` (only for an agent on this machine or Meatspace's), it's delivered into the turn the agent is running now, which takes it mid-turn and may change course (use it for a correction or something urgent; the normal queue is the default), or as a normal prompt if the agent is idle. A space with no agent yet gets one started, if its permission mode is the same as yours; on another machine, also only if you, or a space you made, made it, and the user's setting lets agents do that. Otherwise only the user can start it.",
       { spaceId: SpaceId, text: z.string().min(1), steer: z.boolean().optional(), task: TaskHanded },
       async ({ spaceId, text, steer, task }) => {
         const { settings } = space(spaceId);
@@ -315,15 +339,17 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         const before = chain.sent(id, self(), text);
         if (before) return { entryId: before.id };
         const to = spaceAgents.of(spaceId);
+        const refused = chain.notSend({ from: self(), kind: "message" }, { id: to?.id, spaceId });
+        if (refused) throw new ChainError(refused);
         // As the call is made: starting an agent takes a while, and this one's turn may be about something else by then.
         const request = tracker.handOver(self(), task, spaceId);
-        if (steer && isRemote(to))
+        if (steer && !levels.mayActOn(mine(), to?.host))
           throw new ChainError(`space ${spaceId}'s agent is on another machine: send it without steer`);
         if (!to) {
           const no = across.notStart(mine(), spaceId);
           if (no) throw new ChainError(no);
           // Starting it from here must not give it a different mode than the caller's: how freely agents run is the user's call.
-          const mode = callerMode(mine());
+          const mode = callerMode(mine(), spaces);
           if (settings.permissionMode !== mode)
             throw new ChainError(
               `space ${spaceId} has no agent yet, and its permission mode (${settings.permissionMode ?? "default"}) isn't yours (${mode}), so you can't start it: only the user can`,
@@ -332,14 +358,14 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
           const sent = await spaceAgents.post(spaceId, entry).catch((e) => {
             throw new ChainError(`space ${spaceId}'s agent didn't start: ${(e as Error).message}`);
           });
-          return { entryId: sent.id };
+          return { entryId: sent.id, ...unanswered(levels, settings.host) };
         }
         const entry = { id, from: self(), kind: "message" as const, text, steer, request: request(spaceId) };
-        return { entryId: chain.send({ ...entry, to: to.id }).id };
+        return { entryId: chain.send({ ...entry, to: to.id }).id, ...unanswered(levels, to.host) };
       },
       "by id",
     );
-    const context = sessionContext({ agents, roles, flows, tracker });
+    const context = sessionContext({ agents, roles, flows, tracker, levels });
     const hookContext = (hookEventName: string, parts: (string | undefined)[]) => {
       const additionalContext = parts.filter(Boolean).join("\n\n");
       return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -394,9 +420,12 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         (req) => callApi(api, self(), req),
         ({ method }) => (method === "GET" ? "freely" : undefined),
       );
-    return s;
   };
-  return Object.assign(fromMcpServer(server), { described: () => described(server()) });
+  const isCall = (request?: Request) => request?.headers.get("mcp-method") === "tools/call";
+  return Object.assign(
+    fromMcpServer(({ requestInfo }) => server(isCall(requestInfo))),
+    { described: () => described(server()) },
+  );
 }
 
 /** The answers of `server` that an agent gets as it connects: its instructions and its tools. */
@@ -431,9 +460,25 @@ export const STYLING_INSTRUCTIONS =
 /** What every agent's instructions say about who reads its replies. */
 export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents: what they must read or do goes in your reply, written to make sense without that talk. A reply with nothing for them starts with ${QUIET_TOKEN}, and Meatspace won't show it to them.`;
 
-/** What every agent's system prompt says about Meatspace; the details stay in each tool's description. */
-export const instructions = (supportSpaceId?: string) =>
+/** What the sender is told with a message to an agent on `host` that can't send anything back. */
+export const unanswered = (levels: MachineLevels, host?: string) =>
+  levels.of(host) === "isolated"
+    ? {
+        note: `No answer can come: the user's setting for the machine "${host}" is "Isolated", so its agents can't send other agents anything. The user can read what it replies in its chat.`,
+      }
+    : {};
+
+/**
+ * What every agent's system prompt says about Meatspace; the details stay in each tool's description. `host`: the
+ * machine it's on, if that's another than Meatspace's.
+ */
+export const instructions = (supportSpaceId?: string, host?: string) =>
   [
+    ...(host
+      ? [
+          `You're on the machine "${host}", not on the host, the one Meatspace runs on. The user gave this machine full access: Meatspace's tools and its API act on the host as they do for an agent there, so folders and commands you give them are the host's unless you name a machine. Your own files and shell are this machine's.`,
+        ]
+      : []),
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
     READER_INSTRUCTIONS,
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. list_hosts: the machines you can make spaces and workers on. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",

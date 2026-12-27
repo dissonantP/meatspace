@@ -75,9 +75,10 @@ export function changesFrom(d: SettingsDraft, saved: SettingsDraft): UpdateSpace
   if (d.agentCli !== saved.agentCli) settings.agentCli = d.agentCli;
   if (d.role !== saved.role) settings.role = d.role || null;
   if (d.host !== saved.host) settings.host = d.host;
-  // A new host without a picked folder starts from Auto: the server's to say.
   if (d.folder?.kind === "existing" && !same(d.folder, saved.folder))
     settings.folder = { kind: "existing", path: d.folder.path };
+  // Auto on a new host is said: the server takes no change of host that doesn't say where the folder is.
+  else if (d.host !== saved.host) settings.folder = { kind: "auto" };
   if (d.permissionMode !== saved.permissionMode) settings.permissionMode = d.permissionMode;
   if (d.model !== saved.model) settings.model = d.model || null;
   if (d.description.trim() !== saved.description) settings.description = d.description.trim() || null;

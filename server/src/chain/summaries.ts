@@ -11,8 +11,9 @@ import {
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { agentName } from "../agents/off-machine";
+import { agentName, otherHosts } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
+import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import type { PromptSource } from "./prompts";
 import type { Summarizer } from "./summarizer";
@@ -48,6 +49,8 @@ const Entry = z.object({
   at: z.iso.datetime().optional(),
   /** The PROMPTS it was written with; an entry from other prompts is written again from scratch. */
   prompts: z.number().optional(),
+  /** For a space's: the other machines whose agents' work it covers. */
+  hosts: z.array(z.string()).optional(),
 });
 type Entry = z.infer<typeof Entry>;
 const Cached = z.record(z.string(), Entry);
@@ -61,6 +64,7 @@ export type SummariesOptions = {
   prompts: PromptSource;
   /** The most the summarizer takes in one prompt, in characters; a longer log is folded in in parts. */
   inputChars: number;
+  levels: MachineLevels;
   dataDir: string;
 };
 
@@ -72,7 +76,8 @@ export type SummariesOptions = {
  * refresh gives the summarizer the previous summary and only the events since it. Concurrent reads of one summary
  * share its run. A space or session with nothing to summarize has an empty summary, and one with
  * a single input passes it up as it is, so neither runs the summarizer. The cache is kept in
- * `<data>/summaries.json`.
+ * `<data>/summaries.json`. The user's covers everything; agents are given `heard`, which leaves out the work of agents
+ * on machines that aren't heard (see MachineLevels).
  */
 export class BranchSummaries {
   private readonly file: string;
@@ -91,20 +96,48 @@ export class BranchSummaries {
     this.cache = existsSync(this.file) ? Cached.parse(JSON.parse(readFileSync(this.file, "utf8"))) : {};
   }
 
-  /** The space's branch summary; empty if nothing under it has any activity. */
+  /** The space's branch summary, as the user reads it; empty if nothing under it has any activity. */
   space(spaceId: string): Promise<string> {
     const branch = spaceBranch(this.opts.spaces, spaceId);
     return this.ofBranch(branch, sessionsBySpace(this.opts.agents.list()));
   }
 
   /**
-   * The space's branch summary, waiting at most `ms` for it to be brought up to date: after that,
+   * The space's branch summary as agents may read it. With an agent under it that isn't heard, it's the summaries of
+   * the rest put one after the other, so it costs no run of its own.
+   */
+  heard(spaceId: string): Promise<string> {
+    return this.heardOf(spaceBranch(this.opts.spaces, spaceId), sessionsBySpace(this.opts.agents.list()));
+  }
+
+  private async heardOf(branch: Branch, sessions: Map<string, AgentSession[]>): Promise<string> {
+    const { levels } = this.opts;
+    if (levels.allHeard(hostsUnder(branch, sessions))) return this.ofBranch(branch, sessions);
+    return joined(
+      await Promise.all([
+        ...(sessions.get(branch.id) ?? [])
+          .filter((s) => levels.heard(s))
+          .map(async (s) => ({ label: sessionLabel(s), text: await this.session(s, branch.path) })),
+        ...branch.children.map(async (c) => ({ label: spaceLabel(c), text: await this.heardOf(c, sessions) })),
+      ]),
+    );
+  }
+
+  /** The other machines whose agents' work `heard` covers. */
+  heardHosts(spaceId: string): string[] {
+    const { spaces, agents, levels } = this.opts;
+    const under = spaces.subtree(spaceId);
+    return otherHosts(agents.list().filter((s) => s.spaceId && under.has(s.spaceId) && levels.heard(s)));
+  }
+
+  /**
+   * `heard`, waiting at most `ms` for it to be brought up to date: after that,
    * the last one written (empty if none) with `fresh: false`, while the refresh carries on in the
    * background and is cached for the next read. A deep tree refreshes one summarizer run per level,
    * in series, which can outlast a tool call's timeout.
    */
   async spaceWithin(spaceId: string, ms: number): Promise<{ text: string; fresh: boolean }> {
-    const pending = this.space(spaceId);
+    const pending = this.heard(spaceId);
     // A refresh that fails after we stopped waiting has no reader; the next read tries again.
     pending.catch(() => undefined);
     let timer: NodeJS.Timeout | undefined;
@@ -117,12 +150,29 @@ export class BranchSummaries {
     } finally {
       clearTimeout(timer);
     }
-    return { text: this.lastWritten(spaceId) ?? "", fresh: false };
+    return { text: this.lastHeard(spaceId) ?? "", fresh: false };
   }
 
-  /** The space's branch summary as last written, without writing a new one (it may be out of date). */
+  /** The space's branch summary as last written, as the user reads it, without writing a new one (it may be out of date). */
   lastWritten(spaceId: string): string | undefined {
     return this.cache[`space:${spaceId}`]?.text;
+  }
+
+  /** `heard`, from what was last written. */
+  lastHeard(spaceId: string): string | undefined {
+    const sessions = sessionsBySpace(this.opts.agents.list());
+    const { levels } = this.opts;
+    const last = (branch: Branch): string | undefined => {
+      const entry = this.cache[`space:${branch.id}`];
+      if (levels.allHeard(entry?.hosts ?? hostsUnder(branch, sessions))) return entry?.text;
+      return joined([
+        ...(sessions.get(branch.id) ?? [])
+          .filter((s) => levels.heard(s))
+          .map((s) => ({ label: sessionLabel(s), text: this.cache[`session:${s.id}`]?.text ?? "" })),
+        ...branch.children.map((c) => ({ label: spaceLabel(c), text: last(c) ?? "" })),
+      ]);
+    };
+    return last(spaceBranch(this.opts.spaces, spaceId));
   }
 
   /**
@@ -267,17 +317,18 @@ export class BranchSummaries {
   private async ofBranch(branch: Branch, sessions: Map<string, AgentSession[]>): Promise<string> {
     return this.cached(`space:${branch.id}`, this.version(branch, sessions), async () => ({
       text: await this.combine(branch, sessions),
+      hosts: hostsUnder(branch, sessions),
     }));
   }
 
   /** rewriteEstimate counts its calls the same way: none for no inputs or one, one for more. */
   private async combine(branch: Branch, sessions: Map<string, AgentSession[]>) {
     const own = (sessions.get(branch.id) ?? []).map(async (s) => ({
-      label: `Agent ${agentName(s)}, in this space`,
+      label: sessionLabel(s),
       text: await this.session(s, branch.path),
     }));
     const children = branch.children.map(async (c) => ({
-      label: `Space ${c.path.join(" / ")}`,
+      label: spaceLabel(c),
       text: await this.ofBranch(c, sessions),
     }));
     const inputs = (await Promise.all([...own, ...children])).filter((i) => i.text);
@@ -292,7 +343,8 @@ export class BranchSummaries {
         "Reply with the summary only.",
         "",
         `Space: ${branch.path.join(" / ")}`,
-        ...inputs.flatMap((i) => ["", `### ${i.label}`, cap(i.text)]),
+        "",
+        joined(inputs),
       ].join("\n"),
     );
   }
@@ -332,6 +384,22 @@ export class BranchSummaries {
 /** The most of one summary a combine takes, so summaries don't grow level by level up a deep tree. */
 const MAX_INPUT = 4000;
 const cap = (t: string) => (t.length > MAX_INPUT ? `${t.slice(0, MAX_INPUT)} […rest left out…]` : t);
+
+type Input = { label: string; text: string };
+const sessionLabel = (s: AgentSession) => `Agent ${agentName(s)}, in this space`;
+const spaceLabel = (b: Branch) => `Space ${b.path.join(" / ")}`;
+/** The inputs that say anything, each under its label; one alone as it is. */
+const joined = (inputs: Input[]): string => {
+  const some = inputs.filter((i) => i.text);
+  return some.length <= 1 ? (some[0]?.text ?? "") : some.map((i) => `### ${i.label}\n${cap(i.text)}`).join("\n\n");
+};
+
+/** The other machines with an agent in the branch. */
+const hostsUnder = (branch: Branch, sessions: Map<string, AgentSession[]>): string[] =>
+  otherHosts([
+    ...(sessions.get(branch.id) ?? []),
+    ...branch.children.flatMap((c) => hostsUnder(c, sessions).map((host) => ({ host }))),
+  ]);
 
 /** Bump when the prompts change, so summaries written with the old ones are written again. */
 const PROMPTS = 5;

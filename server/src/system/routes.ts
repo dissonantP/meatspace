@@ -1,13 +1,24 @@
+import { LOCAL_HOST, type SystemReading } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
+import "../auth/middleware";
 import { withQuery } from "../http";
-import type { LoadMonitor, Owners } from "./load";
 
-/** What the task manager reads: the machine's load, and who owns which processes. */
-export type System = { monitor: LoadMonitor; owners: () => Promise<Owners> };
+/** A machine's load by its host's name, under the names Meatspace has for what's there (../machines/system.ts). */
+export type System = (host: string, programs: boolean) => Promise<SystemReading>;
 
-/** GET /api/system: the machine's CPU and memory; with `?programs`, its programs too (see LoadMonitor). */
-export const systemRoutes = ({ monitor, owners }: System) =>
-  new Hono().get("/", withQuery(z.object({ programs: z.string().optional() })), async (c) =>
-    c.json(await monitor.load(c.var.query.programs === undefined ? undefined : await owners())),
+/**
+ * GET /api/system: a machine's CPU and memory, this one's unless `?host` says, or why there's none; with `?programs`,
+ * its programs too. Another machine's is the user's alone, as agents don't look into other machines.
+ */
+export const systemRoutes = (read: System) =>
+  new Hono().get(
+    "/",
+    withQuery(z.object({ programs: z.string().optional(), host: z.string().max(100).optional() })),
+    async (c) => {
+      const { host = LOCAL_HOST, programs } = c.var.query;
+      if (host !== LOCAL_HOST && c.get("agentSession"))
+        return c.json({ error: "only the user can look into another machine" }, 403);
+      return c.json(await read(host, programs !== undefined));
+    },
   );

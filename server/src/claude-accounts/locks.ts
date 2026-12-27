@@ -1,5 +1,5 @@
 import { mkdirSync, rmdirSync, statSync } from "node:fs";
-import { AccountError } from "./files";
+import { BusyError } from "./files";
 
 /** As Claude Code's: one not touched for this long was left behind. */
 const STALE_MS = 10_000;
@@ -22,7 +22,7 @@ export async function withLocks<T>(locks: readonly string[], run: () => T, waitM
       return run();
     } catch (e) {
       if (!(e instanceof Busy)) throw e;
-      if (Date.now() > until) throw new AccountError("Claude Code is busy with its login: try again in a moment");
+      if (Date.now() > until) throw new BusyError("Claude Code is busy with its login: try again in a moment");
     } finally {
       for (const lock of held.reverse()) rmdirSync(lock);
     }

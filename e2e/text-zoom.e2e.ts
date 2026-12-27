@@ -64,4 +64,15 @@ test("a pinch changes the text size and never zooms the page", async ({ page, is
   await touch("touchEnd", 70);
   await expect.poll(() => rootSize(page)).toBe("22px");
   expect(await pageZoom(page)).toEqual({ scale: 1, overflow: false });
+  // Any size in between, scaled while the fingers move and set as they lift.
+  await touch("touchStart", 100);
+  for (const s of [90, 79]) await touch("touchMove", s);
+  await expect
+    .poll(() => page.evaluate(() => document.querySelectorAll('[style*="scale("]').length))
+    .toBeGreaterThan(0);
+  expect(await rootSize(page)).toBe("22px");
+  await touch("touchEnd", 79);
+  await expect.poll(() => rootSize(page)).toBe("17.38px");
+  await page.reload();
+  await expect.poll(() => rootSize(page)).toBe("17.38px");
 });

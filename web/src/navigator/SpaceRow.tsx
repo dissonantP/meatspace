@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { OfflineMark } from "../spaces/HostOffline";
+import { MachineMark } from "../spaces/MachineMark";
 import { markSeen, type Space } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
 import { IconButton } from "../ui/Icon";
@@ -93,6 +94,7 @@ export function SpaceRow({
               <StateIndicator state={s.state} dot />
             </span>
           )}
+          <MachineMark space={s} />
         </>
       }
     >

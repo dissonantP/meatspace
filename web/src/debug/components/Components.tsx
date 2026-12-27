@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { ChatOptions } from "../../chat/ChatOptions";
 import { HostFolderBrowser } from "../../folders/FolderBrowser";
 import { Lines } from "../../navigator/SpaceRow";
+import { MachineChip, MachineMark } from "../../spaces/MachineMark";
 import { Count } from "../../ui/Count";
 import { Dialog } from "../../ui/Dialog";
 import { RadioOptions, Select, Switch, TextArea, TextField } from "../../ui/Field";
@@ -499,6 +500,10 @@ function Rows() {
           Notes on the reporting summarizer and how briefings are built from branch summaries
         </Row>
         <Row icons={<Icon name="clock" />}>Daily digest, not openable</Row>
+        <Row icons={<MachineSample />}>On another machine</Row>
+        <Row icons={<Icon name="clock" />}>
+          Its header's name for it <MachineChip space={{ host: "debian" }} />
+        </Row>
         <Row icons={<StatusMark tone="ok" label="Ready" />}>Status: ready</Row>
         <Row icons={<StatusMark tone="bad" label="Not logged in" />}>Status: not logged in</Row>
         <Row icons={<StatusMark tone="off" label="Not found" />} muted>
@@ -515,6 +520,14 @@ function Rows() {
 
 type Mode = "columns" | "folders" | "new";
 type View = "docs" | "site" | "all";
+
+/** A sidebar row's state slot with another machine's mark. */
+const MachineSample = () => (
+  <>
+    <span className="ms-icon" />
+    <MachineMark space={{ host: "debian", machineCode: "D" }} />
+  </>
+);
 
 function SpaceColors() {
   const [color, setColor] = useState<SpaceColor>();

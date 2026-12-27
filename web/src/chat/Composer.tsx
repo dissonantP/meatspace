@@ -154,6 +154,7 @@ export function Composer({
         onPaste={paste}
         disabled={disabled}
         autoFocus={autoFocus}
+        kept
         textarea={{
           "aria-controls": picker.matches.length ? listId : undefined,
           "aria-activedescendant": picker.matches.length ? `${listId}-${picker.active}` : undefined,

@@ -1,4 +1,4 @@
-import type { HostInfo, MachineInfo } from "@meatspace/shared";
+import { type HostInfo, LOCAL_HOST, type MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
 import { modeName } from "../roles";
 import { TextArea, TextField } from "../ui/Field";
@@ -40,6 +40,8 @@ type FactsProps = {
   machine: MachineInfo;
   installer: string;
   beforeCheck: () => Promise<void>;
+  /** What its agents may do: after what needs doing, before what's set on the machine. */
+  level: ReactNode;
   /** What's set here rather than on the machine; it shows once the client is there. */
   children: ReactNode;
 };
@@ -48,7 +50,7 @@ type FactsProps = {
  * A machine that runs the Meatspace client: how it's doing, how the client gets there, and what's set on the machine
  * itself.
  */
-export function MachineStatus({ host, machine, installer, beforeCheck, children }: FactsProps) {
+export function MachineStatus({ host, machine, installer, beforeCheck, level, children }: FactsProps) {
   const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode } = machine;
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
@@ -56,6 +58,8 @@ export function MachineStatus({ host, machine, installer, beforeCheck, children 
   const status = statusOf(machine);
   // What the status says already, and what comes next is right below it.
   const said = needs === "update" || status.tone === "unknown";
+  // One from before it could be: its owner was never asked.
+  const asks = machine.claudeAccounts === undefined;
   const install = !connected && (needs === "install" || (!folders && !!error && needs === undefined));
   // As the machine last said; nothing until it has.
   const facts = [
@@ -75,16 +79,20 @@ export function MachineStatus({ host, machine, installer, beforeCheck, children 
       )}
       {install && <Install prefix={prefix} installer={installer} folders={folders ?? host.roots} />}
       {(needs === "update" || (connected && updateAvailable)) && (
-        <>
+        <div className="ms-update">
+          <h3>{needs === "update" ? "Update needed" : "Update available"}</h3>
           <p className="ms-dialog-text">
-            {needs === "update"
-              ? `Spaces on ${name} are offline until its client is updated.`
-              : "An update of its client is available."}{" "}
-            Agents there stop for it, and go on when next used.
+            {needs === "update" && "Its spaces are offline until then. "}
+            Agents on {name} stop for the update, and go on when next used.
           </p>
-          <ToCopy label={RUN_HERE} text={installCommand(prefix, installer)} />
-        </>
+          <ToCopy
+            label={`Update command. ${RUN_HERE}`}
+            text={installCommand(prefix, installer, { claudeAccounts: asks })}
+          />
+          {asks && <p className="ms-dialog-text">{SETS_ACCOUNT}</p>}
+        </div>
       )}
+      {level}
       {!install && folders && (
         <>
           <fieldset className="ms-field ms-host-roots">
@@ -137,7 +145,15 @@ export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
 );
 
 /** Where the installer's command is run: it uses the SSH key and known machines that Meatspace connects with. */
-const RUN_HERE = "Run on the machine Meatspace runs on (local), as the same account";
+const RUN_HERE = `Run it on ${LOCAL_HOST}, the machine Meatspace runs on, as the same account`;
+
+/** What `--claude-accounts` in the command allows. */
+const SETS_ACCOUNT = (
+  <>
+    <code>--claude-accounts</code> puts Claude there on Meatspace's account, also in sessions you start yourself. Leave
+    it out to keep its own login.
+  </>
+);
 
 type InstallProps = { prefix: readonly string[]; installer: string; folders: readonly string[] };
 
@@ -157,9 +173,10 @@ function Install({ prefix, installer, folders: before }: InstallProps) {
         onChange={(e) => setFolders(e.target.value)}
       />
       <ToCopy
-        label={`To install the client: ${RUN_HERE[0]?.toLowerCase()}${RUN_HERE.slice(1)}. Takes a few minutes`}
-        text={installCommand(prefix, installer, lines(folders))}
+        label={`Install command. ${RUN_HERE}. Takes a few minutes`}
+        text={installCommand(prefix, installer, { folders: lines(folders), claudeAccounts: true })}
       />
+      <p className="ms-dialog-text">{SETS_ACCOUNT}</p>
     </>
   );
 }

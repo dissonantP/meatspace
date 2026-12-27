@@ -6,6 +6,7 @@ import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { makeTestAuth, sessionCookie } from "../auth/testing";
 import { Chain } from "../chain/chain";
+import { chatOnly } from "../machines/levels";
 import { SpaceAgents } from "../spaces/agent";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
@@ -32,7 +33,13 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
     checkHost: (host) => kit.agents.checkHost(host),
     remote: (host) => kit.agents.remoteFolders(host),
   });
-  const chain = new Chain({ spaces: store, agents: kit.agents, inbox: kit.inbox, record: kit.activity.record });
+  const chain = new Chain({
+    spaces: store,
+    agents: kit.agents,
+    inbox: kit.inbox,
+    record: kit.activity.record,
+    levels: chatOnly(),
+  });
   stops.push(chain.start());
   const spaceAgents = new SpaceAgents({
     spaces: store,

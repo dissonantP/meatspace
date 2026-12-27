@@ -5,6 +5,7 @@ import type { ActivityEvent, ActivityPayload } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import type { Briefings } from "../chain/briefings";
+import { chatOnly } from "../machines/levels";
 import type { Every, Scheduler } from "../schedule/scheduler";
 import { DailyGoals, type DailyGoalsOptions } from "./daily";
 
@@ -22,6 +23,7 @@ function setup() {
     return "You planned the garden.";
   });
   const briefings = {
+    hostOf: () => undefined,
     // Moved during the day, so found under both places.
     changes: () => ({
       changes: ["Shed", "Garden"].map((space) => ({ session: { id: "s1" }, place: ["Home", space], news: [] })),
@@ -51,6 +53,7 @@ function setup() {
       scheduler: { set: (_: string, every: Every) => (next = every) } as unknown as Scheduler,
       summarize,
       inputChars: 200_000,
+      levels: chatOnly(),
       dataDir,
       dayEnd: { get: () => clock.endsAt, set: (h) => (clock.endsAt = h) },
       now: () => clock.now,

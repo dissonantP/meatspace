@@ -223,6 +223,13 @@ export const HostSettings = z.discriminatedUnion("client", [ClientHostSettings, 
 export type HostSettings = z.infer<typeof HostSettings>;
 
 /**
+ * What agents on another machine may do in Meatspace: send nothing; only answer agents that wrote to them; message any
+ * agent; or all that agents on Meatspace's own machine may.
+ */
+export const MachineLevel = z.enum(["isolated", "replies-only", "chat-only", "full"]);
+export type MachineLevel = z.infer<typeof MachineLevel>;
+
+/**
  * A host as Admin shows it: its allowed folders, its settings (other hosts only), whether its agent
  * process is up now (it starts when an agent there is first needed), and why it last failed to
  * start, until it starts.
@@ -235,16 +242,15 @@ export const HostInfo = z.object({
   /** It runs the Meatspace client, so it needs no command, and its folders are set there. */
   client: z.boolean().optional(),
   sitesAddress: z.string().optional(),
+  /** What its agents may do (other hosts only). */
+  level: MachineLevel.optional(),
   connected: z.boolean(),
   error: z.string().optional(),
 });
 export type HostInfo = z.infer<typeof HostInfo>;
 
-/**
- * Which agents may create agents on other machines: none; those on Meatspace's machine on any, and those elsewhere
- * only on their own; or all of them on any.
- */
-export const AgentsAcross = z.enum(["off", "from-here", "from-anywhere"]);
+/** Whether agents on Meatspace's machine may create agents on other machines. */
+export const AgentsAcross = z.enum(["off", "from-here"]);
 export type AgentsAcross = z.infer<typeof AgentsAcross>;
 
 /** An agent CLI Meatspace can drive, by id. */

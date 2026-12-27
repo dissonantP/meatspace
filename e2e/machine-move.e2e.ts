@@ -78,7 +78,9 @@ test("a space's files go to another machine, and its settings then name that one
   }
 });
 
-test("starting empty there leaves the files, and closing changes nothing", async ({ page }) => {
+test("starting empty there leaves the files, closing changes nothing, and switching back finds them", async ({
+  page,
+}, info) => {
   const space = await makeSpace(page);
   const settings = await openSettings(page, space);
   await chooseHost(page, FAKE_HOST);
@@ -95,6 +97,24 @@ test("starting empty there leaves the files, and closing changes nothing", async
   await expect(settings.getByRole("status")).toHaveText("Saved");
   expect(await hostOf(page, space.id)).toBe(FAKE_HOST);
   expect(existsSync(join(space.folder, "notes.md"))).toBe(true);
+
+  // Nothing to leave behind there, so it switches straight back, to the folder it had.
+  await chooseHost(page, "local");
+  await expect.poll(() => hostOf(page, space.id)).toBe("local");
+  await expect(settings.getByRole("textbox", { name: "Folder" })).toHaveValue(space.folder);
+
+  // From another machine, with a folder there: it says what stays behind.
+  await page.request.patch(`/api/spaces/${space.id}`, {
+    data: { settings: { host: FAKE_HOST, folder: { kind: "existing", path: projects } } },
+  });
+  await openSettings(page, space);
+  await chooseHost(page, "local");
+  const back = page.getByRole("dialog", { name: `Switch ${space.name} to local` });
+  await expect(back.getByText(`It gets the folder it had there: ${space.folder}.`)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("switch-back.png") });
+  await back.getByRole("button", { name: "Switch" }).click();
+  await expect(back).toBeHidden();
+  await expect.poll(() => hostOf(page, space.id)).toBe("local");
 });
 
 // What each stage says, on made-up answers.
@@ -105,7 +125,7 @@ test("says what blocks it and what will differ, then how it goes, and how it end
   const warnings = [
     `Runs in Auto there: ${host} doesn't allow Bypass (${space.name}, Orders, Returns).`,
     "node_modules has to be installed again there (Orders, Returns).",
-    "Agents there can message other spaces, and create agents if your App settings allow it. They can't manage spaces here or change things in Meatspace.",
+    `${host} is set to Replies only: agents there can only answer agents that message them first. You can change it in Admin\u00a0›\u00a0Hosts.`,
     "Programs, logins, MCP servers and hooks set up on this machine don't come along.",
   ];
   let check = { ...plain, files: 1284, bytes: 734_003_200, blockers: [] as string[], warnings };

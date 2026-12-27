@@ -3,7 +3,7 @@ import { useState } from "react";
 import { CODE_FONTS, STYLES, TEXT_FONTS } from "../appearance/fonts";
 import { copyScheme, setLook, useLook } from "../appearance/look";
 import { isPreset, PRESETS } from "../appearance/schemes";
-import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, TEXT_SIZES, useTextSize } from "../textSize";
+import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, useTextSize } from "../textSize";
 import { Select } from "../ui/Field";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
@@ -15,7 +15,7 @@ import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
 import { UsageLimitPanel } from "./UsageLimitPanel";
 
-/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, which agents may create agents on other machines, when a day ends, and who may embed Meatspace. */
+/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, whether agents may create agents on other machines, when a day ends, and who may embed Meatspace. */
 export function AppSettingsSection() {
   return (
     <>
@@ -35,7 +35,7 @@ function TextSizePanel() {
   const size = useTextSize();
   const smaller = stepTextSize(size, -1);
   const larger = stepTextSize(size, 1);
-  const share = Math.round((TEXT_SIZES[size] / TEXT_SIZES[DEFAULT_TEXT_SIZE]) * 100);
+  const share = Math.round((size / DEFAULT_TEXT_SIZE) * 100);
   return (
     <Panel title="Text size">
       <div className="ms-text-size">

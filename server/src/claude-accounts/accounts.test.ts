@@ -16,6 +16,7 @@ import { ADD_ACCOUNT_TERMINAL, ClaudeAccountList } from "@meatspace/shared";
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { workRoutes } from "../client/work";
+import type { LentLogin } from "../machines/login-api";
 import type { MachineRecords } from "../machines/work-api";
 import { openRegular } from "../spaces/docs";
 import type { TerminalBackend } from "../terminals/backend";
@@ -276,4 +277,98 @@ test("one account's tokens are never saved under another's name", async () => {
 test("a login file still being written is as private as the file", () => {
   expect(isPrivatePath(join(home, ".claude", ".credentials.json.tmp.0a1b"), {}, home)).toBe(true);
   expect(isPrivatePath(join(home, ".claude", "notes.json.tmp.0a1b"), {}, home)).toBe(false);
+});
+
+/** What the machine Meatspace runs on would lend of its login. */
+const lent = (who: string, accessToken = `access-${who}`): LentLogin => ({
+  tokens: { accessToken, expiresAt: Date.now() + 3600_000, scopes: ["user:inference"], subscriptionType: "max" },
+  account: account(who),
+});
+const borrow = (login: LentLogin) => accounts().borrow(login, () => true);
+const live = () => [json(paths().credentials).claudeAiOauth, json(paths().claudeJson).oauthAccount];
+const note = () => join(paths().store, "lent.json");
+
+test("lends the live login without what renews it, or says why not", async () => {
+  expect(await accounts().lend()).toEqual({ not: "logged-out" });
+  logIn("one");
+  const has = (more: object) =>
+    writeFileSync(paths().credentials, JSON.stringify({ claudeAiOauth: { ...tokens("one"), ...more } }));
+  const expiresAt = Date.now() + 60_000;
+  has({ expiresAt, scopes: ["user:inference", "user:profile"], refreshTokenExpiresAt: 5 });
+  expect(await accounts().lend()).toEqual({
+    login: {
+      tokens: {
+        accessToken: "access-one",
+        expiresAt,
+        scopes: ["user:inference", "user:profile"],
+        subscriptionType: "max",
+      },
+      account: account("one"),
+    },
+  });
+  has({ expiresAt: Date.now() - 1, scopes: ["user:inference"] });
+  expect(await accounts().lend()).toEqual({ not: "ran-out" });
+  has({ expiresAt, scopes: ["user:inference", "org:create_api_key"] });
+  expect(await accounts().lend()).toEqual({ not: "organization" });
+  expect(await new ClaudeAccounts(paths(), "darwin").lend()).toEqual({ not: "unsupported" });
+});
+
+test("a borrowed login takes the own one's place whole, and that comes back", async () => {
+  logIn("own");
+  expect(await borrow(lent("one"))).toBe("switched");
+  const { tokens: got, account: whose } = lent("one");
+  expect(live()).toEqual([{ ...got, expiresAt: expect.any(Number) }, whose]);
+  expect(json(paths().credentials).mcpOAuth).toEqual({ kept: 1 });
+
+  const newer = lent("one", "access-one-2");
+  expect(await borrow(newer)).toBe("renewed");
+  expect(await borrow(newer)).toBe("same");
+  expect(await borrow(lent("two"))).toBe("switched");
+  // Neither of the borrowed ones is taken for one of its own.
+  expect(await emails()).toEqual(["own@example.com"]);
+  for (const act of [() => accounts().switch("0".repeat(32)), async () => accounts().startAdd()])
+    await expect(act()).rejects.toThrow("on the shared account");
+
+  expect(await accounts().giveBack()).toBe("gave-back");
+  expect(live()).toEqual([tokens("own"), account("own")]);
+  expect(existsSync(note())).toBe(false);
+  expect(await accounts().giveBack()).toBe("own");
+});
+
+test("a machine that had no login has none again", async () => {
+  expect(await borrow(lent("one"))).toBe("switched");
+  expect(await accounts().giveBack()).toBe("gave-back");
+  expect(json(paths().credentials)).toEqual({});
+  expect(json(paths().claudeJson)).toEqual({});
+});
+
+test("a login made by hand meanwhile is the machine's own from then on", async () => {
+  logIn("own");
+  await borrow(lent("one"));
+  logIn("hand");
+  expect(await borrow(lent("one"))).toBe("switched");
+  await accounts().giveBack();
+  expect(live()).toEqual([tokens("hand"), account("hand")]);
+
+  await borrow(lent("one"));
+  logIn("again");
+  await accounts().giveBack();
+  expect(live()).toEqual([tokens("again"), account("again")]);
+});
+
+test("nothing is replaced that can't be put back, nor once it's no longer allowed", async () => {
+  logIn("own");
+  expect(await accounts().borrow(lent("one"), () => false)).toBe("off");
+  expect(live()[0]).toEqual(tokens("own"));
+
+  const { refreshToken: _, ...unsaved } = tokens("own");
+  writeFileSync(paths().credentials, JSON.stringify({ claudeAiOauth: unsaved }));
+  expect(await borrow(lent("one"))).toBe("unsaved");
+  expect(live()[0]).toEqual(unsaved);
+
+  rmSync(paths().credentials);
+  writeFileSync(paths().claudeJson, JSON.stringify({ primaryApiKey: "made-up" }));
+  expect(await borrow(lent("one"))).toBe("api-key");
+  expect(existsSync(note())).toBe(false);
+  expect(await new ClaudeAccounts(paths(), "darwin").borrow(lent("one"), () => true)).toBe("unsupported");
 });

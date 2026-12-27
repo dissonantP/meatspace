@@ -443,13 +443,15 @@ export function blocksOf(turns: Run[][], collapse: boolean, working: boolean): B
   const blocks: Block[] = [];
   for (const [n, turn] of turns.entries()) {
     const fromAgent = isFromAgent(turn);
-    const { head, folded, tail } = collapse
+    const { head, body } = collapse
       ? foldTurn(turn, fromAgent, working && n === turns.length - 1)
       : foldQuiet(turn, fromAgent);
     const part = (run: Run): Part => ({ at: run.at, apart: fromAgent && isStep(run), run });
     const parts = head.map(part);
-    if (folded[0]) parts.push({ at: folded[0].at, apart: fromAgent, key: `steps-${turn[0]?.at}`, steps: folded });
-    parts.push(...tail.map(part));
+    for (const piece of body) {
+      if (!Array.isArray(piece)) parts.push(part(piece));
+      else if (piece[0]) parts.push({ at: piece[0].at, apart: fromAgent, key: `steps-${piece[0].at}`, steps: piece });
+    }
     const last = blocks.at(-1);
     if (last?.parts.at(-1)?.apart && parts[0]?.apart) last.parts.push(...parts);
     else blocks.push({ key: `${turn[0]?.at}`, inbox: !!openerOf(turn), fromAgent, parts });
@@ -485,26 +487,54 @@ export function drawnBlocks(blocks: Block[], from: number): Block[] {
   });
 }
 
+/** A turn after its opening: runs shown, and the stretches between them that are folded into a row of steps. */
+type Folded = { head: Run[]; body: (Run | Run[])[] };
+
 /**
- * A turn with everything between your message and its final answer folded: the rest of the turn is
- * `shown`, after the first run (your message). While the turn runs, its current step (the last run's
+ * A turn with its steps and progress notes folded, each stretch where it happened. Shown: what's written
+ * to you (`addressed`) and the final answer. While the turn runs, its current step (the last run's
  * last row) stays shown and folds away once the next step starts; a card waiting on you never folds.
  */
-function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): { head: Run[]; folded: Run[]; tail: Run[] } {
+function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   const head = headOf(turn);
   const after = turn
     .slice(head.length)
     .flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
   const aside = asideIn(after, fromAgent);
-  const final = finalAnswer(after);
+  const kept = new Set([...finalAnswer(after), ...addressed(after, head.at(-1)?.message?.role === "user")]);
   const unheard = endsUnheard(after, fromAgent);
-  const tail = after.filter(
-    (run, i) =>
+  const body: Folded["body"] = [];
+  for (const [i, run] of after.entries()) {
+    const shown =
       !aside(run) &&
-      (final.includes(run) || isCard(run) || (unheard && isAgentText(run)) || (live && i === after.length - 1)),
+      (kept.has(run) || isCard(run) || (unheard && isAgentText(run)) || (live && i === after.length - 1));
+    const last = body.at(-1);
+    if (shown) body.push(run);
+    else if (Array.isArray(last)) last.push(run);
+    else body.push([run]);
+  }
+  return { head, body };
+}
+
+/** Text too long for a progress note, which is a line saying what's being done. */
+const NOTE_LENGTH = 240;
+
+/** Whether a text is more than a progress note: it asks something, is laid out, or is of some length. */
+const isMoreThanANote = (text: string) =>
+  /\?(\s|$)/.test(plainReply(text)) ||
+  /\n|<(div|table|ul|ol|p|h[1-6]|details|pre|blockquote)\b/i.test(text.trim()) ||
+  plainReply(text).length > NOTE_LENGTH;
+
+/**
+ * The agent's texts written to you, whatever it did afterwards: those that are more than a progress note,
+ * and in a turn you started, what it said back before calling any tool.
+ */
+function addressed(after: Run[], yours: boolean): Run[] {
+  const first = after.find((run) => run.message || isCard(run) || run.rows?.[0]?.item.kind === "tool_call");
+  return after.filter(
+    (run) =>
+      isAgentText(run) && ((yours && run === first) || isMoreThanANote(textOf((run.message as Message).content))),
   );
-  const folded = after.filter((run) => !tail.includes(run));
-  return { head, folded, tail };
 }
 const isQuietRun = (run: Run) => !!run.message?.quiet;
 
@@ -526,11 +556,11 @@ function asideIn(after: Run[], fromAgent: boolean): (run: Run) => boolean {
 }
 
 /** With tool calls left as they are, only what isn't for you goes into a turn's steps. */
-function foldQuiet(turn: Run[], fromAgent: boolean): { head: Run[]; folded: Run[]; tail: Run[] } {
+function foldQuiet(turn: Run[], fromAgent: boolean): Folded {
   const head = headOf(turn);
   const after = turn.slice(head.length);
   const aside = asideIn(after, fromAgent);
-  return { head, folded: after.filter(aside), tail: after.filter((run) => !aside(run)) };
+  return { head, body: [after.filter(aside), ...after.filter((run) => !aside(run))] };
 }
 
 /**
@@ -542,10 +572,13 @@ export function finalAnswer(after: Run[]): Run[] {
   const end = after.findLastIndex(isAgent);
   if (end < 0 || after.slice(end + 1).some((run) => run.message && !run.message.quiet)) return [];
   const answer: Run[] = [after[end] as Run];
+  // Only one call is stepped over, or notes with a call between each would all chain into the answer.
+  let split = false;
   for (let i = end - 1; i >= 0; i--) {
     const run = after[i] as Run;
     if (isAgent(run)) answer.unshift(run);
-    else if (!(run.rows && isAgent(after[i - 1] ?? run))) break;
+    else if (!split && run.rows && isAgent(after[i - 1] ?? run)) split = true;
+    else break;
   }
   return answer;
 }

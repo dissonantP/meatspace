@@ -5,12 +5,10 @@ import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { writeJsonFile } from "../json-file";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
-import type { Briefings, Found } from "./briefings";
+import { type Briefings, type Found, USER } from "./briefings";
 import type { SpaceDescriptions } from "./space-descriptions";
 import { localTime, toReader } from "./summaries";
 
-/** The summary's watcher: the user, who isn't an agent session, so every agent in the space counts. */
-const USER = "user";
 /** Where the user last looked in a space, and the summary they saw last. */
 const Bookmark = z.object({ cursor: BriefingCursor, last: SummaryText.optional() });
 type Bookmark = z.infer<typeof Bookmark>;
@@ -48,11 +46,13 @@ export class SpaceSummaries {
     );
   }
 
-  /** With `wait` false, a summary still being written isn't waited for: the read returns `updating` with the last one seen. */
-  async read(spaceId: string, { wait = true } = {}): Promise<SpaceSummary> {
+  /** With `wait` false, a summary still being written isn't waited for: the read returns `updating` with the last one seen. `forAgent`: refused if it has the words of one that isn't heard, closed ones included. */
+  async read(spaceId: string, { wait = true, forAgent = false } = {}): Promise<SpaceSummary> {
     const { briefings, descriptions } = this.opts;
     this.mustHave(spaceId);
-    const { cursor: bookmark, last } = this.bookmarks.get(spaceId) ?? {};
+    const { cursor: bookmark, last: seen } = this.bookmarks.get(spaceId) ?? {};
+    // Whose words that one has isn't known.
+    const last = forAgent ? undefined : seen;
     const cursor = briefings.snapshot();
     const since = bookmark?.at ?? null;
     const found = briefings.changes(
@@ -60,6 +60,7 @@ export class SpaceSummaries {
       { kind: "space", spaceId },
       bookmark ?? { pos: 0, at: new Date(0).toISOString() },
     );
+    if (forAgent && found && !briefings.allHeard(found)) throw new NotHeardError();
     const described = () => descriptions.field(spaceId);
     if (!found) return { since, cursor, ...(last && { last }), ...described() };
     const written = this.summaryOf(spaceId, found, bookmark);
@@ -129,3 +130,12 @@ export class SpaceSummaries {
 }
 
 export class SpaceSummaryError extends Error {}
+
+/** An agent asked for a summary with the words of one it isn't given. */
+export class NotHeardError extends Error {
+  constructor() {
+    super(
+      "agents on another machine worked in there, and the user's setting for that machine keeps what they say from other agents",
+    );
+  }
+}

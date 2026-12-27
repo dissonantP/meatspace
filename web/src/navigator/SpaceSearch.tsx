@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useMemo, useState } from "react";
+import { MachineMark } from "../spaces/MachineMark";
 import type { Space } from "../spaces/spaces";
 import { Glyph } from "../ui/Icon";
 import { NeedsYouMark } from "../ui/NeedsYouMark";
@@ -125,6 +126,7 @@ export function SearchResults({ search, listId }: { search: SpaceSearchState; li
                     <StateIndicator state={m.space.state} dot />
                   </span>
                 )}
+                <MachineMark space={m.space} />
               </>
             }
           >

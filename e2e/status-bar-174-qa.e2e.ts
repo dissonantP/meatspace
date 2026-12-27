@@ -18,7 +18,6 @@ const program = (name: string, cpu: number, memory: number) => ({
 });
 
 test("the real task manager reads RAM as used of total, matching the bar", async ({ page }) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   await page.goto("/");
   await expect(load(page)).toContainText(/RAM [\d.]+ [KMGT]?B used/);
   await load(page).click();
@@ -27,7 +26,6 @@ test("the real task manager reads RAM as used of total, matching the bar", async
 });
 
 test("the sort holds across the live refresh, by header click, the keyboard, and back to CPU", async ({ page }) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   let polls = 0;
   await page.route("/api/system?programs", (route) => {
     polls++;
@@ -69,7 +67,6 @@ test("the sort holds across the live refresh, by header click, the keyboard, and
 });
 
 test("reopened, the task manager sorts by CPU again", async ({ page }) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   await page.goto("/");
   await load(page).click();
   await dialog(page).getByRole("button", { name: "Memory" }).click();

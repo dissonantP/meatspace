@@ -228,6 +228,14 @@ export class ActivityLog {
     return [...written, ...(this.groups.get(sessionId)?.lines ?? [])];
   }
 
+  /** The other machine a session was on last, or else was started on, if its log says one. */
+  hostOf(sessionId: string): string | undefined {
+    const hosts = this.events(sessionId).flatMap((e) =>
+      (e.type === "session_created" || e.type === "session_ended") && e.host ? [e.host] : [],
+    );
+    return hosts.at(-1);
+  }
+
   private file(sessionId: string) {
     if (!SESSION_ID.test(sessionId)) throw new Error(`bad session id: ${sessionId}`);
     return join(this.dir, `${sessionId}${EXT}`);

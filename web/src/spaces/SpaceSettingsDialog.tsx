@@ -14,7 +14,7 @@ import { SaveStatus } from "../ui/SaveStatus";
 import { SpaceColorField } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { HearField } from "./HearField";
-import { MachineMoveDialog, MachineMoveProgress } from "./MachineMoveDialog";
+import { MachineMoveDialog, MachineMoveProgress, SwitchHostDialog } from "./MachineMoveDialog";
 import { moveStatus } from "./machineMove";
 import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
 import {
@@ -85,11 +85,16 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
   }, [moving]);
   // A folder is on one host: another host starts from Auto.
   const startEmpty = (host: string) => draft && setDraft({ ...draft, host, folder: { kind: "auto" } });
-  /** From this machine, a space that has something can take it along. */
+  /** A space that has something says what becomes of it; from this machine it can take it along. */
   const chooseHost = (host: string) => {
-    if (!file?.settings.folder?.path || (file.settings.host ?? LOCAL_HOST) !== LOCAL_HOST) return startEmpty(host);
+    if (!file?.settings.folder?.path && !file?.agentId) return startEmpty(host);
     void flush().finally(() => setOffer({ host }));
   };
+  const switchTo = (host: string) => {
+    startEmpty(host);
+    setOffer(undefined);
+  };
+  const from = file?.settings.host ?? LOCAL_HOST;
   const close = () => void flush().finally(onClose);
   const error = loadError ?? (choices && "error" in choices ? choices.error : undefined);
 
@@ -109,6 +114,8 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
         ) : (
           <Fields
             draft={draft}
+            // What the server made of a change of host: the folder the space had there.
+            folderPath={draft.folder?.path ?? (draft.host === from ? file?.settings.folder?.path : undefined)}
             onChange={setDraft}
             onHost={chooseHost}
             move={move}
@@ -128,14 +135,22 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
           onClose={() => setBrowsing(undefined)}
         />
       )}
-      {offer && offer !== "last" && file && (
+      {offer && offer !== "last" && file && from !== LOCAL_HOST && (
+        <SwitchHostDialog
+          name={file.name}
+          from={from}
+          host={offer.host}
+          folderThere={file.settings.folders?.[offer.host]?.path}
+          onSwitch={() => switchTo(offer.host)}
+          onClose={() => setOffer(undefined)}
+        />
+      )}
+      {offer && offer !== "last" && file && from === LOCAL_HOST && (
         <MachineMoveDialog
           space={{ id: spaceId, name: file.name }}
           host={offer.host}
-          onStartEmpty={() => {
-            startEmpty(offer.host);
-            setOffer(undefined);
-          }}
+          folderThere={file.settings.folders?.[offer.host]?.path}
+          onStartEmpty={() => switchTo(offer.host)}
           onStarted={(status) => {
             setMove(status);
             setOffer("last");
@@ -177,6 +192,7 @@ const moveLabel = ({ state, host }: NonNullable<MachineMoveStatus>) =>
 
 function Fields({
   draft,
+  folderPath,
   onChange,
   onHost,
   move,
@@ -185,6 +201,7 @@ function Fields({
   onBrowse,
 }: {
   draft: SettingsDraft;
+  folderPath: string | undefined;
   onChange: (d: SettingsDraft) => void;
   onHost: (host: string) => void;
   move: MachineMoveStatus;
@@ -228,7 +245,7 @@ function Fields({
       )}
       <FolderField
         label="Folder"
-        path={draft.folder?.path}
+        path={folderPath}
         placeholder={draft.folder?.kind === "existing" ? undefined : "Auto"}
         invalid={missingFolder(draft)}
         onCommit={(path) => set("folder", { kind: "existing", path })}

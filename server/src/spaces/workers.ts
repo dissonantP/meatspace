@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import { onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
-import { modeFor } from "../agents/modes";
+import { callerMode } from "../agents/modes";
 import { type Chain, ChainError } from "../chain/chain";
 import { TaskHanded } from "../chain/tracker-tool";
 import type { JobFile } from "../job-file";
@@ -195,7 +195,7 @@ export class SpaceWorkers {
     };
     const no = across.notCreate(caller, asked);
     if (no) throw new ChainError(no);
-    const settings = { ...asked.settings, permissionMode: modeFor(caller, spaces, asked.settings.host) };
+    const settings = { ...asked.settings, permissionMode: callerMode(caller, spaces) };
     const space = await folders.create(spaces.withDefaults({ ...asked, createdBy: caller.spaceId, settings }));
     this.opts.jobs.put({ ...job, spaceId: space.id });
     const session = await spaceAgents.start(space.id).catch((e) => {

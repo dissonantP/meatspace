@@ -1,8 +1,6 @@
 import { FlowId, SpaceId, type SpaceWorkflows, type Task } from "@meatspace/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { AgentManager } from "../agents/manager";
-import { callerMode } from "../agents/modes";
 import { agentError } from "../agents/routes";
 import { idParam } from "../http";
 import type { RoleStore } from "../roles/store";
@@ -70,7 +68,6 @@ const flowParam = (raw: string) => {
 export const spaceWorkflowRoutes = (
   workflow: RunnableWorkflow,
   spaceAgents: SpaceAgents,
-  agents: AgentManager,
   { flows, spaces, tasks }: { flows: FlowStore; spaces: SpaceStore; tasks: () => readonly Task[] },
 ) =>
   new Hono()
@@ -98,7 +95,7 @@ export const spaceWorkflowRoutes = (
       const { name, prompt } = workflow(id, spaceId);
       const from = c.get("agentSession") ?? null;
       // As for a prompt: how freely agents run is the user's call.
-      if (from && !spaceAgents.mayStart(spaceId, callerMode(agents.get(from))))
+      if (from && !spaceAgents.mayStart(spaceId, from))
         throw new HTTPException(403, {
           message: "only the user can start an agent in a different permission mode than yours",
         });

@@ -4,7 +4,7 @@ import { Link } from "../Link";
 import type { Route } from "../route";
 import { Glyph } from "../ui/Icon";
 import { clock } from "../ui/time";
-import type { ServerNotice } from "./serverNotice";
+import { reloadNow, type ServerNotice } from "./serverNotice";
 
 /**
  * A notice under the top bar while the server restarts, waits to, is on hold, or can't be reached (see useServerNotice); it goes by
@@ -23,6 +23,11 @@ export function ConnectionLost({
     <div className="ms-server-notice" data-lost={notice.lost} role={notice.lost ? "alert" : "status"}>
       <Glyph name={notice.lost ? "plugoff" : notice.hold ? "pause" : "clock"} />
       <span>{notice.text}</span>
+      {notice.reload && (
+        <button type="button" onClick={reloadNow}>
+          Reload
+        </button>
+      )}
     </div>
   );
 }

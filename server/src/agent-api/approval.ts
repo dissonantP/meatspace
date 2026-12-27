@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
+import { callerMode } from "../agents/modes";
 import { approved } from "../chain/tool-calls";
 import { waitingForUser } from "./time-limit";
 
@@ -19,9 +20,9 @@ export type Approve = (id: string, change: CommandChange) => Promise<boolean>;
  * that doesn't ask (auto, bypass).
  */
 export const askOnPermissionCard =
-  (agents: Pick<AgentManager, "get" | "askUser">): Approve =>
+  (agents: Pick<AgentManager, "get" | "askUser">, spaces?: Parameters<typeof callerMode>[1]): Approve =>
   (id, { title, commands }) => {
-    if (UNASKED_MODES.has(agents.get(id)?.modes?.currentModeId ?? "")) return Promise.resolve(true);
+    if (UNASKED_MODES.has(callerMode(agents.get(id), spaces))) return Promise.resolve(true);
     const toolCall = {
       toolCallId: `app-api-${randomUUID()}`,
       title,

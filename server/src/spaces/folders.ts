@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
   type CreateSpaceRequest,
@@ -7,6 +7,7 @@ import {
   LOCAL_HOST,
   type Space,
   type SpaceFolder,
+  type SpaceSettings,
   type UpdateSpaceRequest,
 } from "@meatspace/shared";
 import { FolderError } from "../agents/registry";
@@ -106,23 +107,44 @@ export class SpaceFolders {
 
   /**
    * The change to store, checked: a new name must be free among its siblings, a new host one of the hosts, and a picked folder allowed
-   * on the space's host, as its real path. Moving to another host without picking a folder starts
-   * the space from Auto there, since its folder is on the old host. Nothing is changed yet.
+   * on the space's host, as its real path. A space with a folder or a chat only changes host when the request says where
+   * its folder is, so a page from before that was asked never leaves them behind. Auto on another host is the folder the
+   * space had there, if it had one. Nothing is changed yet.
    */
-  checked(id: string, { name, settings = {} }: UpdateSpaceRequest): SpaceChange {
+  checked(id: string, { name, settings = {} }: UpdateSpaceRequest, { chat = false } = {}): SpaceChange {
     const { folder, ...rest } = settings;
     const { parentId, settings: old } = this.spaces.get(id);
     if (name && parentId !== null) this.spaces.checkName(parentId, name, id);
-    const host = rest.host ?? old.host;
+    const host = rest.host ?? old.host ?? LOCAL_HOST;
     if (rest.host !== undefined) this.opts.checkHost(rest.host);
     if (rest.siteFolder && !old.siteFolder) throw new BadSpaceChangeError("the space has no site yet: create it first");
-    const moved = (host ?? LOCAL_HOST) !== (old.host ?? LOCAL_HOST);
+    const moved = host !== (old.host ?? LOCAL_HOST);
+    if (moved && !folder && (old.folder?.path || chat))
+      throw new BadSpaceChangeError(
+        'this would leave its files behind: reload the page, which is out of date (in the API, also send folder {"kind": "auto"})',
+      );
     // Choosing Auto again keeps the folder it has: it never moves.
     const keeps = folder?.kind === "auto" && !moved && old.folder?.kind === "auto" && old.folder.path;
-    const picked = keeps ? undefined : (folder ?? (moved ? { kind: "auto" as const } : undefined));
+    const onThatHost = moved && folder?.kind !== "existing";
+    const picked = keeps ? undefined : onThatHost ? this.folderHadOn(old, host) : folder;
     const resolved =
       picked?.kind === "existing" ? { ...picked, path: this.opts.resolveFolder(picked.path, host) } : picked;
-    return { ...(name && { name }), settings: { ...rest, ...(resolved && { folder: resolved }) } };
+    return {
+      ...(name && { name }),
+      settings: { ...rest, ...(resolved && { folder: resolved }), ...(moved && { folders: foldersLeft(old) }) },
+    };
+  }
+
+  /** The folder the space had on `host`, if it's still there and allowed; else Auto. */
+  private folderHadOn({ folders }: SpaceSettings, host: string): SpaceFolder {
+    const had = folders?.[host];
+    if (!had?.path || (host === LOCAL_HOST && !existsSync(had.path))) return { kind: "auto" };
+    try {
+      if (had.kind === "existing") this.opts.resolveFolder(had.path, host);
+    } catch {
+      return { kind: "auto" };
+    }
+    return had;
   }
 
   /** The space's folder, made first if it's Auto and doesn't have one yet (e.g. when its agent starts). */
@@ -331,6 +353,11 @@ export class SpaceFolders {
     if (host !== LOCAL_HOST)
       throw new FolderError(`the space's folder is on ${host}, and this works only with folders here`);
   }
+}
+
+/** The folders to remember when the space leaves its host: the one it has there with those of the hosts before. */
+export function foldersLeft({ host = LOCAL_HOST, folder, folders }: SpaceSettings): SpaceSettings["folders"] {
+  return folder?.path ? { ...folders, [host]: folder } : folders;
 }
 
 /** The folder Meatspace made for the space, on its host, if it has one. */

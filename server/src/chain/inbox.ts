@@ -38,6 +38,11 @@ export class InboxStore {
     return this.entries.filter((e) => e.createdAt > at);
   }
 
+  /** Every entry an agent sent, waiting or delivered. */
+  fromAgents(): InboxEntry[] {
+    return this.entries.filter((e) => e.from !== null);
+  }
+
   /** The sessions with entries waiting to be delivered. */
   recipients(): string[] {
     return [...new Set(this.entries.filter(deliverable).map((e) => e.to))];
@@ -79,6 +84,14 @@ export class InboxStore {
     const kept = this.entries.filter((e) => e.deliveredAt || !which(e));
     if (kept.length === this.entries.length) return;
     this.entries = kept;
+    this.save();
+  }
+
+  /** Puts `text` in place of the waiting briefings that `which` says have an agent's words that may not be told any more. */
+  withdrawWords(which: (e: InboxEntry) => boolean, text: string) {
+    const isIt = (e: InboxEntry) => !e.deliveredAt && e.kind === "briefing" && which(e);
+    if (!this.entries.some(isIt)) return;
+    this.entries = this.entries.map((e) => (isIt(e) ? { ...e, text, quotes: undefined } : e));
     this.save();
   }
 

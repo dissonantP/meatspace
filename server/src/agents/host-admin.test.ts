@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostCheck, HostInfo } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
+import { levelsIn, MachineLevels } from "../machines/levels";
 import { RoleStore } from "../roles/store";
 import { detectClis } from "./clis";
 import { HostAdmin } from "./host-admin";
@@ -45,7 +46,7 @@ function makeAdmin(spacesOn: (host: string) => boolean = () => false) {
     record: () => {},
   });
   running.push(agents);
-  const admin = new HostAdmin(config, agents, spacesOn);
+  const admin = new HostAdmin(config, agents, new MachineLevels(() => levelsIn(config)), spacesOn);
   const routes = hostRoutes(admin);
   const call = async (
     path: string,
@@ -80,8 +81,13 @@ test("the QA flow: add a host with a command and a root; it's listed, saved, and
     roots: ["/srv/work"],
     command: expect.any(Array),
     connected: false,
+    level: "replies-only",
   });
-  expect(settings().hosts.box).toEqual({ command: expect.any(Array), roots: ["/srv/work"] });
+  expect(settings().hosts.box).toEqual({
+    command: expect.any(Array),
+    roots: ["/srv/work"],
+    level: "replies-only",
+  });
   expect((await call("/")).body.map((h: HostInfo) => h.name)).toEqual(["local", "box"]);
 
   const check = HostCheck.parse((await call("/box/check", "POST")).body);
@@ -101,7 +107,13 @@ test("editing a host keeps what else settings.json has for it; a changed command
   );
   // A host from the file is the agent manager's only once the server has started with it.
   await call("/box", "PUT", { command: reachable(), roots: ["/a", "/b"] });
-  expect(settings().hosts.box).toEqual({ command: expect.any(Array), roots: ["/a", "/b"], sleepAfterMinutes: 3 });
+  expect(settings().hosts.box).toEqual({
+    command: expect.any(Array),
+    roots: ["/a", "/b"],
+    sleepAfterMinutes: 3,
+  });
+  // From before there were levels.
+  expect(levelsIn(config).box).toBe("chat-only");
   expect(HostCheck.parse((await call("/box/check", "POST")).body).host.connected).toBe(true);
 
   // Its agent keeps running (its sessions aren't cut off while the command is typed).

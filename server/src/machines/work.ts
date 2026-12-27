@@ -1,3 +1,4 @@
+import { SystemLoad } from "@meatspace/shared";
 import type { HostWork } from "../hosts/work";
 import type { SpaceFiles } from "../spaces/space-files";
 import { AnswerError, type AnswerLimits, DisconnectedError, readAnswer } from "./link";
@@ -30,6 +31,9 @@ function asking<T extends typeof FILES | typeof WORK | typeof RECORDS>(
   ];
   return Object.fromEntries((Object.entries(calls) as [string, (typeof FILES)["docTree"]][]).map(ask)) as Api<T>;
 }
+
+/** The load, which the bar asks for again every few seconds. */
+const LOAD: AnswerLimits = { bytes: 256 * 1024, ms: 4000 };
 
 /** Ids, short texts and numbers, some of it polled. */
 const RECORD_LIMITS: AnswerLimits = { bytes: 4 * 1024 * 1024, ms: 60_000 };
@@ -72,6 +76,7 @@ export function machineWork(machines: Machines, name: string): HostWork {
     // The roots are the client's own to know.
     listFolders: (_, path) => ask.listFolders(path),
     sites: "there",
+    load: (programs) => machines.ask(name, `/system${programs ? "?programs" : ""}`, SystemLoad, undefined, LOAD),
     shell: async (cwd) => ({ cwd, machine: { name } }),
     login: (cli) => ({ cwd: "~", machine: { name, login: cli } }),
     accounts: {

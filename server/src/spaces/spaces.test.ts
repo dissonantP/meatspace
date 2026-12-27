@@ -1045,9 +1045,15 @@ test("settings: moving to another host starts from Auto there, unless a folder t
   const { create, call, projects } = makeServer();
   const patch = (id: string, settings: unknown) => call(`/${id}`, { method: "PATCH", body: { settings } });
   const made = await create({ name: "Repo", settings: { folder: { kind: "new-repo" } } });
-  const moved = Space.parse(await (await patch(made.id, { host: "far" })).json());
+  // An old page sends the host alone: refused, so nothing is left behind unsaid.
+  expect((await patch(made.id, { host: "far" })).status).toBe(409);
+  const moved = Space.parse(await (await patch(made.id, { host: "far", folder: { kind: "auto" } })).json());
   expect(moved.settings).toMatchObject({ host: "far", folder: { kind: "auto" } });
   expect(moved.settings.folder).not.toHaveProperty("path");
+
+  // Back again: its own folder, not a new empty one.
+  const back = Space.parse(await (await patch(made.id, { host: "local", folder: { kind: "auto" } })).json());
+  expect(back.settings.folder).toEqual(made.settings.folder);
 
   const existing = await create({ name: "Here", settings: { folder: { kind: "existing", path: projects } } });
   // A folder picked is checked on the new host.

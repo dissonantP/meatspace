@@ -1,9 +1,8 @@
 import { cpus } from "node:os";
-import type { AgentSession } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import { LoadMonitor } from "./load";
 import { claudeSessionOf, meatspaceOwners } from "./owners";
-import { type Proc, readProcs } from "./procs";
+import { type Proc, readLinuxProcs } from "./procs";
 
 const proc = (pid: number, ppid: number, name: string, ticks: number, rss = 1000, args: string[] = [name]): Proc => ({
   pid,
@@ -43,32 +42,30 @@ test("each agent, terminal and the server is one program with all it started; th
     return procs;
   }, 1000);
   const owners = meatspaceOwners({
-    serverPids: [10],
-    terminals: [{ id: "t1", name: "", cwd: "/", foreground: "vim", cols: 80, rows: 24, spaceId: "sp", pid: 20 }],
-    sessions: [{ id: "s1", spaceId: "sp", title: "x" } as AgentSession],
-    spaceName: (id) => (id === "sp" ? "Builder" : undefined),
+    pids: [10],
+    terminals: [{ foreground: "vim", spaceId: "sp", pid: 20 }],
+    sessionIds: ["s1"],
   });
   const load = await monitor.load(owners);
   const byName = (kind: string, name: string) => load.programs?.find((p) => p.kind === kind && p.name === name);
   // Shares of the whole machine: 100 ticks a second is one core.
   const core = 100 / cpus().length;
-  expect(byName("agent", "Builder")).toEqual({
+  expect(byName("agent", "s1")).toEqual({
     id: "agent:12",
     kind: "agent",
-    name: "Builder",
-    spaceId: "sp",
+    name: "s1",
     processes: 2,
     cpu: expect.any(Number),
     memory: 3500,
   });
-  expect(byName("terminal", "Builder · vim")).toMatchObject({ spaceId: "sp", processes: 2, memory: 1000 });
+  expect(byName("terminal", "vim")).toMatchObject({ spaceId: "sp", processes: 2, memory: 1000 });
   expect(byName("server", "Meatspace")).toMatchObject({ processes: 2, memory: 7000 });
   // The reads are about a second apart, however long the machine took to get to the second one.
   const near = (cpu: number | undefined, cores: number) => {
     expect(cpu).toBeGreaterThan(cores * core * 0.5);
     expect(cpu).toBeLessThan(cores * core * 1.1);
   };
-  near(byName("agent", "Builder")?.cpu, 4);
+  near(byName("agent", "s1")?.cpu, 4);
   near(byName("server", "Meatspace")?.cpu, 2);
   expect(byName("other", "chrome")).toMatchObject({ processes: 2, memory: 200 });
   expect(byName("other", "Linux kernel")).toMatchObject({ processes: 2, memory: 0 });
@@ -79,7 +76,7 @@ test("each agent, terminal and the server is one program with all it started; th
 });
 
 test("reads this machine's processes, this one among them", () => {
-  const me = readProcs().find((p) => p.pid === process.pid);
+  const me = readLinuxProcs().find((p) => p.pid === process.pid);
   expect(me).toMatchObject({ ppid: process.ppid });
   expect(me?.args[0]).toBe(process.execPath);
   expect(me?.name).toBe("node");

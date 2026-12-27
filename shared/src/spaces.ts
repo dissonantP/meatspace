@@ -84,6 +84,8 @@ export const SpaceSettings = z.object({
   folder: SpaceFolder.optional(),
   /** The host its agent and folder are on. */
   host: z.string().min(1).optional(),
+  /** The folders it had on the hosts it was switched away from, by host: switching back gives it that one again. */
+  folders: z.record(z.string(), SpaceFolder).optional(),
   /** The role its agent starts from. */
   role: z.string().min(1).optional(),
   /** The agent CLI its agent runs, e.g. `claude`. */
@@ -204,14 +206,15 @@ export type MachineMoveStatus = z.infer<typeof MachineMoveStatus>;
 export const CreateSpaceRequest = MoveSpaceRequest.extend({
   parentId: SpaceId.default(HOME_SPACE_ID),
   name: NewSpaceName,
-  settings: SpaceSettings.extend({ folder: SpaceFolderChoice.optional() }).default({}),
+  settings: SpaceSettings.omit({ folders: true }).extend({ folder: SpaceFolderChoice.optional() }).default({}),
 });
 export type CreateSpaceRequest = z.input<typeof CreateSpaceRequest>;
 
 /**
  * A change to a space from its settings: only what's given changes. A null role or model unsets it
  * (no role; the agent CLI's own model). The folder is Auto or an Existing folder: a folder Meatspace
- * made is never picked again. A new host without a folder starts from Auto. Host, folder and agent
+ * made is never picked again. A new host needs a folder once the space has one or a chat: Auto there is the folder it
+ * had on that host before, if it had one. Host, folder and agent
  * CLI apply when the space's agent next starts;
  * permission mode and model switch its running agent too. A null description clears it, so the
  * automatic one counts again; a null preamble clears it.

@@ -1,13 +1,16 @@
 import { type AgentCliId, LOCAL_HOST, type Usage } from "@meatspace/shared";
 import { exhaustedUntil } from "../agents/limit";
-import { titleFor, WITHHELD } from "../chain/tracker-tool";
 import { quoted } from "../flows/context";
+import type { MachineLevels } from "../machines/levels";
 import { isOld, type StandingOptions, standingsNow, touchedAt } from "./standing";
 import type { StoredRequest } from "./store";
+import { titleFor, WITHHELD } from "./told";
 
 type StarterOptions = Omit<StandingOptions, "limitedUntil"> & {
   /** Nothing is started while this is false: on hold, before a deploy, or while turns a restart cut off are resumed. */
   mayStart: () => boolean;
+  /** What each other machine's agents may do: whose words they're given. */
+  levels: MachineLevels;
   /** The usage of the plan an agent CLI is logged in with on a host. */
   usage: (cli: AgentCliId, host: string) => Promise<Usage>;
 };
@@ -67,7 +70,7 @@ export class TaskStarter {
     tracker.started(request.id);
     try {
       const { host } = this.planOf(request.home);
-      const title = titleFor(host === LOCAL_HOST ? undefined : host, request);
+      const title = titleFor(this.opts.levels, host === LOCAL_HOST ? undefined : host, request);
       await spaceAgents.post(request.home, {
         from: null,
         kind: "tracker",

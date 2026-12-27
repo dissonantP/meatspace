@@ -3,9 +3,11 @@ import { type ErrorHandler, Hono } from "hono";
 import { z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
+import type { MachineLevels } from "../machines/levels";
 import { errorResponses } from "../spaces/routes";
 import { boardOf } from "./board";
 import { asksNow, type StandingOptions } from "./standing";
+import { toldBoard } from "./told";
 import { RequestNotFoundError } from "./tracker";
 
 const errors: ErrorHandler = (e, c) =>
@@ -15,13 +17,15 @@ const errors: ErrorHandler = (e, c) =>
  * The tracker under /api/requests: the user's requests by how they stand (`?space=<id>` for one space's,
  * `?older=1` with every finished one). Changing anything here is the user's; an agent has the `tracker` tool.
  */
-export const requestRoutes = (o: StandingOptions) =>
+export const requestRoutes = (o: StandingOptions, levels: MachineLevels) =>
   new Hono()
     .onError(errors)
     .get("/", withQuery(z.object({ space: SpaceId.optional(), older: z.literal("1").optional() })), (c) => {
       const { space, older } = c.var.query;
       if (space) o.spaces.get(space);
-      return c.json(boardOf(o, { ...(space && { space }), older: !!older }));
+      const board = boardOf(o, { ...(space && { space }), older: !!older });
+      const agent = c.get("agentSession");
+      return c.json(agent ? toldBoard(o, levels, o.agents.get(agent), board) : board);
     })
     .post("/", usersOnly, withBody(AddRequest), async (c) => {
       const { space, title } = c.var.body;

@@ -21,11 +21,14 @@ export class AccountWatch {
     if (!id) return found;
     const was = this.live.get(host);
     this.live.set(host, id);
-    if (found.renewed || (was !== undefined && was !== id)) {
-      this.changed.set(host, this.now());
-      this.onChange(host);
-    }
+    if (found.renewed || (was !== undefined && was !== id)) this.isAnother(host);
     return found;
+  }
+
+  /** The host's account changed, as something else noticed. */
+  isAnother(host: string) {
+    this.changed.set(host, this.now());
+    this.onChange(host);
   }
 
   /** When the host's account last changed, if it has while this has run. */

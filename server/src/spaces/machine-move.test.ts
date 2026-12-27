@@ -38,6 +38,7 @@ import type { AgentStarters } from "../client/agents";
 import { saveClientConfig } from "../client/config";
 import { run } from "../client/run";
 import { useHosts } from "../machines/hosts";
+import { chatOnly } from "../machines/levels";
 import { Machines } from "../machines/machines";
 import { fakeBox } from "../machines/testing/box";
 import { RoleStore } from "../roles/store";
@@ -111,6 +112,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     handling: activity.handling,
     messageOpen: activity.messageOpen,
     history: (id) => activity.events(id),
+    spaceFolder: (id) => folders.folder(id),
   });
   const machines = new Machines(dir);
   useHosts(machines, agents, { settings: () => loadSettings(dir).hosts });
@@ -123,7 +125,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     checkHost: (host) => agents.checkHost(host),
     remote: (host) => agents.remoteFolders(host),
   });
-  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record });
+  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record, levels: chatOnly() });
   const spaceAgents = new SpaceAgents({
     spaces: store,
     agents,
@@ -140,6 +142,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     spaceAgents,
     agents,
     machines,
+    levels: chatOnly(),
     prefixOf: (host) => (host === "box" ? prefix : undefined),
     schedules: () => schedules,
     terminals: async () => [],
@@ -296,6 +299,10 @@ test("a space goes on there with its files and chat, and the old copy stays", as
 
   expect(readFileSync(join(cwd, "notes.md"), "utf8")).toBe("hi");
   expect(readFileSync(join(project, `${id}.jsonl`), "utf8")).toBe(before);
+  // The folder it had here is remembered for a switch back.
+  expect(Object.values(server.store.get(space.id).settings.folders ?? {})).toEqual([
+    expect.objectContaining({ path: cwd }),
+  ]);
   expect(files(join(server.dir, "moves"))).toEqual([]);
   expect(JSON.parse(readFileSync(join(server.dir, "moves.json"), "utf8"))).toEqual([]);
   // It's not on this machine any more.
@@ -527,6 +534,26 @@ test("a worktree gets a repo of its own there, and spaces in one folder only mov
   expect(a?.kind).toBe("existing");
   expect(git(a?.path as string, "status", "--short", "--branch")).toBe("## side\n M a.txt");
   expect(git(tree, "status", "--short")).toBe("M a.txt");
+});
+
+test("an agent that still works in another folder is restarted by the move, with its chat", async () => {
+  const { box, server } = await setup();
+  const { space, id, cwd } = await server.space("Shop");
+  const other = join(server.dir, "other");
+  mkdirSync(other);
+  writeFileSync(join(other, "notes.md"), "hi");
+  const body = JSON.stringify({ settings: { folder: { kind: "existing", path: other } } });
+  expect((await server.call(`/${space.id}`, { method: "PATCH", body })).status).toBe(200);
+
+  const check = await server.check(space);
+  expect(check.blockers).toEqual([]);
+  expect(check.warnings).toContain(`Its agent works in ${cwd}, which isn't its folder: what's there doesn't go along.`);
+  expect(await server.move(space)).toMatchObject({ state: "done", copies: [other] });
+
+  const folder = server.store.get(space.id).settings.folder?.path as string;
+  expect(server.agents.ofSpace(space.id)).toMatchObject({ id, host: "box", cwd: folder });
+  expect(readFileSync(join(folder, "notes.md"), "utf8")).toBe("hi");
+  expect(files(join(box.projects, projectName(folder)))).toContain(`${id}.jsonl`);
 });
 
 test("what blocks a move, and what it warns of", async () => {

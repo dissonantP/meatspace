@@ -1,6 +1,7 @@
 import type { TrackerBoard, Usage } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { makeServer, stopServers, until } from "../chain/testing/server";
+import { chatOnly } from "../machines/levels";
 import { stoppedAt } from "./import";
 import { TaskStarter } from "./starter";
 
@@ -21,6 +22,7 @@ function setup() {
   const starter = new TaskStarter({
     ...s,
     schedules: s.tasks,
+    levels: chatOnly(),
     mayStart: () => state.mayStart,
     usage: async () => state.usage,
   });

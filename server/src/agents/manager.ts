@@ -183,9 +183,9 @@ export type AgentManagerOptions = {
 
 /**
  * Text to put on top of a prompt, if any, and what to do once the prompt is taken (it isn't
- * called if the prompt is refused).
+ * called if the prompt is refused). `withdrawn`: whether it may no longer be given, so another has to be written.
  */
-export type Briefing = { text?: string; accept(): void };
+export type Briefing = { text?: string; withdrawn?(): boolean; accept(): void };
 
 /** What a turn or message is about: a request on the tracker, if any, and in a line what started it. `fromHost`: the other machine whose agent sent it. */
 export type TurnAbout = { request?: string | undefined; title?: string | undefined; fromHost?: string | undefined };
@@ -726,6 +726,7 @@ export class AgentManager {
       type: "session_created",
       cwd: folder,
       ...(recordRole ? { role: { id: recordRole.id, version: recordRole.version } } : {}),
+      ...(host !== LOCAL_HOST ? { host } : {}),
     });
     const live = this.liveSession({
       ...toSession(record, "idle"),
@@ -1445,7 +1446,8 @@ export class AgentManager {
   nextBriefing(id: string): Promise<Briefing | undefined> {
     const s = this.managed(id);
     // One with no text was written before there was anything to show, or threw: it's written again.
-    if (s.prepared?.done && !s.prepared.briefing?.text) s.prepared = undefined;
+    const { done, briefing } = s.prepared ?? {};
+    if (done && (!briefing?.text || briefing.withdrawn?.())) s.prepared = undefined;
     return this.prepareBriefing(id);
   }
 
@@ -1479,7 +1481,7 @@ export class AgentManager {
     const ready = have.done ? have.briefing : have.previous;
     if (!have.done && !ready) return undefined;
     s.prepared = undefined;
-    return ready;
+    return ready?.withdrawn?.() ? undefined : ready;
   }
 
   /**
@@ -1917,7 +1919,7 @@ export class AgentManager {
     s.unload();
     this.sessions.delete(id);
     this.opts.registry.remove(id);
-    this.opts.record(id, { type: "session_ended" });
+    this.opts.record(id, { type: "session_ended", ...(isRemote(was) && { host: was.host }) });
     if (shown) {
       shown.dropPending();
       shown.setSession({ ...shown.session, state: "dead", error: "ended", modes: undefined, model: undefined });
@@ -1967,6 +1969,12 @@ export class AgentManager {
     this.up.clear();
     for (const { loaded } of ending) loaded.runtime.kill();
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
+  }
+
+  /** Has a sleeping session on this machine go on in its space's folder now, not only when it next loads. */
+  followSpaceFolder(id: string) {
+    const record = this.opts.registry.get(id);
+    if (record) this.folderOf(record, LOCAL_HOST);
   }
 
   /**

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { LoosestMode } from "@meatspace/shared";
+import { claudeAccounts } from "../claude-accounts/here";
 import { writeJsonFile } from "../json-file";
 import { claudeFolder } from "./app";
 import { BUILD } from "./build";
@@ -34,7 +35,9 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
                       the folders spaces here may use, or a new list of them
   terminals on|off    allow terminals here, or not
   claude-accounts on|off
-                      let Meatspace save the Claude logins made here and switch between them (off at first)
+                      let Meatspace set which Claude account this machine is on: the one Meatspace's own
+                      machine is on, or one logged in to here (off at first). Your own login here is kept, and
+                      off puts it back. Claude sessions you start yourself here use that account too
   loosest-mode ask|accept-edits|auto|bypass
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
@@ -57,7 +60,7 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
 
 Used by the installer, the service and Meatspace itself:
 
-  setup [--folder <folder>]... [--terminals | --no-terminals]
+  setup [--folder <folder>]... [--terminals | --no-terminals] [--claude-accounts]
                       what's allowed here at first: the folders given, or ~/meatspace
   service install|remove
                       start it with this account and keep it running, or stop that
@@ -95,6 +98,7 @@ async function main(argv: string[]) {
       folder: { type: "string", multiple: true },
       terminals: { type: "boolean" },
       "no-terminals": { type: "boolean" },
+      "claude-accounts": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -112,7 +116,8 @@ async function main(argv: string[]) {
       if (!values.folder && !old) mkdirSync(join(homedir(), "meatspace"), { recursive: true });
       const folders = realFolders(values.folder ?? old?.folders ?? [join(homedir(), "meatspace")]);
       const terminals = !values["no-terminals"] && (values.terminals ?? old?.terminals ?? true);
-      return saveClientConfig(dir, { ...old, folders, terminals });
+      const accounts = values["claude-accounts"] && { claudeAccounts: true };
+      return saveClientConfig(dir, { ...old, folders, terminals, ...accounts });
     }
     case "run": {
       const stop = new AbortController();
@@ -144,7 +149,7 @@ async function main(argv: string[]) {
       console.log(`folders:   ${config.folders.join(", ")}`);
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
-      console.log(`accounts:  ${config.claudeAccounts ? "switching on" : "off"}`);
+      console.log(`accounts:  ${config.claudeAccounts ? "set by Meatspace" : "off"}`);
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       console.log(`service:   ${serviceState()}`);
@@ -152,8 +157,12 @@ async function main(argv: string[]) {
     }
     case "terminals":
       return saveClientConfig(dir, { ...settings(dir), terminals: isOn(command, args[0]) });
-    case "claude-accounts":
-      return saveClientConfig(dir, { ...settings(dir), claudeAccounts: isOn(command, args[0]) });
+    case "claude-accounts": {
+      const claudeAccounts = isOn(command, args[0]);
+      saveClientConfig(dir, { ...settings(dir), claudeAccounts });
+      if (!claudeAccounts) await giveBackLogin();
+      return;
+    }
     case "loosest-mode": {
       const loosestMode = MODES[args[0] ?? ""];
       if (!loosestMode) throw new Error(`loosest-mode ${Object.keys(MODES).join(", ")}`);
@@ -204,8 +213,9 @@ async function main(argv: string[]) {
     case "forget": {
       // What the next one sends isn't to be taken because the last one's was.
       const config = loadClientConfig(dir);
-      if (config) saveClientConfig(dir, { ...config, sharedInstructions: false });
+      if (config) saveClientConfig(dir, { ...config, sharedInstructions: false, claudeAccounts: false });
       rmSync(takeFile(dir), { force: true });
+      await giveBackLogin();
       return forget(dir);
     }
     case "uninstall":
@@ -222,6 +232,11 @@ async function main(argv: string[]) {
     default:
       throw new Error(`no command ${command}\n\n${USAGE}`);
   }
+}
+
+/** Claude here back on this machine's own login, if Meatspace gave it another. */
+async function giveBackLogin() {
+  if ((await claudeAccounts().giveBack()) === "gave-back") console.log("Claude here is on its own login again.");
 }
 
 type State = { connected: boolean; at: string };

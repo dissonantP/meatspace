@@ -20,7 +20,6 @@ const resetLabel = (iso: string, page: Page) =>
   }, iso);
 
 test("both limits show their percent used and reset time, at every width", async ({ page }, info) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   await page.goto("/");
   await expect(loadButton(page)).toBeVisible();
   await expect(bar(page)).toContainText("42%");
@@ -46,7 +45,6 @@ test("both limits show their percent used and reset time, at every width", async
 });
 
 test("at the longest everyday values, no limit, reset time or readout is cut off", async ({ page }) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   const from = Date.now();
   await page.route("/api/usage", (route) =>
     route.fulfill({
@@ -70,7 +68,6 @@ test("at the longest everyday values, no limit, reset time or readout is cut off
 });
 
 test("with no usage (the CLI failed), the limits are hidden and the load still shows", async ({ page }) => {
-  test.skip(test.info().project.name === "phone", "a phone's status bar has no load or task manager");
   await page.route("/api/usage", (route) => route.fulfill({ status: 502, json: { error: "not logged in" } }));
   await page.goto("/");
   await expect(loadButton(page)).toBeVisible();

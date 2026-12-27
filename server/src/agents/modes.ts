@@ -1,4 +1,3 @@
-import { LOCAL_HOST } from "@meatspace/shared";
 import { looseness } from "./cli/loosest";
 import { isRemote } from "./off-machine";
 
@@ -9,31 +8,21 @@ export const DEFAULT_MODE = "auto";
 const ASK = "default";
 
 type Caller = { modes?: { currentModeId?: string }; host?: string | undefined; spaceId?: string | undefined };
+type Spaces = { has(id: string): boolean; get(id: string): { settings: { permissionMode?: string | undefined } } };
 
 /**
  * The mode agent session `caller` is in, as its agent says; DEFAULT_MODE for one whose agent reports no modes, not a
- * (maybe looser) default or role mode. What a session it starts may run in is modeFor's.
+ * (maybe looser) default or role mode. What an agent on another machine says it's in may be made up, so it counts only
+ * if it's stricter than what the user set its space to. A session it starts runs in this one too, so never in a looser.
  */
-export const callerMode = (caller?: Caller) => caller?.modes?.currentModeId ?? DEFAULT_MODE;
+export function callerMode(caller: Caller | undefined, spaces?: Spaces): string {
+  const said = caller?.modes?.currentModeId ?? DEFAULT_MODE;
+  if (!isRemote(caller)) return said;
+  const id = caller?.spaceId;
+  const set = (id && spaces?.has(id) && spaces.get(id).settings.permissionMode) || ASK;
+  return looseness(said) < looseness(set) ? said : set;
+}
 
 /** Whether an agent in mode `yours` may start one in `mode`: not a looser one. Unset, it could be any. */
 export const allowsAsMuch = (yours: string, mode: string | undefined) =>
   mode !== undefined && looseness(mode) <= looseness(yours);
-
-/**
- * The mode a session started by `caller` on `host` (Meatspace's own without one) runs in: the caller's own, so it never
- * gets more than the caller's. What an agent on another machine says it's in may be made up, so it counts only if it's
- * stricter than what its space is set to. That was set for its own machine, so on any other the session asks first.
- */
-export function modeFor(
-  caller: Caller | undefined,
-  spaces: { has(id: string): boolean; get(id: string): { settings: { permissionMode?: string | undefined } } },
-  host: string = LOCAL_HOST,
-): string {
-  const said = callerMode(caller);
-  if (!isRemote(caller)) return said;
-  const id = caller?.spaceId;
-  const own = host === caller?.host && id && spaces.has(id) && spaces.get(id).settings.permissionMode;
-  const set = own || ASK;
-  return looseness(said) < looseness(set) ? said : set;
-}

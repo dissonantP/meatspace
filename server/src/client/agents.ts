@@ -117,6 +117,10 @@ class RunningAgent {
     }
   }
 
+  sessionIds() {
+    return this.sessions.ids();
+  }
+
   state(): AgentState {
     return { sent: this.output.end, ...(this.exit && { exit: this.exit }) };
   }
@@ -149,6 +153,11 @@ export class Agents {
 
   get(id: string) {
     return this.running.get(id);
+  }
+
+  /** The sessions open in them. */
+  sessionIds(): string[] {
+    return [...this.running.values()].flatMap((agent) => agent.sessionIds());
   }
 
   stop(id: string) {

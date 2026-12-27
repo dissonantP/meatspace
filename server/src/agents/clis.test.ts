@@ -1,8 +1,8 @@
 import { tmpdir } from "node:os";
 import type { AgentCliStatus } from "@meatspace/shared";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { commandSummarizer } from "../chain/summarizer";
-import { backgroundCli } from "./clis";
+import { backgroundCli, oneAtATime } from "./clis";
 
 const clis = (claude: AgentCliStatus["status"], codex: AgentCliStatus["status"]) => async () =>
   [
@@ -45,4 +45,19 @@ test("a run is what the CLI in charge gives, and one it refuses fails as the sum
     },
   );
   await expect(refused("")).rejects.toThrow("no ChatGPT login");
+});
+
+test("never runs twice at once: who asks meanwhile shares the next run, also after one that failed", async () => {
+  const runs: { done: (n: number) => void; fail: (e: Error) => void }[] = [];
+  const ask = oneAtATime(() => new Promise<number>((done, fail) => void runs.push({ done, fail })));
+  const first = ask();
+  const later = [ask(), ask()];
+  expect(runs).toHaveLength(1);
+  runs[0]?.fail(new Error("no"));
+  await expect(first).rejects.toThrow("no");
+  await vi.waitFor(() => expect(runs).toHaveLength(2));
+  runs[1]?.done(2);
+  await expect(Promise.all(later)).resolves.toEqual([2, 2]);
+  void ask();
+  expect(runs).toHaveLength(3);
 });

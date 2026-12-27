@@ -43,6 +43,11 @@ export class Terminals {
     return this.held.get(id);
   }
 
+  /** Each with the process it runs as, for the task manager. */
+  processes() {
+    return [...this.held.values()].map(({ name, spaceId, pty }) => ({ name, spaceId, pid: pty.pid }));
+  }
+
   stopAll() {
     for (const { pty } of this.held.values()) pty.kill();
     this.held.clear();

@@ -68,6 +68,14 @@
   border-bottom: var(--bw) solid var(--border-strong);
   overflow-wrap: anywhere;
 }
+/* With a button, the row is the button's height, and the text is centred on it. */
+.ms-server-notice:has(button) {
+  align-items: center;
+  padding-block: var(--sp-2);
+}
+.ms-server-notice:has(button) > svg {
+  margin-top: 0;
+}
 .ms-server-notice[data-lost] {
   color: var(--st-blocked);
 }
@@ -261,7 +269,7 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   border-color: var(--hl);
 }
 
-/* The status bar along the bottom: usage limits, then this machine's load at the far end. It steps aside
+/* The status bar along the bottom: usage limits, then a machine's load at the far end. It steps aside
    while a touch screen's keyboard is up (keyboard.ts), so what you type into sits right on the keyboard. */
 .ms-statusbar {
   display: flex;
@@ -344,8 +352,25 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   flex-shrink: 0;
   align-items: center;
   gap: var(--sp-3);
-  margin-left: auto;
   padding: 0 var(--sp-2);
+}
+/* The drop-down that picks the machine, when there are several, and that machine's load. */
+.ms-statusbar-machine {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  /* Ruled off, so the plan's usage doesn't read as the machine's. */
+  border-left: var(--bw) solid var(--border);
+  padding-left: var(--sp-2);
+}
+/* The chip is the bar's size, and a long machine name is cut short. */
+.ms .ms-statusbar-machine button.ms-chip {
+  height: var(--control-h);
+  flex-shrink: 1;
+  max-width: var(--machine-name-max);
+  font-size: var(--fs-s);
 }
 /* Each half stays whole, so a narrow dialog breaks the line at the "·". */
 .ms-taskmanager-part {
@@ -357,9 +382,14 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Narrower, the meters and total memory give way, so both limits with their reset times and the load still fit (a phone shows the total again, on a row of its own). */
+/* Narrower, first the meters give way, then total memory, so both limits keep their reset times (the task manager has
+   the total). */
+@media (max-width: 1100px) {
+  .ms-statusbar .ms-meter {
+    display: none;
+  }
+}
 @media (max-width: 900px) {
-  .ms-statusbar .ms-meter,
   .ms-statusbar-total {
     display: none;
   }
@@ -371,16 +401,14 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   .ms-statusbar-limit {
     padding: 0 var(--sp-3);
   }
-  .ms-statusbar-load {
-    border-left: var(--bw) solid var(--border);
-  }
 }
 /*
- * On a phone the bar is one row: the limits share it, each with the time until its reset (· 4h). The load
- * doesn't fit and gives way (the task manager is still on the desktop).
+ * On a phone or a narrow window the bar is two rows: the limits share the first, and the machine and its load have the
+ * second.
  */
-@media (max-width: 480px) {
+@media (max-width: 800px) {
   .ms-statusbar {
+    flex-wrap: wrap;
     padding: 0 var(--sp-2);
   }
   .ms-statusbar-limit {
@@ -388,18 +416,38 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
     justify-content: center;
     padding: 0 var(--sp-2);
   }
+  .ms-statusbar-machine {
+    /* The whole row, margins and all, or the limits would be squeezed in beside it. */
+    flex-basis: calc(100% + 2 * var(--sp-2));
+    min-width: 0;
+    justify-content: space-between;
+    /* Its rule runs edge to edge, past the bar's own padding. */
+    margin: 0 calc(-1 * var(--sp-2));
+    padding: 0 var(--sp-2);
+    border-left: none;
+    border-top: var(--bw) solid var(--border);
+  }
+  .ms-statusbar-load {
+    margin-left: auto;
+  }
+}
+/* On a phone each limit has half the width: the time until its reset (· 4h) stands for when it is. */
+@media (max-width: 480px) {
   .ms-statusbar-limit .ms-statusbar-reset {
     display: none;
   }
   .ms-statusbar-until {
     display: inline;
   }
-  .ms-statusbar-load {
-    display: none;
-  }
 }
 /* The smallest phones: tighter, so both limits still read whole. */
 @media (max-width: 360px) {
+  .ms-statusbar-load {
+    gap: var(--sp-2);
+  }
+  .ms-statusbar .ms-statusbar-used {
+    display: none;
+  }
   .ms-statusbar-limit {
     gap: var(--sp-1);
     padding: 0 var(--sp-1);

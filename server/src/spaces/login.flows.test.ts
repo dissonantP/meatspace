@@ -12,6 +12,7 @@ import { createApp } from "../app";
 import { makeTestAuth, sessionCookie } from "../auth/testing";
 import { Chain } from "../chain/chain";
 import { InboxStore } from "../chain/inbox";
+import { chatOnly } from "../machines/levels";
 import { RoleStore } from "../roles/store";
 import { FakeTerminalBackend } from "../terminals/testing/fake";
 import { SpaceAgents } from "./agent";
@@ -51,7 +52,7 @@ function makeServer() {
     checkHost: (host) => agents.checkHost(host),
     remote: (host) => agents.remoteFolders(host),
   });
-  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record });
+  const chain = new Chain({ spaces: store, agents, inbox, record: activity.record, levels: chatOnly() });
   stops.push(chain.start());
   const spaceAgents = new SpaceAgents({
     spaces: store,

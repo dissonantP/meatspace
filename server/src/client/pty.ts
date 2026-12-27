@@ -68,6 +68,10 @@ export class Pty {
     });
   }
 
+  get pid() {
+    return this.child.pid;
+  }
+
   private take(chunk: Buffer) {
     if (this.first === undefined) return this.give(chunk);
     const all = Buffer.concat([this.first, chunk]);

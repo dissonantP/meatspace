@@ -1,4 +1,4 @@
-import { HostCheck, HostInfo, HostSettings } from "@meatspace/shared";
+import { HostCheck, HostInfo, HostSettings, type MachineLevel } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
 import { useList } from "../useList";
 import { joinWords, splitWords } from "./shellWords";
@@ -8,7 +8,7 @@ export const FOLDERS = "Folders its spaces may use";
 
 const hostUrl = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
-const parseHosts = (body: unknown) => HostInfo.array().parse(body);
+export const parseHosts = (body: unknown) => HostInfo.array().parse(body);
 export const useHosts = () => useList("/api/hosts", parseHosts);
 
 export const getHost = async (name: string) => {
@@ -20,6 +20,10 @@ export const getHost = async (name: string) => {
 /** Changes the host, or with `add` adds it, refused if the name is taken; returns it as it is now. */
 export const saveHost = async (name: string, settings: HostSettings, add = false) =>
   HostInfo.parse(await (await putJson(hostUrl(name), settings, add ? { "if-none-match": "*" } : undefined)).json());
+
+/** Sets what the agents on the host may do. */
+export const setLevel = async (name: string, level: MachineLevel) =>
+  HostInfo.parse(await (await putJson(`${hostUrl(name)}/level`, { level })).json());
 
 export const deleteHost = (name: string) => api(hostUrl(name), { method: "DELETE" });
 

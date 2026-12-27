@@ -7,6 +7,7 @@ import { slug } from "../slug";
 import * as git from "../spaces/git";
 import { docTreesOn, readDocsOn, remoteFiles } from "../spaces/remote-files";
 import { localFiles, type SpaceFiles } from "../spaces/space-files";
+import type { ReadLoad } from "../system/read";
 import { type SpawnOptions, TerminalRequestError } from "../terminals/backend";
 import { loginProgram, remoteShell } from "../terminals/remote";
 
@@ -66,6 +67,8 @@ export interface HostWork {
   /** How a terminal running the agent CLI's own login is started. */
   login(cli: AgentCliId): TerminalStart;
   accounts: AccountsWork;
+  /** The machine's CPU, memory and programs; left out where only Meatspace's client can say. */
+  load?: ReadLoad;
 }
 
 export type TerminalStart = Pick<SpawnOptions, "cwd" | "remote" | "machine">;

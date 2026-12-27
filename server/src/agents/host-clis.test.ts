@@ -5,6 +5,7 @@ import type { AgentCliId } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import { Chain } from "../chain/chain";
 import { InboxStore } from "../chain/inbox";
+import { chatOnly } from "../machines/levels";
 import { RoleStore } from "../roles/store";
 import { SpaceStore } from "../spaces/store";
 import { claudeCli } from "./cli/claude";
@@ -91,7 +92,7 @@ test("a message waiting for one CLI's session is delivered once that CLI starts,
   const { dir, agents } = setup(working);
   const spaces = new SpaceStore(dir, () => ({}));
   const inbox = new InboxStore(dir);
-  const chain = new Chain({ spaces, agents, inbox, record: () => undefined });
+  const chain = new Chain({ spaces, agents, inbox, record: () => undefined, levels: chatOnly() });
   const stop = chain.start();
   const { id } = await agents.create(dir, { host: "box" });
   await agents.create(dir, { host: "box", cli: "codex" });

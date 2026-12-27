@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { type AgentCliId, ClientHostSettings, CommandHostSettings } from "@meatspace/shared";
+import { type AgentCliId, ClientHostSettings, CommandHostSettings, MachineLevel } from "@meatspace/shared";
 import { z } from "zod";
 import { commandWork, type HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
@@ -18,12 +18,17 @@ import { FolderError, resolveWorkingFolder } from "./registry";
 export const RemoteHostSettings = CommandHostSettings.extend({
   /** Its own sleep timeout, if it differs from the top-level `sleepAfterMinutes`. */
   sleepAfterMinutes: z.number().positive().optional(),
+  /** What its agents may do. Saving a host always writes one, so only one from before there were levels has none. */
+  level: MachineLevel.default("chat-only"),
 });
 export type RemoteHostSettings = z.infer<typeof RemoteHostSettings>;
 
 /** One that runs the Meatspace client, reached through its `prefix` (see ../machines). */
 export const MachineHostSettings = ClientHostSettings.extend({
   sleepAfterMinutes: RemoteHostSettings.shape.sleepAfterMinutes,
+  /** It's kept on a Claude account of its own rather than the one this machine is on. */
+  ownClaudeAccount: z.boolean().optional(),
+  level: RemoteHostSettings.shape.level,
 });
 export type MachineHostSettings = z.infer<typeof MachineHostSettings>;
 

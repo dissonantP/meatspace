@@ -1,6 +1,7 @@
 import {
   type AgentCrash,
   type CreateSpaceRequest,
+  LOCAL_HOST,
   type MoveSpaceRequest,
   type SpaceColor,
   SpaceDeleted,
@@ -16,6 +17,7 @@ import { api, errorText, isUnreachable, postJson } from "../api";
 import { useRestarts } from "../serverRestart";
 import type { Option } from "../ui/Field";
 import type { SpaceState } from "../ui/State";
+import { machineCodes, machineOf } from "./machine";
 
 /** A space as the App shows it. */
 export type Space = {
@@ -41,6 +43,8 @@ export type Space = {
   children: string[];
   /** The host its agent and folder are on, once it's set. */
   host?: string;
+  /** Its machine's short code (see machineCodes), when that isn't Meatspace's own. */
+  machineCode?: string;
   /** The agent CLI it runs, e.g. `claude`. */
   agentCli: string;
   /** While it's crashed: when its agent died, and how once that's known. */
@@ -100,7 +104,13 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
     };
   };
   const below = (n: SpaceTree): Space[] => n.children.flatMap((c) => [space(c, n.id), ...below(c)]);
-  return [space(home), ...below(home)];
+  const all: [Space, ...Space[]] = [space(home), ...below(home)];
+  const codes = machineCodes(all.map(machineOf).filter((m) => m !== LOCAL_HOST));
+  for (const s of all) {
+    const code = codes.get(machineOf(s));
+    if (code) s.machineCode = code;
+  }
+  return all;
 }
 
 async function load() {
@@ -192,6 +202,8 @@ function viewOf(
   const space = (id: string | undefined) => (id ? byId.get(id) : undefined);
   return {
     spaces,
+    /** Whether any space is on another machine than Meatspace's, so which one is worth saying. */
+    severalMachines: !!spaces?.some((s) => s.machineCode),
     error: spaces ? undefined : error,
     /** The server can't be reached (a deploy restarting it); the poll clears it when it answers again. */
     lost,

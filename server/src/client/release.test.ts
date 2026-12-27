@@ -15,9 +15,14 @@ const releases = readdirSync(new URL("./releases", import.meta.url)).map((name) 
 
 /** What an earlier release has otherwise, or not at all, and works well enough with: nothing that restricts an agent. */
 const DISPENSABLE: string[] = [
+  // One without this is shown as needing an update where its load would be.
+  "system",
   // One without them doesn't say it shares instructions, so it's sent none.
   "shared instructions",
   "shared result",
+  // One without them doesn't say it takes a login, so it's sent none.
+  "claude login",
+  "claude login answer",
   // One without these lists no accounts: none to switch and none to remove.
   ...["List", "Switch", "Remove"].flatMap((call) => [`work.accounts${call} args`, `work.accounts${call} result`]),
 ];

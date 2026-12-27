@@ -48,6 +48,8 @@ export function SpaceColorPopover({
       ref={card}
       popover="auto"
       role="dialog"
+      // Its colour is saved as it's picked.
+      data-kept
       aria-label={`Color of ${space.name}`}
       className="ms-popover ms-color-popover"
       onToggle={(e: ToggleEvent<HTMLDivElement>) => {

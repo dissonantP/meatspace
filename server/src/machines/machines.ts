@@ -32,6 +32,8 @@ const Claims = z.object({
   terminals: claim(said.terminals),
   loosestMode: claim(said.loosestMode),
   sharedInstructions: claim(said.sharedInstructions),
+  claudeAccounts: claim(said.claudeAccounts),
+  borrowsClaude: claim(said.borrowsClaude),
 });
 
 /** What's kept of a machine: what its client last said. */
@@ -166,8 +168,8 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
 
   /**
    * Ends the machine's connection for good, and first the agents there: nothing here would know them any more, while the
-   * host's next way takes up their sessions. And its Sites, which another way may not have, or gets told of anew. While
-   * it isn't connected, they stay until its client is asked for another.
+   * host's next way takes up their sessions. And its Sites, which another way may not have, or gets told of anew. It goes
+   * back to its own Claude login too. While it isn't connected, they stay until its client is asked for another.
    */
   private leave(name: string, { stop }: Dialed): boolean {
     const link = this.links.get(name);
@@ -175,7 +177,7 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
     if (!link) stop.abort();
     else {
       const init = { method: "DELETE", signal: AbortSignal.timeout(LEAVE_MS) };
-      void Promise.allSettled([AGENTS, "/sites"].map((all) => link.fetch(all, init)))
+      void Promise.allSettled([AGENTS, "/sites", "/claude-login"].map((all) => link.fetch(all, init)))
         .then(() => link.finish())
         .finally(() => stop.abort());
     }

@@ -1,15 +1,18 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { ClaudeAccount, ClaudeAccountList } from "@meatspace/shared";
+import { isDeepStrictEqual } from "node:util";
+import type { ClaudeAccount, ClaudeAccountList, MachineAccounts } from "@meatspace/shared";
+import { LentLogin, type LoginAnswer } from "../machines/login-api";
 import { AccountError, isObject, readObject, writeObject } from "./files";
 import { withLocks } from "./locks";
 import type { ClaudePaths } from "./paths";
 
 // Claude's subscription logins on this machine: the live one, and the ones saved in the store. A login is two
 // things in Claude's files: `claudeAiOauth` in `.credentials.json` (the tokens) and `oauthAccount` in
-// `.claude.json` (whose they are). Switching replaces just those two. Nothing here logs out or revokes, and no
-// token leaves it.
+// `.claude.json` (whose they are). Switching replaces just those two. Nothing here logs out or revokes. The one
+// thing that leaves it is `lend`'s: the live login without what renews it, which another machine's client takes with
+// `borrow` until `giveBack`.
 
 /** A login as the store keeps it. */
 type Login = { claudeAiOauth: Record<string, unknown>; oauthAccount: Record<string, unknown> };
@@ -22,6 +25,10 @@ const PENDING = "pending-";
 /** An unfinished one this old was given up. */
 const PENDING_MS = 3600_000;
 const SLOT = /^([0-9a-f]{32})\.json$/;
+
+/** In the store while the live login is a borrowed one: whose it is, and which of the saved ones was there before. */
+const LENT = "lent.json";
+type Lent = { account: string; own?: string };
 
 const str = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 
@@ -38,6 +45,9 @@ const agrees = (tokens: Record<string, unknown>, account: Record<string, unknown
 /** A subscription's login (not an API key's or the Console's). */
 const isSubscription = (tokens: unknown): tokens is Record<string, unknown> =>
   isObject(tokens) && !!str(tokens.accessToken) && !!str(tokens.refreshToken) && !!str(tokens.subscriptionType);
+
+/** A login without what renews it, as `borrow` writes it. */
+const isBorrowed = (tokens: unknown) => isObject(tokens) && !!str(tokens.accessToken) && !str(tokens.refreshToken);
 
 export class ClaudeAccounts {
   constructor(
@@ -74,6 +84,7 @@ export class ClaudeAccounts {
   async switch(id: string): Promise<void> {
     this.supported();
     await this.locked(() => {
+      this.notLent();
       const saved = this.save();
       // Read after saving, which renews this one if it's the live one.
       const to = this.read(id);
@@ -89,6 +100,7 @@ export class ClaudeAccounts {
   async remove(id: string): Promise<void> {
     this.supported();
     await this.locked(() => {
+      this.notLent();
       if (this.save() === id) throw new AccountError("that account is the one in use: switch to another first");
       if (!this.slots().includes(id)) throw new AccountError("there's no such account saved");
       rmSync(this.slot(id));
@@ -98,8 +110,92 @@ export class ClaudeAccounts {
   /** A folder for Claude's own login to log in to, away from the live one. */
   startAdd(): string {
     this.supported();
+    this.notLent();
     this.ensureStore();
     return mkdtempSync(join(this.paths.store, PENDING));
+  }
+
+  /** The live login for another machine to use until it runs out, or why there's none to give. */
+  async lend(): Promise<{ login: LentLogin } | { not: NonNullable<MachineAccounts["notGiven"]> }> {
+    if (this.unsupported) return { not: "unsupported" };
+    const login = await this.locked(() => (this.save() ? this.current().login : undefined));
+    if (!login) return { not: "logged-out" };
+    const { claudeAiOauth: tokens, oauthAccount: account } = login;
+    if (typeof tokens.expiresAt !== "number" || tokens.expiresAt <= Date.now()) return { not: "ran-out" };
+    // Its errors name the fields and not what's in them; none is passed on even so.
+    const lent = LentLogin.safeParse({ tokens, account });
+    return lent.success ? { login: lent.data } : { not: "organization" };
+  }
+
+  /**
+   * Puts `login`, which another machine lent, in place of the live one, which is saved first. A login made here by
+   * hand meanwhile is this machine's own from then on. `allowed` is asked with the locks held.
+   */
+  async borrow({ tokens, account }: LentLogin, allowed: () => boolean): Promise<LoginAnswer["did"]> {
+    if (this.unsupported) return "unsupported";
+    const id = idOf(account);
+    if (!id) return "failed";
+    return this.locked(() => {
+      if (!allowed()) return "off";
+      const before = this.lent();
+      const saved = this.save();
+      const { credentials, json } = this.current();
+      const live = credentials.claudeAiOauth;
+      // What would be lost for good.
+      if (!saved && live !== undefined && !(before && isBorrowed(live))) return "unsaved";
+      if (!before && !saved && str(json.primaryApiKey)) return "api-key";
+      const own = saved ?? before?.own;
+      this.ensureStore();
+      // First, so that a login without what renews it is never taken for this machine's own.
+      const lent: Lent = { account: id, ...(own && { own }) };
+      if (!isDeepStrictEqual(lent, before)) writeObject(join(this.paths.store, LENT), lent);
+      const same = isDeepStrictEqual([live, json.oauthAccount], [tokens, account]);
+      if (!same) this.use({ claudeAiOauth: tokens, oauthAccount: account });
+      if ((saved ?? before?.account) !== id) return "switched";
+      return same ? "same" : "renewed";
+    });
+  }
+
+  /** Puts this machine's own login back in place of a borrowed one, or none if it had none. */
+  async giveBack(): Promise<"gave-back" | "own"> {
+    // Asked at every start of a client, most of which never borrowed.
+    if (!this.lent()) return "own";
+    return this.locked(() => {
+      const lent = this.lent();
+      if (!lent) return "own";
+      const { credentials, json } = this.current();
+      const live = credentials.claudeAiOauth;
+      // Else someone logged in here by hand, and that login stays.
+      if (live === undefined || isBorrowed(live)) {
+        const own = lent.own && this.read(lent.own);
+        if (own) this.use(own);
+        else {
+          const { claudeAiOauth: _, ...restOfCredentials } = credentials;
+          const { oauthAccount: __, ...restOfJson } = json;
+          writeObject(this.paths.credentials, restOfCredentials);
+          writeObject(this.paths.claudeJson, restOfJson);
+        }
+      }
+      rmSync(join(this.paths.store, LENT));
+      return "gave-back";
+    });
+  }
+
+  /** Whether the live login is one another machine lent. */
+  borrows(): boolean {
+    return existsSync(join(this.paths.store, LENT));
+  }
+
+  private lent(): Lent | undefined {
+    const found = readObject(join(this.paths.store, LENT));
+    const own = str(found?.own);
+    return found && { account: str(found.account) ?? "", ...(own && { own }) };
+  }
+
+  /** Its own login is then only in the store, for `giveBack`. */
+  private notLent() {
+    if (this.lent())
+      throw new AccountError("this machine is on the shared account: keep it on its own first, in Admin › Agent CLIs");
   }
 
   /** Puts `login` in Claude's files, everything else there kept. */

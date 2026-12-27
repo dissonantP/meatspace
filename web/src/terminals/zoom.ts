@@ -31,36 +31,60 @@ export function saveZoom(z: number, key: string): void {
   }
 }
 
+/** A point on screen, in client px. */
+export type Point = { x: number; y: number };
+
 /**
  * Two-finger pinch and Ctrl+wheel on `el` drive `apply` with the wanted zoom (unclamped). Non-passive listeners block
  * the browser's own page zoom over `el`. They capture by default, so they win over what's inside `el`; with
  * `capture: false` they leave a gesture alone that something inside has already taken. `wheel` maps a Ctrl+wheel
- * delta to the new zoom. Returns the cleanup.
+ * delta to the new zoom. With `pinch`, the fingers drive that instead of `apply`, and end it as they lift. Each is
+ * told where on screen the gesture is. Returns the cleanup.
  */
 export function attachZoomGestures(
   el: HTMLElement,
   current: () => number,
-  apply: (zoom: number) => void,
-  { capture = true, wheel = wheelZoom } = {},
+  apply: (zoom: number, at: Point) => void,
+  {
+    capture = true,
+    wheel = wheelZoom,
+    pinch,
+  }: {
+    capture?: boolean;
+    wheel?: (zoom: number, deltaY: number) => number;
+    pinch?: { move: (zoom: number, at: Point) => void; end: () => void };
+  } = {},
 ): () => void {
   const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+  const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
   let start: { d: number; z: number } | null = null;
+  let pinching = false;
   const onTouchStart = (e: TouchEvent) => {
-    start = e.touches.length === 2 ? { d: dist(e.touches), z: current() } : null;
+    // Touches stay with the element they landed on: one a re-render takes out of the page is only heard there.
+    e.target?.addEventListener("touchend", onTouchEnd as EventListener, { passive: true });
+    e.target?.addEventListener("touchcancel", onTouchEnd as EventListener, { passive: true });
+    // A third finger leaves a pinch under way as it was.
+    if (!pinching) start = e.touches.length === 2 ? { d: dist(e.touches), z: current() } : null;
   };
   const onTouchMove = (e: TouchEvent) => {
     if (e.touches.length !== 2 || e.defaultPrevented) return;
     e.preventDefault();
     if (start === null) start = { d: dist(e.touches), z: current() };
-    else if (start.d > 0) apply(start.z * (dist(e.touches) / start.d));
+    else if (start.d > 0) {
+      pinching = true;
+      (pinch?.move ?? apply)(start.z * (dist(e.touches) / start.d), mid(e.touches));
+    }
   };
   const onTouchEnd = (e: TouchEvent) => {
-    if (e.touches.length < 2) start = null;
+    if (e.touches.length >= 2) return;
+    start = null;
+    if (pinching) pinch?.end();
+    pinching = false;
   };
   const onWheel = (e: WheelEvent) => {
     if (!e.ctrlKey || e.defaultPrevented) return;
     e.preventDefault();
-    apply(wheel(current(), e.deltaY));
+    apply(wheel(current(), e.deltaY), { x: e.clientX, y: e.clientY });
   };
   el.addEventListener("touchstart", onTouchStart, { passive: true, capture });
   el.addEventListener("touchmove", onTouchMove, { passive: false, capture });

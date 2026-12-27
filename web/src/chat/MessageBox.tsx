@@ -22,6 +22,8 @@ type Props = {
   onPaste?: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** The text is saved as it's typed, so a reload loses nothing. */
+  kept?: boolean;
   /** More attributes for the text, such as the picker it controls. */
   textarea?: Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, "aria-controls" | "aria-activedescendant" | "maxLength">;
   /** What shows in the frame over the text, such as attached files. */
@@ -47,6 +49,7 @@ export function MessageBox({
   onKey,
   onPaste,
   autoFocus,
+  kept,
   disabled,
   textarea,
   above,
@@ -109,6 +112,7 @@ export function MessageBox({
         {start}
         <textarea
           {...textarea}
+          data-kept={kept || undefined}
           ref={field}
           rows={1}
           aria-label={label}

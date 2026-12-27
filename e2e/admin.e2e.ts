@@ -169,3 +169,28 @@ test("output styles: create one and make it active, edit it", async ({ page }, i
     .poll(() => JSON.parse(readFileSync(join(claude, "settings.json"), "utf8")).outputStyle)
     .toBe("Explanatory");
 });
+
+test("All schedules keeps a long name readable, with its space and schedule", async ({ page }) => {
+  const space = await (
+    await page.request.post("/api/spaces", { data: { name: unique("Quarterly reporting pipeline") } })
+  ).json();
+  const name = unique("Weekly review of income");
+  const made = await page.request.post("/api/tasks", {
+    data: { name, spaceId: space.id, schedule: "30 8 * * 1", action: { kind: "prompt", text: "Review." } },
+  });
+  const { id } = await made.json();
+  try {
+    await openAdmin(page, "All schedules");
+    const row = page.getByRole("row", { name: `Edit ${name}` });
+    // Shown once: in its own column where the table has room, else under the name.
+    for (const text of [space.name, "Every Monday at 8:30"])
+      await expect(row.getByText(text).filter({ visible: true })).toHaveCount(1);
+    // The whole name: nothing of it cut off, on as many lines as it takes (two at most).
+    const cut = await row
+      .locator(".ms-task-title")
+      .evaluate((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+    expect(cut).toBe(false);
+  } finally {
+    await page.request.delete(`/api/tasks/${id}`);
+  }
+});

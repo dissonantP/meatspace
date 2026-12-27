@@ -4,6 +4,7 @@ import { isRemote } from "../agents/off-machine";
 import { noteRun, workflowCommand, workflowNews, workflowReminder } from "../flows/context";
 import { SessionFlows } from "../flows/session";
 import type { FlowStore } from "../flows/store";
+import { chatOnly, type MachineLevels } from "../machines/levels";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
 import { trackerNews } from "./tracker-tool";
@@ -15,6 +16,8 @@ export type ContextOptions = {
   flows?: FlowStore | undefined;
   /** The user's tasks; left out by tests that don't use them. */
   tracker?: Tracker | undefined;
+  /** What each other machine's agents may do; left out by tests that don't use it: chat only. */
+  levels?: MachineLevels;
 };
 
 const atOnce: Once = (told) => told();
@@ -36,7 +39,7 @@ function keptOnce<G, S extends G>(kept: { get: () => G; set: (value: S) => void 
  * its space's tasks, and after a compaction what it may have lost. Claude Code's hooks ask for these through our tools
  * (./tools.ts); an agent CLI without them is given them by the AgentManager.
  */
-export function sessionContext({ agents, roles, flows, tracker }: ContextOptions) {
+export function sessionContext({ agents, roles, flows, tracker, levels = chatOnly() }: ContextOptions) {
   // What a session is given, its space counts as using.
   const followed = (id: string, once: Once = atOnce) => {
     const following = agents.workflowFollowed(id);
@@ -57,7 +60,7 @@ export function sessionContext({ agents, roles, flows, tracker }: ContextOptions
   /** The workflows the session may be given; all that follows reads them through this. */
   const seenBy = (id: string, all: FlowStore) => new SessionFlows(all, isRemote(agents.get(id)));
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
-  const tasks = (id: string, once: Once) => trackerNews(tracker, agents.get(id), once);
+  const tasks = (id: string, once: Once) => trackerNews(tracker, levels, agents.get(id), once);
   return {
     followed,
     flowSession,

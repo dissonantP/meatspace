@@ -12,13 +12,14 @@ export type CommandPrefix = readonly string[];
 /**
  * Runs `script` with the `sh` of the host `prefix` reaches, on its stdin, so no shell on the way
  * parses it (ssh joins its arguments into one command line), and returns how it exited. Fails
- * (HostError) only if the prefix's command can't be started.
+ * (HostError) only if the prefix's command can't be started, or is ended for taking longer than `ms`.
  */
 export async function runOnHost(
   prefix: CommandPrefix,
   script: string,
+  ms?: number,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const { stdout, ...rest } = await runOnHostBytes(prefix, script);
+  const { stdout, ...rest } = await runOnHostBytes(prefix, script, ms);
   return { ...rest, stdout: stdout.toString() };
 }
 
@@ -26,16 +27,20 @@ export async function runOnHost(
 export function runOnHostBytes(
   prefix: CommandPrefix,
   script: string,
+  ms?: number,
 ): Promise<{ code: number | null; stdout: Buffer; stderr: string }> {
   const [bin, ...args] = [...prefix, "sh"];
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], timeout: ms });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => err.push(b));
     child.on("error", (e) => reject(new HostError(`can't run ${bin}: ${e.message}`)));
-    child.on("close", (code) => resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString() }));
+    child.on("close", (code) => {
+      if (child.killed) return reject(new HostError(`${script} took too long`));
+      resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString() });
+    });
     // A command that exits without reading its stdin closes the pipe; how it exited is what counts.
     child.stdin.on("error", () => undefined);
     child.stdin.end(script);

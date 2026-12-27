@@ -79,7 +79,7 @@
   color: var(--muted);
 }
 /* Anything in a panel that isn't a row (a field, an editor) keeps the rows' text inset; a dialog keeps its own place. */
-.ms-admin-panel > :not(header, .ms-row, .ms-origins, dialog) {
+.ms-admin-panel > :not(header, .ms-row, .ms-whole-rows, dialog) {
   margin: var(--sp-2) var(--sp-4);
 }
 
@@ -218,6 +218,17 @@
   padding-top: var(--sp-2);
   font: var(--fs) var(--mono);
   overflow-wrap: anywhere;
+}
+
+/* A client's update: what it is, what it does, and its command, closer together than the dialog's other parts. */
+.ms-update {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.ms-update h3 {
+  margin: 0;
+  font-weight: 600;
 }
 
 /* A command or code to take to another machine: all of it shows, clear of its copy button. */
@@ -370,23 +381,43 @@
   margin-top: calc(var(--fs-s) * var(--lh) + var(--sp-1));
 }
 
-/* Addresses, whole: which one it is can be in the last letters. */
-.ms-origins > .ms-row,
-.ms-row:has(.ms-account) {
+/* Addresses and folders, whole: which one it is can be in the last letters. */
+.ms-whole-rows > .ms-row,
+.ms-row:has(.ms-account),
+.ms-row:has(.ms-account) .ms-row-open {
   height: auto;
   min-height: var(--row-h);
 }
-.ms-origins .ms-row-text,
-.ms-row:has(.ms-account) .ms-row-text {
+.ms-whole-rows .ms-row > .ms-row-text,
+.ms-row:has(.ms-account) > .ms-row-text {
+  height: auto;
   padding-block: var(--row-wrap-pad);
   line-height: var(--lh);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* Which machine's Claude accounts are shown, at the far end of their heading. */
-.ms-accounts-host {
-  margin-left: auto;
-  margin-block: calc(-1 * var(--sp-2));
-  width: calc(10 * var(--u));
+/* On a phone a long name takes a second line rather than losing its end. */
+@media (max-width: 700px) {
+  .ms-admin-panel > header code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ms-admin-panel > .ms-row {
+    height: auto;
+    min-height: var(--row-h);
+  }
+  /* An account's row says when its sign-in ends, so all of it shows. */
+  .ms-admin-panel > .ms-row:not(:has(.ms-account)) > .ms-row-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    height: auto;
+    /* A margin, not padding, which the cut-off third line would show through. */
+    margin-block: var(--row-wrap-pad);
+    padding-block: 0;
+    line-height: var(--lh);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

@@ -18,10 +18,12 @@ import {
 } from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
-import type { Briefings, Found } from "../chain/briefings";
+import { otherHosts } from "../agents/off-machine";
+import { type Briefings, type Found, USER } from "../chain/briefings";
 import { toReader } from "../chain/summaries";
 import type { Summarizer } from "../chain/summarizer";
 import { writeJsonFile } from "../json-file";
+import type { MachineLevels } from "../machines/levels";
 import type { Scheduler } from "../schedule/scheduler";
 import type { DayEndSetting } from "./day-end";
 import { outcomes, userMessages } from "./messages";
@@ -31,12 +33,16 @@ import { agentsHead, youPrompt } from "./prompts";
 const FIRST_DAY = "2026-12-23";
 const HOUR = 3600_000;
 const JOB = "daily-goals";
-/** Who reads the log, as in SpaceSummaries: the user, over every space. */
-const USER = "user";
+/** What the user reads, over every space. */
 const EVERYWHERE: SubscriptionScope = { kind: "space", spaceId: HOME_SPACE_ID };
 
 /** A past day: the stretch of the log it covers, and its entry, whose missing parts are still to be written. */
-const Past = DayEntry.extend({ from: BriefingCursor, until: BriefingCursor });
+const Past = DayEntry.extend({
+  from: BriefingCursor,
+  until: BriefingCursor,
+  /** The other machines whose agents' words the part on agents has, unless the user wrote it. */
+  hosts: z.array(z.string()).optional(),
+});
 /** `since`: when Meatspace first ran with this, and so began to note in the log what the user wrote. */
 const Stored = z.object({ since: z.string(), todos: z.array(Todo), days: z.record(Day, Past) });
 
@@ -46,11 +52,19 @@ const Message = z.object({
   space: z.string().optional(),
   answering: z.string().optional(),
   text: z.string(),
+  /** The other machine it was sent to, whose agent it answers. */
+  host: z.string().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
+/** What agents get in place of what agents did on a day, when they aren't given it. */
+const KEPT_BACK = "(It has the words of a machine whose agents the user doesn't let tell others anything.)";
+
 /** Something `search` found. */
-export type Hit = { day: Day; from: "what you did" | "what agents did" | "todo" | "message" } & Omit<Message, "at"> & {
+export type Hit = { day: Day; from: "what you did" | "what agents did" | "todo" | "message" } & Omit<
+  Message,
+  "at" | "host"
+> & {
     at?: string;
   };
 
@@ -61,6 +75,7 @@ export type DailyGoalsOptions = {
   summarize: Summarizer;
   /** The most the summarizer takes in one prompt, in characters. */
   inputChars: number;
+  levels: MachineLevels;
   dataDir: string;
   /** The hour a day ends at. */
   dayEnd: Pick<DayEndSetting, "get" | "set">;
@@ -106,6 +121,21 @@ export class DailyGoals {
     return DayEntry.parse(this.stored.days[day] ?? {});
   }
 
+  /** A past day's entry as agents are told it: without the words of a machine that isn't heard. */
+  told(day: Day): DayEntry {
+    const { agents, ...entry } = this.entry(day);
+    if (agents === undefined) return entry;
+    return { ...entry, agents: this.opts.levels.allHeard(this.stored.days[day]?.hosts) ? agents : KEPT_BACK };
+  }
+
+  /** What the user wrote on a past day, as agents are told it: without what it answers, if that isn't heard. */
+  async toldMessages(day: Day): Promise<Omit<Message, "host">[]> {
+    return (await this.messages(day)).map(({ host, answering, ...m }) => ({
+      ...m,
+      ...(answering && this.opts.levels.heard({ host }) && { answering }),
+    }));
+  }
+
   /** What the user wrote on a past day. */
   async messages(day: Day): Promise<Message[]> {
     return this.stored.days[day]
@@ -113,14 +143,15 @@ export class DailyGoals {
       : [];
   }
 
-  /** Everything with all the words of `query` in it, newest day first. */
+  /** Everything agents are told with all the words of `query` in it, newest day first. */
   async search(query: string): Promise<Hit[]> {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const { todos, days } = this.stored;
+    const { todos } = this.stored;
     const hits: Hit[] = todos.map((t) => ({ day: t.done ?? t.day, from: "todo", text: t.text }));
-    for (const [day, { you = "", agents = "" }] of Object.entries(days)) {
+    for (const day of Object.keys(this.stored.days)) {
+      const { you = "", agents = "" } = this.told(day);
       hits.push({ day, from: "what you did", text: you }, { day, from: "what agents did", text: agents });
-      hits.push(...(await this.messages(day)).map((m): Hit => ({ day, from: "message", ...m })));
+      hits.push(...(await this.toldMessages(day)).map((m): Hit => ({ day, from: "message", ...m })));
     }
     return hits
       .filter((h) => {
@@ -157,7 +188,12 @@ export class DailyGoals {
   correct(day: Day, entry: DayEntry) {
     const past = this.stored.days[day];
     if (!past) throw new DailyGoalsError("that day isn't written yet");
-    this.save({ days: { ...this.stored.days, [day]: { ...past, ...entry } } });
+    this.keep(day, { ...entry, ...(entry.agents !== undefined && { hosts: undefined }) });
+  }
+
+  private keep(day: Day, change: Partial<z.infer<typeof Past>>) {
+    const past = this.stored.days[day];
+    if (past) this.save({ days: { ...this.stored.days, [day]: { ...past, ...change } } });
   }
 
   /** The hour the user's day ends at. */
@@ -190,29 +226,32 @@ export class DailyGoals {
       const { from, until } = this.stored.days[day] ?? (await this.collect(day));
       await this.write(day, "you", async () => {
         const messages = await this.messages(day);
-        return messages.length ? this.opts.summarize(youPrompt(messages, this.opts.inputChars)) : "";
+        // Agents are told this part, so what an agent that isn't heard asked stays out of it.
+        const answers = messages.map((m) => (this.opts.levels.heard(m) ? m : { ...m, answering: undefined }));
+        return { text: messages.length ? await this.opts.summarize(youPrompt(answers, this.opts.inputChars)) : "" };
       });
       await this.write(day, "agents", async () => {
         const found = this.found(from, until);
-        if (!found) return "";
+        if (!found) return { text: "" };
         // A session that was moved is found under each place, and a change's news lacks the turns that took a briefing.
         const changes = [...new Map(found.changes.map((c) => [c.session.id, c])).values()].map((c) => ({
           ...c,
           news: outcomes(this.opts.activity.events(c.session.id)).filter((e) => e.pos > from.pos && e.pos <= until.pos),
         }));
         // Nor what closed: the user did that.
-        return (await this.opts.briefings.summarizeLog(agentsHead, { ...found, changes, closed: [] })) ?? "";
+        const text = await this.opts.briefings.summarizeLog(agentsHead, { ...found, changes, closed: [] });
+        return { text: text ?? "", hosts: otherHosts(changes.map((c) => c.session)) };
       });
     }
   }
 
-  private async write(day: Day, part: keyof DayEntry, text: () => Promise<string>) {
+  private async write(day: Day, part: keyof DayEntry, what: () => Promise<{ text: string; hosts?: string[] }>) {
     const missing = () => this.stored.days[day]?.[part] === undefined;
     if (!missing()) return;
     try {
-      const written = toReader(await text());
+      const { text, hosts } = await what();
       // The user may have written it meanwhile.
-      if (missing()) this.correct(day, { [part]: written });
+      if (missing()) this.keep(day, { [part]: toReader(text), ...(hosts && { hosts }) });
     } catch (e) {
       console.error(
         `daily goals: can't write ${part === "you" ? "what the user did" : "what agents did"} on ${day}:`,
@@ -244,7 +283,8 @@ export class DailyGoals {
       .sort((a, b) => a.at.localeCompare(b.at))
       .map(({ session, at, ...m }): Message => {
         const space = places.get(session);
-        return { at, ...(space && { space }), ...m };
+        const host = this.opts.briefings.hostOf(session);
+        return { at, ...(space && { space }), ...m, ...(host && { host }) };
       });
     writeJsonFile(this.messagesFile(day), messages);
     this.save({ days: { ...this.stored.days, [day]: { from, until } } });

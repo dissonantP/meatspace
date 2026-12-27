@@ -2,8 +2,7 @@ import { AgentsAcross } from "@meatspace/shared";
 import { useState } from "react";
 import { z } from "zod";
 import { errorText, putJson } from "../api";
-import { RadioOptions } from "../ui/Field";
-import { InfoCard } from "../ui/InfoCard";
+import { Switch } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
 import { useList } from "../useList";
 import { Panel } from "./Panel";
@@ -11,17 +10,12 @@ import { Panel } from "./Panel";
 const URL = "/api/settings/agents-across-machines";
 const TITLE = "Other machines";
 const parse = (body: unknown) => z.object({ from: AgentsAcross }).parse(body);
-const OPTIONS: { value: AgentsAcross; label: string }[] = [
-  { value: "off", label: "No" },
-  { value: "from-here", label: "Only from Meatspace's machine" },
-  { value: "from-anywhere", label: "From any machine" },
-];
 
-/** Which agents may create agents on other machines; kept by the server. */
+/** Whether agents on Meatspace's own machine may create agents on other machines; kept by the server. */
 export function OtherMachinesPanel() {
   const { list, error, refresh } = useList(URL, parse);
   const [saveError, setSaveError] = useState<string>();
-  const save = (from: string) => {
+  const save = (from: AgentsAcross) => {
     setSaveError(undefined);
     void putJson(URL, { from })
       .catch((e) => setSaveError(errorText(e)))
@@ -35,21 +29,11 @@ export function OtherMachinesPanel() {
     );
   if (!list) return null;
   return (
-    <Panel
-      title={TITLE}
-      aside={
-        <InfoCard label={TITLE}>
-          With "From any machine", a hacked machine can start agents on Meatspace's machine too. Choose it only if you
-          trust all your machines.
-        </InfoCard>
-      }
-    >
-      <RadioOptions
-        label="Agents can create agents on other machines"
-        options={OPTIONS}
-        value={list.from}
-        onChange={save}
-        stacked
+    <Panel title={TITLE}>
+      <Switch
+        label="Agents on Meatspace's host can create agents on other machines"
+        checked={list.from === "from-here"}
+        onChange={(on) => save(on ? "from-here" : "off")}
       />
       {saveError && <ErrorState message={saveError} />}
     </Panel>

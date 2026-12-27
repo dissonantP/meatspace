@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// The status bar (tasks 152, 153): the plan's usage, each limit only when it applies, and this
+// The status bar (tasks 152, 153, 488): the plan's usage, each limit only when it applies, and a
 // machine's load, which opens the task manager. The e2e server's usage is playwright.config.ts's FAKE_LIMITS.
 const bar = (page: import("@playwright/test").Page) => page.locator(".ms-statusbar");
 
@@ -13,8 +13,6 @@ test("both limits and the load show; the task manager lists the programs, the se
   await expect(bar(page).getByRole("button", { name: /^Weekly/ })).toContainText("7%");
   const load = bar(page).getByRole("button", { name: /^CPU \d+%/ });
   await page.screenshot({ path: info.outputPath("status-bar.png") });
-  // A phone's bar is one row of the two limits; the load gives way, so there is no task manager to open.
-  if (info.project.name === "phone") return await expect(load).toBeHidden();
   await expect(load).toBeVisible();
   await load.click();
   const dialog = page.getByRole("dialog", { name: "Task manager" });
@@ -33,8 +31,7 @@ test("a limit the plan doesn't have is hidden", async ({ page }) => {
 });
 
 // Task 174: the task manager says RAM is used, and sorts by CPU (at first) or memory.
-test("the task manager sorts by CPU or memory, and its RAM reads as used of total", async ({ page }, info) => {
-  test.skip(info.project.name === "phone", "a phone's bar has no load to open it from");
+test("the task manager sorts by CPU or memory, and its RAM reads as used of total", async ({ page }) => {
   const program = (name: string, cpu: number, memory: number) => ({
     id: name,
     name,
@@ -69,13 +66,13 @@ test("the task manager sorts by CPU or memory, and its RAM reads as used of tota
 });
 
 // Task 174: on the smallest phones the limits keep their names and nothing is cut off.
-test("at 320px wide, both limits fit, named in full, and the load gives way", async ({ page }, info) => {
+test("at 320px wide, both limits fit, named in full, with the load on a row of its own", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "a phone width");
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   await expect(bar(page).getByRole("button", { name: /^5-hour/ })).toContainText("5-hour");
   await expect(bar(page).getByRole("button", { name: /^Weekly/ })).toContainText("Weekly");
-  await expect(bar(page).getByRole("button", { name: /^CPU \d+%/ })).toBeHidden();
+  await expect(bar(page).getByRole("button", { name: /^CPU \d+%/ })).toBeVisible();
   const cut = await bar(page).evaluate((b) =>
     [b, ...b.querySelectorAll(".ms-statusbar-limit, .ms-statusbar-load")]
       .filter((e) => e.scrollWidth > e.clientWidth + 1)
@@ -148,9 +145,7 @@ test.describe("the usage details, with realistic usage", () => {
         as(width > 500 ? "Weekly 61% · Fri 1:00 AM" : "Weekly 61% · 3d"),
         shown,
       );
-      const load = bar(page).getByRole("button", { name: /^CPU \d+%/ });
-      if (width > 500) await expect(load).toBeVisible();
-      else await expect(load).toBeHidden();
+      await expect(bar(page).getByRole("button", { name: /^CPU \d+%/ })).toBeVisible();
       await page.screenshot({ path: info.outputPath(`bar-realistic-${width}.png`) });
       await fiveHour.click();
       const dialog = page.getByRole("dialog", { name: "Usage" });
@@ -197,4 +192,33 @@ test.describe("the usage details, with realistic usage", () => {
     await expect(dialog.locator("dd[data-high]")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath("usage-weekly-only-360.png") });
   });
+});
+
+// Task 488: the drop-down picks whose CPU and RAM the bar and the task manager show.
+test("the drop-down picks the machine, which stays after a reload; one without numbers says why", async ({ page }) => {
+  const host = (name: string) => ({ name, roots: [], connected: true });
+  await page.route("/api/hosts", (route) => route.fulfill({ json: [host("local"), host("workshop"), host("away")] }));
+  const load = { cpu: 61, cores: 8, memory: { used: 2 ** 31, total: 2 ** 33 } };
+  await page.route(/\/api\/system\?.*host=workshop/, (route) => route.fulfill({ json: { ...load, programs: [] } }));
+  await page.route(/\/api\/system\?.*host=away/, (route) => route.fulfill({ json: { unavailable: "offline" } }));
+  await page.goto("/");
+  const pick = async (name: string) => {
+    await bar(page)
+      .getByRole("button", { name: /^Machine/ })
+      .click();
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  await pick("workshop");
+  await expect(bar(page)).toContainText("CPU 61%");
+  await page.reload();
+  await expect(bar(page)).toContainText("CPU 61%");
+  await bar(page)
+    .getByRole("button", { name: /^CPU 61%/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Task manager: workshop" });
+  await expect(dialog).toContainText("of 8 cores");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await pick("away");
+  await expect(bar(page).getByRole("button", { name: "Offline" })).toBeVisible();
+  await expect(bar(page)).not.toContainText("CPU");
 });

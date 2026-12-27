@@ -52,7 +52,7 @@ export function EmbeddingPanel() {
             <Switch label="Any website may embed Meatspace" checked={list.anyone} onChange={allowAnyone} />
             {problem && <ErrorState message={problem} />}
             {!list.anyone && !list.origins.length && <EmptyState label="No other websites" />}
-            <div className="ms-origins">
+            <div className="ms-whole-rows">
               {list.origins.map((origin) => (
                 <Row
                   key={origin}

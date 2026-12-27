@@ -155,6 +155,9 @@ test("a first message cut off by a stop still says which machine it came from, w
     text: "go",
   };
   writeFileSync(join(s.dirs.config, "first-messages.json"), JSON.stringify([job]));
+  // It may write to agents here.
+  const hosts = { box: { command: ["false"], roots: ["/"], level: "chat-only" } };
+  writeFileSync(join(s.dirs.config, "settings.json"), JSON.stringify({ hosts }));
   const after = makeServer(s.dirs);
   after.spaceAgents.sendCutOff();
   await until(async () => (await after.inboxOf(agent)).every((e) => e.deliveredAt), "delivery");

@@ -29,7 +29,7 @@ type ManageToolsOptions = {
   tracker: Tracker;
   /** For making and deleting spaces, which go through the app's routes so their checks apply; the tools are left out without it. */
   api?: AppApi;
-  /** Whether the space is on another machine, where agents can only do what `across` allows. */
+  /** Whether the space is on a machine the caller may not act on, where it can only do what `across` allows. */
   elsewhere: (spaceId: string) => boolean;
   across: AcrossMachines;
 };

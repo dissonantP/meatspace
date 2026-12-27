@@ -7,10 +7,15 @@ import type { ZodType } from "zod";
 import { codexAdapterCommand } from "../agents/cli/codex";
 import { type CodexSetup, codexInfo, thisMachine } from "../agents/cli/codex-machine";
 import { adapterCommand } from "../agents/holder/adapters";
+import { claudeAccounts } from "../claude-accounts/here";
 import type { MachineRecords } from "../machines/work-api";
+import { LoadMonitor } from "../system/load";
+import { loadReader } from "../system/read";
 import { ClaudeSession, CodexSession } from "./agent-rules";
 import { type AgentStarters, type Agents, agentRoutes } from "./agents";
 import { attachmentRoutes, attachmentsFolder } from "./attachments";
+import { readCapped } from "./capped";
+import { claudeLoginRoutes } from "./claude-login";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
@@ -22,22 +27,27 @@ import { workRoutes } from "./work";
 /** The set in base64 and JSON, at its largest, with room to spare. */
 export const SHARED_BODY_BYTES = 2 * SHARED_LIMITS.total;
 
-/** As withBody, reading no more than `max` bytes: the server may be hacked, and this machine's memory isn't its. */
+/** As withBody, reading no more than `max` bytes. */
 const cappedBody = <T>(schema: ZodType<T>, max: number) =>
   Object.assign(
     createMiddleware<{ Variables: { body: T } }>(async (c, next) => {
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      for await (const chunk of c.req.raw.body ?? []) {
-        size += chunk.length;
-        if (size > max) return c.json({ error: "that's too big" }, 413);
-        chunks.push(chunk);
-      }
-      c.set("body", schema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      const text = await readCapped(c.req.raw, max);
+      if (text === undefined) return c.json({ error: "that's too big" }, 413);
+      c.set("body", schema.parse(JSON.parse(text)));
       await next();
     }),
     { bodySchema: schema },
   );
+
+/** One for the client's whole run: CPU use is measured from one read to the next. */
+const monitor = new LoadMonitor();
+
+/** What the client runs here, for the task manager. */
+const running = (agents: Agents, terminals: Terminals) => async () => ({
+  pids: [process.pid],
+  terminals: terminals.processes(),
+  sessionIds: agents.sessionIds(),
+});
 
 /** Everything the server can ask of this machine. A request that isn't here is a 404. */
 export const clientApp = (
@@ -65,6 +75,8 @@ export const clientApp = (
         terminals: config.terminals,
         loosestMode: config.loosestMode,
         sharedInstructions: config.sharedInstructions,
+        claudeAccounts: config.claudeAccounts,
+        borrowsClaude: claudeAccounts().borrows(),
       } satisfies ClientStatus),
     )
     .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), (c) => {
@@ -72,6 +84,14 @@ export const clientApp = (
       if (!loadClientConfig(dir)?.sharedInstructions)
         return c.json({ error: "this machine doesn't share instructions" }, 403);
       return c.json(applyShared(c.var.body, { claudeDir: claudeFolder(), dir }) satisfies SharedResult);
+    })
+    .route(
+      "/claude-login",
+      claudeLoginRoutes(dir, () => records.accountChanged?.()),
+    )
+    .get("/system", async (c) => {
+      const read = loadReader(monitor, running(agents, terminals));
+      return c.json(await read(c.req.query("programs") !== undefined));
     })
     .get("/codex", (c) => c.json(codexInfo(claudeFolder()) satisfies CodexInfo))
     .route("/agents", agentRoutes(agents))

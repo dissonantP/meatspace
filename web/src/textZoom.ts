@@ -1,51 +1,56 @@
 import { trackActivePane, zoomActivePane } from "./paneZoom";
 import { inTerminal } from "./shortcuts/shortcuts";
-import { attachZoomGestures } from "./terminals/zoom";
+import { attachZoomGestures, type Point } from "./terminals/zoom";
 import {
   currentTextSize,
   DEFAULT_TEXT_SIZE,
-  nearestTextSize,
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
   setTextSize,
   stepTextSize,
-  TEXT_SIZES,
-  type TextSize,
+  TEXT_SIZE_STEP,
 } from "./textSize";
 
-const MIN = Math.min(...Object.values(TEXT_SIZES));
-const MAX = Math.max(...Object.values(TEXT_SIZES));
-/** Px between neighbouring sizes; a mouse-wheel notch (100px of delta, as browsers zoom one step per notch) is one. */
-const STEP = (MAX - MIN) / (Object.keys(TEXT_SIZES).length - 1);
+/** A mouse-wheel notch, as browsers zoom one step per notch. */
 const NOTCH = 100;
 
-/** The running size a Ctrl+wheel delta moves `px` to. */
+/** The size a Ctrl+wheel delta moves `px` to. */
 export function wheelPx(px: number, deltaY: number): number {
-  return px - (deltaY / NOTCH) * STEP;
+  return px - (deltaY / NOTCH) * TEXT_SIZE_STEP;
 }
 
 /** What Ctrl/Cmd plus `key` does to the size, or nothing for other keys. */
-export function zoomKey(size: TextSize, key: string): TextSize | undefined {
+export function zoomKey(size: number, key: string): number | undefined {
   if (key === "+" || key === "=") return stepTextSize(size, 1);
   if (key === "-") return stepTextSize(size, -1);
   if (key === "0") return DEFAULT_TEXT_SIZE;
 }
 
+/** The nearest thing above `el` that scrolls up and down. */
+function scroller(el: Element | null): Element | null {
+  for (; el; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  return null;
+}
+
+/** Sets the size with what's at `at` staying there, and a log that's at its end staying at its end. */
+function resize(px: number, at: Point) {
+  const el = document.elementFromPoint(at.x, at.y);
+  const scroll = scroller(el);
+  if (!el || !scroll) return setTextSize(px);
+  const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 1;
+  const before = el.getBoundingClientRect();
+  const within = before.height ? (at.y - before.top) / before.height : 0;
+  setTextSize(px);
+  const after = el.getBoundingClientRect();
+  scroll.scrollTop = atEnd ? scroll.scrollHeight : scroll.scrollTop + after.top + within * after.height - at.y;
+}
+
 /**
  * Turns the browser's zoom gestures into the App's text size, so the page itself never zooms: Ctrl/Cmd + − 0 step
- * through the sizes, and pinch and Ctrl+wheel scale a running size that snaps to the nearest one. The terminal
- * zooms only its own text, so it's left alone.
+ * the size, and pinch and Ctrl+wheel set any size. The terminal zooms only its own text, so it's left alone.
  */
 export function installTextZoom() {
-  // The running size of a gesture, between the snapped sizes; it follows the size when that changes elsewhere.
-  let px: number = TEXT_SIZES[currentTextSize()];
-  const running = () => {
-    if (nearestTextSize(px) !== currentTextSize()) px = TEXT_SIZES[currentTextSize()];
-    return px;
-  };
-  const scaleTo = (next: number) => {
-    px = Math.min(MAX, Math.max(MIN, next));
-    setTextSize(nearestTextSize(px));
-  };
-
   trackActivePane();
   window.addEventListener("keydown", (e) => {
     // The terminal zooms its own text.
@@ -57,25 +62,57 @@ export function installTextZoom() {
     e.preventDefault();
     setTextSize(size);
   });
-  // Zoom here is px over MIN.
-  attachZoomGestures(
-    document.documentElement,
-    () => running() / MIN,
-    (z) => scaleTo(z * MIN),
-    {
-      capture: false,
-      wheel: (z, deltaY) => wheelPx(z * MIN, deltaY) / MIN,
+  // A new size lays the whole page out again, too slow to follow fingers: a pinch scales what's drawn, and sets
+  // the size as they lift.
+  let pinched: { px: number; at: Point; drawn: HTMLElement[]; end: number; origin: number } | null = null;
+  // What scrolls under the fingers is scaled inside its box, so the bars stay; with nothing to scroll, the App.
+  const hold = (at: Point) => {
+    const scroll = scroller(document.elementFromPoint(at.x, at.y));
+    // A text box scrolls too, with nothing in it to scale.
+    const drawn = (scroll?.children.length ? [...scroll.children] : [document.getElementById("root")]) as HTMLElement[];
+    for (const el of drawn) {
+      const box = el.getBoundingClientRect();
+      el.style.transformOrigin = `${at.x - box.left}px ${at.y - box.top}px`;
+    }
+    const last = drawn[drawn.length - 1] as HTMLElement;
+    return {
+      px: currentTextSize(),
+      at,
+      drawn,
+      end: last.offsetHeight,
+      origin: at.y - last.getBoundingClientRect().top,
+    };
+  };
+  attachZoomGestures(document.documentElement, currentTextSize, resize, {
+    capture: false,
+    wheel: wheelPx,
+    pinch: {
+      move: (to, at) => {
+        pinched ??= hold(at);
+        pinched.px = Math.min(MAX_TEXT_SIZE, Math.max(MIN_TEXT_SIZE, to));
+        const scale = pinched.px / currentTextSize();
+        for (const el of pinched.drawn) el.style.transform = `scale(${scale})`;
+        // Drawn smaller it would end higher, and a log read near its end would be pulled down to it.
+        const last = pinched.drawn[pinched.drawn.length - 1] as HTMLElement;
+        const { end, origin } = pinched;
+        last.style.minHeight = scale < 1 ? `${origin + (end - origin) / scale}px` : "";
+      },
+      end: () => {
+        if (!pinched) return;
+        for (const el of pinched.drawn) el.style.transform = el.style.transformOrigin = el.style.minHeight = "";
+        resize(pinched.px, pinched.at);
+        pinched = null;
+      },
     },
-  );
+  });
   // Safari pinches with its own gesture events as well; on a touch screen the touches above already scale.
-  let gestureStart = px;
+  let gestureStart = currentTextSize();
   const onGesture = (e: Event) => {
     if (inTerminal(e)) return;
     e.preventDefault();
     if (navigator.maxTouchPoints > 0) return;
-    const scale = (e as Event & { scale: number }).scale;
-    if (e.type === "gesturestart") gestureStart = running();
-    else scaleTo(gestureStart * scale);
+    if (e.type === "gesturestart") gestureStart = currentTextSize();
+    else setTextSize(gestureStart * (e as Event & { scale: number }).scale);
   };
   for (const type of ["gesturestart", "gesturechange"]) window.addEventListener(type, onGesture, { passive: false });
 }

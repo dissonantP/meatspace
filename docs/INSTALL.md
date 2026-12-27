@@ -98,7 +98,7 @@ There's no installer for macOS. Run it under launchd. Save this as `~/Library/La
 </dict></plist>
 ```
 
-Then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/meatspace.plist`. The setup link is in `/tmp/meatspace.log`. The CPU and RAM readouts in the bottom bar read Linux's `/proc` and don't work on macOS.
+Then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/meatspace.plist`. The setup link is in `/tmp/meatspace.log`. On macOS the CPU and RAM readouts in the bottom bar read `ps` and `vm_stat`, which hasn't been tried on a real Mac.
 
 ## Updating
 
@@ -148,9 +148,17 @@ Then:
 1. In Admin › Hosts, choose Add host. Give the machine a name, keep Meatspace client, and enter the command that runs others on it, e.g. `ssh myhost`.
 2. Enter the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
 3. Run the command it shows on Meatspace's own machine, as the account Meatspace runs as. It installs the client on the other one, as the account you connect to and not as root. The page says Connected once it is.
-4. Log in to Claude or Codex there: run `claude` or `codex` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
+4. Claude there uses the account of Meatspace's machine, with no login ([below](#claude-accounts)). For Codex, or to keep the machine on a Claude account of its own, log in there: run `codex` or `claude` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
+5. In the host's dialog in Admin › Hosts, choose what its agents can do. A new machine starts at Replies only.
 
-Agents on Meatspace's machine can create agents on your other machines too, and agents there can create them on their own machine only. "Agents can create agents on other machines" in Admin › App settings changes that, to none or to any agent on any machine. Whichever you choose, they can't run commands, open terminals or read files on another machine themselves. [Security](SECURITY.md#across-machines) has the details.
+The choices are:
+
+- **Isolated:** its agents can't send other agents anything, not even replies.
+- **Replies only:** its agents can only answer agents that message them first.
+- **Chat only:** its agents can message any agent, but can't use Meatspace's API. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.
+- **Full access:** its agents can do everything an agent on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.
+
+You can chat with the agents on a machine at any level, and only you can change it. Agents on Meatspace's host can create agents on your other machines, unless you turn that off in Admin › App settings. [Security](SECURITY.md#across-machines) has the details.
 
 The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
 
@@ -160,7 +168,7 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 - `meatspace-client status`: whether it's connected, and what it allows.
 - `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
-- `meatspace-client claude-accounts on`: lets Meatspace switch and add the Claude accounts on this machine (Admin › Agent CLIs; adding also needs terminals). Off at first.
+- `meatspace-client claude-accounts on|off`: whether Meatspace chooses the Claude account here ([below](#claude-accounts)). The command that Admin › Hosts shows for a new machine turns it on. `off` puts the machine's own login back.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
 - `meatspace-client shared-instructions on`: see [below](#shared-instructions).
@@ -168,6 +176,17 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
 Its log is `journalctl --user -u meatspace-client`, or `~/Library/Logs/meatspace-client.log` on a Mac.
+
+### Claude accounts
+
+In Admin › Agent CLIs you log in to each Claude account once, on Meatspace's machine, and Switch moves the other machines along with it. Agents that are open go on, on the new account. A machine that's offline changes when it connects again.
+
+- Other machines get a login that lasts some hours, and Meatspace sends the next one in time. If Meatspace's machine is off for longer than that, Claude on the others has no login until it's back.
+- To keep a machine on an account of its own, open Other machines there and turn it off. It gets back the login it had before, if any.
+- It takes a Claude subscription. A machine that uses an API key stays on that, and a Mac stays on its own login. If Meatspace's own machine is a Mac, every machine does.
+- A machine whose client is from before this needs one update, with the command in Admin › Hosts.
+
+What it lets Meatspace do there is in [Security](SECURITY.md#claude-accounts).
 
 ### Move a space there
 

@@ -79,6 +79,51 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await expect(row).toBeHidden();
 });
 
+test("hosts: what a machine's agents can do starts at Replies only and saves as it's picked", async ({
+  page,
+}, info) => {
+  const name = unique("h");
+  const settings = { command: ["false"], roots: ["/srv/work"] };
+  expect((await page.request.put(`/api/hosts/${name}`, { data: settings })).ok()).toBe(true);
+  await openSection(page, "Hosts");
+  const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
+  await row.click();
+  const dialog = page.getByRole("dialog", { name, exact: true });
+  const levels = dialog.getByRole("group", { name: "What its agents can do" });
+  await expect(levels.getByRole("radio", { name: "Replies only" })).toBeChecked();
+  await levels.getByRole("radio", { name: "Chat only" }).check();
+  await expect(levels.getByText("an attempt, not a firewall")).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText("Saved");
+  await page.screenshot({ path: info.outputPath("levels.png") });
+  // Picking the other way of connecting and going back shows what was picked, not what it was when the dialog opened.
+  await dialog.getByRole("radio", { name: "Meatspace client" }).check();
+  await expect(levels).toBeHidden();
+  await dialog.getByRole("radio", { name: "Plain SSH" }).check();
+  await expect(levels.getByRole("radio", { name: "Chat only" })).toBeChecked();
+  // Full access asks first.
+  const full = levels.getByRole("radio", { name: "Full access" });
+  const confirm = page.getByRole("dialog", { name: `Give ${name} full access?` });
+  await full.click();
+  await expect(confirm).toBeVisible();
+  await page.screenshot({ path: info.outputPath("full-access.png") });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(levels.getByRole("radio", { name: "Chat only" })).toBeChecked();
+  const level = async () =>
+    ((await (await page.request.get("/api/hosts")).json()) as { name: string; level?: string }[]).find(
+      (h) => h.name === name,
+    )?.level;
+  expect(await level()).toBe("chat-only");
+  await full.click();
+  await confirm.getByRole("button", { name: "Give full access" }).click();
+  await expect(full).toBeChecked();
+  await expect.poll(level).toBe("full");
+  await page.reload();
+  await openSection(page, "Hosts");
+  await row.click();
+  await expect(full).toBeChecked();
+  await page.request.delete(`/api/hosts/${name}`);
+});
+
 test("hosts: this machine shows its roots", async ({ page }) => {
   await openSection(page, "Hosts");
   await section(page).getByRole("button", { name: "local" }).click();
@@ -240,7 +285,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await page.screenshot({ path: info.outputPath("switching.png") });
     await save.click();
     await expect(dialog.getByRole("textbox", { name: /^Folders/ })).toHaveValue("/srv/work");
-    await expect(dialog.getByText(/To install the client/)).toBeVisible();
+    await expect(dialog.getByText(/^Install command\. Run it on local/)).toBeVisible();
     await expect(client).toBeChecked();
     await page.screenshot({ path: info.outputPath("install.png") });
     expect(await saved()).toMatchObject({ client: true });
@@ -262,6 +307,37 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await expect(save).toHaveCount(0);
     await expect(ssh).toBeChecked();
     await expect.poll(saved).not.toHaveProperty("client");
+  } finally {
+    await page.request.delete(`/api/hosts/${name}`);
+  }
+});
+
+// Task 481, on a made-up answer: only a machine that runs an older client has one to update.
+test("hosts: a client's update command says what it is and where to run it", async ({ page }, info) => {
+  const name = unique("m");
+  const settings = { client: true, prefix: ["false"], roots: ["/srv/work"] };
+  expect((await page.request.put(`/api/hosts/${name}`, { data: settings })).ok()).toBe(true);
+  const machine = {
+    name,
+    connected: true,
+    updateAvailable: true,
+    folders: ["/srv/work"],
+    terminals: true,
+    loosestMode: "auto",
+  };
+  await page.route(/\/api\/machines$/, (route) =>
+    route.fulfill({ json: { machines: [machine], installer: "/srv/meatspace/install-client.sh" } }),
+  );
+  try {
+    await openSection(page, "Hosts");
+    await section(page)
+      .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
+      .click();
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog.getByRole("heading", { name: "Update available" })).toBeVisible();
+    await expect(dialog.getByText("Update command. Run it on local, the machine Meatspace runs on")).toBeVisible();
+    await dialog.getByRole("heading", { name: "Update available" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("update.png") });
   } finally {
     await page.request.delete(`/api/hosts/${name}`);
   }

@@ -41,6 +41,8 @@ import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
+import type { AccountShare } from "./machines/account-share";
+import { chatOnly, type MachineLevels } from "./machines/levels";
 import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
 import type { SharedSync } from "./machines/shared-sync";
@@ -110,6 +112,7 @@ export function createApp({
   skillOverrides,
   resumeAfterLimit,
   agentsAcross,
+  levels = chatOnly(),
   across,
   pins,
   machines,
@@ -128,6 +131,7 @@ export function createApp({
   cliReady,
   logins,
   accountWatch,
+  accountShare,
   tasks,
   notifications,
   usage,
@@ -172,6 +176,8 @@ export function createApp({
   agentsAcross?: AgentsAcrossSetting;
   /** What agents may do across machines, from agentsWithChain; without it, only send messages. */
   across?: AcrossMachines;
+  /** What each other machine's agents may do, from agentsWithChain; without it, they can only send messages. */
+  levels?: MachineLevels;
   /** Left out by tests that don't use it. */
   pins?: PinsSetting;
   /** Left out by tests that don't use them. */
@@ -200,6 +206,8 @@ export function createApp({
   logins?: AgentLogins;
   /** Claude's saved accounts are offered only with one. */
   accountWatch?: AccountWatch;
+  /** Puts the other machines on this one's Claude account. */
+  accountShare?: AccountShare;
   tasks?: Tasks;
   /** Left out by tests that don't use them. */
   notifications?: Notifications;
@@ -224,10 +232,11 @@ export function createApp({
   prewarmDocs?: boolean;
 }) {
   // Without the user's setting it's closed.
-  const decides = across ?? (spaces && new AcrossMachines({ spaces: spaces.store, agents, setting: () => "off" }));
+  const decides =
+    across ?? (spaces && new AcrossMachines({ spaces: spaces.store, agents, setting: () => "off", levels }));
   const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
-  const approve = askOnPermissionCard(agents);
+  const approve = askOnPermissionCard(agents, spaces?.store);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
   const app = new Hono()
     .use(framedOnlyBy(() => mayEmbed?.now() ?? { origins: [], anyone: false }))
@@ -239,7 +248,10 @@ export function createApp({
     // Everything under /api after this needs a session: the user's, or an agent's.
     .use("/api/*", requireSession(auth, { agents: agentTokens }))
     // An agent's calls act only on its own machine, but for what `across` allows.
-    .use("/api/*", ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions, across: decides }))
+    .use(
+      "/api/*",
+      ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions, across: decides, levels }),
+    )
     .route("/api", authApi.session)
     // What agents can use: every route behind a session, but the user's own.
     .get("/api/routes", (c): Response => {
@@ -250,7 +262,7 @@ export function createApp({
       return c.json(compact === "true" ? found.map((r) => `${r.method} ${r.path}`) : found);
     })
     .route("/api/health", healthRoutes)
-    .route("/api/agents", agentRoutes(agents, inbox, chain))
+    .route("/api/agents", agentRoutes(agents, inbox, levels, chain, spaces?.store))
     .route("/api/roles", roleRoutes(roles))
     .route(
       "/api/flows",
@@ -271,6 +283,7 @@ export function createApp({
             spaces.folders,
             spaceAgents,
             agents,
+            levels,
             async (ids) => {
               await Promise.all([spaceAgents.end(ids), endTerminals(terminals, ids)]);
             },
@@ -280,7 +293,7 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/spaces", moves ? machineMoveRoutes(moves) : new Hono())
-    .route("/api/spaces", spaceAgents ? spaceAgentRoutes(spaceAgents, agents) : new Hono())
+    .route("/api/spaces", spaceAgents ? spaceAgentRoutes(spaceAgents, agents, levels) : new Hono())
     .route(
       "/api/spaces",
       flows && spaces && spaceAgents
@@ -292,7 +305,6 @@ export function createApp({
               spaceSession(spaces.store),
             ),
             spaceAgents,
-            agents,
             { flows, spaces: spaces.store, tasks: () => tasks?.list() ?? [] },
           )
         : new Hono(),
@@ -323,6 +335,7 @@ export function createApp({
             watch: accountWatch,
             terminals,
             spaces: () => spaces.store.list(),
+            share: accountShare,
           })
         : new Hono(),
     )
@@ -331,7 +344,10 @@ export function createApp({
     .route(
       "/api/requests",
       tracker && spaces && spaceAgents
-        ? requestRoutes({ tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks, limitedUntil })
+        ? requestRoutes(
+            { tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks, limitedUntil },
+            levels,
+          )
         : new Hono(),
     )
     .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())
@@ -345,9 +361,18 @@ export function createApp({
     )
     .route(
       "/api/activity",
-      activityRoutes(activity, (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set())),
+      activityRoutes(
+        activity,
+        (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set()),
+        (id) => levels.heard(agents.get(id) ?? { host: activity.hostOf(id) }),
+      ),
     )
-    .route("/api/terminals", spaces ? terminalRoutes(terminals, spaces.store, spaces.folders, agents) : new Hono())
+    .route(
+      "/api/terminals",
+      spaces
+        ? terminalRoutes(terminals, spaces.store, spaces.folders, agents, (id) => levels.ownOther(agents.get(id)))
+        : new Hono(),
+    )
     // Unknown API paths must not fall through to the UI's index.html.
     .all("/api/*", (c) => c.json({ error: "not found" }, 404))
     // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.
@@ -367,8 +392,12 @@ export function createApp({
   if (flows) app.route("/", flowEditorRoutes());
   if (webDist && existsSync(webDist)) {
     // The built UI, with index.html for any other path so client-side routes work.
-    app.use("*", serveStatic({ root: webDist }));
-    app.get("*", serveStatic({ root: webDist, path: "index.html" }));
+    // index.html names the build's files, so a browser never takes it from its cache unasked.
+    const onFound = (path: string, c: Context) => {
+      if (path.endsWith("index.html")) c.header("cache-control", "no-cache");
+    };
+    app.use("*", serveStatic({ root: webDist, onFound }));
+    app.get("*", serveStatic({ root: webDist, path: "index.html", onFound }));
   }
   return app;
 }

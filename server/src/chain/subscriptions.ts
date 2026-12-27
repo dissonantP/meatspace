@@ -14,8 +14,8 @@ import {
 import { z } from "zod";
 import type { RecordActivity } from "../activity/log";
 import type { AgentEvent, AgentManager, Briefing } from "../agents/manager";
-import { isRemote } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
+import type { MachineLevels } from "../machines/levels";
 import { cronEvery } from "../schedule/cron";
 import type { Scheduler } from "../schedule/scheduler";
 import type { SpaceStore } from "../spaces/store";
@@ -33,6 +33,7 @@ export type SubscriptionsOptions = {
   chain: Chain;
   scheduler: Scheduler;
   record: RecordActivity;
+  levels: MachineLevels;
   dataDir: string;
 };
 
@@ -105,7 +106,8 @@ export class Subscriptions {
   create(req: CreateSubscriptionRequest): Subscription {
     const { agents } = this.opts;
     if (!agents.get(req.watcher)) throw new SubscriptionError(`no agent session ${req.watcher}`);
-    if (this.deaf(req.watcher)) throw new SubscriptionError("agents on other machines get no briefings");
+    if (this.deaf(req.watcher))
+      throw new SubscriptionError("only agents on Meatspace's own machine, or on one with full access, get briefings");
     const { scope } = req;
     if (scope.kind === "space" && !this.opts.spaces.has(scope.spaceId))
       throw new SubscriptionError(`no space ${scope.spaceId}`);
@@ -172,6 +174,7 @@ export class Subscriptions {
     if (subs.length === 0 && held.length === 0) return undefined;
     const snapshots: Record<string, BriefingCursor> = {};
     const owed: Record<string, BriefingCursor | undefined> = { ...this.owed };
+    const quotes = held.flatMap((e) => e.quotes ?? []);
     const texts = await Promise.all(
       subs.map(async (s) => {
         const { now, from, found, newer } = await this.pull(s, plain);
@@ -180,7 +183,11 @@ export class Subscriptions {
           delete owed[s.id];
           return undefined;
         }
-        const { text, summarized } = await this.opts.briefings.write(watcher, found, from, {
+        const {
+          text,
+          summarized,
+          quotes: hosts,
+        } = await this.opts.briefings.write(watcher, found, from, {
           since: from === this.cursors[s.id] ? "your last turn" : "your last briefing with a summary",
           factsFrom: newer,
           plain,
@@ -188,12 +195,17 @@ export class Subscriptions {
         });
         if (summarized) delete owed[s.id];
         else owed[s.id] = from;
+        quotes.push(...hosts);
         return text;
       }),
     );
+    const withdrawn = () => !this.opts.levels.allHeard(quotes);
+    // The user silenced a machine while it was written.
+    if (withdrawn()) return this.prepare(watcher, { plain });
     const text = [...held.map((e) => e.text), ...texts].filter(Boolean).join("\n\n");
     return {
       ...(text ? { text } : {}),
+      withdrawn,
       accept: () => {
         this.opts.chain.briefingsTaken(held);
         this.cursors = { ...this.cursors, ...snapshots };
@@ -264,9 +276,9 @@ export class Subscriptions {
     else this.begin(sub);
   }
 
-  /** A briefing reports other spaces' work, which an agent on another machine can't read. */
+  /** A briefing reports other spaces' work, which an agent on another machine can't read unless it has full access. */
   private deaf(watcher: string) {
-    return isRemote(this.opts.agents.get(watcher));
+    return !this.opts.levels.trusted(this.opts.agents.get(watcher));
   }
 
   /** The watcher's subscriptions: its space's built-in one first, if it has one. */
@@ -288,7 +300,7 @@ export class Subscriptions {
   private builtIn(session: AgentSession): Subscription | undefined {
     const { spaceId } = session;
     const delivery = spaceId ? this.delivery(spaceId) : undefined;
-    if (!spaceId || !delivery || isRemote(session)) return undefined;
+    if (!spaceId || !delivery || !this.opts.levels.trusted(session)) return undefined;
     return {
       id: spaceSubscriptionId(spaceId),
       watcher: session.id,
@@ -366,19 +378,24 @@ export class Subscriptions {
         return;
       }
       if (sub.delivery.mode === "threshold" && turnsIn(found) < sub.delivery.turns) return;
-      const { text, summarized } = await this.opts.briefings.write(sub.watcher, found, from, {
+      const { text, summarized, quotes } = await this.opts.briefings.write(sub.watcher, found, from, {
         since: from === this.cursors[id] ? "the last briefing" : "the last briefing with a summary",
         factsFrom: newer,
         ...(sub.builtIn ? {} : { subscription: id }),
       });
       // Gone, or now someone else's (a space's next agent), while it was written.
       if (live()?.watcher !== sub.watcher) return;
+      // The user silenced a machine meanwhile: written again without its words.
+      if (!this.opts.levels.allHeard(quotes)) {
+        state.again = true;
+        return;
+      }
       this.cursors = { ...this.cursors, [id]: now };
       this.setOwed(id, summarized ? undefined : from);
       if (!summarized) this.retryLater(id);
       else this.retryAfter.delete(id);
       this.save();
-      this.opts.chain.send({ to: sub.watcher, from: null, kind: "briefing", subscription: id, text });
+      this.opts.chain.send({ to: sub.watcher, from: null, kind: "briefing", subscription: id, text, quotes });
     } catch (e) {
       if (sub) this.opts.record(sub.watcher, { type: "error", message: `subscription ${id}: ${(e as Error).message}` });
     } finally {

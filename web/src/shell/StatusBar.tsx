@@ -1,22 +1,21 @@
-import { formatBytes, SystemLoad, Usage, type UsageLimit } from "@meatspace/shared";
+import { Usage, type UsageLimit } from "@meatspace/shared";
 import { useState } from "react";
 import { clock } from "../ui/time";
 import { usePolled } from "../usePolled";
+import { MachineLoad, type Managed } from "./MachineLoad";
 import { isHigh, percent } from "./numbers";
 import { TaskManager } from "./TaskManager";
 import { UsageDetails } from "./UsageDetails";
 
 const parseUsage = (body: unknown) => Usage.parse(body);
-const parseLoad = (body: unknown) => SystemLoad.parse(body);
 
 /**
  * The bar along the bottom of the App: the plan's 5-hour and weekly usage (each only when the plan
- * has it), which open their details, and this machine's CPU and memory, which open the task manager.
+ * has it), which open their details, and a machine's CPU and memory, which open the task manager.
  */
 export function StatusBar() {
   const { value: usage } = usePolled("/api/usage", parseUsage, 60_000);
-  const { value: load } = usePolled("/api/system", parseLoad, 5_000);
-  const [managing, setManaging] = useState(false);
+  const [managing, setManaging] = useState<Managed>();
   const [detailing, setDetailing] = useState(false);
   const details = () => setDetailing(true);
   return (
@@ -24,26 +23,11 @@ export function StatusBar() {
       <footer className="ms-statusbar">
         {usage?.fiveHour && <Limit label="5-hour" limit={usage.fiveHour} onClick={details} />}
         {usage?.weekly && <Limit label="Weekly" limit={usage.weekly} onClick={details} />}
-        {load && (
-          <button
-            type="button"
-            className="ms-statusbar-load"
-            title="Open the task manager"
-            aria-haspopup="dialog"
-            onClick={() => setManaging(true)}
-          >
-            <span>CPU {percent(load.cpu)}</span>
-            <span aria-hidden>·</span>
-            <span className="ms-statusbar-ram">
-              RAM {formatBytes(load.memory.used)} used
-              <span className="ms-statusbar-total"> of {formatBytes(load.memory.total)}</span>
-            </span>
-          </button>
-        )}
+        <MachineLoad onOpen={setManaging} />
       </footer>
       {/* Outside the bar, so the dialogs don't take on the bar's small, unwrapped text. */}
       {detailing && usage && <UsageDetails usage={usage} onClose={() => setDetailing(false)} />}
-      {managing && <TaskManager onClose={() => setManaging(false)} />}
+      {managing && <TaskManager {...managing} onClose={() => setManaging(undefined)} />}
     </>
   );
 }

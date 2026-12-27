@@ -4,6 +4,9 @@ import { Autosaver, type SaveState } from "./autosaver";
 
 export type { SaveState };
 
+/** The savers holding an edit that isn't stored (waiting, being saved, held back or failed): a reload would lose it. */
+export const unstored = new Set<object>();
+
 type Options<F, D> = {
   load: () => Promise<F>;
   /** Saves the draft over `file` (as last loaded or saved, so its version is current) and returns the file now. */
@@ -28,15 +31,22 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
   const options = useRef({ load, save, toDraft, valid });
   options.current = { load, save, toDraft, valid };
 
-  const [saver] = useState(
-    () =>
-      new Autosaver<D>(async (d) => {
+  const [saver] = useState(() => {
+    const saver: Autosaver<D> = new Autosaver<D>(
+      async (d) => {
         if (!current.current) return;
         const f = await options.current.save(d, current.current);
         current.current = f;
         setFile(f);
-      }, setState),
-  );
+      },
+      (s) => {
+        if (s.saving || s.held || s.error) unstored.add(saver);
+        else unstored.delete(saver);
+        setState(s);
+      },
+    );
+    return saver;
+  });
 
   const reload = useCallback(() => {
     setLoadError(undefined);
@@ -53,7 +63,8 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
     );
   }, [saver]);
   useEffect(reload, [reload]);
-  useEffect(() => () => void saver.flush(), [saver]);
+  // Once it's gone there's nothing left on the page to lose, after the last save.
+  useEffect(() => () => void saver.flush().finally(() => unstored.delete(saver)), [saver]);
   // Leaving the page (reload, closing the tab) saves a waiting edit, and asks first while one is.
   const waiting = useRef(false);
   waiting.current = state.saving;

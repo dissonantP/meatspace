@@ -111,6 +111,8 @@ export function TextArea({ label, aside, mono, className, ...textarea }: TextAre
 
 /** A choice; a disabled one shows but can't be picked. `depth` indents it in a select's open list (a tree). */
 export type Option = { value: string; label: string; disabled?: boolean; depth?: number };
+/** A radio option, with what picking it means under its label. */
+type RadioOption = Option & { about?: string };
 
 /** The options, with `value` added when it isn't one of them (a role that no longer loads, say). */
 export const withValue = (
@@ -236,7 +238,13 @@ export function SelectControl({ id, options, value, onChange }: Omit<ChoiceProps
 }
 
 /** A labelled group of radio options, each a bordered box that lights up when chosen. */
-export function RadioOptions({ label, options, value, onChange, stacked }: ChoiceProps & { stacked?: boolean }) {
+export function RadioOptions({
+  label,
+  options,
+  value,
+  onChange,
+  stacked,
+}: Omit<ChoiceProps, "options"> & { options: readonly RadioOption[]; stacked?: boolean }) {
   const name = useId();
   return (
     <fieldset className="ms-field ms-radios">
@@ -251,7 +259,14 @@ export function RadioOptions({ label, options, value, onChange, stacked }: Choic
               checked={o.value === value}
               onChange={() => onChange(o.value)}
             />
-            {o.label}
+            {o.about ? (
+              <span className="ms-radio-text">
+                {o.label}
+                <small>{o.about}</small>
+              </span>
+            ) : (
+              o.label
+            )}
           </label>
         ))}
       </div>

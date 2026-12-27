@@ -36,7 +36,7 @@ function makeServer() {
   for (const dir of Object.values(dirs)) mkdirSync(dir);
   const config = tmp();
   const host = (prefix?: string[]) =>
-    remoteHost({ command: ["true"], roots: [dirs.work], ...(prefix ? { prefix } : {}) });
+    remoteHost({ level: "chat-only", command: ["true"], roots: [dirs.work], ...(prefix ? { prefix } : {}) });
   const agents = new AgentManager({
     registry: new Registry(config),
     roles: new RoleStore(join(config, "claude", "agents"), config),

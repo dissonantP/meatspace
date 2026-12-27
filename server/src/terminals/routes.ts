@@ -28,6 +28,8 @@ export const terminalRoutes = (
   spaces: SpaceStore,
   folders: SpaceFolders,
   hosts: TerminalHosts,
+  /** The other machines whose terminals the agent `session` is given: its own, if that has full access. */
+  othersFor: (session: string) => string[] = () => [],
 ) => {
   const hostOf = (spaceId: string) => spaces.get(spaceId).settings.host ?? LOCAL_HOST;
   /** The folder the space's shells start in unless given another: its own, made first if it's Auto. */
@@ -67,8 +69,9 @@ export const terminalRoutes = (
     })
     .get("/", withQuery(z.object({ space: z.string().optional() })), async (c) => {
       const { space } = c.var.query;
-      // An agent has no business on another machine, nor in having it asked.
-      return c.json(await backend.list(space, { hereOnly: !!c.get("agentSession") }));
+      const agent = c.get("agentSession");
+      // An agent has no business on a third machine, nor in having it asked.
+      return c.json(await backend.list(space, agent ? { others: othersFor(agent) } : {}));
     })
     .post("/", withBody(CreateTerminalRequest, {}), async (c) => {
       const { spaceId, name, cwd } = c.var.body;

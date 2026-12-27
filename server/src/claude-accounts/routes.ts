@@ -2,6 +2,7 @@ import {
   AccountId,
   ADD_ACCOUNT_TERMINAL,
   HOME_SPACE_ID,
+  KeepAccountRequest,
   LOCAL_HOST,
   type Space,
   type Terminal,
@@ -11,7 +12,8 @@ import { z } from "zod";
 import { HostError } from "../agents/host-exec";
 import { usersOnly } from "../auth/middleware";
 import type { AccountsWork } from "../hosts/work";
-import { withQuery } from "../http";
+import { withBody, withQuery } from "../http";
+import type { AccountShare } from "../machines/account-share";
 import { type TerminalBackend, TerminalRequestError } from "../terminals/backend";
 import { AccountError } from "./files";
 import type { AccountWatch } from "./watch";
@@ -22,15 +24,18 @@ export type AccountRoutesOptions = {
   watch: AccountWatch;
   terminals: TerminalBackend;
   spaces: () => readonly Space[];
+  /** The other machines, which this one's account goes to. */
+  share?: AccountShare;
 };
 
 const Query = z.object({ host: z.string().min(1).default(LOCAL_HOST) });
 
 /**
  * /api/claude-accounts?host=: the Claude accounts saved on a host, switching to one (`POST /:id/switch`), removing
- * one (`DELETE /:id`), and `POST /add`, a terminal in which Claude's own login adds one. The user's alone.
+ * one (`DELETE /:id`), and `POST /add`, a terminal in which Claude's own login adds one. And `/machines`: how the other
+ * machines are with this one's account, and keeping one on its own (`PUT /machines/:name`). The user's alone.
  */
-export function claudeAccountRoutes({ accounts, watch, terminals, spaces }: AccountRoutesOptions) {
+export function claudeAccountRoutes({ accounts, watch, terminals, spaces, share }: AccountRoutesOptions) {
   const on = (host: string) => {
     const found = accounts(host);
     if (!found) throw new AccountError(`${host} has no command prefix in settings, so nothing can run there`);
@@ -56,6 +61,12 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces }: Acco
       throw e;
     })
     .get("/", usersOnly, withQuery(Query), async (c) => c.json(await watch.look(c.var.query.host)))
+    .get("/machines", usersOnly, async (c) => c.json((await share?.list()) ?? { machines: [] }))
+    .put("/machines/:name", usersOnly, withBody(KeepAccountRequest), async (c) => {
+      if (!share) return c.notFound();
+      await share.keepOwn(c.req.param("name"), c.var.body.own);
+      return c.json(await share.list());
+    })
     .post("/add", usersOnly, withQuery(Query), async (c) => {
       const { host } = c.var.query;
       const spaceId = spaceOn(host);
@@ -69,7 +80,9 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces }: Acco
       // So that the one there now is what the change is seen from.
       await watch.look(host);
       await on(host).switch(account);
-      return c.json(await watch.look(host));
+      const now = await watch.look(host);
+      if (host === LOCAL_HOST) await share?.switched();
+      return c.json(now);
     })
     .delete("/:id", usersOnly, withQuery(Query), async (c) => {
       await on(c.var.query.host).remove(id(c));

@@ -1,4 +1,4 @@
-import type { AgentSession, Terminal } from "@meatspace/shared";
+import type { Terminal } from "@meatspace/shared";
 import type { Owner, Owners } from "./load";
 import type { Proc } from "./procs";
 
@@ -11,38 +11,29 @@ export function claudeSessionOf(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** What Meatspace runs on a machine, as that machine knows it: no more than its client does. */
+export type Running = {
+  /** Meatspace's own there: the server or the client, and what runs its agents. */
+  pids: readonly (number | undefined)[];
+  terminals: readonly (Partial<Terminal> & Pick<Terminal, "spaceId">)[];
+  sessionIds: readonly string[];
+};
+
 /**
- * Owners for the task manager: this server, each terminal's shell (named after its space and
- * itself), and each agent's Claude process (named after its space).
+ * Owners for the task manager: Meatspace itself, each terminal's shell (by its own name) and each agent's Claude
+ * process (by its session's id). The server puts its names on them (../machines/system.ts).
  */
-export function meatspaceOwners({
-  serverPids,
-  terminals,
-  sessions,
-  spaceName,
-}: {
-  /** This server's, and that of what runs its agents. */
-  serverPids: readonly (number | undefined)[];
-  terminals: readonly Terminal[];
-  sessions: readonly AgentSession[];
-  spaceName: (id: string) => string | undefined;
-}): Owners {
+export function meatspaceOwners({ pids, terminals, sessionIds }: Running): Owners {
   const terminalsByPid = new Map(terminals.flatMap((t) => (t.pid ? [[t.pid, t] as const] : [])));
-  const sessionsById = new Map(sessions.map((s) => [s.id, s]));
+  const sessions = new Set(sessionIds);
   return (p: Proc): Owner | undefined => {
-    if (serverPids.includes(p.pid)) return { kind: "server", name: "Meatspace" };
+    if (pids.includes(p.pid)) return { kind: "server", name: "Meatspace" };
     const terminal = terminalsByPid.get(p.pid);
     if (terminal) {
-      const own = terminal.name || terminal.foreground || "terminal";
-      const space = spaceName(terminal.spaceId);
-      return { kind: "terminal", name: space ? `${space} · ${own}` : own, spaceId: terminal.spaceId };
+      const name = terminal.name || terminal.foreground || "terminal";
+      return { kind: "terminal", name, spaceId: terminal.spaceId };
     }
     const id = claudeSessionOf(p.args);
-    const session = id ? sessionsById.get(id) : undefined;
-    if (!session) return undefined;
-    const space = session.spaceId && spaceName(session.spaceId);
-    return space
-      ? { kind: "agent", name: space, spaceId: session.spaceId }
-      : { kind: "agent", name: session.title || "Agent" };
+    return id && sessions.has(id) ? { kind: "agent", name: id } : undefined;
   };
 }

@@ -7,14 +7,36 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { HostDialog } from "./HostDialog";
 import { HostStatus } from "./HostStatus";
 import { deleteHost, useHosts } from "./hosts";
+import { useMachines } from "./machines";
 import { Panel } from "./Panel";
 
 /** What's open over the list: a host's dialog (or Add host's), or the question before removing one. */
 type Open = { edit: HostInfo | "new" } | { remove: HostInfo };
 
-/** What deleting a machine that has the client doesn't do. */
-const clientStays = (name: string) =>
-  `The client stays on ${name}. To remove it too, run ~/.local/bin/meatspace-client uninstall there.`;
+/** The question before removing a machine that has the client, with what that doesn't do. */
+function DeleteMachine({
+  host,
+  onDelete,
+  onClose,
+}: {
+  host: HostInfo;
+  onDelete: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const machine = useMachines().value?.machines.find((m) => m.name === host.name);
+  const claude =
+    machine?.claudeAccounts && !machine.connected
+      ? " It's offline, so Claude there gets its own login back only then."
+      : "";
+  return (
+    <ConfirmDelete
+      name={host.name}
+      what={`The client stays on ${host.name}. To remove it too, run ~/.local/bin/meatspace-client uninstall there.${claude}`}
+      onDelete={onDelete}
+      onClose={onClose}
+    />
+  );
+}
 
 /** Admin › Hosts: this machine, then the other hosts agents can run on, with Add host. */
 export function HostsSection() {
@@ -23,6 +45,10 @@ export function HostsSection() {
   const close = () => {
     setOpen(undefined);
     refresh();
+  };
+  const remove = async ({ name }: HostInfo) => {
+    await deleteHost(name);
+    close();
   };
 
   return (
@@ -51,17 +77,13 @@ export function HostsSection() {
           onClose={close}
         />
       )}
-      {open && "remove" in open && (
-        <ConfirmDelete
-          name={open.remove.name}
-          {...(open.remove.client && open.remove.roots.length > 0 && { what: clientStays(open.remove.name) })}
-          onDelete={async () => {
-            await deleteHost(open.remove.name);
-            close();
-          }}
-          onClose={close}
-        />
-      )}
+      {open &&
+        "remove" in open &&
+        (open.remove.client && open.remove.roots.length > 0 ? (
+          <DeleteMachine host={open.remove} onDelete={() => remove(open.remove)} onClose={close} />
+        ) : (
+          <ConfirmDelete name={open.remove.name} onDelete={() => remove(open.remove)} onClose={close} />
+        ))}
     </>
   );
 }

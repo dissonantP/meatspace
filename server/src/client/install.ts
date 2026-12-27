@@ -1,6 +1,8 @@
 import { cpSync, existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { claudeAccounts } from "../claude-accounts/here";
+import { loadClientConfig, saveClientConfig } from "./config";
 import { removeService } from "./service";
 import { keptFolder } from "./shared-instructions";
 
@@ -25,8 +27,13 @@ export function removeOldVersions() {
 }
 
 /** Takes the client off this machine: its service, its programs, and its settings in `dir`. */
-export function uninstall(dir: string) {
+export async function uninstall(dir: string) {
   removeService();
+  // One started by hand still runs.
+  const config = loadClientConfig(dir);
+  if (config) saveClientConfig(dir, { ...config, claudeAccounts: false });
+  // Once nothing can give it another; and before what says how goes.
+  await claudeAccounts().giveBack();
   // The only copies of what shared instructions replaced: they stay, with the attachments.
   const copies = keptFolder(dir);
   const saved = join(homedir(), ".meatspace", "replaced-instructions");
@@ -34,6 +41,6 @@ export function uninstall(dir: string) {
   for (const path of [dir, dataDir(), join(homedir(), ".local", "bin", "meatspace-client")])
     rmSync(path, { recursive: true, force: true });
   console.log(
-    `The Meatspace client is gone from this machine. Your folders, files attached to messages (~/.meatspace), and any shared instructions in ~/.claude, are still here.${existsSync(saved) ? ` Copies of files they replaced are in ${saved}.` : ""}\nRemove the machine in Meatspace too, in Admin, Hosts.`,
+    `The Meatspace client is gone from this machine. Your folders, files attached to messages (~/.meatspace), any shared instructions in ~/.claude, and saved Claude logins (~/.meatspace-logins) are still here.${existsSync(saved) ? ` Copies of files they replaced are in ${saved}.` : ""}\nRemove the machine in Meatspace too, in Admin, Hosts.`,
   );
 }

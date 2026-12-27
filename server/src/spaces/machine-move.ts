@@ -11,6 +11,7 @@ import {
   HOME_SPACE_ID,
   LOCAL_HOST,
   type LoosestMode,
+  type MachineLevel,
   type MachineMoveCheck,
   type MachineMoveRequest,
   type MachineMoveStatus,
@@ -26,9 +27,10 @@ import { type AgentManager, SessionPlace } from "../agents/manager";
 import { projectName, transcriptPath, writeMovedTranscript } from "../agents/transcripts";
 import { JobFile } from "../job-file";
 import { runThere } from "../machines/copy";
+import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import type { SpaceAgents } from "./agent";
 import { contentsOf, copyFolder, gitDirs, repoOf, sendFolder } from "./folder-copy";
-import type { SpaceFolders } from "./folders";
+import { foldersLeft, type SpaceFolders } from "./folders";
 import { BadSpaceChangeError, type SpaceStore } from "./store";
 
 /** A move as it's kept on disk, so one that a stop of the server cuts off is undone, or finished, at the next start. */
@@ -50,6 +52,7 @@ const Job = z.object({
       id: SpaceId,
       host: z.string().optional(),
       folder: SpaceFolder.optional(),
+      folders: z.record(z.string(), SpaceFolder).optional(),
       permissionMode: z.string().optional(),
       session: z.object({ id: z.string(), place: SessionPlace }).optional(),
     }),
@@ -67,6 +70,7 @@ export type MachineMovesOptions = {
     loosestMode(name: string): LoosestMode;
     on(event: "change", listener: (name: string) => void): unknown;
   };
+  levels: Pick<MachineLevels, "of">;
   /** The user's own way to run commands on the machine. */
   prefixOf: (host: string) => CommandPrefix | undefined;
   schedules: () => readonly Pick<Task, "action" | "enabled" | "spaceId">[];
@@ -88,6 +92,15 @@ const MODE_NAMES: Record<string, string> = {
   acceptEdits: "Accept edits",
   auto: "Auto",
   bypassPermissions: "Bypass",
+};
+
+/** What a machine's level means for an agent moved there. */
+const LEVEL_MEANS: Record<MachineLevel, string> = {
+  isolated: "agents there can't send other agents anything, not even replies.",
+  "replies-only": "agents there can only answer agents that message them first.",
+  "chat-only":
+    "agents there can message any agent, but can't use Meatspace's API, for example to manage spaces. Other agents are told not to do that, run commands or change files for them.",
+  full: "agents there can do everything an agent on this machine can, including running commands here.",
 };
 
 const isHere = (space: Space) => (space.settings.host ?? LOCAL_HOST) === LOCAL_HOST;
@@ -249,11 +262,17 @@ export class MachineMoves {
       if (busy) blockers.push(busy, m);
       if (schedules().some((t) => t.spaceId === m.space.id && t.enabled && t.action.kind === "process"))
         blockers.push("A schedule of its runs a command, which only works on this machine. Turn it off first.", m);
+      // Switched back here in its settings without a restart: this machine doesn't have that chat.
+      const at = m.session?.host;
+      if (at && at !== LOCAL_HOST) blockers.push(`Its agent still runs on ${at}. Restart the agent first.`, m);
       try {
         const path = this.opts.folders.pathOf(m.space.id);
         m.folder = path && agents.resolveFolder(path);
         if (m.session && !(m.folder && isIn(m.session.cwd, m.folder)))
-          blockers.push(`Its agent still works in ${m.session.cwd}. Restart the agent first.`, m);
+          warnings.push(
+            `Its agent works in ${m.session.cwd}, which isn't its folder: what's there doesn't go along.`,
+            m,
+          );
       } catch (e) {
         blockers.push(`Its folder can't be used: ${saying(e)}.`, m);
       }
@@ -344,11 +363,32 @@ export class MachineMoves {
     const staying = this.below(spaceId).filter((s) => !moving.includes(s)).length;
     if (staying)
       warnings.push(`${staying === 1 ? "Its subspace stays" : `Its ${staying} subspaces stay`} on this machine.`);
+    const level = this.opts.levels.of(host);
     warnings.push(
-      "Agents there can message other spaces, and create agents if your App settings allow it. They can't manage spaces here or change things in Meatspace.",
+      `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Hosts.`,
     );
     warnings.push("Programs, logins, MCP servers and hooks set up on this machine don't come along.");
     return { check: check(), claudeThere };
+  }
+
+  /**
+   * Puts the space's agent to sleep, unless it got busy since it was looked at, and has one that works elsewhere go on
+   * in the space's folder, as a restart would.
+   */
+  private async stopForMove(member: Member) {
+    const { agents, folders, spaces } = this.opts;
+    const { space, session } = member;
+    if (!session) return;
+    const busy = this.busy(member);
+    if (busy) throw new Error(busy);
+    await agents.sleepNow(session.id);
+    member.folder ??= agents.resolveFolder(folders.ensure(space.id));
+    member.space = spaces.get(space.id);
+    if (isIn(session.cwd, member.folder)) return;
+    agents.followSpaceFolder(session.id);
+    member.session = { ...session, cwd: agents.placeOf(session.id).cwd };
+    // The chat's new place there is worked out from where it is in the folder.
+    if (!isIn(member.session.cwd, member.folder)) throw new Error("Its agent couldn't be restarted in its folder.");
   }
 
   /** Why the space's agent can't stop now, if so. */
@@ -396,7 +436,7 @@ export class MachineMoves {
       if (this.leftOn(host).length) throw new Error(`what an earlier try left on ${host} can't be removed`);
       const asleep = new Set(members.flatMap(({ session: s }) => (s && agents.placeOf(s.id).asleep ? s.id : [])));
       // Loaded or asleep from here on, as nothing can wake them.
-      for (const { session } of members) if (session) await agents.sleepNow(session.id);
+      for (const member of members) await this.stopForMove(member);
       const save = (change: Partial<Job>) => {
         const changed = { ...job, ...change };
         this.jobs.put(changed);
@@ -550,12 +590,13 @@ export class MachineMoves {
   }
 
   private snapshot({ space, session }: Member): Job["spaces"][number] {
-    const { host, folder, permissionMode } = this.opts.spaces.get(space.id).settings;
+    const { host, folder, folders, permissionMode } = this.opts.spaces.get(space.id).settings;
     const place = session && this.opts.agents.placeOf(session.id);
     return {
       id: space.id,
       host,
       folder,
+      folders,
       permissionMode,
       ...(session && place && { session: { id: session.id, place } }),
     };
@@ -581,6 +622,7 @@ export class MachineMoves {
       spaces.change(space.id, {
         settings: {
           host,
+          folders: foldersLeft(settings),
           folder: at ? { kind, path: at.path } : { kind: "auto" },
           ...(permissionMode && { permissionMode: this.modeOn(host, permissionMode) }),
         },
@@ -631,11 +673,11 @@ export class MachineMoves {
     // Each by itself: what goes wrong with one mustn't leave the others there.
     const stuck: Job["spaces"] = [];
     for (const space of job.spaces) {
-      const { id, host, folder, permissionMode, session } = space;
+      const { id, host, folder, folders, permissionMode, session } = space;
       try {
         const fresh = this.freshOf(id, session?.id);
         if (fresh) await agents.end(fresh.id);
-        if (spaces.has(id)) spaces.change(id, { settings: { host, folder, permissionMode } });
+        if (spaces.has(id)) spaces.change(id, { settings: { host, folder, folders, permissionMode } });
         if (session && agents.get(session.id)) agents.setPlace(session.id, session.place);
       } catch (e) {
         console.error(`undoing the move of space ${id}:`, e);

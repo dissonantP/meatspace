@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, unwatchFile, watchFile } from "node:fs";
 import type { Socket } from "node:net";
 import { isDeepStrictEqual } from "node:util";
+import { claudeAccounts } from "../claude-accounts/here";
 import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
 import { answer } from "../machines/link";
 import { Agents } from "./agents";
@@ -87,6 +88,14 @@ export async function run(
   });
   // However the client ends, its agents and terminals end with it, as the Sites' process does by itself.
   process.on("exit", stopAll);
+  /** Its owner no longer lets Meatspace say which account Claude here is on: a login it gave goes. */
+  const giveBack = () => {
+    if (current.claudeAccounts) return;
+    void claudeAccounts()
+      .giveBack()
+      .then(() => records.accountChanged())
+      .catch((e) => log(`this machine's own Claude login isn't back yet: ${(e as Error).message}`));
+  };
   const look = () => {
     try {
       const config = loadClientConfig(dir) ?? current;
@@ -95,6 +104,7 @@ export async function run(
       // Sessions there are may be in a mode it no longer allows; they load again in one it does.
       if (config.loosestMode !== current.loosestMode) agents.stopAll();
       current = config;
+      giveBack();
       sites.update();
       letGo();
     } catch (e) {
@@ -141,6 +151,7 @@ export async function run(
     watchFile(removeFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtRemove);
     // Asked for while no client was looking.
     lookAtRemove();
+    giveBack();
     if (!signal) await new Promise(() => undefined);
     else if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   } finally {

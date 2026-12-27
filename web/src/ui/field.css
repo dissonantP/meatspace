@@ -149,6 +149,21 @@
 .ms-radio-opt input {
   flex-shrink: 0;
 }
+/* With text under its label, the radio sits beside the label. */
+.ms .ms-radio-opt:has(.ms-radio-text) {
+  align-items: flex-start;
+}
+.ms-radio-opt:has(.ms-radio-text) input {
+  margin-top: calc(var(--sp-3) + var(--sp-1));
+}
+.ms-radio-text {
+  padding: var(--sp-3) 0;
+}
+.ms-radio-text small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
 .ms .ms-radio-opt:has(:focus-visible) {
   border-color: var(--fg);
 }

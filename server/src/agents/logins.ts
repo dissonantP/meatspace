@@ -1,4 +1,11 @@
-import { type AgentCliId, type AgentCliStatus, isReady, LOCAL_HOST, type Terminal } from "@meatspace/shared";
+import {
+  type AgentCliId,
+  type AgentCliStatus,
+  HOME_SPACE_ID,
+  isReady,
+  LOCAL_HOST,
+  type Terminal,
+} from "@meatspace/shared";
 import type { HostWork } from "../hosts/work";
 import type { TerminalBackend } from "../terminals/backend";
 import type { DetectClis } from "./clis";
@@ -14,6 +21,8 @@ export type AgentLoginsOptions = {
   /** Finds the agent CLIs on a host; tests pass a fake. */
   detect?: DetectClis;
   watchMs?: number;
+  /** Whether the login Claude uses on the machine is this one's (see ../machines/account-share.ts). */
+  borrows?: (host: string) => boolean;
 };
 
 /**
@@ -27,9 +36,11 @@ export class AgentLogins {
   }
 
   /**
-   * Opens a terminal in the space `spaceId` running `cli`'s login on `host`. When it ends, the login is checked.
+   * Opens a terminal in the space `spaceId` running `cli`'s login on `host`, or here if that's whose login it uses. When
+   * it ends, the login is checked.
    */
   async open(cli: AgentCliId, spaceId: string, host = LOCAL_HOST): Promise<Terminal> {
+    if (cli === "claude" && this.opts.borrows?.(host)) return this.open(cli, HOME_SPACE_ID);
     const terminal = await this.opts.terminals.spawn({ spaceId, ...this.work(host).login(cli) });
     this.checkWhenEnded(terminal.id, host);
     return terminal;
@@ -38,12 +49,14 @@ export class AgentLogins {
   /**
    * The agent CLIs on `host`; the sessions waiting for one that's ready go on. Codex can read as ready
    * with a dead token while ChatGPT can't be asked (./codex-login.ts), so a `periodic` check doesn't take
-   * that for a login: its waiting turns run again after a login, or a check the user asks for.
+   * that for a login: its waiting turns run again after a login, or a check the user asks for. Nor for Claude on a
+   * machine that uses this one's login: it says it's logged in there also once that has run out.
    */
   async check(host = LOCAL_HOST, { periodic = false } = {}): Promise<AgentCliStatus[]> {
     const clis = await this.detect(this.work(host), host);
     for (const cli of clis.filter(isReady)) {
-      if (!periodic || cli.id !== "codex") this.opts.agents.loginRestored(host, cli.id);
+      const unsure = cli.id === "codex" || this.opts.borrows?.(host);
+      if (!periodic || !unsure) this.opts.agents.loginRestored(host, cli.id);
     }
     return clis;
   }

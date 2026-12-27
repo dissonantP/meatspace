@@ -1,29 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { nearestTextSize, stepTextSize } from "./textSize";
+import { stepTextSize } from "./textSize";
 import { wheelPx, zoomKey } from "./textZoom";
 
 describe("text zoom", () => {
-  it("steps through the sizes with + and −, stopping at the ends, and 0 resets", () => {
-    expect(zoomKey("medium", "=")).toBe("large");
-    expect(zoomKey("medium", "+")).toBe("large");
-    expect(zoomKey("medium", "-")).toBe("small");
-    expect(zoomKey("small", "-")).toBe("small");
-    expect(zoomKey("larger", "+")).toBe("larger");
-    expect(zoomKey("larger", "0")).toBe("medium");
-    expect(zoomKey("medium", "k")).toBeUndefined();
+  it("steps from any size with + and −, stopping at the ends, and 0 resets", () => {
+    expect(zoomKey(18, "=")).toBe(20);
+    expect(zoomKey(18, "+")).toBe(20);
+    expect(zoomKey(17.3, "-")).toBe(15.3);
+    expect(zoomKey(13, "-")).toBe(12);
+    expect(zoomKey(21, "+")).toBe(22);
+    expect(zoomKey(22, "0")).toBe(18);
+    expect(zoomKey(18, "k")).toBeUndefined();
+    expect(stepTextSize(12, 2)).toBe(16);
   });
 
-  it("snaps a running size to the nearest one", () => {
-    expect(nearestTextSize(10)).toBe("small");
-    expect(nearestTextSize(18.9)).toBe("medium");
-    expect(nearestTextSize(19.1)).toBe("large");
-    expect(nearestTextSize(40)).toBe("larger");
-    expect(stepTextSize("large", 2)).toBe("larger");
-  });
-
-  it("moves one size per mouse-wheel notch", () => {
-    expect(nearestTextSize(wheelPx(18, -100))).toBe("large");
-    expect(nearestTextSize(wheelPx(18, 100))).toBe("small");
-    expect(nearestTextSize(wheelPx(18, -10))).toBe("medium");
+  it("moves one step per mouse-wheel notch, and part of one for less", () => {
+    expect(wheelPx(18, -100)).toBe(20);
+    expect(wheelPx(18, 100)).toBe(16);
+    expect(wheelPx(18, -10)).toBeCloseTo(18.2);
+    // A trackpad's pinch comes as many tiny deltas, each from the size last kept.
+    expect(stepTextSize(wheelPx(18, -1), 0)).toBeCloseTo(18.02);
   });
 });

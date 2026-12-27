@@ -15,12 +15,12 @@ test("the machine's shell gets the installer and its folders as they were typed,
   for (const name of ["ssh", "exec-in"]) chmodSync(join(dir, name), 0o755);
   const folders = ["~/Projects", "/srv/it's here", "/a b; $(id)"];
   for (const program of ["ssh", "exec-in"]) {
-    const command = installCommand([program, "box"], installer, folders);
+    const command = installCommand([program, "box"], installer, { folders, claudeAccounts: true });
     const { stdout } = spawnSync("sh", ["-c", command], {
       encoding: "utf8",
       env: { PATH: `${dir}:/usr/bin:/bin` },
     });
-    expect(stdout.trimEnd().split("\n")).toEqual(folders.flatMap((f) => ["--folder", f]));
+    expect(stdout.trimEnd().split("\n")).toEqual([...folders.flatMap((f) => ["--folder", f]), "--claude-accounts"]);
   }
   expect(installCommand(["ssh", "box"], "/m/client.sh")).toBe("ssh box sh < /m/client.sh");
 });

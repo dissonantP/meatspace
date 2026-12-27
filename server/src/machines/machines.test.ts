@@ -13,6 +13,7 @@ import { type ClientHello, hearHost, PROTOCOL, sayClient } from "./hello";
 import { answer, DisconnectedError } from "./link";
 import { Machines } from "./machines";
 import { fakeBox } from "./testing/box";
+import { machineWork } from "./work";
 
 vi.setConfig({ testTimeout: 30_000 });
 const waitFor = <T>(check: () => T) => vi.waitFor(check, { timeout: 12_000, interval: 20 });
@@ -326,4 +327,18 @@ test("a machine that's let go is forgotten, and isn't tried again", async () => 
   expect(readFileSync(join(dir, "machines.json"), "utf8")).not.toContain("/work");
   await new Promise((r) => setTimeout(r, 1500));
   expect(box.heard).toHaveLength(1);
+});
+
+test("a machine's client says its load, and its programs when asked, itself among them", async () => {
+  const c = client();
+  c.start();
+  const h = host();
+  h.machines.set("box", c.prefix);
+  await h.up();
+  const work = machineWork(h.machines, "box");
+  expect((await work.load?.(false))?.programs).toBeUndefined();
+  const load = await work.load?.(true);
+  expect(load?.memory.total).toBeGreaterThan(0);
+  // The client runs in the test's own process.
+  expect(load?.programs?.find((p) => p.kind === "server")?.id).toBe(`server:${process.pid}`);
 });
