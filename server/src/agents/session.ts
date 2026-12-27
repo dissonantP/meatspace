@@ -363,15 +363,27 @@ export class LiveSession {
     this.put({ kind: "error", message });
   }
 
-  /** Asks the user something of Meatspace's own, and waits, however long, for an answer or a cancel. */
-  requestPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+  /**
+   * Asks the user something of Meatspace's own, and waits, however long, for an answer or a cancel, which `signal` is
+   * too.
+   */
+  requestPermission(
+    params: acp.RequestPermissionRequest,
+    signal?: AbortSignal,
+  ): Promise<acp.RequestPermissionResponse> {
     const id = randomUUID();
-    return new Promise((resolve) =>
-      this.showRequest(id, { kind: "permission", params }, (answer) => {
+    const cancelled = { outcome: { outcome: "cancelled" as const } };
+    if (signal?.aborted) return Promise.resolve(cancelled);
+    return new Promise((resolve) => {
+      const settle = (answer: RequestAnswer) => {
+        signal?.removeEventListener("abort", cancel);
         this.settleRequest(id, answer);
         resolve(answer as acp.RequestPermissionResponse);
-      }),
-    );
+      };
+      const cancel = () => settle(cancelled);
+      signal?.addEventListener("abort", cancel, { once: true });
+      this.showRequest(id, { kind: "permission", params }, settle);
+    });
   }
 
   /**

@@ -41,5 +41,6 @@ export function dailyTool(tool: Tool, daily: DailyGoals) {
         ...(messages && { messages: await daily.messages(day) }),
       };
     },
+    "freely",
   );
 }

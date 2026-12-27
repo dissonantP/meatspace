@@ -15,9 +15,11 @@ import {
   type SpaceStatus,
   type WorkflowAgent,
 } from "@meatspace/shared";
+import { z } from "zod";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { isRemote, RateLimit } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
+import type { JobFile } from "../job-file";
 import type { Delivered } from "../machines/sites";
 import type { SiteMessage } from "../machines/sites-api";
 import type { SpaceStore } from "./store";
@@ -25,6 +27,17 @@ import type { SpaceUpdates } from "./updates";
 
 /** The model value an agent CLI offers for its own default (Claude Code's "Default (recommended)"). */
 const CLI_MODEL = "default";
+
+/** An agent's message that starts another space's agent, from when the space's preamble is taken until it's in the inbox. */
+export const FirstMessage = z.object({
+  id: z.string(),
+  spaceId: z.string(),
+  from: z.string(),
+  text: z.string(),
+  preamble: z.string().optional(),
+  request: z.string().optional(),
+});
+export type FirstMessage = z.infer<typeof FirstMessage>;
 
 /** A space whose agent can't start as its settings say, e.g. an agent CLI Meatspace doesn't run. */
 export class SpaceAgentError extends Error {}
@@ -34,6 +47,8 @@ export type SpaceAgentsOptions = {
   agents: AgentManager;
   chain: Chain;
   updates: SpaceUpdates;
+  /** The first messages on their way; left out by tests that don't use it. */
+  firstMessages?: JobFile<FirstMessage>;
   /** The space's working folder on its host, made first if it needs one. */
   folderOf: (spaceId: string) => string | Promise<string>;
   /** Where the files attached to the space's messages are saved on its host (see SpaceFolders.attachmentsDir). */
@@ -261,7 +276,8 @@ export class SpaceAgents {
 
   /**
    * Puts an entry in the space's agent's inbox: delivered between its turns, starting its agent in the space's own
-   * saved settings if there's none, unless `check` throws. The entry.
+   * saved settings if there's none, unless `check` throws. The entry. An agent's with an `id` isn't lost to a stop
+   * while the agent starts (see sendCutOff).
    */
   async post(
     spaceId: string,
@@ -269,25 +285,54 @@ export class SpaceAgents {
     check: (agent: AgentSession) => void = () => undefined,
   ): Promise<InboxEntry> {
     this.opts.spaces.get(spaceId);
-    const preamble = this.takePreamble(spaceId);
+    const { id, from, text, request } = entry;
+    const { firstMessages } = this.opts;
+    const preamble = this.takePreamble(spaceId, (preamble) => {
+      if (id && from) firstMessages?.put({ id, spaceId, from, text, request, preamble });
+    });
     try {
       const session = await this.start(spaceId);
       check(session);
-      return this.opts.chain.send({
-        ...entry,
-        to: session.id,
-        text: preamble ? `${preamble}\n\n${entry.text}` : entry.text,
-      });
+      return this.opts.chain.send({ ...entry, to: session.id, text: preamble ? `${preamble}\n\n${text}` : text });
     } catch (e) {
       if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
       throw e;
+    } finally {
+      if (id) firstMessages?.remove(id);
     }
   }
 
-  /** The space's preamble, cleared, if this prompt is the one starting its agent; later prompts, restarts and new conversations get none. */
-  takePreamble(spaceId: string): string | undefined {
+  /**
+   * Finishes the first messages the last stop cut off: one whose space got its agent goes to it. For another, nobody
+   * was told it was sent: only the space's preamble comes back.
+   */
+  sendCutOff() {
+    for (const { id, spaceId, preamble, ...entry } of this.opts.firstMessages?.cutOff ?? []) {
+      try {
+        if (this.opts.spaces.has(spaceId)) {
+          const agent = this.of(spaceId);
+          const text = preamble ? `${preamble}\n\n${entry.text}` : entry.text;
+          if (agent && !this.opts.chain.sent(id, entry.from, entry.text))
+            this.opts.chain.send({ ...entry, request: entry.request, id, to: agent.id, kind: "message", text });
+          else if (!agent && preamble && !this.opts.spaces.get(spaceId).settings.preamble)
+            this.opts.spaces.change(spaceId, { settings: { preamble } });
+        }
+        this.opts.firstMessages?.remove(id);
+      } catch (e) {
+        console.error(`the first message to ${spaceId}, cut off by the last stop:`, e);
+      }
+    }
+  }
+
+  /**
+   * The space's preamble, cleared, if this prompt is the one starting its agent; later prompts, restarts and new
+   * conversations get none. `keep` saves it with what it goes on top of before it's cleared.
+   */
+  private takePreamble(spaceId: string, keep?: (preamble: string | undefined) => void): string | undefined {
     const { preamble } = this.opts.spaces.get(spaceId).settings;
-    if (!preamble || this.of(spaceId) || this.starting.has(spaceId)) return undefined;
+    const first = !!preamble && !this.of(spaceId) && !this.starting.has(spaceId);
+    keep?.(first ? preamble : undefined);
+    if (!first) return undefined;
     this.opts.spaces.change(spaceId, { settings: { preamble: null } });
     return preamble;
   }

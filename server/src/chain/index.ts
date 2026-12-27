@@ -1,18 +1,20 @@
+import { join } from "node:path";
+import { plainReply } from "@meatspace/shared";
 import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
 import type { FlowStore } from "../flows/store";
+import { JobFile } from "../job-file";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
-import { SpaceAgents } from "../spaces/agent";
+import { FirstMessage, SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
 import { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
-import { TaskLists } from "../spaces/task-list";
 import { SpaceUpdates } from "../spaces/updates";
-import { SpaceWorkers } from "../spaces/workers";
+import { SpaceWorkers, WorkerJob } from "../spaces/workers";
 import { Briefings } from "./briefings";
 import { Chain } from "./chain";
 import { sessionContext } from "./context";
@@ -23,16 +25,17 @@ import { SpaceSummaries } from "./space-summaries";
 import { Subscriptions } from "./subscriptions";
 import { BranchSummaries } from "./summaries";
 import type { Summarizer } from "./summarizer";
+import { ToolCalls } from "./tool-calls";
 import { makeTools } from "./tools";
 
 /**
  * The agent manager with the chain of command on top: every session gets the meatspace tools,
  * prompts get the briefings of the subscriptions delivered on them, `chain` delivers inboxes once
  * started (`chain.start()`), and `subscriptions` deliver the rest once started (and `scheduler`
- * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `taskLists` their task lists, `tracker` the user's requests, `daily` their todos and past days; agents start workers as child spaces through the tools.
+ * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `tracker` the user's requests, `daily` their todos and past days, `calls` the tool calls that mustn't run twice, `workers` those agents start; agents start workers as child spaces through the tools.
  */
 export function agentsWithChain(
-  opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context"> & {
+  opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context" | "holderAttached"> & {
     inbox: InboxStore;
     activity: ActivityLog;
     summarize: Summarizer;
@@ -63,10 +66,11 @@ export function agentsWithChain(
   spaceSummaries: SpaceSummaries;
   descriptions: SpaceDescriptions;
   updates: SpaceUpdates;
-  taskLists: TaskLists;
   briefings: Briefings;
   tracker: Tracker;
   daily: DailyGoals;
+  calls: ToolCalls;
+  workers: SpaceWorkers;
 } {
   const {
     inbox,
@@ -85,7 +89,7 @@ export function agentsWithChain(
     ...rest
   } = opts;
   const record = activity.record;
-  const taskLists = new TaskLists(dataDir, spaces.store);
+  const calls = new ToolCalls(dataDir);
   const agents: AgentManager = new AgentManager({
     ...rest,
     workflowNames: () => flows?.list().map((f) => f.name) ?? [],
@@ -110,28 +114,29 @@ export function agentsWithChain(
           workers,
           prompts,
           descriptions,
-          taskLists,
           tracker,
           daily,
+          calls,
           api,
           supportSpaceId,
         },
         id,
         host,
       ),
+    holderAttached: (host, openCalls) => calls.attached(host, openCalls),
     brief: (id, o) => subscriptions.prepare(id, o),
     context: {
       prompt: (id, text) => context.prompt(id, text),
       compacted: (id) => context.compacted(id),
     },
   });
-  const context = sessionContext({ agents, roles: opts.roles, flows, taskLists });
   const chain = new Chain({
     spaces: spaces.store,
     agents,
     inbox,
     record,
-    asksOf: (id) => tracker.asksOf(id),
+    requestOf: (id) => tracker.requestOf(id),
+    history: (id) => activity.events(id),
   });
   const summaries = new BranchSummaries({
     spaces: spaces.store,
@@ -175,13 +180,20 @@ export function agentsWithChain(
     dataDir,
   });
   const updates = new SpaceUpdates(dataDir, spaces.store, agents);
-  new NeedsYou(dataDir, spaces.store, agents, judge);
-  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox });
+  const lastReply = (spaceId: string) => {
+    const id = agents.ofSpace(spaceId)?.id;
+    const said = id && activity.events(id).findLast((e) => e.type === "message" && e.role === "agent");
+    return said && said.type === "message" ? plainReply(said.text) : undefined;
+  };
+  const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id));
+  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou });
+  const context = sessionContext({ agents, roles: opts.roles, flows, tracker });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,
     chain,
     updates,
+    firstMessages: new JobFile(join(dataDir, "first-messages.json"), FirstMessage),
     summary: (id) => summaries.lastWritten(id),
     folderOf: (id) => spaces.folders.agentFolder(id),
     attachmentsDir: (id) => spaces.folders.attachmentsDir(id),
@@ -201,6 +213,9 @@ export function agentsWithChain(
     agents,
     chain,
     roles: opts.roles,
+    tracker,
+    jobs: new JobFile(join(dataDir, "worker-jobs.json"), WorkerJob),
+    working: (run) => calls.working(run),
   });
   // An ended agent leaves nothing behind: its follows and its followers (the chain withdraws its
   // inbox and tells its manager). One replaced by a new conversation hands them over.
@@ -219,8 +234,9 @@ export function agentsWithChain(
     briefings,
     descriptions,
     updates,
-    taskLists,
     tracker,
     daily,
+    calls,
+    workers,
   };
 }

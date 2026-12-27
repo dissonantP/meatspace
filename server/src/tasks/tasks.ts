@@ -100,12 +100,12 @@ export class Tasks {
     return this.view(this.find(id));
   }
 
-  create(req: CreateTaskRequest, asks: string[] = []): TaskView {
+  create(req: CreateTaskRequest, request?: string): TaskView {
     const task = {
       ...this.checked(CreateTaskRequest.parse(req)),
       id: randomUUID(),
       createdAt: new Date().toISOString(),
-      ...(asks.length && { asks }),
+      ...(request && { request }),
     };
     this.tasks = [...this.tasks, task];
     this.save();
@@ -119,8 +119,8 @@ export class Tasks {
    */
   replace(id: string, req: CreateTaskRequest): TaskView {
     const old = this.find(id);
-    const { createdAt, asks } = old;
-    const task = { ...this.checked(CreateTaskRequest.parse(req), old), id, createdAt, ...(asks && { asks }) };
+    const { createdAt, request } = old;
+    const task = { ...this.checked(CreateTaskRequest.parse(req), old), id, createdAt, ...(request && { request }) };
     this.tasks = this.tasks.map((t) => (t.id === id ? task : t));
     this.save();
     this.schedule(task);
@@ -179,7 +179,7 @@ export class Tasks {
    * The fields, if they can be a task: the things they name exist. Against
    * the task's `old` fields, only an action or output that changed is checked.
    */
-  private checked(fields: Omit<Task, "id" | "createdAt" | "asks">, old?: Task) {
+  private checked(fields: Omit<Task, "id" | "createdAt" | "request">, old?: Task) {
     const same = (a: unknown, b: unknown) => old !== undefined && JSON.stringify(a) === JSON.stringify(b);
     const { spaceId, action, output } = fields;
     if (!same(spaceId, old?.spaceId) && !this.opts.spaces.has(spaceId)) throw new TaskError(`no space ${spaceId}`);
@@ -238,7 +238,8 @@ export class Tasks {
     const running: Running = {};
     this.running.set(task.id, running);
     this.lastRuns.set(task.id, Date.now());
-    this.record(task.id, { type: "task_run_started", trigger });
+    const entry = randomUUID();
+    this.record(task.id, { type: "task_run_started", trigger, ...(task.action.kind !== "process" && { entry }) });
     let result: Outcome;
     try {
       if (!this.opts.spaces.has(task.spaceId)) throw new TaskError(`its space ${task.spaceId} is gone`);
@@ -249,7 +250,7 @@ export class Tasks {
         const text = action.kind === "prompt" ? action.text : this.opts.workflow(action.workflow, task.spaceId).prompt;
         if (action.kind === "workflow") this.opts.usedWorkflow(task.spaceId, action.workflow);
         // Run now on a workflow is the user starting it, so its reply shows like one to their prompt.
-        result = await this.runPrompt(task, text, running, byUser && action.kind === "workflow");
+        result = await this.runPrompt(task, text, running, { entry, byUser: byUser && action.kind === "workflow" });
       }
     } catch (e) {
       result = { outcome: "failed", error: (e as Error).message };
@@ -298,7 +299,12 @@ export class Tasks {
    * Sends the prompt to its space's agent's inbox (starting the agent first if the space has none)
    * and waits for the turn it was delivered in to end; its last agent message is the output.
    */
-  private async runPrompt(task: Task, text: string, running: Running, byUser: boolean): Promise<Outcome> {
+  private async runPrompt(
+    task: Task,
+    text: string,
+    running: Running,
+    { entry, byUser }: { entry: string; byUser: boolean },
+  ): Promise<Outcome> {
     const { agents, chain, inbox } = this.opts;
     const sessionId = (await this.opts.spaceAgents.start(task.spaceId)).id;
     // The turn that delivered the entry is the run: entries go one at a time, between turns. Chain
@@ -338,6 +344,7 @@ export class Tasks {
     });
     try {
       entryId = chain.send({
+        id: entry,
         to: sessionId,
         from: null,
         kind: "task",
@@ -345,7 +352,7 @@ export class Tasks {
         taskName: task.name,
         showInWhatsNew: task.showInWhatsNew,
         ...(byUser && { byUser }),
-        ...(task.asks && { asks: task.asks }),
+        request: task.request,
         text,
       }).id;
       return await ended;
@@ -373,7 +380,7 @@ export class Tasks {
         kind: "task_output",
         task: task.id,
         taskName: task.name,
-        ...(task.asks && { asks: task.asks }),
+        request: task.request,
         // The turn it starts there counts as the task's, as a prompt's own turn does.
         showInWhatsNew: task.showInWhatsNew,
         text: `Task "${task.name}" (${task.id}) ${how}.${where}${result.output ? `\n\n${result.output}` : ""}`,

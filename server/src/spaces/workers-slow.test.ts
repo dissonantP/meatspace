@@ -9,8 +9,11 @@ const setup = (make: () => Promise<{ id: string }>, patience: number) => {
     folders: { create: make },
     spaceAgents: { start: async () => ({ id: "sess" }) },
     agents: { get: () => ({ spaceId: "parent", host: undefined, modes: undefined }) },
-    chain: { asksOf: () => [], send: (e: (typeof sent)[number]) => void (e.kind === "message" && sent.push(e)) },
+    chain: { isSent: () => false, send: (e: (typeof sent)[number]) => void (e.kind === "message" && sent.push(e)) },
     roles: { load: () => {} },
+    tracker: { requestOf: () => undefined, handOver: () => () => undefined },
+    jobs: { cutOff: [], put: () => {}, remove: () => {} },
+    working: (run: () => unknown) => run(),
     patience,
   } as never);
   return { workers, sent };

@@ -49,8 +49,8 @@ export type CreateTaskRequest = z.input<typeof CreateTaskRequest>;
 export const Task = CreateTaskRequest.extend({
   id: z.string(),
   createdAt: z.iso.datetime(),
-  /** The user's messages it was made for, if an agent made it (see InboxEntry's `asks`); set by the server. */
-  asks: z.array(z.string()).optional(),
+  /** The request on the tracker it was made for, if an agent made it; set by the server. */
+  request: z.string().optional(),
 });
 export type Task = z.infer<typeof Task>;
 

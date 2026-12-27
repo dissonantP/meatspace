@@ -1,18 +1,18 @@
-import { ChangeRequest, SpaceId } from "@meatspace/shared";
+import { AddRequest, ChangeRequest, PutAside, SpaceId } from "@meatspace/shared";
 import { type ErrorHandler, Hono } from "hono";
 import { z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
 import { errorResponses } from "../spaces/routes";
-import { type BoardOptions, boardOf } from "./board";
+import { asksNow, type BoardOptions, boardOf } from "./board";
 import { RequestNotFoundError } from "./tracker";
 
 const errors: ErrorHandler = (e, c) =>
   e instanceof RequestNotFoundError ? c.json({ error: e.message }, 404) : errorResponses(e, c);
 
 /**
- * The tracker under /api/requests: the user's requests by how they stand (`?space=<id>` for one space's, `?older=1` with
- * every finished one). Changing or removing one here is the user's; an agent has the `tracker` tool.
+ * The tracker under /api/requests: the user's requests by how they stand (`?space=<id>` for one space's,
+ * `?older=1` with every finished one). Changing anything here is the user's; an agent has the `tracker` tool.
  */
 export const requestRoutes = (o: BoardOptions) =>
   new Hono()
@@ -21,6 +21,15 @@ export const requestRoutes = (o: BoardOptions) =>
       const { space, older } = c.var.query;
       if (space) o.spaces.get(space);
       return c.json(boardOf(o, { ...(space && { space }), older: !!older }));
+    })
+    .post("/", usersOnly, withBody(AddRequest), async (c) => {
+      const { space, title } = c.var.body;
+      return c.json({ id: o.tracker.addByUser(space, title).id }, 201);
+    })
+    .post("/aside", usersOnly, withBody(PutAside), async (c) => {
+      const { asks, aside } = c.var.body;
+      o.tracker.putAside(asks, aside, asksNow(o));
+      return c.body(null, 204);
     })
     .patch("/:id", usersOnly, withBody(ChangeRequest), async (c) => {
       o.tracker.change(c.req.param("id"), c.var.body);

@@ -7,7 +7,7 @@ import { DiscardChanges } from "../flows/DiscardChanges";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { usePaneZoom } from "../paneZoom";
-import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
+import { BOARD_STEP, FILES_START, type FilesPlace, navigate, type Route, useBackStep } from "../route";
 import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
 import { OfflineChip } from "../spaces/HostOffline";
@@ -16,6 +16,8 @@ import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
 import { TasksTab } from "../tracker/TasksTab";
+import { Board } from "../tracker/Tracker";
+import { IconButton } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { usePhone } from "../ui/phone";
 import { spaceColorStyle } from "../ui/SpaceColorField";
@@ -94,7 +96,7 @@ export function OpenSpace({ open, ...props }: Props & { open?: string }) {
 
 /**
  * An open space: a title row (its state, the breadcrumb of its ancestors, its name and ⋯ menu), its tabs
- * (with the chat's options at their end) and the open tab.
+ * (with the chat's options at their end) and the open tab. Its board drops down over the tab, from beside the Tasks tab.
  * With room to spare, the chat has a second tab beside it (Summary unless another was picked).
  */
 function SpaceView(props: Props & { space: Space }) {
@@ -146,7 +148,9 @@ function SpaceView(props: Props & { space: Space }) {
       setSideFiles({ space: target, place });
     });
   };
-  const [addingTask, setAddingTask] = useState(0);
+  const drop = useBackStep(BOARD_STEP);
+  const dropId = useId();
+  const dropped = drop.open && tab !== "tracker";
   const [dropping, setDropping] = useState(false);
   const [siteOf, setSiteOf] = useState<string>();
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
@@ -186,14 +190,30 @@ function SpaceView(props: Props & { space: Space }) {
               // The Workflows tab comes back to its open editor.
               onChange={(t) => (t === "tasks" && editor ? props.onWorkflow(editor) : onTab(t))}
               panel={panel}
+              actions={(t) =>
+                t === "tracker" &&
+                tab !== "tracker" && (
+                  <IconButton
+                    name="down"
+                    label="Task board"
+                    className="ghost ms-board-button"
+                    aria-expanded={dropped}
+                    aria-controls={dropped ? dropId : undefined}
+                    onClick={dropped ? drop.leave : drop.enter}
+                  />
+                )
+              }
             />
-            {tab === "chat" && <ChatOptions onAddTask={() => setAddingTask((n) => n + 1)} />}
-            <PanePicker
-              spaces={spaces}
-              current={space}
-              onPick={(id) => navigate(routeTo(id))}
-              label="Space in the main pane"
-            />
+            {tab === "chat" && <ChatOptions />}
+            {/* A phone has one pane, and Search in the top bar for it: the tabs get the room. */}
+            {!phone && (
+              <PanePicker
+                spaces={spaces}
+                current={space}
+                onPick={(id) => navigate(routeTo(id))}
+                label="Space in the main pane"
+              />
+            )}
             {beside && (
               <div className="ms-space-side-tabs">
                 <Tabs
@@ -214,6 +234,11 @@ function SpaceView(props: Props & { space: Space }) {
             )}
           </div>
         </header>
+        {dropped && (
+          <section id={dropId} className="ms-board-drop" aria-label="Task board">
+            <Board key={space.id} spaces={spaces} space={space.id} onHere={drop.leave} />
+          </section>
+        )}
         <div className="ms-space-split ms-pane" {...content}>
           <div
             className="ms-space-body"
@@ -224,7 +249,7 @@ function SpaceView(props: Props & { space: Space }) {
             aria-labelledby={tabId(panel, tab)}
           >
             {tab !== "site" && !editing && (
-              <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} addingTask={addingTask} />
+              <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} />
             )}
             {/* Once open, the editor stays mounted (hidden) behind the other tabs, with its unsaved changes. */}
             {editor && (
@@ -356,8 +381,6 @@ type BodyProps = Omit<Props, "tab" | "files" | "workflow" | "onWorkflow" | "onWo
   tab: TabName;
   files: FilesPlace;
   onEditWorkflow: (id: string) => void;
-  /** See Chat. */
-  addingTask?: number;
 };
 
 /** What a tab shows. */
@@ -372,20 +395,10 @@ function TabBody({
   onTerminal,
   onNewSpace,
   onEditWorkflow,
-  addingTask,
 }: BodyProps) {
   switch (tab) {
     case "chat":
-      return (
-        <Chat
-          key={space.id}
-          addingTask={addingTask}
-          space={space}
-          onChange={spaces.refresh}
-          spaceOf={spaces.space}
-          routeTo={routeTo}
-        />
-      );
+      return <Chat key={space.id} space={space} onChange={spaces.refresh} spaceOf={spaces.space} routeTo={routeTo} />;
     case "subspaces":
       return (
         <Subspaces space={space} subspaces={spaces.childrenOf(space.id)} routeTo={routeTo} onNewSpace={onNewSpace} />

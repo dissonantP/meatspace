@@ -45,8 +45,6 @@ type Props = {
   onTalk?: () => void;
   /** What shows above the box: what waits for the agent. */
   children?: ReactNode;
-  /** The task list, joined to the box's top edge. */
-  tasks?: ReactNode;
 };
 
 /**
@@ -70,7 +68,6 @@ export function Composer({
   onSend,
   onTalk,
   children,
-  tasks,
 }: Props) {
   // The unsent text is kept per space, so it survives switching away, closing the tab or a restart.
   const [text, setText] = useState(() => loadDraftText(spaceId));
@@ -146,8 +143,6 @@ export function Composer({
     <div className="ms-composer">
       {children}
       {shown && <ErrorState message={shown} />}
-      {/* Last in the flow before the box: the task list joins its top edge. */}
-      {tasks}
       <SlashPicker picker={picker} listId={listId} />
       <MessageBox
         label="Message"

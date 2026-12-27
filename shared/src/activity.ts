@@ -34,7 +34,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
    * sent it (or it carries on a turn of theirs), so the reply always shows.
    * `byAgent`: another agent did. `wrote`: what the user wrote or did, if they sent it, without what Meatspace put on top;
    * prompts logged before 2026-12-26 don't have it. `fromUser`, `update`, `fast`: what its turn was started for (see
-   * PromptedFor in server/src/agents/turn.ts), not logged before 436.
+   * PromptedFor in server/src/agents/turn.ts), not logged before 436. `command`: the id its command to the holder has.
+   * `entry`: the inbox entry it delivers.
    */
   z.object({
     type: z.literal("prompt"),
@@ -46,7 +47,22 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     fromUser: z.boolean().optional(),
     update: z.boolean().optional(),
     fast: z.boolean().optional(),
+    command: z.string().optional(),
+    entry: z.string().optional(),
   }),
+  /**
+   * Something is about to be sent into the running turn. Then comes the `prompt` with `steering` and the same `command`
+   * if the agent took it, or a `steer_refused`; with neither, the server stopped before it knew.
+   */
+  z.object({
+    type: z.literal("steer_sent"),
+    command: z.string(),
+    text: z.string(),
+    entry: z.string().optional(),
+    answersUser: z.boolean().optional(),
+    wrote: z.string().optional(),
+  }),
+  z.object({ type: z.literal("steer_refused"), command: z.string() }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
   z.object({ type: z.literal("message"), role: z.enum(["agent", "thought"]), text: z.string() }),
   /** A turn ended, with ACP's stop reason. */
@@ -56,7 +72,12 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   /** The turn is over though the agent didn't say so with a `turn_end`: the prompt failed, or the turn had only a hook. */
   z.object({ type: z.literal("turn_over") }),
   /** The last prompt, which failed for an expired login, runs again; its fields are as the prompt's. */
-  z.object({ type: z.literal("turn_retry"), fromUser: z.boolean(), update: z.boolean() }),
+  z.object({
+    type: z.literal("turn_retry"),
+    fromUser: z.boolean(),
+    update: z.boolean(),
+    command: z.string().optional(),
+  }),
   /**
    * Background work (a command run in the background, a Monitor, a wakeup): started (`running`, with
    * what it is) or ended. `lost`: a restart killed it, and the resumed agent was told.
@@ -127,7 +148,12 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   /** An inbox entry waits because the agent's host couldn't be reached; it's delivered when the host is back. */
   z.object({ type: z.literal("inbox_waiting"), host: z.string(), reason: z.string() }),
   /** A scheduled task's run started (in the task's own log, `task-<id>`): on its schedule or run now. */
-  z.object({ type: z.literal("task_run_started"), trigger: z.enum(["schedule", "now"]) }),
+  z.object({
+    type: z.literal("task_run_started"),
+    trigger: z.enum(["schedule", "now"]),
+    /** The inbox entry of its prompt, if it has one: the turn that delivers it is the run's. */
+    entry: z.string().optional(),
+  }),
   /**
    * A task's run ended: `ok`, `failed`, or `skipped` (it was due while a run was still going; no
    * start goes with it). `prompted` is the session a prompt went to; `output` is its reply or the

@@ -1,12 +1,15 @@
-import { randomUUID } from "node:crypto";
-import type { ChangeRequest } from "@meatspace/shared";
+import { type AgentSession, type ChangeRequest, RequestTitle, type TrackerAsk } from "@meatspace/shared";
+import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
+import { isRemote } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
+import type { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
-import { oneLine } from "../spaces/task-list";
-import { RequestStore, type StoredRequest } from "./store";
+import { clip, oneLine, RequestStore, type SpaceWork, type StoredRequest } from "./store";
 
 export class RequestNotFoundError extends Error {}
+/** Something an agent asked of the tracker that it can't have; the message says why. */
+export class RequestRefusedError extends Error {}
 
 /** The most open requests an agent can bring a space to. */
 const MAX_OPEN = 30;
@@ -18,22 +21,38 @@ type TrackerOptions = {
   spaces: SpaceStore;
   agents: AgentManager;
   inbox: InboxStore;
+  /** What a marked space asked the user. */
+  needsYou: Pick<NeedsYou, "askOf">;
 };
 
-/** How a space stands: the open requests its agent is on, its last turn, and what it needs the user for, if it's marked. */
+/** How a space stands: the request its agent is on, its last turn, and what it needs the user for, if it's marked. */
 export type WorkOf = {
-  on: string[];
+  /** Only while it's open. */
+  request?: string | undefined;
+  /** What started the last turn, for one that's about no open request. */
+  title?: string | undefined;
+  /** The request it's on was finished in the last turn. */
+  finished?: boolean | undefined;
   startedAt?: string | undefined;
   endedAt?: string | undefined;
-  /** `for`: the open requests that wait for the user. */
-  needs?: { for: string[]; what?: string | undefined; at?: string | undefined } | undefined;
+  needs?: { request?: string | undefined; ask: TrackerAsk; at?: string | undefined } | undefined;
+  /** What the user put aside, of what it waits for them for (see `askKey`). */
+  aside: string[];
 };
 
+/** Known by its space, kind and time, so what a space asks next is something new. */
+export const askKey = (space: string, kind: string, at = "") => `${space}|${kind}|${at}`;
+
+const isId = (text: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(text);
+
+/** The machine an agent is on, if not the one Meatspace runs on. */
+export const hostOf = (session: Pick<AgentSession, "host">) => (isRemote(session) ? session.host : undefined);
+
 /**
- * Keeps the user's requests. The agent of the space they asked makes and finishes them, with the `tracker` tool; the
- * rest is followed here. Each message of the user's has an id, its ask, which goes on to whatever its turn hands to
- * other agents, so their turns are known to be about the same request. Until the agent says what a message is about,
- * that's what its space was on before.
+ * Keeps the user's requests, and the parts of them that spaces were handed. Agents make and finish them, with the
+ * `tracker` tool; the rest is followed here. A space is on one request at a time, or none. What its agent sends carries
+ * that request's id, so a turn that starts elsewhere is known to be about it. What the user writes, and a turn an agent
+ * starts by itself, goes on with what the space was on.
  */
 export class Tracker {
   private readonly store: RequestStore;
@@ -44,37 +63,92 @@ export class Tracker {
     opts.spaces.onDelete((ids) => this.spacesDeleted(ids));
   }
 
-  /** The asks an agent's turn is about, for what it hands on. */
-  asksOf(sessionId: string): string[] {
-    const spaceId = this.opts.agents.get(sessionId)?.spaceId;
-    return [...((spaceId && this.store.data.spaces[spaceId]?.asks) || [])];
-  }
-
   get requests(): readonly StoredRequest[] {
     return this.store.data.requests;
   }
 
-  resolve(asks?: string[]): string[] {
-    return this.store.resolve(asks);
+  /** The request itself and those it's a part of, from itself up. */
+  upFrom(id?: string): StoredRequest[] {
+    return this.store.upFrom(id);
+  }
+
+  /** The request an agent is on, also if it has just finished it: what it sends is about that. */
+  requestOf(sessionId: string): string | undefined {
+    const spaceId = this.opts.agents.get(sessionId)?.spaceId;
+    return this.store.request(spaceId && this.store.data.spaces[spaceId]?.request)?.id;
+  }
+
+  /** The request a message about request `about` puts a space on: its own part of it, if it has one. */
+  landing(spaceId: string, about?: string): string | undefined {
+    const current = this.open(this.store.data.spaces[spaceId]?.request);
+    if (current && about && this.store.isWithin(current.id, about)) return current.id;
+    const up = this.store.upFrom(about);
+    const open = up.filter((r) => !r.doneAt);
+    return (open.find((r) => r === current || r.home === spaceId) ?? open[0] ?? up[0])?.id;
   }
 
   workOf(spaceId: string): WorkOf {
-    const { asks, startedAt, endedAt, needs } = this.store.data.spaces[spaceId] ?? {};
-    const on = this.resolve(asks).filter((id) => this.store.isOpen(id));
-    if (!this.isMarked(spaceId)) return { on, startedAt, endedAt };
-    const named = needs && this.store.isOpen(needs.request) ? needs : undefined;
+    const { request, title, startedAt, endedAt, aside = [] } = this.store.data.spaces[spaceId] ?? {};
+    const doneAt = this.store.request(request)?.doneAt;
     return {
-      on,
+      request: this.open(request)?.id,
+      title,
+      finished: !!doneAt && doneAt >= (startedAt ?? ""),
       startedAt,
       endedAt,
-      needs: named ? { for: [named.request], what: named.what, at: named.at } : { for: on, at: endedAt },
+      needs: this.isMarked(spaceId) ? this.needsOf(spaceId) : undefined,
+      aside,
     };
   }
 
-  /** The requests a space was asked for, open or finished lately. */
+  private needsOf(spaceId: string): WorkOf["needs"] {
+    const { request, needs } = this.store.data.spaces[spaceId] ?? {};
+    const said = this.opts.needsYou.askOf(spaceId);
+    // What it asked after that is something else.
+    const named = needs && needs.at >= (said.at ?? "") ? needs : undefined;
+    const text = named?.what ?? said.text;
+    return {
+      request: this.open((named ?? said.about ?? { request }).request)?.id,
+      ask: {
+        kind: said.byHand && !named ? "marked" : "asked",
+        ...(text && { text }),
+        ...(said.whole && said.whole !== text && { whole: said.whole }),
+      },
+      // Not known for one marked before this was kept; a time that changed would make it a new ask.
+      at: said.at ?? named?.at,
+    };
+  }
+
+  /** The user puts these things their spaces wait for aside, or takes them back; `now`: all that each space waits for. */
+  putAside(asks: string[], aside: boolean, now: Map<string, string[]>) {
+    for (const [spaceId, current] of now) {
+      const chosen = current.filter((a) => asks.includes(a));
+      if (!chosen.length) continue;
+      const work = this.store.space(spaceId);
+      const kept = current.filter((a) => work.aside?.includes(a) && !chosen.includes(a));
+      work.aside = aside ? [...kept, ...chosen] : kept;
+    }
+    this.store.save();
+  }
+
+  // Requests.
+
+  /** Those a space's agent keeps, open or finished lately: its space's, those under them, and the one it's on. */
   of(spaceId: string): StoredRequest[] {
     const since = new Date(Date.now() - RECENT_MS).toISOString();
-    return this.requests.filter((r) => r.home === spaceId && (!r.doneAt || r.doneAt > since));
+    return this.requests.filter((r) =>
+      r.doneAt ? r.home === spaceId && r.doneAt > since : this.mayUse(spaceId, r.id),
+    );
+  }
+
+  /** Whether a request is the space's to finish, remove or move: it belongs there, or is a part of one that does. */
+  isOwn(spaceId: string, id: string): boolean {
+    return this.store.upFrom(id).some((r) => r.home === spaceId);
+  }
+
+  /** Whether the space's agent can go on with a request, or hand it over. */
+  mayUse(spaceId: string, id: string): boolean {
+    return this.isOwn(spaceId, id) || this.store.data.spaces[spaceId]?.request === id;
   }
 
   /** Whether the space has as many open requests as an agent can bring it to. */
@@ -83,20 +157,61 @@ export class Tracker {
   }
 
   /** A new request, which the space's agent, on `host`, is on from now. */
-  add(spaceId: string, title: string, host?: string): StoredRequest {
-    const now = new Date().toISOString();
-    const { name, settings } = this.opts.spaces.get(spaceId);
-    const request = this.store.add({ id: spaceId, name, color: settings.color }, title, now, host);
-    this.setAbout(spaceId, request.id, now);
+  add(
+    spaceId: string,
+    title: string,
+    { host, parent }: { host?: string | undefined; parent?: string | undefined } = {},
+  ) {
+    if (parent) this.must(parent);
+    const request = this.store.add(this.homeOf(spaceId), title, { host, parent });
+    putOn(this.store.space(spaceId), request.id);
     this.store.save();
     return request;
+  }
+
+  /** A new request of the user's, for the space's agent to get to. */
+  addByUser(spaceId: string, title: string) {
+    const request = this.store.add(this.homeOf(spaceId), title, { byUser: true });
+    this.edited(request);
+    this.store.save();
+    return request;
+  }
+
+  /**
+   * What a message of agent `from`'s is about: `task`, a request's id or the title of a new part of what it's on, or
+   * else what it's on. It's checked now; the function that's returned makes the new one, in the space the message goes
+   * to. `to`: that space, if it's there already.
+   */
+  handOver(from: string, task?: string, to?: string): (to: string) => string | undefined {
+    const session = this.opts.agents.get(from);
+    const current = this.requestOf(from);
+    if (task === undefined) return () => current;
+    if (this.store.request(task) || isId(task)) {
+      if (!session?.spaceId || !this.store.request(task) || !this.mayUse(session.spaceId, task))
+        throw new RequestRefusedError("no such task of yours: the tracker tool lists them");
+      return () => task;
+    }
+    const title = RequestTitle.safeParse(task);
+    if (!title.success) throw new RequestRefusedError("a task's title is 1 to 500 characters");
+    if (to && this.isFull(to)) throw new RequestRefusedError("that space has too many open tasks already");
+    const parent = this.store.upFrom(current).find((r) => !r.doneAt)?.id;
+    return (space) => {
+      // The same part handed over again, as when a message failed or its call came again, isn't another one.
+      const there = this.requests.find(
+        (r) => r.home === space && !r.doneAt && r.parent === parent && r.title === oneLine(title.data),
+      );
+      if (there) return there.id;
+      const made = this.store.add(this.homeOf(space), title.data, { parent, host: session && hostOf(session) });
+      this.store.save();
+      return made.id;
+    };
   }
 
   /** The space's agent goes on with a request, finished or not. */
   resume(spaceId: string, id: string) {
     const request = this.must(id);
     if (request.doneAt) this.store.reopen(request);
-    this.setAbout(spaceId, id, new Date().toISOString());
+    putOn(this.store.space(spaceId), id);
     this.store.save();
   }
 
@@ -108,6 +223,17 @@ export class Tracker {
     this.store.save();
   }
 
+  /** Makes it a part of `parent`, or of nothing. */
+  move(id: string, parent?: string) {
+    const request = this.must(id);
+    if (parent) {
+      this.must(parent);
+      if (this.store.isWithin(parent, id)) throw new RequestRefusedError("a task can't be a part of itself");
+    }
+    request.parent = parent;
+    this.store.save();
+  }
+
   /** The user changes it. */
   change(id: string, { title, done }: ChangeRequest) {
     const request = this.must(id);
@@ -115,6 +241,7 @@ export class Tracker {
       request.title = oneLine(title);
       request.byUser = true;
     }
+    this.edited(request);
     if (done === true) this.finish(id);
     if (done === false) this.store.reopen(request);
     this.store.save();
@@ -131,8 +258,9 @@ export class Tracker {
 
   /** `by`: as for `finish`. */
   remove(id: string, by?: string) {
-    this.must(id);
+    const request = this.must(id);
     this.settle(id, by);
+    if (!by) this.edited(request);
     this.store.remove(id);
     this.store.save();
   }
@@ -144,16 +272,45 @@ export class Tracker {
   private settle(id: string, by?: string) {
     const { spaces } = this.opts;
     for (const { id: space } of spaces.list()) {
-      const waits = this.workOf(space).needs?.for ?? [];
-      const over = by ? space === by && this.store.space(space).needs?.request === id : waits.length === 1;
-      if (over && waits.includes(id)) spaces.change(space, { settings: { needsYou: false } });
+      const over = by ? space === by && this.store.data.spaces[space]?.needs?.request === id : true;
+      if (over && this.workOf(space).needs?.request === id) spaces.change(space, { settings: { needsYou: false } });
     }
+  }
+
+  /** How the space's work stands, as its agent on `host` is about to be told it. `once` runs what it's given when the agent has it. */
+  tell(spaceId: string, host?: string, once: Once = (told) => told()) {
+    // A turn of a space just deleted must not fail for this.
+    const work = this.store.data.spaces[spaceId];
+    const edits = work?.userEdits;
+    if (work && edits)
+      once(() => {
+        // Not if the user changed something again meanwhile.
+        if (work.userEdits === edits) work.userEdits = undefined;
+        this.store.save();
+      });
+    const current = this.open(work?.request);
+    return {
+      // Another machine isn't told what a space elsewhere is asked for.
+      current: current && (!host || current.home === spaceId) ? current : undefined,
+      others: this.requests.filter((r) => r.home === spaceId && !r.doneAt && r !== current),
+      userEdited: !!edits,
+    };
   }
 
   private must(id: string): StoredRequest {
     const request = this.store.request(id);
-    if (!request) throw new RequestNotFoundError("that request is no longer there");
+    if (!request) throw new RequestNotFoundError("that task is no longer there");
     return request;
+  }
+
+  private open(id?: string): StoredRequest | undefined {
+    const request = this.store.request(id);
+    return request?.doneAt ? undefined : request;
+  }
+
+  private homeOf(spaceId: string) {
+    const { name, settings } = this.opts.spaces.get(spaceId);
+    return { id: spaceId, name, color: settings.color };
   }
 
   private isMarked(spaceId: string) {
@@ -161,28 +318,11 @@ export class Tracker {
     return spaces.has(spaceId) && !!spaces.get(spaceId).settings.needsYou;
   }
 
-  /** The messages the space's turn is about are about request `id`: instead of what was assumed, or beside what was said. */
-  private setAbout(spaceId: string, id: string, at: string) {
-    const work = this.store.space(spaceId);
-    const written = work.asks.flatMap((a) => {
-      const ask = this.store.data.asks[a];
-      return ask?.space === spaceId ? [ask] : [];
-    });
-    const assumed = written.filter((a) => a.assumed);
-    for (const ask of assumed) {
-      ask.requests = [id];
-      ask.assumed = undefined;
-    }
-    if (assumed.length) return;
-    const last = written.at(-1);
-    if (last) {
-      last.requests = [...new Set([...last.requests, id])];
-      return;
-    }
-    // Nothing the user wrote here started the turn.
-    const ask = randomUUID();
-    this.store.addAsk(ask, { at, space: spaceId, requests: [id] });
-    work.asks = [...work.asks, ask];
+  /** The user changed the request: its space's agent is told, and any that's on it. */
+  private edited(request: StoredRequest) {
+    for (const { id } of this.opts.spaces.list())
+      if (id === request.home || this.store.data.spaces[id]?.request === request.id)
+        this.store.space(id).userEdits = (this.store.space(id).userEdits ?? 0) + 1;
   }
 
   // What happens in the spaces.
@@ -190,52 +330,63 @@ export class Tracker {
   private heard(e: AgentEvent) {
     const { agents, spaces } = this.opts;
     if (!["user_message", "turn_start", "steered", "turn_end", "crashed"].includes(e.type) || !("id" in e)) return;
-    const spaceId = agents.get(e.id)?.spaceId;
+    const session = agents.get(e.id);
+    const spaceId = session?.spaceId;
     if (!spaceId || !spaces.has(spaceId)) return;
     const work = this.store.space(spaceId);
     const at = new Date().toISOString();
-    // A message that only waits so far comes again when it's delivered.
-    if (e.type === "user_message" && e.ask && !e.waiting && !this.store.data.asks[e.ask])
-      this.store.addAsk(e.ask, { at, space: spaceId, requests: this.workOf(spaceId).on, assumed: true });
-    if (e.type === "turn_start") {
-      work.startedAt = at;
-      if (e.asks) work.asks = e.asks;
+    // One that only waits so far comes again when it's delivered; one into a turn didn't start it.
+    if (e.type === "user_message" && !e.waiting && session.state !== "running") work.title = clip(oneLine(e.text), 200);
+    if (e.type === "user_message" && !e.waiting) work.request ??= work.before;
+    if (e.type === "turn_start") work.startedAt = at;
+    if ((e.type === "turn_start" || e.type === "steered") && e.about) {
+      const { request, title, fromHost } = e.about;
+      const isForeign = !!fromHost && fromHost !== hostOf(session);
+      const to = this.landing(spaceId, request);
+      // Another machine only puts a space here on an open request that belongs to it: one under that can be its own.
+      // One about nothing leaves the turn it goes into on what that's about.
+      const moves = isForeign ? this.open(to)?.home === spaceId : !!request || e.type === "turn_start";
+      if (moves) putOn(work, to);
+      if (e.type === "turn_start") work.title = title && !isForeign ? clip(oneLine(title), 200) : undefined;
     }
-    if (e.type === "steered") work.asks = [...new Set([...work.asks, ...e.asks])];
     if (e.type === "turn_end" || e.type === "crashed") {
       work.endedAt = at;
-      for (const id of this.resolve(work.asks)) {
-        const request = this.store.request(id);
-        if (request) request.workedAt = at;
-      }
+      const request = this.store.request(work.request);
+      if (request) request.workedAt = at;
     }
     // Settled, so a later marker is about something else.
     if (!this.isMarked(spaceId)) work.needs = undefined;
     this.store.save();
   }
 
-  /** What was asked in these spaces goes to a space that's still at work on it, or ends with them. */
+  /** A part of an open request ends with its space; any other goes to a space that's still at work on it, or ends too. */
   private spacesDeleted(ids: Set<string>) {
     const { spaces, agents, inbox } = this.opts;
     const now = new Date().toISOString();
     const atWork = (id: string) => {
       const agent = agents.ofSpace(id);
       if (!agent) return [];
-      const { on, needs } = this.workOf(id);
-      const busy = agent.state === "running" || agent.background ? on : [];
-      return [...busy, ...(needs?.for ?? []), ...this.resolve(inbox.waiting(agent.id).flatMap((e) => e.asks ?? []))];
+      const { request, needs } = this.workOf(id);
+      const busy = agent.state === "running" || agent.background ? request : undefined;
+      return [busy, needs?.request, ...inbox.waiting(agent.id).map((e) => e.request)];
     };
     const helpers = spaces.list().filter((s) => !ids.has(s.id));
-    for (const request of this.requests) {
+    for (const request of [...this.requests]) {
       if (!ids.has(request.home)) continue;
-      const helper = request.doneAt ? undefined : helpers.find((s) => atWork(s.id).includes(request.id));
-      const { id, name, settings } = helper ?? spaces.get(request.home);
-      request.home = id;
-      request.homeName = name;
-      request.homeColor = settings.color;
+      const over = request.doneAt || this.store.upFrom(request.parent).some((r) => !r.doneAt);
+      const helper = over
+        ? undefined
+        : helpers.find((s) => atWork(s.id).some((on) => on && this.store.isWithin(on, request.id)));
+      const { id, name, color } = this.homeOf(helper?.id ?? request.home);
+      Object.assign(request, { home: id, homeName: name, homeColor: color });
       if (!request.doneAt && !helper) this.store.close(request, now, "space_deleted");
     }
     for (const id of ids) delete this.store.data.spaces[id];
     this.store.save();
   }
+}
+
+function putOn(work: SpaceWork, request?: string) {
+  work.before = request ? undefined : (work.request ?? work.before);
+  work.request = request;
 }

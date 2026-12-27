@@ -20,18 +20,13 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     id: title,
     title,
     space: { id: space, name: "Garden" },
+    status: "open",
   });
   await page.route("**/api/requests?**", (route) => {
     const own = new URL(route.request().url()).searchParams.get("space") === id;
-    const queued = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
-    return route.fulfill({ json: { blocked: [], working: [], queued, done: [], older: false } });
+    const open = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
+    return route.fulfill({ json: { blocked: [], open, queued: [], sleeping: [], done: [], older: false } });
   });
-
-  const added = await page.request.post(`/api/spaces/${id}/task-list`, {
-    headers: { origin },
-    data: { text: "Order seed trays" },
-  });
-  expect(added.ok()).toBe(true);
 
   await page.goto(`/s/${id}`);
   await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Tasks" }).click();
@@ -39,13 +34,41 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   const panel = page.getByRole("tabpanel", { name: "Tasks" });
   await expect(panel.getByText("Plant the beans")).toBeVisible();
   await expect(panel.getByText("Fix the gate")).toBeHidden();
-  await expect(panel.getByRole("region", { name: "Task list" })).toHaveCount(0);
 
   await panel.getByRole("button", { name: "All tasks" }).click();
   await expect(panel.getByText("Fix the gate")).toBeVisible();
   await panel.getByRole("button", { name: "Back", exact: true }).click();
   await expect(panel.getByText("Fix the gate")).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/tracker$`));
+
+  // The same board drops down over the chat, and closes from the arrow at the Tasks tab, by Back or by tapping a card of this chat.
+  await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Chat" }).click();
+  const button = page.getByRole("button", { name: "Task board" });
+  const board = page.getByRole("region", { name: "Task board" });
+  await expect(board).toBeHidden();
+  for (const close of [() => button.click(), () => page.goBack(), () => board.getByText("Plant the beans").click()]) {
+    await button.click();
+    await expect(board.getByText("Plant the beans")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await close();
+    await expect(board).toBeHidden();
+  }
+  // Going to another tab leaves it behind, also when you come back.
+  await button.click();
+  await expect(board).toBeVisible();
+  for (const name of ["Summary", "Chat"]) {
+    await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name }).click();
+    await expect(board).toBeHidden();
+  }
+  // In view without scrolling the tabs, on a folded phone too. The tab's name opens the page, and the board is gone there.
+  if ((page.viewportSize()?.width ?? 0) < 700) await page.setViewportSize({ width: 344, height: 882 });
+  await page.goto(`/s/${id}`);
+  await expect(button).toBeInViewport({ ratio: 0.9 });
+  await button.click();
+  await expect(board).toBeVisible();
+  await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Tasks" }).click();
+  await expect(panel.getByText("Plant the beans")).toBeVisible();
+  await expect(board).toBeHidden();
 
   await page.request.delete(`/api/spaces/${id}`, { headers: { origin } });
 });

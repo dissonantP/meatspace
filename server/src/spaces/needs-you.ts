@@ -2,10 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
-import { closingQuestion } from "../chain/question";
+import { closingQuestion, lastParagraph } from "../chain/question";
 import type { Summarizer } from "../chain/summarizer";
 import { writeJsonFile } from "../json-file";
 import type { SpaceStore } from "./store";
+
+/** The request a space was on when its turn ended, if any. */
+const About = z.object({ request: z.string().optional() });
 
 /** A turn that ended and isn't judged yet. */
 const Turn = z.object({
@@ -14,6 +17,7 @@ const Turn = z.object({
   /** It ends on a question. */
   question: z.boolean(),
   by: z.enum(["user", "agent"]).optional(),
+  about: About.optional(),
   /** What the user wrote before and in it. */
   said: z.array(z.string()),
   /** What its agent itself said about the marker in it, if it did. */
@@ -26,6 +30,10 @@ type Turn = z.infer<typeof Turn>;
 const State = z.object({
   /** The end of the reply that needs the user. Kept when they write, as what they write may be about something else. */
   asked: z.string().optional(),
+  /** What that is about; the space may be on something else by now. */
+  about: About.optional(),
+  /** Since when it's marked for that. */
+  at: z.iso.datetime().optional(),
   /** The user marked it by hand, so only they (writing, or by hand) or its agent's own word take that off. */
   byHand: z.boolean().optional(),
   /** What the user wrote since the last turn ended. */
@@ -38,6 +46,11 @@ type State = z.infer<typeof State>;
 const CLI_COMMAND = /^\/(compact|clear|context|cost|effort|model|status|usage)(?=\s|$)/;
 
 const end = (text: string, max: number) => text.trim().slice(-max);
+
+/** How much of the end of a reply is kept. */
+const KEPT = 2000;
+
+const now = () => new Date().toISOString();
 
 /**
  * Keeps each space's "needs you" marker (settings.needsYou) right without its agent's help. The user writing there
@@ -62,6 +75,10 @@ export class NeedsYou {
     agents: AgentManager,
     /** Left out by tests that don't use it: then only questions mark a space. */
     private readonly judge?: Summarizer,
+    /** The last reply of a space's agent, for one marked before what it asked was kept. */
+    lastReply?: (spaceId: string) => string | undefined,
+    /** The request an agent is on. */
+    requestOf?: (sessionId: string) => string | undefined,
   ) {
     this.file = join(dataDir, "needs-you.json");
     this.states = new Map(
@@ -69,6 +86,7 @@ export class NeedsYou {
         ? Object.entries(z.record(z.string(), State).parse(JSON.parse(readFileSync(this.file, "utf8"))))
         : [],
     );
+    for (const { id, settings } of spaces.list()) if (settings.needsYou) this.fill(id, lastReply);
     agents.on((e) => {
       // A conversation that goes on in another CLI takes what's open along.
       if (e.type === "ended" && !(e.replacedBy && agents.get(e.replacedBy)?.handover)) this.forget(e.session.spaceId);
@@ -84,8 +102,9 @@ export class NeedsYou {
       state.said = [];
       if (e.stopReason === "end_turn" && !e.quiet && e.reply)
         state.turns.push({
-          reply: end(e.reply, 2000),
+          reply: end(e.reply, KEPT),
           question: closingQuestion(e.reply) !== undefined,
+          about: { request: requestOf?.(e.id) },
           said,
           ...(e.by && { by: e.by }),
           stated,
@@ -103,13 +122,41 @@ export class NeedsYou {
         this.stated.set(id, needsYou);
         if (needsYou) agents.asksUser(by);
       } else this.stated.delete(id);
-      if (!own || !needsYou) {
-        state.asked = undefined;
-        state.byHand = needsYou || undefined;
-      }
+      // An agent's own reply comes at its turn's end; until then there's only that it asks something.
+      state.asked = undefined;
+      state.about = undefined;
+      state.at = needsYou ? now() : undefined;
+      if (!own || !needsYou) state.byHand = needsYou || undefined;
       this.save();
     });
     for (const id of this.states.keys()) void this.work(id);
+  }
+
+  /** What a marked space asked: its closing question, or else its last paragraph, and `whole`, all that was kept. `about`: missing if it isn't known. */
+  askOf(spaceId: string): {
+    text?: string;
+    whole?: string;
+    about?: { request?: string | undefined };
+    at?: string;
+    byHand?: boolean;
+  } {
+    const { asked, about, at, byHand } = this.states.get(spaceId) ?? {};
+    return {
+      ...(asked && { text: closingQuestion(asked) ?? lastParagraph(asked), whole: asked }),
+      ...(about && { about }),
+      ...(at && { at }),
+      ...(byHand && { byHand }),
+    };
+  }
+
+  /** Adds what a space marked before that was kept asked. When it did isn't known. */
+  private fill(spaceId: string, lastReply?: (spaceId: string) => string | undefined) {
+    const state = this.state(spaceId);
+    if (state.at || state.asked !== undefined || state.byHand || state.turns.length) return;
+    const reply = lastReply?.(spaceId);
+    if (!reply) return;
+    state.asked = end(reply, KEPT);
+    this.save();
   }
 
   /** The user wrote `text` to the space's agent; `waiting`: it isn't delivered yet, and comes again when it is. */
@@ -128,8 +175,8 @@ export class NeedsYou {
   private forget(spaceId?: string) {
     if (!spaceId || !this.spaces.has(spaceId)) return;
     this.stated.delete(spaceId);
-    const { byHand } = this.state(spaceId);
-    this.states.set(spaceId, { said: [], turns: [], ...(byHand && { byHand }) });
+    const { byHand, at } = this.state(spaceId);
+    this.states.set(spaceId, { said: [], turns: [], ...(byHand && { byHand, at }) });
     if (!byHand) this.mark(spaceId, false);
     this.save();
   }
@@ -148,8 +195,17 @@ export class NeedsYou {
         if (!this.spaces.has(spaceId)) return this.save();
         if (this.state(spaceId).turns[0] !== turn) continue;
         state.turns.shift();
-        if (needed === "asks") state.asked = turn.reply;
-        if (needed === "no") state.asked = undefined;
+        if (needed === "asks") {
+          // Its agent marked it in that turn: this is what it said with it.
+          if (!turn.stated || !state.at) state.at = now();
+          state.asked = turn.reply;
+          state.about = turn.about;
+        }
+        if (needed === "no") {
+          state.asked = undefined;
+          state.about = undefined;
+          if (!state.byHand) state.at = undefined;
+        }
         if (needed !== "unknown" && !turn.answered) this.mark(spaceId, needed !== "no" || !!state.byHand);
         this.save();
       }
@@ -204,7 +260,7 @@ export class NeedsYou {
   private save() {
     for (const id of this.states.keys()) if (!this.spaces.has(id)) this.states.delete(id);
     const kept = [...this.states].filter(
-      ([, s]) => s.asked !== undefined || s.byHand || s.said.length || s.turns.length,
+      ([, s]) => s.asked !== undefined || s.at || s.byHand || s.said.length || s.turns.length,
     );
     writeJsonFile(this.file, Object.fromEntries(kept));
   }

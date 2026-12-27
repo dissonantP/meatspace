@@ -60,7 +60,6 @@ import type { SpacesRoot } from "./spaces/root";
 import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
 import { scriptRoutes } from "./spaces/script-routes";
 import type { SpaceStore } from "./spaces/store";
-import { type TaskLists, taskListRoutes } from "./spaces/task-list";
 import { speechRoutes } from "./speech/routes";
 import type { TimingLog } from "./speech/timings";
 import type { Transcriber } from "./speech/transcriber";
@@ -122,7 +121,6 @@ export function createApp({
   notifications,
   usage,
   spaceUsage,
-  taskLists,
   tracker,
   daily,
   system,
@@ -187,8 +185,7 @@ export function createApp({
   usage?: () => Promise<import("@meatspace/shared").Usage>;
   /** Each space's share of the weekly usage; left out by tests that don't use it. */
   spaceUsage?: SpaceUsage;
-  /** The spaces' task lists; left out by tests that don't use them. */
-  taskLists?: TaskLists;
+  /** Left out by tests that don't use it. */
   tracker?: Tracker;
   /** Left out by tests that don't use it. */
   daily?: DailyGoals;
@@ -275,7 +272,6 @@ export function createApp({
     )
     .route("/api/spaces", sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id)) : new Hono())
     .route("/api/spaces", spaceSummaries ? spaceSummaryRoutes(spaceSummaries) : new Hono())
-    .route("/api/spaces", taskLists ? taskListRoutes(taskLists) : new Hono())
     .route("/api/spaces", spaceUsage ? spaceUsageRoutes(spaceUsage) : new Hono())
     .route("/api/reporting", reporting ? reportingRoutes(reporting) : new Hono())
     .route("/api/settings/space-defaults", spaceDefaults ? spaceDefaultsRoutes(spaceDefaults) : new Hono())
@@ -300,7 +296,7 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())
-    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.asksOf(id) ?? []) : new Hono())
+    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.requestOf(id)) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
     .route("/api/speech", speech ? speechRoutes(speech, speechTimings) : new Hono())

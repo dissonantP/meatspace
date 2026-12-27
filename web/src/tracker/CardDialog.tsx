@@ -10,9 +10,8 @@ import { Dialog } from "../ui/Dialog";
 import { TextArea } from "../ui/Field";
 import { RenameDialog } from "../ui/RenameDialog";
 import { ErrorState } from "../ui/StatePatterns";
+import { requestUrl } from "./cardMenu";
 import { feedbackOn, nameOf } from "./cardText";
-
-export const requestUrl = (id: string) => `/api/requests/${encodeURIComponent(id)}`;
 
 /** What the user is doing to a card in a dialog; a schedule's is edited with what's stored of it. */
 export type Changing = { card: TrackerCard; what: "edit" | "remove" | "feedback"; schedule?: TaskView };

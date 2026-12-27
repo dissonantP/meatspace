@@ -43,7 +43,7 @@
   font-weight: var(--fw);
   white-space: nowrap;
 }
-.ms-tabs [role="tab"] + [role="tab"] {
+.ms-tabs > :is([role="tab"], .ms-tab-with-actions) + * {
   border-left: var(--bw) solid var(--border);
 }
 .ms-tabs [aria-selected="true"] {
@@ -52,7 +52,7 @@
   font-weight: var(--fw-bold);
 }
 @media (hover: hover) {
-  .ms-tabs [role="tab"]:hover {
+  .ms-tabs [role="tab"]:not([aria-selected="true"]):hover {
     color: var(--fg);
   }
 }
@@ -61,11 +61,14 @@
   outline-offset: calc(-1 * var(--bw-mark));
 }
 
-/* The current tab with its own controls after it, all underlined as one. */
+/* A tab with its own controls after it, all lit as one when it's the current one. */
 .ms-tab-with-actions {
   flex: none;
   display: flex;
   align-items: center;
+  color: var(--muted);
+}
+.ms-tab-with-actions[data-current] {
   background: var(--hl);
   color: var(--hl-fg);
 }

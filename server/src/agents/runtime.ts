@@ -312,10 +312,11 @@ export class Runtime {
   }
 
   /** Runs a turn; `done` is called once, within the event of its end. */
-  prompt(sessionId: string, prompt: acp.ContentBlock[], done: (end: PromptEnd) => void) {
+  prompt(sessionId: string, prompt: acp.ContentBlock[], done: (end: PromptEnd) => void, id?: string) {
     const { failure } = this;
     if (failure) return queueMicrotask(() => done({ error: failure }));
-    this.holder.send({ type: "prompt", ...this.in(sessionId), prompt: this.asTaken(sessionId, prompt) }, (outcome) =>
+    const command = { type: "prompt" as const, ...this.in(sessionId), prompt: this.asTaken(sessionId, prompt) };
+    this.holder.send({ ...command, ...(id && { id }) }, (outcome) =>
       done(
         "error" in outcome
           ? { error: fromWire(outcome.error) }
@@ -328,11 +329,12 @@ export class Runtime {
    * Sends `prompt` into the turn that's running, through the adapter's `_session/steering` request. Resolves
    * whether it went in: false when no turn is running there (it's a prompt's to send, not a steer's).
    */
-  async steer(sessionId: string, prompt: acp.ContentBlock[]): Promise<boolean> {
+  async steer(sessionId: string, prompt: acp.ContentBlock[], id?: string): Promise<boolean> {
     const { outcome } = await this.request<{ outcome: string }>({
       type: "steer",
       ...this.in(sessionId),
       prompt: this.asTaken(sessionId, prompt),
+      ...(id && { id }),
     });
     return outcome === "injected";
   }

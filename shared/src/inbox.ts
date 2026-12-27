@@ -62,8 +62,8 @@ export const InboxEntry = z.object({
   fast: z.boolean().optional(),
   /** For the user's own message: it was said in conversation mode (see PromptRequest). */
   conversation: z.boolean().optional(),
-  /** The user's messages it's about, by their asks' ids: how the tracker follows a request from agent to agent. */
-  asks: z.array(z.string()).optional(),
+  /** The request on the tracker it's about (`task` is the schedule it's from). */
+  request: z.string().optional(),
 });
 export type InboxEntry = z.infer<typeof InboxEntry>;
 

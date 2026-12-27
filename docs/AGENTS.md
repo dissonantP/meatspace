@@ -31,6 +31,10 @@ The holder (`server/src/agents/holder/`) owns what can't be made again while an 
 
 - What the updates mean, and everything that differs between Claude and Codex, stays in the server.
 - Unconfirmed events are only ever in the holder's memory, never on disk, as they are the chats' content.
+- Every command has an id and is done once, however often it comes. A prompt or steer is logged with its id, and with the inbox entry in it, before it's sent.
+- Every tool call has an id of the holder's, and stays open in it until it's answered. The server writes a call that mustn't run twice in `<config>/data/tool-calls.jsonl` (owner-only) before it does anything, and its result before that goes to the agent (`server/src/chain/tool-calls.ts`). If the same call comes again, it gets that result, or an error that nobody knows whether it was done. The file is written anew at each start and after every 10 MB, so results stay in it for a while. Which tools may simply run again is marked where they're registered.
+- What an agent is told with a tool's or hook's answer (its briefing, the workflows, its task list) counts as told only once the answer was handed over.
+- A normal stop takes no new tool calls or prompts and gives the running calls 30 seconds to finish.
 
 ## Other hosts
 

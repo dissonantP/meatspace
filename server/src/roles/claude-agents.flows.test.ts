@@ -52,6 +52,8 @@ async function startServer(config: string, claude: string) {
   const stop = async () => {
     child.kill();
     if (child.exitCode === null) await once(child, "exit");
+    // A planned stop, not a killed process.
+    expect(child.exitCode).toBe(0);
   };
   return { call, stop, log: () => out + err };
 }

@@ -29,6 +29,7 @@ import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
 import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog, timedChatFromLog } from "./history";
 import { HolderClient, type ToolsHandler } from "./holder/client";
+import type { Once } from "./holder/current-call";
 import { Holder } from "./holder/holder";
 import type { ExitStatus, SessionEvent } from "./holder/protocol";
 import { HostError } from "./host-exec";
@@ -107,6 +108,8 @@ export type AgentManagerOptions = {
     /** What it's told again after a compaction. */
     compacted(sessionId: string): string | undefined;
   };
+  /** Hears which tool calls were open on `host` when its holder was attached to. */
+  holderAttached?(host: string, openCalls: string[]): void;
   /** Other hosts agents can run on, by name (see ./hosts.ts). */
   hosts?: Readonly<Record<string, Host>>;
   /** Where everything the sessions do is recorded (the activity log). */
@@ -155,6 +158,9 @@ export type AgentManagerOptions = {
  */
 export type Briefing = { text?: string; accept(): void };
 
+/** What a turn or message is about: a request on the tracker, if any, and in a line what started it. `fromHost`: the other machine whose agent sent it. */
+export type TurnAbout = { request?: string | undefined; title?: string | undefined; fromHost?: string | undefined };
+
 /**
  * What happens to sessions, for the chain of command (inboxes and automatic reports). `ready`: a
  * session was created or loaded and is idle. `turn_end` follows every `turn_start`, unless the
@@ -167,18 +173,17 @@ export type AgentEvent =
   | { type: "host_up"; host: string }
   /** Its agent CLI's login expired; a `host_up` for its host follows the login. */
   | { type: "login_required"; id: string }
-  /** `asks`: the messages of the user's it's about, by their asks' ids; without them, it goes on with what the last one was about. */
-  | { type: "turn_start"; id: string; asks?: string[] }
-  /** Something went into the turn that's running, about `asks`. */
-  | { type: "steered"; id: string; asks: string[] }
+  /** `about`: what it's about; without it (the user wrote), it goes on with what its space was on. */
+  | { type: "turn_start"; id: string; about?: TurnAbout | undefined }
+  /** Something went into the turn that's running; `about` as for `turn_start`. */
+  | { type: "steered"; id: string; about?: TurnAbout | undefined }
   /** `quiet`: it ended on a reply flagged as not worth showing. */
   | ({ type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean } & TurnEnd)
   /**
    * The user wrote to it, or answered its question: `text` as they did. `waiting`: the message only waits for it so
-   * far, and there's another event once it's delivered. `ask`: the message's id, which goes on to what its turn hands on
-   * (see server/src/requests); an answer has none.
+   * far, and there's another event once it's delivered.
    */
-  | { type: "user_message"; id: string; text: string; ask?: string; waiting?: true }
+  | { type: "user_message"; id: string; text: string; waiting?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
   | { type: "waiting"; id: string; text: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
@@ -212,6 +217,7 @@ export class AgentManager {
   private readonly starts = new Map<string, AbortController>();
   private readonly hosts: Map<string, Host>;
   private closed = false;
+  private stopping = false;
   /** What's known of each session that was loaded, shown or prompted since the start, by id, until it's ended. */
   private readonly sessions = new Map<string, ManagedSession>();
   private readonly now: () => number;
@@ -387,8 +393,9 @@ export class AgentManager {
       const repliesTo = this.lastTurn(id);
       loaded.live.startTurn();
       const { fromUser, update = fromUser } = retry;
-      this.opts.record(id, { type: "turn_retry", fromUser, update });
-      this.runTurn(s, loaded, prompt, { fromUser, update, fast: false }, repliesTo);
+      const command = randomUUID();
+      this.opts.record(id, { type: "turn_retry", fromUser, update, command });
+      this.runTurn(s, loaded, prompt, { fromUser, update, fast: false }, repliesTo, { command });
     } else
       this.opts.record(id, { type: "error", message: "the turn waiting for the login didn't run: the agent was busy" });
   }
@@ -902,7 +909,8 @@ export class AgentManager {
       wrote = text,
       fast = false,
       conversation = false,
-      asks,
+      about,
+      entry,
     }: {
       fromUser?: boolean;
       update?: boolean;
@@ -917,11 +925,14 @@ export class AgentManager {
       fast?: boolean;
       /** The user said it in conversation mode, which the agent is told. */
       conversation?: boolean | undefined;
-      /** The asks its turn is about (see AgentEvent); the user's own message gets a new one if there's none. */
-      asks?: string[] | undefined;
+      /** What its turn is about, if the user didn't write it (see AgentEvent). */
+      about?: TurnAbout | undefined;
+      /** The inbox entry it delivers. */
+      entry?: string;
     } = {},
   ) {
     const update = news ?? fromUser;
+    this.refuseStopping();
     this.refuseCrashedSpaceAgent(id);
     this.refuseWaitingForLogin(id);
     this.refuseDisconnected(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
@@ -936,6 +947,7 @@ export class AgentManager {
     const s = this.managed(id);
     const brief = !skipBriefing && !this.isCommand(id, text);
     const idle = () => {
+      this.refuseStopping();
       const loaded = this.loaded(id);
       if (loaded.live.session.state !== "idle") throw new ConflictError(`session is ${loaded.live.session.state}`);
       if (s.briefing) throw new ConflictError("session is taking another prompt");
@@ -980,6 +992,7 @@ export class AgentManager {
     const answersUser = (sentByUser ?? fromUser) || !!cutOff?.answersUser;
     const byAgent = fromAgent || !!cutOff?.byAgent;
     loaded.live.addUserMessage(prompt);
+    const command = randomUUID();
     this.opts.record(id, {
       type: "prompt",
       text,
@@ -989,29 +1002,30 @@ export class AgentManager {
       ...(fromUser && { fromUser }),
       ...(update && { update }),
       ...(fast && { fast }),
+      command,
+      ...(entry && { entry }),
     });
-    briefing?.accept();
-    if (handover) {
+    const sent = () => {
+      briefing?.accept();
+      if (!handover) return;
       this.opts.registry.update(id, { handover: undefined });
       loaded.live.setSession({ ...loaded.live.session, handover: undefined });
-    }
-    if (sentByUser ?? fromUser) {
-      asks ??= [randomUUID()];
-      this.userWrote(id, wrote, { ask: asks[0] });
-    }
+    };
+    const goesOn = continues || (sentByUser ?? fromUser);
+    if (sentByUser ?? fromUser) this.userWrote(id, wrote);
     this.runTurn(
       s,
       loaded,
       [...context, ...prompt],
       { fromUser, update, fast },
       { answersUser, byAgent },
-      asks ?? (continues ? undefined : []),
+      { command, sent, about: about ?? (goesOn ? undefined : {}) },
     );
   }
 
   /** The user's message is with the agent, or waits for it. */
-  userWrote(id: string, text: string, { ask, waiting }: { ask?: string | undefined; waiting?: true } = {}) {
-    this.emit({ type: "user_message", id, text, ...(ask && { ask }), ...(waiting && { waiting }) });
+  userWrote(id: string, text: string, { waiting }: { waiting?: true } = {}) {
+    this.emit({ type: "user_message", id, text, ...(waiting && { waiting }) });
   }
 
   /** Who the session's last turn was for, from the log: the live session forgets on a reload. */
@@ -1099,7 +1113,7 @@ export class AgentManager {
    * whether it went in: false when no turn of ours is running, in which case it's a prompt's to send.
    * Claude Code can take it mid-turn, but a prompt sent then is folded into the turn without a turn of
    * its own; this is the adapter's steering request, which is how it's meant to be sent.
-   * `wrote`, `asks`: as for `prompt`.
+   * `wrote`, `about`: as for `prompt`.
    */
   async steer(
     id: string,
@@ -1108,32 +1122,49 @@ export class AgentManager {
       fromUser = false,
       wrote = text,
       conversation = false,
-      asks,
-    }: { fromUser?: boolean; wrote?: string; conversation?: boolean | undefined; asks?: string[] | undefined } = {},
+      about,
+      entry,
+    }: {
+      fromUser?: boolean;
+      wrote?: string;
+      conversation?: boolean | undefined;
+      about?: TurnAbout | undefined;
+      /** The inbox entry it delivers. */
+      entry?: string;
+    } = {},
   ): Promise<boolean> {
     const loaded = this.loaded(id);
     this.refuseDisconnected(loaded.host);
     if (loaded.live.session.state !== "running") return false;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
-    if (!(await loaded.runtime.steer(id, [...conversationBlocks(conversation), ...prompt]))) return false;
+    const command = randomUUID();
+    const what = { text, command, ...(entry && { entry }), ...(fromUser && { answersUser: true, wrote }) };
+    this.opts.record(id, { type: "steer_sent", ...what });
+    // One that fails may have been taken, so it isn't logged as refused.
+    if (!(await loaded.runtime.steer(id, [...conversationBlocks(conversation), ...prompt], command))) {
+      this.opts.record(id, { type: "steer_refused", command });
+      return false;
+    }
     this.touch(id);
     this.managed(id).turn.steered(fromUser);
     loaded.live.addUserMessage(prompt, true);
-    this.opts.record(id, { type: "prompt", text, steering: true, ...(fromUser && { answersUser: true, wrote }) });
-    asks ??= fromUser ? [randomUUID()] : [];
-    if (fromUser) this.userWrote(id, wrote, { ask: asks[0] });
-    this.emit({ type: "steered", id, asks });
+    this.opts.record(id, { type: "prompt", steering: true, ...what });
+    if (fromUser) this.userWrote(id, wrote);
+    this.emit({ type: "steered", id, about: about ?? (fromUser ? undefined : {}) });
     return true;
   }
 
-  /** Runs a turn with `prompt`, already shown and recorded as the user's message. */
+  /**
+   * Runs a turn with `prompt`, already shown and recorded as the user's message with `command` as its id. `sent` runs
+   * once it's with the agent: not if it's stopped before.
+   */
   private runTurn(
     s: ManagedSession,
     loaded: Loaded,
     prompt: acp.ContentBlock[],
     what: PromptedFor,
     repliesTo: RepliesTo,
-    asks?: string[] | undefined,
+    { command, sent, about }: { command: string; sent?: () => void; about?: TurnAbout | undefined },
   ) {
     const { id } = s;
     const { live, runtime } = loaded;
@@ -1142,18 +1173,22 @@ export class AgentManager {
     this.opts.registry.update(id, { lastPromptAt, limit: undefined });
     const turn = s.turn.startPrompted(what, repliesTo);
     live.setSession({ ...live.session, lastPromptAt, state: "running", error: undefined });
-    this.emit({ type: "turn_start", id, ...(asks && { asks }) });
+    this.emit({ type: "turn_start", id, about });
     // Within the event of the turn's end, so the log has all that comes of it with that event.
     const done = (end: PromptEnd) => {
       void this.restoreEffort(id, loaded);
       if ("error" in end) this.turnFailed(s, loaded, turn, prompt, what, end.error);
       else this.turnEnded(s, loaded, turn, what, end.stopReason);
     };
-    if (!turn.fast && !loaded.lowered) return runtime.prompt(id, prompt, done);
+    const send = () => {
+      runtime.prompt(id, prompt, done, command);
+      sent?.();
+    };
+    if (!turn.fast && !loaded.lowered) return send();
     void this.setTurnEffort(id, loaded, turn).then(() => {
       // Stopped before the prompt went, when the agent had no turn yet to stop.
       if (turn.stopped) done({ stopReason: "cancelled" });
-      else runtime.prompt(id, prompt, done);
+      else send();
     });
   }
 
@@ -1278,9 +1313,9 @@ export class AgentManager {
   /**
    * The pending briefing for a turn Claude Code starts by itself (finished background work, a Monitor event, a
    * wakeup), where we send no prompt to carry it: the hook on every turn's start asks for it (see sessionMeta).
-   * Nothing if the turn is one of our prompts', which carried or skipped it, or another prompt is taking it.
+   * Nothing if the turn is one of our prompts', which carried or skipped it, or another prompt is taking it. `once` marks it as taken when the agent has it.
    */
-  async autonomousBriefing(id: string): Promise<string | undefined> {
+  async autonomousBriefing(id: string, once: Once = (told) => told()): Promise<string | undefined> {
     const s = this.sessions.get(id);
     if (s?.turn.current?.kind === "prompted" || s?.briefing) return undefined;
     if (s?.loaded && !s.turn.hooked) {
@@ -1296,8 +1331,10 @@ export class AgentManager {
         return undefined;
       });
       if (!briefing?.text) return undefined;
-      briefing.accept();
-      if (s) s.prepared = undefined;
+      once(() => {
+        briefing.accept();
+        if (s) s.prepared = undefined;
+      });
       return briefing.text;
     } finally {
       if (s) s.briefing = false;
@@ -1432,17 +1469,21 @@ export class AgentManager {
 
   /**
    * Asks the user on session `id`'s permission card whether it may do what `toolCall` describes, as for one of its
-   * agent's own tool calls, and waits for the answer: true for Allow. Cancelled (the turn cancelled) is a no.
+   * agent's own tool calls, and waits for the answer: true for Allow. Cancelled (the turn cancelled) is a no, and so is
+   * `signal`, which takes the card back.
    */
-  async askUser(id: string, toolCall: acp.ToolCallUpdate): Promise<boolean> {
-    const { outcome } = await this.loaded(id).live.requestPermission({
-      sessionId: id,
-      toolCall,
-      options: [
-        { optionId: "allow", name: "Allow", kind: "allow_once" },
-        { optionId: "deny", name: "Deny", kind: "reject_once" },
-      ],
-    });
+  async askUser(id: string, toolCall: acp.ToolCallUpdate, signal?: AbortSignal): Promise<boolean> {
+    const { outcome } = await this.loaded(id).live.requestPermission(
+      {
+        sessionId: id,
+        toolCall,
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      },
+      signal,
+    );
     return outcome.outcome === "selected" && outcome.optionId === "allow";
   }
 
@@ -1623,6 +1664,12 @@ export class AgentManager {
       await loaded.runtime.closeSession(id).catch(() => undefined);
     }
     this.emit({ type: "ended", id, session: was, ...(replacedBy ? { replacedBy } : {}) });
+  }
+
+  /** Before a stop: from now on tool calls wait, in the agents' holders, for the next server, and no prompt is taken. */
+  takeNoMore() {
+    this.stopping = true;
+    for (const holder of this.holders.values()) holder.takeNoCalls();
   }
 
   /** Kills the agent processes, e.g. on server exit. Running ones are killed before this first awaits. */
@@ -1881,6 +1928,11 @@ export class AgentManager {
   }
 
   /** Fails (HostError) while the host's client isn't connected: what's sent then would wait there unseen. */
+  /** A turn started now would wait at its first hook, and be cut off. */
+  private refuseStopping() {
+    if (this.stopping) throw new ConflictError("Meatspace is restarting: send it again in a moment");
+  }
+
   private refuseDisconnected(host: string) {
     if (this.hosts.get(host)?.machine?.connected() === false) throw new HostError(`${host}'s client isn't connected`);
   }
@@ -1996,8 +2048,9 @@ export class AgentManager {
         this.processes.set(runtimeKey(host, cli), process);
         return process;
       };
-      holder = new HolderClient(new Holder(spawn));
+      holder = new HolderClient(new Holder(spawn), host);
       this.holders.set(host, holder);
+      this.opts.holderAttached?.(host, holder.openCalls);
     }
     return holder;
   }

@@ -91,6 +91,38 @@
   fill: currentColor;
 }
 
+/* While the board is down, the Tasks tab is lit and its drop-down points up. */
+.ms-tab-with-actions:has(> .ms-board-button[aria-expanded="true"]) > * {
+  color: var(--fg);
+}
+.ms-board-button[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+
+/* The space's board, dropped down between its header and the open tab: as tall as its cards, up to a part of the window,
+   and less in a short one, so the message box always shows. Edge to edge, like the Tasks tab. */
+.ms-board-drop {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: var(--board-drop-max-h);
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  border-bottom: var(--bw-mark) solid var(--border-strong);
+  border-radius: 0;
+  background: var(--bg);
+}
+.ms-board-drop + .ms-space-split {
+  --composer-max-h: var(--under-board-composer-max-h);
+  min-height: var(--under-board-min-h);
+}
+.ms-board-drop > .ms-state {
+  padding: var(--sp-4);
+}
+
 /* Lays out at the room the pane beside the chat needs, for SpaceView to measure; never seen. */
 .ms-space-probe {
   position: absolute;

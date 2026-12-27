@@ -67,11 +67,13 @@ export function Terminals({ space, open, onOpen }: Props) {
             value={shown.id}
             onChange={(id) => onOpen(id)}
             panel={panel}
-            actions={
-              <>
-                <IconButton name="pencil" label="Rename" className="ghost" onClick={() => setDialog(shown)} />
-                <IconButton name="x" label="Close" className="ghost" onClick={() => void close(shown)} />
-              </>
+            actions={(id) =>
+              id === shown.id && (
+                <>
+                  <IconButton name="pencil" label="Rename" className="ghost" onClick={() => setDialog(shown)} />
+                  <IconButton name="x" label="Close" className="ghost" onClick={() => void close(shown)} />
+                </>
+              )
             }
           />
         )}

@@ -40,7 +40,6 @@ import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
 import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkList";
-import { TaskList } from "./TaskList";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
@@ -69,11 +68,9 @@ export function Chat(props: ChatProps) {
 type ChatProps = {
   space: Space;
   onChange: () => Promise<void>;
-  /** Changes each time you ask to add to the task list, from the chat's options. */
-  addingTask?: number;
 } & Pick<QueueProps, "spaceOf" | "routeTo">;
 
-function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProps) {
+function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -224,7 +221,6 @@ function ChatTab({ space, onChange, addingTask = 0, spaceOf, routeTo }: ChatProp
         onTalk={speech && (!url || session) ? () => setTalking({ mark: readFrom(items) }) : undefined}
         onSent={() => void onChange()}
         onSending={setSending}
-        tasks={<TaskList spaceId={space.id} working={(busy || working) && !down} adding={addingTask} />}
         onSend={(...args: Parameters<typeof sent.send>) => {
           setSentCount((n) => n + 1);
           return sent.send(...args);

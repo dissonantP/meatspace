@@ -5,6 +5,7 @@ import * as acp from "@agentclientprotocol/sdk/unstable";
 import { expect, test, vi } from "vitest";
 import type { AgentProcess } from "../process";
 import { HolderClient, type ToolsHandler } from "./client";
+import { callId, currentCall, onceAnswered } from "./current-call";
 import { Holder } from "./holder";
 import type { CommandBody, HolderMessage, SessionEvent } from "./protocol";
 
@@ -244,7 +245,7 @@ async function withTools(handler: ToolsHandler["handler"]) {
     const call = mcp.request(client, server ?? "none", "tools/call", { name: text }, { signal: giveUp.signal });
     got.push(await call.catch((e: Error) => e.message));
   });
-  const client = new HolderClient(new Holder(() => process));
+  const client = new HolderClient(new Holder(() => process), "host");
   const { id, started } = client.startAdapter(
     { type: "adapter_start", cli: "claude", clientCapabilities: {} },
     {
@@ -289,4 +290,64 @@ test("a call the agent gives up on is aborted at the server; tools that aren't s
   await client.unserve(tools);
   expect(close).toHaveBeenCalledTimes(1);
   expect(got).toHaveLength(1);
+});
+
+test("a tool knows its call: one id for it at every server, and when the agent has the answer", async () => {
+  const seen: (ReturnType<typeof currentCall> & { told: boolean })[] = [];
+  const { got, call } = await withTools(async () => {
+    await Promise.resolve();
+    const now = { ...(currentCall() as NonNullable<ReturnType<typeof currentCall>>), told: false };
+    now.onceAnswered(() => {
+      now.told = true;
+    });
+    seen.push(now);
+    return { result: { content: [{ type: "text", text: "ran" }] } } as never;
+  });
+  await call("one");
+  await call("two");
+  expect(got).toHaveLength(2);
+  await vi.waitFor(() => expect(seen.map((c) => c.told)).toEqual([true, true]));
+  expect(seen[0]).toMatchObject({ host: "host", id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  expect(seen[0]?.id).not.toBe(seen[1]?.id);
+  expect(callId("a", "x")).toBe(callId("a", "x"));
+  expect(callId("a", "x")).not.toBe(callId("b", "x"));
+});
+
+test("what a call tells an agent doesn't count as told if the agent gave up on it", async () => {
+  const told = vi.fn();
+  let answer!: () => void;
+  const { giveUp, call } = await withTools(async () => {
+    onceAnswered(told);
+    await new Promise<void>((resolve) => (answer = resolve));
+    return { result: { content: [] } } as never;
+  });
+  const turn = call("slow");
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  giveUp.abort();
+  await turn;
+  answer();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(told).not.toHaveBeenCalled();
+});
+
+test("a server that's stopping leaves new calls with the holder", async () => {
+  const handler = vi.fn(async () => ({ result: { content: [] } }) as never);
+  const { client, got, call } = await withTools(handler);
+  client.takeNoCalls();
+  void call("late");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(handler).not.toHaveBeenCalled();
+  expect(got).toEqual([]);
+});
+
+test("a command that comes again is done once", async () => {
+  let prompts = 0;
+  const { run, events, adapter, params, prompt, attachment } = await start(async () => void prompts++);
+  await run({ type: "start", adapter, params });
+  const command = { ...prompt("go"), id: "same" };
+  attachment.send(command);
+  attachment.send(command);
+  await vi.waitFor(() => expect(events().some((e) => e.type === "done" && e.command === "same")).toBe(true));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(prompts).toBe(1);
 });

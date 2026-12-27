@@ -8,7 +8,10 @@ import { AgentLostError } from "../process";
  * process of its own; nothing in it is Claude's or Codex's, or Meatspace's names for things.
  */
 
-/** Something the server has the holder do. `id` is the server's own; the end of every command names it. */
+/**
+ * Something the server has the holder do. `id` is the server's own; the end of every command names it. The holder does
+ * it once, however often it comes.
+ */
 export type Command = { id: string } & CommandBody;
 export type CommandBody =
   /** Runs a CLI's adapter; the command's id is the adapter's from then on. */
@@ -69,7 +72,8 @@ export type HolderMessage =
   /** How its process ended, which is known only later. */
   | { type: "adapter_exited"; adapter: string; status: ExitStatus }
   | ToolCall
-  /** Nobody waits for that call's answer any more. */
+  /** A call ends with one of these, once: the agent was given its answer, or doesn't wait for one any more. */
+  | { type: "tool_answered"; call: string }
   | { type: "tool_call_gone"; call: string };
 
 /** The agent calls a session's tools; `server` is the id they were given in `mcpServers`, `call` the holder's own. */

@@ -36,12 +36,14 @@ A workflow is one of the user's flowcharts, a JSON file in `<config>/data/flows`
 
 ## The tracker
 
-The user's requests across all spaces, one card each (`server/src/requests/`). In the code and the API they're requests (`/api/requests`), as "tasks" are schedules.
+The user's tasks: one store that the global tracker and a space's own board (its Tasks tab, also dropped down above the chat) both read (`server/src/requests/`). In the code and the API they're requests (`/api/requests`), as "tasks" are schedules.
 
-- The agent of the space the user asked keeps the cards, with the `tracker` tool: it adds one, finishes it, says what it needs the user for, or takes an earlier one up again. The user edits, finishes and removes them on the board, and sends feedback on one to its space, as a message of theirs that names the card. Nothing checks afterwards whether an agent did.
-- `tracker.ts` follows which spaces are on which card. Each message of the user's has an id, its ask. Inbox entries, started workers and schedules carry the asks of the turn that made them, so work handed to other spaces stays with the same card. A message counts as about what its space was on before, until the agent says otherwise.
-- The columns aren't stored: `board.ts` works them out on each request from the cards, the agents' states, permission requests, the "needs you" markers, the inboxes, one-time schedules and usage-limit pauses.
-- `<config>/data/requests.json` has the cards and the asks. A finished card outlives its space. A card keeps which machine's agent wrote its title: an agent on another one isn't given it, unless the user reworded it or sends feedback on it.
+- A task belongs to a space, its home, and can have subtasks, whose homes can be any spaces, wherever those are in the tree. A view lists the topmost of the tasks it has: the global one of all of them, a space's of those that are its own or that it's on. The rest show under theirs.
+- `tracker.ts` keeps one current task for each space. Inbox entries and schedules carry the id of the task the turn that made them was on, and a turn they start puts the space on it. The user's own messages leave it as it is, until the agent says otherwise; after a turn about no task, they go back to the one before. A message from another machine moves a space only to a task of its own.
+- Agents keep the tasks with the `tracker` tool. Handing work on, they name the part they hand over (`task` in `message_agent`, `start_worker` and `create_space`), which becomes a subtask there. An agent can finish, remove or move only its own space's tasks and what's under them. Nothing checks afterwards whether an agent did any of it.
+- How a task stands isn't stored: `board.ts` works it out on each request from the spaces on it, their agents' states and permission requests, the "needs you" markers, the inboxes, one-time schedules and usage-limit pauses. It stands as the most pressing of itself and its open subtasks. Something going on in a space that's about no task gets a card of its own.
+- What's blocked says what is asked: the permission or question that waits, what the agent said it needs, or the end of the reply that asked, which `spaces/needs-you.ts` keeps. The user can put aside exactly what's asked now; anything asked later is blocked on them again.
+- `<config>/data/requests.json` has the tasks, and for each space its current task, what it needs the user for and what they put aside. A task keeps which machine's agent wrote its title: an agent on another one isn't given it, unless the user reworded it or sends feedback on it. `import.ts` translates what was stored before, once.
 - The board is at `/tracker`, one space's at `/tracker/<spaceId>`.
 
 ## Daily goals

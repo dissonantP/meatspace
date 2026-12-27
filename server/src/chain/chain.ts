@@ -1,4 +1,5 @@
 import {
+  type ActivityEvent,
   type AgentSession,
   type InboxEntry,
   type InboxKind,
@@ -20,8 +21,10 @@ export type ChainOptions = {
   agents: AgentManager;
   inbox: InboxStore;
   record: RecordActivity;
-  /** The asks an agent's turn is about (see AgentEvent), which go with what it sends. */
-  asksOf?: (sessionId: string) => string[];
+  /** The request an agent is on (see Tracker), which goes with what it sends. */
+  requestOf?: (sessionId: string) => string | undefined;
+  /** A session's activity log. */
+  history?: (sessionId: string) => readonly ActivityEvent[];
 };
 
 /**
@@ -65,9 +68,25 @@ export class Chain {
   start(resuming: ReadonlySet<string> = new Set()): () => void {
     const off = this.opts.agents.on((e) => this.onEvent(e));
     const { inbox } = this.opts;
+    for (const to of inbox.recipients()) this.settleSent(to);
     for (const id of inbox.owers()) if (!resuming.has(id) && !inbox.next(id) && !this.delegating(id)) this.close(id);
     for (const to of inbox.recipients()) void this.deliver(to);
     return off;
+  }
+
+  /** Marks what the agent got just before a stop, by its log, so it isn't sent again. */
+  private settleSent(to: string) {
+    const log = this.opts.history?.(to) ?? [];
+    const sent = new Set(log.flatMap((e) => (e.type === "prompt" && e.entry ? [e.entry] : [])));
+    for (const entry of this.opts.inbox.waiting(to)) if (sent.has(entry.id)) this.settle(to, entry);
+  }
+
+  /** `to` got the entry. */
+  private settle(to: string, entry: InboxEntry) {
+    this.opts.inbox.delivered(entry.id);
+    this.opts.record(to, { type: "inbox_delivered", entryId: entry.id, kind: entry.kind, from: entry.from });
+    if ((entry.kind === "brief" || entry.kind === "message") && entry.from && entry.from === this.managerOf(to))
+      this.opts.inbox.owe(entry.id);
   }
 
   /**
@@ -183,14 +202,26 @@ export class Chain {
     }
   }
 
-  /** The asks an agent's turn is about. */
-  asksOf(id: string): string[] {
-    return this.opts.asksOf?.(id) ?? [];
-  }
-
   /** Whether the message `idThere` from a Site on `host` is in an inbox, or was. */
   hasFrom(host: string, idThere: string) {
     return this.opts.inbox.hasFrom(host, idThere);
+  }
+
+  /** Whether there's an entry `id`, waiting or delivered. */
+  isSent(id: string): boolean {
+    return this.opts.inbox.get(id) !== undefined;
+  }
+
+  /**
+   * The entry `id`, if there's one: what it was sent for has come again, and isn't sent twice. ChainError if it isn't
+   * this text from this sender.
+   */
+  sent(id: string | undefined, from: string, text: string): InboxEntry | undefined {
+    const entry = id === undefined ? undefined : this.opts.inbox.get(id);
+    // The first message a space gets has its preamble on top.
+    if (entry && !(entry.from === from && entry.text.endsWith(text)))
+      throw new ChainError("something else was sent under this call's id");
+    return entry;
   }
 
   /**
@@ -198,6 +229,8 @@ export class Chain {
    * message to the sender's manager, settles what the sender owes.
    */
   send(entry: {
+    /** The entry's id, for what may be sent again (see `sent`); a new one if left out. */
+    id?: string | undefined;
     to: string;
     from: string | null;
     kind: InboxKind;
@@ -216,8 +249,8 @@ export class Chain {
     skipBriefing?: boolean;
     fast?: boolean;
     conversation?: boolean;
-    /** The asks it's about (default: those its sender's turn is about). */
-    asks?: string[];
+    /** The request it's about; left out, the one its sender is on. Undefined, none: its sender was on none when it asked. */
+    request?: string | undefined;
     /** Deliver into the turn that's running now (see `sendNow`), rather than wait for its end. */
     steer?: boolean;
   }): InboxEntry {
@@ -232,10 +265,10 @@ export class Chain {
     const sender = from ? this.opts.agents.get(from) : undefined;
     if (sentByUser(entry)) this.opts.agents.userWrote(entry.to, whatUserDid(entry), { waiting: true });
     // Kept on the entry, so it's still labelled if the sender is gone by the time it's delivered.
-    const asks = entry.asks ?? (from ? this.asksOf(from) : []);
+    const request = "request" in entry || !from ? entry.request : this.opts.requestOf?.(from);
     const added = this.opts.inbox.add({
       ...entry,
-      ...(asks.length && { asks }),
+      request,
       ...(isRemote(sender) && { fromHost: sender?.host }),
     });
     void this.deliver(entry.to, steer ? added : undefined);
@@ -351,11 +384,13 @@ export class Chain {
     return this.opts.agents.get(id)?.host ?? LOCAL_HOST;
   }
 
-  /** `from`'s report to its manager. */
-  report(from: string, text: string): InboxEntry {
+  /** `from`'s report to its manager; with an `id` it's sent only once. */
+  report(from: string, text: string, id?: string): InboxEntry {
+    const before = this.sent(id, from, text);
+    if (before) return before;
     const to = this.managerOf(from);
     if (!to) throw new ChainError("you have no manager to report to");
-    return this.send({ to, from, kind: "report", text });
+    return this.send({ id, to, from, kind: "report", text });
   }
 
   private onEvent(e: AgentEvent) {
@@ -461,8 +496,11 @@ export class Chain {
       // finished, nor a task whose "show in What's new" is off.
       const update = fromUser || (entry.showInWhatsNew !== false && !["briefing", "auto_report"].includes(entry.kind));
       const text = this.promptFor(entry, to);
-      // What the user sent is an ask of its own, bar a task of theirs made for an earlier one.
-      const asks = entry.asks ?? (byUser ? [entry.id] : []);
+      // What the user sends goes on with what the space was on, bar a schedule of theirs made for a request.
+      const about =
+        byUser && !entry.request
+          ? undefined
+          : { request: entry.request, title: entry.taskName ?? entry.text, fromHost: entry.fromHost };
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
       const steered =
         steering &&
@@ -471,7 +509,8 @@ export class Chain {
           fromUser: byUser,
           wrote: whatUserDid(entry),
           conversation: entry.conversation,
-          asks,
+          about,
+          entry: entry.id,
         }));
       if (!steered)
         await this.opts.agents.prompt(to, text, {
@@ -485,14 +524,12 @@ export class Chain {
           skipBriefing: entry.skipBriefing,
           fast: entry.fast,
           conversation: entry.conversation,
-          asks,
+          about,
+          entry: entry.id,
         });
       this.unreachable.delete(to);
       this.setFailure(to);
-      this.opts.inbox.delivered(entry.id);
-      this.opts.record(to, { type: "inbox_delivered", entryId: entry.id, kind: entry.kind, from: entry.from });
-      if ((entry.kind === "brief" || entry.kind === "message") && entry.from && entry.from === this.managerOf(to))
-        this.opts.inbox.owe(entry.id);
+      this.settle(to, entry);
     } catch (e) {
       // A turn started first (the user's, say): its end brings the entry round again.
       if (e instanceof ConflictError) return this.setFailure(to);

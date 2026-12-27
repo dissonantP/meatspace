@@ -1,25 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RequestEnd, SpaceColor } from "@meatspace/shared";
+import { RequestEnd, type SpaceColor, SpaceColor as SpaceColorSchema } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
-import { oneLine } from "../spaces/task-list";
 
 const at = z.iso.datetime();
 
-/** Something the user asked for: a card on the tracker. */
-const StoredRequest = z.object({
+/** Something the user asked for, or a part of it that a space was handed: a task on the tracker. */
+export const StoredRequest = z.object({
   id: z.string(),
   title: z.string(),
+  /** The request it's a part of. That one may be in another space, finished, or gone. */
+  parent: z.string().optional(),
   /** The machine of the agent that wrote the title, if not the one Meatspace runs on. */
   host: z.string().optional(),
-  /** The user reworded it. */
+  /** The user wrote or reworded it. */
   byUser: z.boolean().optional(),
-  /** The space they asked, with its name and color as they last were: a finished request outlives it. */
+  /** The space it belongs to, with its name and color as they last were: a finished request outlives it. */
   home: z.string(),
   homeName: z.string(),
-  homeColor: SpaceColor.optional(),
+  homeColor: SpaceColorSchema.optional(),
   createdAt: at,
   /** When a turn about it last ended. */
   workedAt: at.optional(),
@@ -28,88 +29,81 @@ const StoredRequest = z.object({
 });
 export type StoredRequest = z.infer<typeof StoredRequest>;
 
-/** A message of the user's, and the requests it's about. */
-const Ask = z.object({
-  at,
-  /** The space it was written in. */
-  space: z.string(),
-  requests: z.array(z.string()),
-  /** The agent hasn't said what it's about, so it counts as about what the space was on before. */
-  assumed: z.boolean().optional(),
-});
-
-const SpaceWork = z.object({
-  /** The asks its agent's last turn is about: what that hands on, or does later in the background, is about them too. */
-  asks: z.array(z.string()).default([]),
+export const SpaceWork = z.object({
+  /** The request its agent is on: what it sends, or does later in the background, is about it. Kept when that's finished. */
+  request: z.string().optional(),
+  /** While a turn is about none: the one before, which what the user writes next goes on with. */
+  before: z.string().optional(),
+  /** What started its last turn, in a line, for work that belongs to no request. */
+  title: z.string().optional(),
   startedAt: at.optional(),
   endedAt: at.optional(),
   /** What its agent said it needs the user for, and for which request. It only counts while the space is marked. */
   needs: z.object({ request: z.string(), what: z.string(), at }).optional(),
+  /** What the user put aside, of what the space waits for them for (see `askKey`). */
+  aside: z.array(z.string()).optional(),
+  /** How many changes of the user's to its requests its agent hasn't been told of yet. */
+  userEdits: z.number().optional(),
 });
 export type SpaceWork = z.infer<typeof SpaceWork>;
 
-const Data = z.object({
+export const TrackerData = z.object({
   requests: z.array(StoredRequest).default([]),
-  asks: z.record(z.string(), Ask).default({}),
   spaces: z.record(z.string(), SpaceWork).default({}),
 });
 
-/** How long an ask is remembered, unless its agent said it's about a request that's still open. */
-const KEEP_ASKS_MS = 30 * 24 * 3600_000;
 /** How many finished requests are kept for each space; the board shows older ones only when asked. */
 const KEEP_FINISHED = 200;
 
-/** The user's requests across all spaces, and which messages and spaces they go with, in `<config>/requests.json`. */
+export const trackerFile = (dataDir: string) => join(dataDir, "requests.json");
+
+/** The user's requests across all spaces, as a forest, and how each space stands to them, in `<config>/requests.json`. */
 export class RequestStore {
   private readonly file: string;
-  readonly data: z.infer<typeof Data>;
+  readonly data: z.infer<typeof TrackerData>;
 
   constructor(dataDir: string) {
-    this.file = join(dataDir, "requests.json");
-    this.data = Data.parse(existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {});
+    this.file = trackerFile(dataDir);
+    this.data = TrackerData.parse(existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {});
   }
 
   save() {
     writeJsonFile(this.file, this.data);
   }
 
-  request(id: string): StoredRequest | undefined {
-    return this.data.requests.find((r) => r.id === id);
-  }
-
-  isOpen(id: string): boolean {
-    const request = this.request(id);
-    return !!request && !request.doneAt;
+  request(id?: string): StoredRequest | undefined {
+    return id === undefined ? undefined : this.data.requests.find((r) => r.id === id);
   }
 
   space(id: string): SpaceWork {
-    this.data.spaces[id] ??= SpaceWork.parse({});
+    this.data.spaces[id] ??= {};
     return this.data.spaces[id];
   }
 
-  /** The requests these asks are about. */
-  resolve(asks: string[] = []): string[] {
-    const ids = new Set(asks.flatMap((a) => this.data.asks[a]?.requests ?? []));
-    return [...ids].filter((id) => this.request(id));
+  /** The request and those it's a part of, from itself up. */
+  upFrom(id?: string): StoredRequest[] {
+    const up: StoredRequest[] = [];
+    for (let r = this.request(id); r && !up.includes(r); r = this.request(r.parent)) up.push(r);
+    return up;
   }
 
-  addAsk(id: string, ask: z.infer<typeof Ask>) {
-    const { asks } = this.data;
-    asks[id] = ask;
-    const old = new Date(Date.parse(ask.at) - KEEP_ASKS_MS).toISOString();
-    for (const [other, a] of Object.entries(asks))
-      if (a.at < old && (a.assumed || !a.requests.some((r) => this.isOpen(r)))) delete asks[other];
+  isWithin(id: string, top: string): boolean {
+    return this.upFrom(id).some((r) => r.id === top);
   }
 
-  add(home: { id: string; name: string; color?: SpaceColor | undefined }, title: string, at: string, host?: string) {
+  add(
+    home: { id: string; name: string; color?: SpaceColor | undefined },
+    title: string,
+    more: Pick<StoredRequest, "parent" | "host" | "byUser">,
+  ) {
     const request: StoredRequest = {
       id: randomUUID(),
       title: oneLine(title),
-      ...(host && { host }),
+      ...more,
       home: home.id,
       homeName: home.name,
-      ...(home.color && { homeColor: home.color }),
-      createdAt: at,
+      homeColor: home.color,
+      createdAt: new Date().toISOString(),
     };
     this.data.requests.push(request);
     return request;
@@ -121,8 +115,7 @@ export class RequestStore {
     const finished = this.data.requests
       .filter((r) => r.home === request.home && r.doneAt)
       .sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
-    const old = new Set(finished.slice(KEEP_FINISHED));
-    if (old.size) this.data.requests = this.data.requests.filter((r) => !old.has(r));
+    for (const old of finished.slice(KEEP_FINISHED)) this.remove(old.id);
   }
 
   reopen(request: StoredRequest) {
@@ -130,10 +123,24 @@ export class RequestStore {
     request.end = undefined;
   }
 
+  /** Takes it off, with its finished subtasks; its open ones become its parent's. */
   remove(id: string) {
-    this.data.requests = this.data.requests.filter((r) => r.id !== id);
+    const gone = this.request(id);
+    if (!gone) return;
+    this.data.requests = this.data.requests.filter((r) => r !== gone);
+    for (const work of Object.values(this.data.spaces)) {
+      if (work.request === id) work.request = gone.parent;
+      if (work.before === id) work.before = gone.parent;
+    }
+    for (const part of this.data.requests.filter((r) => r.parent === id)) {
+      part.parent = gone.parent;
+      if (part.doneAt) this.remove(part.id);
+    }
   }
 }
+
+/** Text as it's kept: one line with nothing invisible in it, whoever wrote it. */
+export const oneLine = (text: string) => text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
 
 export const clip = (text: string, max: number) => {
   const all = text.trim();

@@ -62,6 +62,9 @@ type OpenCall = {
 
 type On<T extends CommandBody["type"]> = Extract<Command, { type: T }>;
 
+/** A command comes again only soon after the first time (the server didn't hear that it arrived). */
+const REMEMBERED_COMMANDS = 10_000;
+
 /**
  * Runs the agents of one machine: the adapter processes, the ACP connections to them, and what can't be made again
  * while an agent runs (its sessions, its open requests and tool calls, the events the server hasn't confirmed). The
@@ -78,6 +81,8 @@ export class Holder implements HolderInterface {
   private readonly sessions = new Map<string, Session>();
   private readonly requests = new Map<string, OpenRequest>();
   private readonly calls = new Map<string, OpenCall>();
+  /** The last commands' ids, oldest first. */
+  private readonly taken = new Set<string>();
 
   constructor(
     /** Runs a CLI's adapter. */
@@ -157,6 +162,10 @@ export class Holder implements HolderInterface {
   }
 
   private async run(command: Command) {
+    if (this.taken.has(command.id)) return;
+    this.taken.add(command.id);
+    const [oldest] = this.taken;
+    if (this.taken.size > REMEMBERED_COMMANDS && oldest) this.taken.delete(oldest);
     // These have no end of their own: an answer's is the event, a tool's nothing.
     if (command.type === "answer") return this.answer(command);
     if (command.type === "tool_notify" || command.type === "tool_answer") return this.toolSays(command);
@@ -440,6 +449,7 @@ export class Holder implements HolderInterface {
     this.calls.delete(command.call);
     if ("failed" in command.outcome) open.reject(fromWire(command.outcome.failed));
     else open.resolve(command.outcome);
+    this.deliver({ type: "tool_answered", call: command.call });
   }
 }
 

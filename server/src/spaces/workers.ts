@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   DEFAULT_AGENT_CLI,
   LOCAL_HOST,
@@ -10,6 +11,9 @@ import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
 import { type Chain, ChainError } from "../chain/chain";
+import { TaskHanded } from "../chain/tracker-tool";
+import type { JobFile } from "../job-file";
+import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
 import type { SpaceAgents } from "./agent";
 import type { SpaceFolders } from "./folders";
@@ -21,6 +25,7 @@ export const WorkerRequest = z.object({
   role: RoleId.optional().describe("defaults to the app's default role"),
   brief: z.string().min(1),
   folder: SpaceFolderChoice,
+  task: TaskHanded,
 });
 export type WorkerRequest = z.infer<typeof WorkerRequest>;
 
@@ -29,6 +34,16 @@ export type StartedWorker = { spaceId: string; sessionId: string; folder?: Space
 /** What start_worker answers when making the worker is slow (a big worktree on a busy disk): it carries on, and the caller is told when it's done. */
 export type StartingWorker = { status: "starting"; note: string };
 
+/** A worker being made, until its caller has the outcome. */
+export const WorkerJob = z.object({
+  id: z.string(),
+  callerId: z.string(),
+  name: z.string(),
+  request: z.string().optional(),
+  spaceId: z.string().optional(),
+});
+export type WorkerJob = z.infer<typeof WorkerJob>;
+
 export type SpaceWorkersOptions = {
   spaces: SpaceStore;
   folders: SpaceFolders;
@@ -36,6 +51,10 @@ export type SpaceWorkersOptions = {
   agents: AgentManager;
   chain: Chain;
   roles: RoleStore;
+  tracker: Pick<Tracker, "requestOf" | "handOver">;
+  jobs: JobFile<WorkerJob>;
+  /** Runs what a planned stop waits for (see ToolCalls). */
+  working: <T>(run: () => Promise<T>) => Promise<T>;
   /** How long start waits for the worker before answering that it's still starting (ms); on other machines Claude gives a tool call a minute. */
   patience?: number;
 };
@@ -51,33 +70,46 @@ export class SpaceWorkers {
   /**
    * Starts a worker under the space whose agent `callerId` is. It runs in the caller's permission
    * mode (so its mode never gets more than the caller's), on the caller's own host, where that mode
-   * is allowed. Its folder can be any the host allows, as in the new-space form.
+   * is allowed. Its folder can be any the host allows, as in the new-space form. `id`: the brief's in its inbox.
    */
-  async start(callerId: string, req: WorkerRequest): Promise<StartedWorker | StartingWorker> {
-    const { chain } = this.opts;
+  async start(
+    callerId: string,
+    req: WorkerRequest,
+    id: string = randomUUID(),
+  ): Promise<StartedWorker | StartingWorker> {
+    const { tracker, jobs, working } = this.opts;
     // As it's called: by the time the worker is made, the caller's turn may be about something else.
-    const asks = chain.asksOf(callerId);
-    const work = this.make(callerId, req, asks);
+    const job: WorkerJob = { id, callerId, name: req.name, request: tracker.requestOf(callerId) };
+    const requestIn = tracker.handOver(callerId, req.task);
+    jobs.put(job);
+    const work = working(() => this.make(job, req, requestIn));
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<"slow">((resolve) => {
       timer = setTimeout(() => resolve("slow"), this.opts.patience ?? 20_000);
     });
-    const first = await Promise.race([work, slow]).finally(() => clearTimeout(timer));
-    if (first !== "slow") return first;
+    let first: StartedWorker | "slow";
+    try {
+      first = await Promise.race([work, slow]);
+    } catch (e) {
+      jobs.remove(id);
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (first !== "slow") {
+      jobs.remove(id);
+      return first;
+    }
     // Slow: it goes on, and its outcome comes to the caller as a message from Meatspace.
-    const tell = (text: string) => {
-      try {
-        chain.send({ to: callerId, from: null, kind: "message", text, asks });
-      } catch (e) {
-        console.error("telling an agent its worker's outcome:", e);
-      }
-    };
-    work.then(
-      (w) =>
-        tell(
-          `Your worker "${req.name}" is ready: space ${w.spaceId}, session ${w.sessionId}${w.folder?.path ? `, folder ${w.folder.path}` : ""}. It has its brief.`,
-        ),
-      (e) => tell(`Your worker "${req.name}" didn't start: ${(e as Error).message}`),
+    void working(() =>
+      work.then(
+        (w) =>
+          this.tell(
+            job,
+            `is ready: space ${w.spaceId}, session ${w.sessionId}${w.folder?.path ? `, folder ${w.folder.path}` : ""}. It has its brief.`,
+          ),
+        (e) => this.tell(job, `didn't start: ${(e as Error).message}`),
+      ),
     );
     return {
       status: "starting",
@@ -85,11 +117,52 @@ export class SpaceWorkers {
     };
   }
 
+  /** Tells the agents whose workers were being made when Meatspace stopped what came of them. */
+  tellCutOff() {
+    const { jobs, chain, agents, spaces } = this.opts;
+    for (const job of jobs.cutOff) {
+      const { id, callerId, spaceId } = job;
+      if (!agents.get(callerId)) {
+        jobs.remove(id);
+        continue;
+      }
+      const made = spaceId && spaces.has(spaceId) ? spaceId : undefined;
+      if (made && chain.isSent(id)) this.tell(job, `is ready: space ${made}. It has its brief.`);
+      else if (made)
+        this.tell(
+          job,
+          `didn't start: Meatspace stopped meanwhile. Its space ${made} is there, but nobody has the brief.`,
+        );
+      else
+        this.tell(
+          job,
+          "didn't start: Meatspace stopped meanwhile. A space for it may be there: check before you try again.",
+        );
+    }
+  }
+
+  /** Messages the caller what came of the job, which is over then. */
+  private tell({ id, callerId, name, request }: WorkerJob, outcome: string) {
+    try {
+      this.opts.chain.send({
+        to: callerId,
+        from: null,
+        kind: "message",
+        text: `Your worker "${name}" ${outcome}`,
+        request,
+      });
+      this.opts.jobs.remove(id);
+    } catch (e) {
+      console.error("telling an agent its worker's outcome:", e);
+    }
+  }
+
   private async make(
-    callerId: string,
+    job: WorkerJob,
     { name, role, brief, folder }: WorkerRequest,
-    asks: string[],
+    requestIn: (spaceId: string) => string | undefined,
   ): Promise<StartedWorker> {
+    const { id, callerId } = job;
     const { spaces, folders, spaceAgents, agents, chain, roles } = this.opts;
     const caller = agents.get(callerId);
     if (!caller?.spaceId) throw new ChainError("you aren't a space's agent, so there's no space to start workers in");
@@ -111,10 +184,11 @@ export class SpaceWorkers {
         },
       }),
     );
+    this.opts.jobs.put({ ...job, spaceId: space.id });
     const session = await spaceAgents.start(space.id).catch((e) => {
       throw new ChainError(`made the space ${space.id}, but its agent didn't start: ${(e as Error).message}`);
     });
-    chain.send({ to: session.id, from: callerId, kind: "brief", text: brief, asks });
+    chain.send({ id, to: session.id, from: callerId, kind: "brief", text: brief, request: requestIn(space.id) });
     return { spaceId: space.id, sessionId: session.id, folder: spaces.get(space.id).settings.folder };
   }
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpServerAdapter } from "@agentclientprotocol/sdk/experimental/mcp-server";
 import { McpProtocolError, type McpServerAcpDeclaration } from "@agentclientprotocol/sdk/unstable";
+import { asCall, callId } from "./current-call";
 import {
   type Attachment,
   type CommandBody,
@@ -24,6 +25,12 @@ export type AdapterListener = {
   exited(status: ExitStatus): void;
 };
 
+/** A tool call that hasn't ended: it's running, or its answer is on its way to the agent. */
+type Call = { control: AbortController; answering: boolean; answered: (() => void)[] };
+
+/** How many of one machine's calls may run at a time. */
+const MAX_CALLS = 1000;
+
 /** The server's end of one machine's holder: gives each of its messages to whoever it's for, and runs the tools. */
 export class HolderClient {
   private readonly attachment: Attachment;
@@ -31,11 +38,24 @@ export class HolderClient {
   private readonly waiting = new Map<string, (outcome: Outcome) => void>();
   private readonly adapters = new Map<string, AdapterListener>();
   private readonly tools = new Map<string, ToolsHandler>();
-  /** The tool calls that are running. */
-  private readonly calls = new Map<string, AbortController>();
+  private readonly calls = new Map<string, Call>();
+  private stopping = false;
 
-  constructor(holder: HolderInterface) {
+  constructor(
+    holder: HolderInterface,
+    private readonly host: string,
+  ) {
     this.attachment = holder.attach((message) => this.on(message));
+  }
+
+  /** The tool calls that were open when it attached, by the server's ids. */
+  get openCalls(): string[] {
+    return this.attachment.snapshot.calls.map(({ call }) => callId(this.host, call));
+  }
+
+  /** Takes no more tool calls: they stay with the holder. */
+  takeNoCalls() {
+    this.stopping = true;
   }
 
   /** The id of the holder it's attached to. */
@@ -43,16 +63,16 @@ export class HolderClient {
     return this.attachment.holder;
   }
 
-  /** Sends a command; `done` is called within the event of its end. Gives the command's id. */
-  send(command: CommandBody, done?: (outcome: Outcome) => void): string {
-    const id = randomUUID();
+  /** Sends a command; `done` is called within the event of its end. Gives the command's id, a new one if it has none. */
+  send(command: CommandBody & { id?: string }, done?: (outcome: Outcome) => void): string {
+    const id = command.id ?? randomUUID();
     if (done) this.waiting.set(id, done);
-    this.attachment.send({ id, ...command });
+    this.attachment.send({ ...command, id });
     return id;
   }
 
   /** Sends a command and gives its result, or fails with its error. */
-  request<T>(command: CommandBody): Promise<T> {
+  request<T>(command: CommandBody & { id?: string }): Promise<T> {
     return new Promise((resolve, reject) => {
       this.send(command, (outcome) =>
         "error" in outcome ? reject(fromWire(outcome.error)) : resolve(outcome.result as T),
@@ -123,10 +143,17 @@ export class HolderClient {
       }
       case "tool_call":
         return void this.callTool(message);
-      case "tool_call_gone":
-        this.calls.get(message.call)?.abort(new Error("the agent doesn't wait for this call any more"));
+      case "tool_answered": {
+        const call = this.calls.get(message.call);
         this.calls.delete(message.call);
+        for (const told of call?.answered ?? []) told();
         return;
+      }
+      case "tool_call_gone": {
+        const call = this.calls.get(message.call);
+        this.calls.delete(message.call);
+        return call?.control.abort(new Error("the agent doesn't wait for this call any more"));
+      }
     }
   }
 
@@ -138,25 +165,36 @@ export class HolderClient {
   }
 
   private async callTool({ call, server, context }: ToolCall) {
-    const running = new AbortController();
-    this.calls.set(call, running);
+    // What isn't a call of a tool changes nothing, and an agent that's starting waits for it.
+    if (this.stopping && context.method === "tools/call") return;
+    // A second one under its id would take its place, and the limit wouldn't count it.
+    if (this.calls.has(call)) return;
+    const open: Call = { control: new AbortController(), answering: false, answered: [] };
+    const full = this.calls.size >= MAX_CALLS;
+    this.calls.set(call, open);
+    // One the agent gave up on has no use for an answer.
+    const waits = () => this.calls.get(call) === open && !open.answering;
     const answer = (outcome: Extract<CommandBody, { type: "tool_answer" }>["outcome"]) => {
-      // One the agent gave up on has no use for an answer.
-      if (this.calls.delete(call)) this.send({ type: "tool_answer", call, outcome });
+      if (!waits()) return;
+      open.answering = true;
+      this.send({ type: "tool_answer", call, outcome });
     };
+    const { signal } = open.control;
     try {
+      if (full) throw new Error("too many tool calls are running on this machine");
       const tools = this.tools.get(server);
       if (!tools) throw new Error("these tools aren't served any more");
-      answer(
-        await tools.handler({
+      const run = () =>
+        tools.handler({
           ...context,
-          signal: running.signal,
+          signal,
           notify: async (method, params) => {
-            if (this.calls.has(call))
-              this.send({ type: "tool_notify", call, method, ...(params !== undefined && { params }) });
+            if (waits()) this.send({ type: "tool_notify", call, method, ...(params !== undefined && { params }) });
           },
-        }),
-      );
+        });
+      const { host } = this;
+      const onceAnswered = (told: () => void) => void open.answered.push(told);
+      answer(await asCall({ id: callId(host, call), host, params: context.params, signal, onceAnswered }, run));
     } catch (e) {
       answer(e instanceof McpProtocolError ? { error: e.toMcpError() } : { failed: toWire(e) });
     }

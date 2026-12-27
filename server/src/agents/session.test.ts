@@ -111,6 +111,22 @@ test("cancelling resolves waiting permissions as cancelled", async () => {
   expect(await cancelled).toEqual({ outcome: { outcome: "cancelled" } });
 });
 
+test("a question nobody waits for any more is taken back", async () => {
+  const live = make();
+  const giveUp = new AbortController();
+  const ask = () =>
+    live.requestPermission({ sessionId: "s", toolCall: { toolCallId: "t" }, options: [] }, giveUp.signal);
+  const answer = ask();
+  giveUp.abort();
+  expect(await answer).toEqual({ outcome: { outcome: "cancelled" } });
+  const card = items(collect(live)).at(-1)?.item;
+  expect(card).toMatchObject({ kind: "permission", outcome: { outcome: "cancelled" } });
+  // Nor is one shown that nobody waits for from the start.
+  const shown = items(collect(live)).length;
+  expect(await ask()).toEqual({ outcome: { outcome: "cancelled" } });
+  expect(items(collect(live))).toHaveLength(shown);
+});
+
 test("an agent's request waits until it's settled, and only the first settling counts", () => {
   const live = make();
   const answers: RequestAnswer[] = [];

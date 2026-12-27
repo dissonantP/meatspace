@@ -26,8 +26,8 @@ function reveal(strip: HTMLElement) {
 /**
  * A strip of tabs, the current one underlined. It scrolls sideways when they don't fit, fading the edge
  * that has more, and keeps the current tab in view. One Tab stop; the arrow keys, Home and End move between tabs. `panel` is the id of the
- * element the tabs control; label it with `tabId(panel, value)`. `actions` are the current tab's own
- * controls (e.g. rename and close), right after it.
+ * element the tabs control; label it with `tabId(panel, value)`. `actions` gives a tab its own controls
+ * (e.g. rename and close), right after it.
  */
 export function Tabs<T extends string>({
   label,
@@ -43,7 +43,7 @@ export function Tabs<T extends string>({
   value: T;
   onChange: (value: T) => void;
   panel: string;
-  actions?: ReactNode;
+  actions?: (value: T) => ReactNode;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<Hidden>("none");
@@ -110,11 +110,12 @@ export function Tabs<T extends string>({
             {t.label}
           </button>
         );
-        if (!actions || t.value !== value) return tab;
+        const own = actions?.(t.value);
+        if (!own) return tab;
         return (
-          <span key={t.value} className="ms-tab-with-actions">
+          <span key={t.value} className="ms-tab-with-actions" data-current={t.value === value || undefined}>
             {tab}
-            {actions}
+            {own}
           </span>
         );
       })}

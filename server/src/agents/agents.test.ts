@@ -652,13 +652,14 @@ test("activity log: every kind of event, per session and merged, kept across a c
   const log = await activity(`/sessions/${session.id}`);
   expect(log.events.map((e) => e.seq)).toEqual(log.events.map((_, i) => i + 1));
   const toolCallId = permission.toolCall.toolCallId;
+  const command = expect.any(String);
   expect(summary(log)).toEqual([
     { type: "session_created", cwd: session.cwd },
     { type: "mode_change", modeId: "auto", by: "client" },
-    { type: "prompt", text: "hello", answersUser: true, wrote: "hello", fromUser: true, update: true },
+    { type: "prompt", text: "hello", answersUser: true, wrote: "hello", fromUser: true, update: true, command },
     { type: "message", role: "agent", text: "echo: hello" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "tool", answersUser: true, wrote: "tool", fromUser: true, update: true },
+    { type: "prompt", text: "tool", answersUser: true, wrote: "tool", fromUser: true, update: true, command },
     { type: "tool_call", toolCallId, title: "Run ls", kind: "execute", status: "pending" },
     {
       type: "permission_request",
@@ -674,7 +675,7 @@ test("activity log: every kind of event, per session and merged, kept across a c
     { type: "tool_call", toolCallId, status: "completed" },
     { type: "message", role: "agent", text: "permission: allow" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "ask", answersUser: true, wrote: "ask", fromUser: true, update: true },
+    { type: "prompt", text: "ask", answersUser: true, wrote: "ask", fromUser: true, update: true, command },
     {
       type: "question_request",
       requestId: question.requestId,
@@ -685,11 +686,19 @@ test("activity log: every kind of event, per session and merged, kept across a c
     { type: "message", role: "agent", text: 'answer: {"action":"accept","content":{"db":"pg"}}' },
     { type: "turn_end", stopReason: "end_turn" },
     { type: "mode_change", modeId: "plan", by: "client" },
-    { type: "prompt", text: "leave plan", answersUser: true, wrote: "leave plan", fromUser: true, update: true },
+    {
+      type: "prompt",
+      text: "leave plan",
+      answersUser: true,
+      wrote: "leave plan",
+      fromUser: true,
+      update: true,
+      command,
+    },
     { type: "mode_change", modeId: "default", by: "agent" },
     { type: "message", role: "agent", text: "ok" },
     { type: "turn_end", stopReason: "end_turn" },
-    { type: "prompt", text: "crash", answersUser: true, wrote: "crash", fromUser: true, update: true },
+    { type: "prompt", text: "crash", answersUser: true, wrote: "crash", fromUser: true, update: true, command },
     { type: "session_crashed", reason: expect.stringMatching(/exited|connection closed/) },
     { type: "session_loaded" },
     { type: "mode_change", modeId: "default", by: "client" },

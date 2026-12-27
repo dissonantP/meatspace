@@ -28,6 +28,7 @@ import { FlowStore } from "../../flows/store";
 import { notificationsFor } from "../../notify";
 import { sendAlerts } from "../../notify/alerts";
 import { PushoverError } from "../../notify/pushover";
+import { importOldTracker } from "../../requests/import";
 import { RoleStore } from "../../roles/store";
 import { type Clock, Scheduler } from "../../schedule/scheduler";
 import { newSpaceSettings, SpaceDefaultsSetting } from "../../spaces/defaults";
@@ -100,10 +101,11 @@ export function makeServer(
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
   const flows = new FlowStore(dirs.config);
   const activity = new ActivityLog(dirs.config);
-  const inbox = new InboxStore(dirs.config);
   const scheduler = new Scheduler(join(dirs.config, "schedule.json"), fastClock);
   const spaceDefaults = new SpaceDefaultsSetting(dirs.config);
   const spaces = new SpaceStore(dirs.config, () => newSpaceSettings(spaceDefaults, roles));
+  importOldTracker(dirs.config, spaces);
+  const inbox = new InboxStore(dirs.config);
   // Spaces' made folders go in the projects folder, where agents may work.
   const folders = new SpaceFolders(spaces, {
     attachments: "/tmp/meatspace-test-attachments",
@@ -125,9 +127,9 @@ export function makeServer(
     spaceSummaries,
     descriptions,
     updates,
-    taskLists,
     tracker,
     daily,
+    workers,
   } = agentsWithChain({
     dayEnd: new DayEndSetting(dirs.config),
     registry: new Registry(dirs.config),
@@ -204,7 +206,6 @@ export function makeServer(
     subscriptions,
     spaceSummaries,
     descriptions,
-    taskLists,
     tracker,
     daily,
     reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
@@ -300,6 +301,7 @@ export function makeServer(
     spaces,
     folders,
     spaceAgents,
+    workers,
     agents,
     chain,
     briefings,

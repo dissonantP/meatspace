@@ -9,10 +9,12 @@ import {
 import { z } from "zod";
 import { type AppApi, callApi } from "../agent-api/call";
 import type { AgentManager } from "../agents/manager";
+import type { Tracker } from "../requests/tracker";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { ChainError } from "./chain";
 import type { Tool } from "./tools";
+import { TaskHanded } from "./tracker-tool";
 
 type ManageToolsOptions = {
   tool: Tool;
@@ -21,6 +23,7 @@ type ManageToolsOptions = {
   spaces: SpaceStore;
   spaceAgents: SpaceAgents;
   agents: AgentManager;
+  tracker: Tracker;
   /** For making and deleting spaces, which go through the app's routes so their checks apply; the tools are left out without it. */
   api?: AppApi;
   /** Whether the space is on another machine, where agents can't act. */
@@ -32,7 +35,8 @@ type ManageToolsOptions = {
  * spaces under the caller's space (never its own, nor others), so an agent can't put another branch's agents to sleep
  * or delete its work. Creating a space goes through the app's API, which keeps it to the caller's permission mode.
  */
-export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, api, elsewhere }: ManageToolsOptions) {
+export function manageTools(opts: ManageToolsOptions) {
+  const { tool, mine, space, spaces, spaceAgents, agents, tracker, api, elsewhere } = opts;
   /** The space `spaceId` if it's below the caller's own space. */
   const below = (spaceId: string, verb: string) => {
     space(spaceId);
@@ -64,6 +68,7 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
       await agents.sleepNow(id);
       return stateOf(spaceId);
     },
+    "freely",
   );
   tool(
     "wake_agent",
@@ -73,6 +78,7 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
       await agents.wake(spaceAgents.mustOf(below(spaceId, "wake")).id);
       return stateOf(spaceId);
     },
+    "freely",
   );
   tool(
     "cancel_turn",
@@ -99,17 +105,22 @@ export function manageTools({ tool, mine, space, spaces, spaceAgents, agents, ap
         ),
       role: z.string().optional().describe("a role from list_roles"),
       folder: SpaceFolderChoice.optional().describe("defaults to a new folder"),
+      task: TaskHanded,
     },
-    async ({ name, parentId, description, preamble, role, folder }) => {
+    async ({ name, parentId, description, preamble, role, folder, task }) => {
       const own = mine().spaceId;
       if (!own) throw new ChainError("you aren't a space's agent");
       const parent = parentId ?? own;
       if (!spaces.subtree(own).has(space(parent).id))
         throw new ChainError(`space ${parent} isn't yours or below yours, so you can't make spaces in it`);
+      const request = tracker.handOver(mine().id, task);
       // On the CLI of the agent that makes it, like a worker.
       const settings = { description, preamble, role, folder, agentCli: mine().cli ?? DEFAULT_AGENT_CLI };
       const { body } = await call("POST", "/api/spaces", { name, parentId: parent, settings });
       const made = body as Space;
+      // It has no agent yet to be told by a message, and its first message may be the user's.
+      const on = task === undefined ? undefined : request(made.id);
+      if (on) tracker.resume(made.id, on);
       return { spaceId: made.id, name: made.name, ...(made.settings.folder && { folder: made.settings.folder }) };
     },
   );

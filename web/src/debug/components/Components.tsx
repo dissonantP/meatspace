@@ -702,7 +702,7 @@ export function Components() {
       </Section>
       <Section title="Options popover">
         <div className="cp-line">
-          Chat options <ChatOptions onAddTask={() => {}} />
+          Chat options <ChatOptions />
         </div>
       </Section>
       <Section title="Icons">

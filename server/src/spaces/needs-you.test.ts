@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AgentSession, HOME_SPACE_ID } from "@meatspace/shared";
@@ -12,11 +12,12 @@ import { SpaceStore } from "./store";
 afterEach(stopServers);
 
 /** The keeper over a real space store; `agent` is the session of the space it's about, and `judge` answers in the test's order. */
-function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-"))) {
+function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-")), lastReply?: () => string | undefined) {
   const spaces = new SpaceStore(dir, () => ({}));
   const space =
     spaces.list().find((s) => s.parentId === HOME_SPACE_ID) ??
     spaces.create({ parentId: HOME_SPACE_ID, name: "Work", settings: {} });
+  const on: { request?: string } = {};
   let emit: (e: AgentEvent) => void = () => {};
   const asksUser = vi.fn();
   const agents = {
@@ -37,7 +38,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-"))) {
     new Promise<string>((resolve, reject) =>
       asked.push({ prompt, answer: (a) => (typeof a === "string" ? resolve(a) : reject(a)) }),
     );
-  new NeedsYou(dir, spaces, agents, judge);
+  const needs = new NeedsYou(dir, spaces, agents, judge, lastReply, () => on.request);
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
     dir,
@@ -45,6 +46,9 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-needs-"))) {
     space,
     asked,
     asksUser,
+    /** The request the space is on. */
+    on,
+    askOf: () => needs.askOf(space.id),
     marked: () => spaces.get(space.id).settings.needsYou ?? false,
     set: (needsYou: boolean, by?: string) => spaces.change(space.id, { settings: { needsYou } }, by),
     kept: () => JSON.parse(readFileSync(join(dir, "needs-you.json"), "utf8"))[space.id],
@@ -269,6 +273,36 @@ test("a restart keeps what was asked and judges the turn it cut off", async () =
   expect(s.asked[0]?.prompt).toContain("Which one?");
   await s.answer("yes");
   expect(s.marked()).toBe(false);
+});
+
+test("what a marked space asked is known, and since when, until it's settled", async () => {
+  const s = setup();
+  s.on.request = "page";
+  await s.end("Two ways: a or b.\n\nIt's ready. Which one?", { by: "user" });
+  const { at, ...ask } = s.askOf();
+  expect(ask).toEqual({
+    text: "It's ready. Which one?",
+    whole: "Two ways: a or b.\n\nIt's ready. Which one?",
+    about: { request: "page" },
+  });
+  expect(at).toBeDefined();
+  // Other news leaves it as it was, whatever that's about.
+  s.on.request = "list";
+  await s.end("The other work is done.", { by: "agent" });
+  await s.answer("no", "no");
+  expect(s.askOf()).toEqual({ at, ...ask });
+  await s.end("Took a.", { by: "agent" });
+  await s.answer("no", "yes");
+  expect(s.askOf()).toEqual({});
+  s.set(true);
+  expect(s.askOf()).toEqual({ at: expect.any(String), byHand: true });
+});
+
+test("a space marked before what it asked was kept takes that from its agent's last reply", () => {
+  const before = setup();
+  before.set(true, "agent");
+  writeFileSync(join(before.dir, "needs-you.json"), "{}");
+  expect(setup(before.dir, () => "Built it.\n\nMay I merge?").askOf()).toMatchObject({ text: "May I merge?" });
 });
 
 test("on a real server: marked by a question, cleared by the user's message, and set by the agent through the API", async () => {

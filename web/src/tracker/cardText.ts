@@ -1,4 +1,4 @@
-import type { TrackerCard } from "@meatspace/shared";
+import { plainReply, type TrackerCard } from "@meatspace/shared";
 import { clock, day } from "../ui/time";
 
 /** How long since `since`, in words, e.g. 12 minutes; nothing under a minute. */
@@ -10,13 +10,13 @@ export function lasting(since: string, now = Date.now()): string | undefined {
   return `${whole} ${unit}${whole === 1 ? "" : "s"}`;
 }
 
-/** A time with its day, unless that's today: 7:20 PM; Yesterday, 7:20 PM; Dec 25, 7:20 PM. */
+/** A time with its day, unless that's today: 7:20 PM; yesterday, 7:20 PM; Dec 25, 7:20 PM. */
 function dayTime(iso: string, now: number): string {
   const d = new Date(iso);
   const time = clock(d);
   const near = new Map([
     [0, ""],
-    [-1, "Yesterday, "],
+    [-1, "yesterday, "],
     [1, "tomorrow, "],
   ]);
   for (const [days, name] of near) {
@@ -27,20 +27,69 @@ function dayTime(iso: string, now: number): string {
   return `${day(iso)}, ${time}`;
 }
 
-/** What the user has to do for a blocked card. */
-function askOf({ kind, text }: NonNullable<TrackerCard["ask"]>): string {
+/** An agent's text as one plain line: without its styling, Markdown marks and links' addresses. */
+const plain = (text: string) =>
+  plainReply(text)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|__|`+|^\s*(?:#+|>|[-*])\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** How long an ask can be on a card's line. */
+const SHORT = 200;
+
+/** An ask as a card's line has it. The question comes at a reply's end, so of a long one that's what stays. */
+function short(text: string): string {
+  if (text.length <= SHORT) return text;
+  const end = text.slice(-SHORT);
+  // The first is cut off, most likely.
+  const [, ...sentences] = end.split(/(?<=[.!?])\s+/);
+  return sentences.findLast((sentence) => sentence.endsWith("?")) ?? `…${end.replace(/^\S*\s/, "")}`;
+}
+
+type Ask = NonNullable<TrackerCard["ask"]>;
+
+/** What the user has to do for a card that waits for them. */
+function askOf({ kind, text: said }: Ask): string {
+  // What a permission is for can be a command, which has to be shown as it is.
+  const text = said && (kind === "permission" ? said.replace(/\s+/g, " ").trim() : short(plain(said)));
   switch (kind) {
     case "asked":
-      return text ?? "Waiting for your answer";
+      return text || "Needs you, but didn't say what for";
+    case "marked":
+      return text ? `You marked it: ${text}` : "You marked it";
     case "permission":
       return text ? `Needs permission: ${text}` : "Needs permission";
     case "question":
-      return text ?? "Has a question for you";
+      return text || "Has a question for you";
     case "login":
       return "Needs you to log in";
     case "crash":
       return "The agent crashed";
   }
+}
+
+/** What the agent said with what it asks, where a card's line can't have all of it. */
+export function wholeAsk({ ask }: TrackerCard): string | undefined {
+  if (!ask?.text || ask.whole) return ask?.whole;
+  // Indented, it's code to Markdown, whatever is in it.
+  if (ask.kind === "permission") return ask.text.length > SHORT ? ask.text.replace(/^/gm, "    ") : undefined;
+  return plain(ask.text).length > SHORT ? ask.text : undefined;
+}
+
+/** The subtask, however far down, that waits for the user with what the card says it waits for. */
+function askerOf(card: TrackerCard, ask: Ask): TrackerCard | undefined {
+  const under = card.subtasks?.find(
+    (c) => c.ask?.kind === ask.kind && c.ask.text === ask.text && c.since === card.since,
+  );
+  return under && (askerOf(under, ask) ?? under);
+}
+
+/** How many of a card's subtasks are done, and how much waits for the user if that's more than its line says. */
+export function subtasksOf({ status, asks = [] }: TrackerCard, subtasks: TrackerCard[]): string {
+  const done = subtasks.filter((c) => c.status === "done").length;
+  const blocked = status === "blocked" && asks.length > 1 ? `, ${asks.length} blocked on you` : "";
+  return `${done} of ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"} done${blocked}`;
 }
 
 function startOf({ on, at }: NonNullable<TrackerCard["starts"]>, now: number): string {
@@ -61,13 +110,16 @@ export const feedbackOn = (card: TrackerCard, text: string) =>
 
 /** The line under a card's title: how it stands. */
 export function lineOf(card: TrackerCard, now = Date.now()): string {
-  if (card.ask) return askOf(card.ask);
+  if (card.ask) {
+    const asker = askerOf(card, card.ask);
+    return asker?.title ? `${asker.title}: ${askOf(card.ask)}` : askOf(card.ask);
+  }
   if (card.starts) return startOf(card.starts, now);
   if (card.doneAt) {
-    const time = dayTime(card.doneAt, now);
-    return card.end ? `Space deleted, ${time.replace(/^Y/, "y")}` : time;
+    return `${card.end ? "Space deleted" : "Done"} ${dayTime(card.doneAt, now)}`;
   }
-  const how = card.running ? "Running" : "Nothing running";
+  if (card.elsewhere) return "The agent is on something else";
+  const how = card.status === "running" ? "Running" : "Nothing running";
   const long = card.since && lasting(card.since, now);
   return long ? `${how} for ${long}` : how;
 }

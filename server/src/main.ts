@@ -59,6 +59,7 @@ import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
 import { sendAlerts } from "./notify/alerts";
+import { importOldTracker } from "./requests/import";
 import { migrateRoles } from "./roles/migrate";
 import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
@@ -141,6 +142,7 @@ const allowedFolders = new AllowedFolders(
 const activity = new ActivityLog(dataDir);
 const instructions = new InstructionsStore(config.claudeDir);
 const skillOverrides = new SkillOverridesSetting(config.configDir);
+importOldTracker(dataDir, spaces);
 const inbox = new InboxStore(dataDir);
 const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
@@ -193,9 +195,10 @@ const {
   spaceSummaries,
   descriptions,
   updates,
-  taskLists,
   tracker,
   daily,
+  calls,
+  workers,
 } = agentsWithChain({
   dayEnd: new DayEndSetting(config.configDir),
   registry: new Registry(dataDir),
@@ -291,6 +294,8 @@ for (const { id, host } of agents.list()) {
 }
 // Those going on, with a cut-off turn, lost work to hear of or a turn that waits for a login, still owe what they owed.
 chain.start(new Set([...lost, ...resumes.keys(), ...waitingElsewhere, ...agents.turnsWaitingForLogin()]));
+spaceAgents.sendCutOff();
+workers.tellCutOff();
 const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
@@ -375,7 +380,7 @@ const restartWait = new RestartWait({
     return {
       changed,
       release: () => {
-        stopSchedule = scheduler.start();
+        if (!stopping) stopSchedule = scheduler.start();
         release();
       },
     };
@@ -416,16 +421,24 @@ process.on("exit", () => {
   activity.flushAll();
   void agents.close();
 });
+/** How long a stop waits for what the agents' tool calls are doing. */
+const FINISH_CALLS_MS = 30_000;
+let stopping = false;
+async function stop() {
+  // A second signal stops it at once.
+  if (stopping) return;
+  stopping = true;
+  // What comes due, and what's between agents, waits for the next server.
+  stopSchedule();
+  chain.hold();
+  agents.takeNoMore();
+  await calls.finished(FINISH_CALLS_MS);
+  await agents.close();
+  await machineSites.close();
+  await machines.close();
+}
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-  process.once(
-    signal,
-    () =>
-      void agents
-        .close()
-        .then(() => machineSites.close())
-        .then(() => machines.close())
-        .finally(() => process.exit(0)),
-  );
+  process.on(signal, () => void stop().finally(() => process.exit(0)));
 const limitResumer = new LimitResumer({
   agents,
   enabled: () => resumeAfterLimit.get(),
@@ -441,7 +454,7 @@ const limitResumer = new LimitResumer({
 });
 const deferLimitResume = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
 setInterval(() => {
-  if (!restartWait.holding) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
+  if (!restartWait.holding && !stopping) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
 }, 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.
@@ -501,7 +514,6 @@ const app = createApp({
   tasks,
   notifications,
   usage: readShownUsage,
-  taskLists,
   tracker,
   daily,
   spaceUsage: new SpaceUsage(

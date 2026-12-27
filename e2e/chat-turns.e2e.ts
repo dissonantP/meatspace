@@ -1,37 +1,65 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// Each turn (your message and what the agent did after it) sits in a box of its own, and tool rows are compact (task 252).
+// Turns are told apart by a strong rule, and your messages from the agent's by their side and fill (tasks 252, 463).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 
-test("each turn is boxed, and tool rows are shorter than other rows", async ({ page }, info) => {
-  const created = await page.request.post("/api/spaces", {
+async function newSpace(page: Page, name: string, parentId?: string) {
+  const res = await page.request.post("/api/spaces", {
     data: {
-      name: `Turns ${Date.now().toString(36)}`,
+      name: `${name} ${Date.now().toString(36)}`,
+      ...(parentId && { parentId }),
       settings: { host: FAKE_HOST, folder: { kind: "existing", path: FAKE_FOLDER } },
     },
   });
-  const { id } = (await created.json()) as { id: string };
-  for (const text of ["read and run", "reply with Done.", "read and run"]) {
-    expect((await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text } })).ok()).toBe(true);
-    await expect
-      .poll(async () => ((await (await page.request.get(`/api/spaces/${id}`)).json()) as { state: string }).state)
-      .toBe("idle");
-  }
-  await page.goto(`/s/${id}`);
-  await expect(chat(page).locator(".ms-chat-turn")).toHaveCount(3);
-  const tool = await chat(page).locator(".ms-tool .ms-row").first().boundingBox();
-  const row = await page.locator(".ms-tabs").first().boundingBox();
-  expect(tool?.height).toBeLessThan(row?.height ?? 0);
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as { id: string }).id;
+}
+async function prompt(page: Page, id: string, text: string) {
+  expect((await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text } })).ok()).toBe(true);
+  await expect.poll(() => stateOf(page, id)).toBe("idle");
+}
+const stateOf = async (page: Page, id: string) =>
+  ((await (await page.request.get(`/api/spaces/${id}`)).json()) as { state: string }).state;
+const box = (color: string, title: string, body: string) =>
+  `<div style="border-left:4px solid var(--sc-${color});background:var(--panel);padding:8px 12px"><b style="color:var(--sc-${color})">${title}</b><br>${body}</div>`;
+
+test("turns have a strong rule between them, and your messages stand apart", async ({ page }, info) => {
+  const id = await newSpace(page, "Turns");
+  const child = await newSpace(page, "Garden", id);
+  await prompt(
+    page,
+    id,
+    `reply with ${box("green", "ALL SET", "The shopping list is sorted by aisle.")}\n\nNothing else to do.`,
+  );
+  await prompt(
+    page,
+    id,
+    `reply with Agreed, one list is simpler.\n\n${box("red", "GOING AWAY", "The second list")}\n\n${box("green", "INSTEAD", "One list, sorted by aisle")}`,
+  );
+  await prompt(page, child, 'mcp report {"text":"The tomatoes are planted."}');
+  await expect.poll(() => stateOf(page, id)).toBe("idle");
+  await prompt(page, id, "read and run");
+  await prompt(page, id, "read and run");
   for (const [name, size] of [
-    ["desktop", { width: 1280, height: 800 }],
-    ["phone", { width: 360, height: 780 }],
+    ["desktop", { width: 1280, height: 1000 }],
+    ["phone", { width: 344, height: 882 }],
   ] as const) {
     await page.setViewportSize(size);
     await page.goto(`/s/${id}`);
-    await expect(chat(page).locator(".ms-chat-turn")).toHaveCount(3);
+    const turns = chat(page).locator(".ms-chat-turn");
+    await expect(turns).toHaveCount(5);
+    await expect(turns.first()).toHaveCSS("border-top-width", "0px");
+    await expect(turns.nth(1)).toHaveCSS("border-top-width", "3px");
+    // Your message is at the right of its turn; the agent's text starts at the left.
+    const turn = await turns.nth(1).boundingBox();
+    const yours = await turns.nth(1).locator(".ms-chat-user").boundingBox();
+    const agents = await turns.nth(1).locator(".ms-chat-agent").first().boundingBox();
+    if (!turn || !yours || !agents) throw new Error("the second turn isn't drawn");
+    expect(yours.x).toBeGreaterThan(agents.x);
+    expect(turn.x + turn.width - (yours.x + yours.width)).toBeLessThan(yours.x - turn.x);
     await page.screenshot({ path: info.outputPath(`turns-${name}.png`) });
   }
 });
