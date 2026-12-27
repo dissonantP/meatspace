@@ -521,6 +521,7 @@ export class Chain {
     if (!entry || !session) this.unreachable.delete(to);
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
     this.delivering.set(to, entry.id);
+    let missedTurn = false;
     try {
       const byUser = sentByUser(entry);
       // An agent's own note to itself (after the restart it asked for) carries on its last turn.
@@ -546,6 +547,9 @@ export class Chain {
           about,
           entry: entry.id,
         }));
+      // On hold, one that isn't let through starts no turn in place of the one that ended.
+      missedTurn = !!steering && !steered && !asked && this.holdsFor(to) && !this.passesHold(entry);
+      if (missedTurn) return;
       if (!steered)
         await this.opts.agents.prompt(to, text, {
           fromUser,
@@ -580,6 +584,11 @@ export class Chain {
       else this.unreachable.delete(to);
     } finally {
       this.delivering.delete(to);
+      if (missedTurn) {
+        this.queuesChanged();
+        // The turn's end passed by what waited for it meanwhile.
+        void this.deliver(to);
+      }
     }
   }
 

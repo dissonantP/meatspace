@@ -1,12 +1,22 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { type AgentSession, InboxEntryList, Space } from "@meatspace/shared";
 import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { Holder } from "./agents/holder/holder";
+import { UPDATE_WAITS } from "./agents/holder/places";
 import { spawnAgent } from "./agents/holder/process";
 import { serveHolder } from "./agents/holder/serve";
 import { fakeAgentCommand } from "./agents/testing/fake";
@@ -72,10 +82,28 @@ async function machine() {
   const config = await makeTestConfig();
   const runAgents = async () => {
     const holder = new Holder(() => spawnAgent(fakeAgentCommand(at("claude"))));
+    // It runs in the tests' own process, which the server mustn't end for an update: it's given this one to end.
+    const ends = spawn("sleep", ["600"], { stdio: "ignore" });
+    const attach = holder.attach.bind(holder);
+    holder.attach = async (...args) => ({ ...(await attach(...args)), pid: ends.pid ?? 0 });
     const served = await serveHolder(holder, at("hold"));
-    return async () => {
+    const end = async () => {
       holder.end();
       await served.close();
+    };
+    ends.once("exit", async () => {
+      if (ended) return;
+      await end();
+      // The new one takes a moment, as a unit's restart does: the server clears away the old one's socket first.
+      await new Promise((r) => setTimeout(r, 2000));
+      if (ended) return;
+      endAgents = await runAgents();
+    });
+    let ended = false;
+    return async () => {
+      ended = true;
+      ends.kill();
+      await end();
     };
   };
   let endAgents = await runAgents();
@@ -111,7 +139,8 @@ async function machine() {
       () => {
         if (!out.includes("meatspace on")) throw new Error(`not up: ${out}`);
       },
-      { timeout: 10_000, interval: 50 },
+      // On a busy machine it can take long.
+      { timeout: 30_000, interval: 50 },
     );
     const base = `http://127.0.0.1:${port}`;
     const headers: Record<string, string> = { "content-type": "application/json", origin: base };
@@ -181,7 +210,12 @@ async function machine() {
     await endAgents();
     endAgents = await runAgents();
   };
-  return { start, log, toolCalls, program, reboot, config };
+  /** Leaves the mark install.sh does for a new version of what runs the agents. */
+  const updateAgents = () => {
+    writeFileSync(at(`hold/${UPDATE_WAITS}`), "");
+    utimesSync(at(`hold/${UPDATE_WAITS}`), 1000, 1000);
+  };
+  return { start, log, toolCalls, program, reboot, updateAgents, config };
 }
 
 type Machine = Awaited<ReturnType<typeof machine>>;
@@ -478,4 +512,37 @@ test("on hold after a reboot nothing goes on by itself, a restart later too, unt
   expect(Date.parse((await next.call(`/tasks/${task.id}`)).nextRun)).toBeGreaterThan(Date.now());
   expect(JSON.parse(readFileSync(join(m.config, "data/held-since.json"), "utf8"))).toMatchObject({ released: true });
   expect(left()).toEqual([0, 0]);
+});
+
+test("on hold, an agent whose wakeup went with an update of what runs the agents hears of it once it's released", {
+  timeout: 90_000,
+}, async () => {
+  const m = await machine();
+  const marker = join(m.config, "on-hold");
+  writeFileSync(marker, "");
+  const held = await m.start();
+  const { id: space } = await held.createSpace("Work");
+  await held.prompt(space, "wake me in 3600");
+  const { id } = await held.idle(space);
+  const before = count(m, id, "prompt");
+  m.updateAgents();
+  // It looks for the mark every 10 seconds.
+  await vi.waitFor(() => expect(held.output()).toContain("agents: the new version runs"), 25_000);
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(count(m, id, "prompt")).toBe(before);
+  expect(m.log(id).filter((e) => e.type === "wakeup_set" && e.lost)).toEqual([]);
+  await held.stopped();
+  const told = () => said(m, id).filter((text) => text.includes("lost the wakeup you had scheduled"));
+  expect(told()).toEqual([]);
+
+  rmSync(marker);
+  const next = await m.start();
+  await vi.waitFor(() => expect(told()).toHaveLength(1), 10_000);
+  // The wakeup is from the hold, not from before it.
+  expect(told()[0]).not.toContain("put on hold");
+  await next.idle(space);
+  await next.stopped();
+  await m.start();
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(told()).toHaveLength(1);
 });

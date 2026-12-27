@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TaskView } from "@meatspace/shared";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { makeServer, stopServers, tmp, until } from "./testing/server";
 
 // What a server started on hold leaves waiting (see ../health/on-hold.ts); ../killed.test.ts has the whole of it.
@@ -46,6 +46,26 @@ test("an agent can't get past the hold with Send now, Run now or a slash command
   expect(await reviews()).toHaveLength(1);
   await delivered(s, lead, "for later");
   await until(async () => (await s.activityOf(`task-${task.id}`))?.some((e) => e.type === "task_run_ended"), "the run");
+}, 30_000);
+
+test("an agent's message for a turn that ends just then waits, and the user's queued one goes", async () => {
+  const s = start(newDirs(), { onHold: true });
+  const { top, lead, worker } = await s.spaceTeam();
+  await s.call(`/spaces/${top.id}/agent/prompt`, { method: "POST", body: { text: "wait" } });
+  await until(() => s.agents.get(lead)?.state === "running", "the turn");
+  // The turn ends while the message is on its way into it, and the user's next one is queued by then.
+  const steer = vi.spyOn(s.agents, "steer").mockImplementationOnce(async () => {
+    await s.call(`/spaces/${top.id}/agent/prompt`, { method: "POST", body: { text: "the user's next" } });
+    await s.agents.cancel(lead);
+    await s.idle(lead);
+    return false;
+  });
+  await s.result(worker, "message_agent", { spaceId: top.id, text: "right now", steer: true });
+  await delivered(s, lead, "the user's next");
+  await s.idle(lead);
+  await settle();
+  expect(steer).toHaveBeenCalledTimes(1);
+  expect(waitingTexts(s, lead)).toEqual(["right now"]);
 }, 30_000);
 
 /** An agent whose turn failed for the login, on a server started on hold since. */
