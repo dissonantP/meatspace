@@ -110,7 +110,7 @@ git pull --ff-only
 ./install.sh apply service
 ```
 
-Agents on this machine keep running, in `meatspace-agents.service`, unless the update changes what runs them: then they end and are resumed.
+Agents keep running, on this machine in `meatspace-agents.service`, unless the update changes what runs them: then they end and are resumed.
 
 Everywhere else:
 
@@ -162,7 +162,7 @@ You can chat with the agents on a machine at any level, and only you can change 
 
 The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
 
-To update it, run the command Admin › Hosts shows when there's an update. Running agents end, and their sessions go on when they're next used.
+To update it, run the command Admin › Hosts shows when there's an update. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
 
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
@@ -175,7 +175,7 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 - `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
-Its log is `journalctl --user -u meatspace-client`, or `~/Library/Logs/meatspace-client.log` on a Mac.
+Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac.
 
 ### Claude accounts
 

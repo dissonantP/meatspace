@@ -88,9 +88,14 @@ export class Chain {
       this.heldFromBefore = new Set(inbox.recipients().flatMap((to) => inbox.waiting(to).map((e) => e.id)));
       return off;
     }
-    for (const id of inbox.owers()) if (!resuming.has(id) && !inbox.next(id) && !this.delegating(id)) this.close(id);
+    for (const id of inbox.owers()) if (!resuming.has(id)) this.notResumed(id);
     for (const to of inbox.recipients()) void this.deliver(to);
     return off;
+  }
+
+  /** The restart took nothing from it that it goes on with: what it still owes comes from nowhere, unless something wakes it. */
+  notResumed(id: string) {
+    if (!this.opts.inbox.next(id) && !this.delegating(id)) this.close(id);
   }
 
   /** Marks what the agent got just before a stop, by its log, so it isn't sent again. */
@@ -239,12 +244,15 @@ export class Chain {
 
   /**
    * The entry `id`, if there's one: what it was sent for has come again, and isn't sent twice. ChainError if it isn't
-   * this text from this sender.
+   * this text from this sender, to the space `spaceId` if that's given.
    */
-  sent(id: string | undefined, from: string, text: string): InboxEntry | undefined {
+  sent(id: string | undefined, from: string, text: string, spaceId?: string): InboxEntry | undefined {
     const entry = id === undefined ? undefined : this.opts.inbox.get(id);
     // The first message a space gets has its preamble on top.
-    if (entry && !(entry.from === from && entry.text.endsWith(text)))
+    const whole = entry && (entry.text === text || entry.text.endsWith(`\n\n${text}`));
+    // An agent that has been replaced since is in no space now.
+    const to = entry && this.opts.agents.get(entry.to)?.spaceId;
+    if (entry && !(entry.from === from && whole && (!spaceId || !to || to === spaceId)))
       throw new ChainError("something else was sent under this call's id");
     return entry;
   }

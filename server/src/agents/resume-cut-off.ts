@@ -2,6 +2,7 @@ import type { ActivityEvent } from "@meatspace/shared";
 import type { EndedTasks } from "./async-tasks";
 import { turnCutOffByRestart } from "./history";
 import { type LostWork, lostTasks, lostWork } from "./resume";
+import { pendingWakeup } from "./wakeups";
 
 type Waiting = {
   host: string;
@@ -10,6 +11,10 @@ type Waiting = {
   asking: boolean;
 };
 
+/** Whether a session whose agent is gone may have something to go on with, by its log. */
+export const wasAtWork = (log: readonly ActivityEvent[]): boolean =>
+  turnCutOffByRestart(log) || lostTasks(log).length > 0 || pendingWakeup(log) !== undefined;
+
 const NOTHING: EndedTasks = { ended: [], notified: [] };
 
 /** What starts a turn or ends the session's loading: a cut-off turn from before it is no longer to be resumed. */
@@ -17,10 +22,11 @@ const movedOn = (e: ActivityEvent) =>
   (e.type === "prompt" && !e.steering) || e.type === "session_slept" || e.type === "session_ended";
 
 /**
- * Resumes sessions on other machines that a restart cut off, each once its machine has said which of its work had
- * ended: only the transcript there knows. That can be long after, so what happened to the session meanwhile counts.
+ * Resumes sessions whose agent is gone though it wasn't meant to be: what ran it ended, with a restart of the server, of a
+ * machine's client or of a machine. Each is resumed once its machine has said which of its work had ended: only the
+ * transcript there knows. That can be long after, so what happened to the session meanwhile counts.
  */
-export class ResumeElsewhere {
+export class ResumeCutOff {
   /** At most one for each session: a later cut-off covers an earlier one. */
   private readonly waiting = new Map<string, Waiting>();
 
@@ -31,7 +37,7 @@ export class ResumeElsewhere {
       ended: (id: string, host: string, taskIds: string[]) => Promise<EndedTasks>;
       /** Whether that failed only because the machine is away: it's asked again on `again`. */
       isAway: (e: unknown) => boolean;
-      /** Resumes the session, if it's still there. */
+      /** Resumes the session, if it's still there and has anything to go on with. */
       resume: (id: string, cutOffTurn: boolean, work: LostWork) => void;
     },
   ) {}

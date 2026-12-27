@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LOCAL_HOST } from "@meatspace/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CurrentCall, currentCall } from "../agents/holder/current-call";
@@ -39,7 +40,7 @@ const NOT_KEPT = "This was done, but Meatspace restarted before you got its answ
  * The agents' calls of tools that mustn't run twice, in `<data>/tool-calls.jsonl`. A call comes again when a server
  * takes over the holder it's open in: it's written down before it does anything, and with its result before that goes
  * to the agent. An entry goes once nobody waits for the call's answer. What was written stays when this process ends;
- * it isn't forced to the disk, as a machine that goes down takes the holder and its calls with it.
+ * it's forced to the disk only for other machines' calls, as a machine that goes down takes its own with it.
  */
 export class ToolCalls {
   private readonly file: string;
@@ -87,14 +88,21 @@ export class ToolCalls {
       if (!same || before.hash !== entry.hash || before.result === undefined) return failed(UNKNOWN);
       return before.result ? JSON.parse(before.result) : failed(NOT_KEPT);
     }
+    let begun = false;
     const begin = () => {
       if (call.signal.aborted) throw call.signal.reason;
       this.write(entry);
+      begun = true;
+    };
+    const takeBack = () => {
+      this.forget(id);
+      begun = false;
     };
     begin();
     this.untilOver(call);
-    const result = await answer(() => this.working(run, { begin, takeBack: () => this.forget(id) }));
-    if (call.signal.aborted) return result;
+    const result = await answer(() => this.working(run, { begin, takeBack }));
+    // One the user refused never did anything, so it may as well come again.
+    if (call.signal.aborted || !begun) return result;
     try {
       this.write({ ...entry, result: this.kept(host, JSON.stringify(result)) });
     } catch (e) {
@@ -167,7 +175,9 @@ export class ToolCalls {
     if (this.broken || this.added > MAX_ADDED) this.rewrite();
     const text = `${JSON.stringify(line)}\n`;
     this.broken = true;
-    appendFileSync(this.file, text, { mode: 0o600 });
+    // Another machine's calls are still open there after this one lost its power, so what they began must be on the disk.
+    const flush = "host" in line && line.host !== LOCAL_HOST;
+    appendFileSync(this.file, text, { mode: 0o600, flush });
     this.broken = false;
     this.added += text.length;
   }

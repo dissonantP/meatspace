@@ -16,6 +16,7 @@ import {
 import { generateSignedCookie } from "hono/cookie";
 import { afterEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
+import type { HostAgents } from "../agents/host-agents";
 import { remoteHost } from "../agents/hosts";
 import { AgentManager } from "../agents/manager";
 import { Registry } from "../agents/registry";
@@ -460,8 +461,9 @@ test("states: an adapter killed from outside is crashed with the signal that end
   const space = await s.create();
   await s.post(`/${space.id}/agent/prompt`, { text: "wait" });
   await s.untilState(space, "working");
-  const { processes } = s.agents as unknown as { processes: Map<string, ChildProcess> };
-  expect(processes.get("local")?.kill("SIGKILL")).toBe(true);
+  const { hosts } = s.agents as unknown as { hosts: Map<string, HostAgents> };
+  const adapter = hosts.get("local")?.cli("claude").process as unknown as ChildProcess;
+  expect(adapter.kill("SIGKILL")).toBe(true);
   const crashed = await vi.waitFor(
     async () => {
       const now = await s.stateOf(space);

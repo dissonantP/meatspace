@@ -2,15 +2,13 @@ import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { z } from "zod";
-import type { AgentStarters } from "../client/agents";
 import { saveClientConfig } from "../client/config";
-import { run } from "../client/run";
 import { MachineAgent } from "./machine-agent";
 import { Machines } from "./machines";
 import { fakeBox } from "./testing/box";
+import { runOldClient } from "./testing/old-client";
 
-// An agent process on another machine, with the wire between them cut (rather than either side closing it).
+// An agent process on another machine whose client is of an older release, with the wire between them cut (rather than either side closing it).
 
 vi.setConfig({ testTimeout: 60_000 });
 const waitFor = <T>(check: () => T) => vi.waitFor(check, { timeout: 15_000, interval: 20 });
@@ -21,7 +19,7 @@ afterEach(async () => {
 });
 
 /** A machine whose agent is the node script `script`. */
-async function setup(script: string, prepare?: (params: Record<string, unknown>) => Record<string, unknown>) {
+async function setup(script: string) {
   const machines = new Machines(temp());
   const box = fakeBox();
   const cut = async () => {
@@ -32,19 +30,9 @@ async function setup(script: string, prepare?: (params: Record<string, unknown>)
   const file = join(temp(), "agent.mjs");
   writeFileSync(file, script);
   saveClientConfig(dir, { folders: [dir], terminals: false });
-  const starters = (): AgentStarters => ({
-    claude: {
-      command: () => ({ command: process.execPath, args: [file] }),
-      rules: {
-        session: z.looseObject({ cwd: z.string() }),
-        folders: () => [dir],
-        loosestMode: () => "auto",
-        ...(prepare && { prepare }),
-      },
-    },
-  });
   const stop = new AbortController();
-  const running = run(dir, { log: () => undefined, signal: stop.signal, starters });
+  const starters = { claude: () => ({ command: process.execPath, args: [file] }) };
+  const running = runOldClient(dir, { signal: stop.signal, starters });
   cleanups.push(async () => {
     stop.abort();
     await running;
@@ -62,7 +50,7 @@ async function setup(script: string, prepare?: (params: Record<string, unknown>)
     });
     return { agent, ended };
   };
-  return { start, cut, up, dir };
+  return { start, cut, up };
 }
 
 const note = (n: number) => `${JSON.stringify({ jsonrpc: "2.0", method: "$/cancel_request", params: { n } })}\n`;
@@ -151,28 +139,4 @@ test("a new agent of the same kind ends one the server has lost, and stopping on
   await up();
   await start().agent.settled();
   await waitFor(() => expect(alive()).toEqual([false, true]));
-});
-
-test("a session that can't be set up there is said so, and the agent goes on", async () => {
-  let broken = true;
-  const prepare = (params: Record<string, unknown>) => {
-    if (broken) throw new Error("the disk is full");
-    return params;
-  };
-  const { start, dir } = await setup("process.stdin.pipe(process.stdout);", prepare);
-  const { agent } = start();
-  let all = "";
-  agent.stdout.on("data", (chunk) => {
-    all += chunk;
-  });
-  const ask = (id: number) =>
-    agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "session/new", params: { cwd: dir } })}\n`);
-  ask(1);
-  await waitFor(() =>
-    expect(JSON.parse(all)).toMatchObject({ id: 1, error: { message: expect.stringContaining("disk is full") } }),
-  );
-  broken = false;
-  all = "";
-  ask(2);
-  await waitFor(() => expect(JSON.parse(all)).toMatchObject({ id: 2, method: "session/new" }));
 });

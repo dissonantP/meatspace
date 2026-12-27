@@ -88,7 +88,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
         if (!spaces.has(spaceId)) throw new ChainError(`no space ${spaceId}`);
         if (spaceId === mine().spaceId) throw new ChainError("that's your own space");
         const id = currentCall()?.id;
-        const before = chain.sent(id, self(), text);
+        const before = chain.sent(id, self(), text, spaceId);
         if (before) return { entryId: before.id };
         const to = spaceAgents.of(spaceId);
         if (!to) throw new ChainError(`space ${spaceId} has no agent yet: only the user can start it`);

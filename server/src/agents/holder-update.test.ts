@@ -3,9 +3,10 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_HOST } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import { SOCKET, UPDATE_WAITS } from "./holder/places";
-import { endProcess, HolderUpdate } from "./holder-update";
+import { endProcess, HolderUpdate, waitingHere } from "./holder-update";
 
 function setUp() {
   const folder = mkdtempSync(join(tmpdir(), "meatspace-update-"));
@@ -18,7 +19,13 @@ function setUp() {
   // The old one leaves its socket behind, and the new one listens a while after.
   const end = vi.fn(async (_pid: number) => void setTimeout(() => writeFileSync(join(folder, SOCKET), "new"), 200));
   const lost = vi.fn();
-  const update = new HolderUpdate(folder, { renew, busy: () => state.busy, lost, end, startMs: 1000 });
+  const waiting = waitingHere(folder, { end, startMs: 1000 });
+  const update = new HolderUpdate(() => waiting, {
+    renew,
+    busy: () => state.busy,
+    lost,
+    host: LOCAL_HOST,
+  });
   return { folder, end, mark, state, renew, lost, update };
 }
 
@@ -63,6 +70,24 @@ test("a switch that fails isn't tried for ever, and the wakeups lost with it are
   expect(lost.mock.calls).toEqual([[{ id: "s", at: "later" }]]);
   await update.look();
   expect(renew).toHaveBeenCalledTimes(1);
+  quiet.mockRestore();
+});
+
+test("a host that has its agents run another way is asked anew what waits there", async () => {
+  const quiet = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const waits = (since?: number) => ({ since: () => since, end: vi.fn(async () => undefined), done: vi.fn() });
+  let waiting: ReturnType<typeof waits> | undefined = waits();
+  const renew = vi.fn((_since: number, end: (pid: number) => Promise<void>) => ({ lost: [], renewed: end(1) }));
+  const update = new HolderUpdate(() => waiting, { renew, busy: () => false, lost: vi.fn(), host: "box" });
+  await update.look();
+  waiting = undefined;
+  await update.look();
+  expect(renew).not.toHaveBeenCalled();
+  const other = waits(5);
+  waiting = other;
+  await update.look();
+  expect(other.end).toHaveBeenCalledTimes(1);
+  expect(other.done).toHaveBeenCalledTimes(1);
   quiet.mockRestore();
 });
 

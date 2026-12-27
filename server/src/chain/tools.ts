@@ -336,7 +336,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
         const { settings } = space(spaceId);
         if (spaceId === mine().spaceId) throw new ChainError("that's your own space");
         const id = currentCall()?.id;
-        const before = chain.sent(id, self(), text);
+        const before = chain.sent(id, self(), text, spaceId);
         if (before) return { entryId: before.id };
         const to = spaceAgents.of(spaceId);
         const refused = chain.notSend({ from: self(), kind: "message" }, { id: to?.id, spaceId });

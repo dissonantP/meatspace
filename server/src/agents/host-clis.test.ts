@@ -50,6 +50,7 @@ function setup(working: AgentCliId[], defaultCli: AgentCliId = "claude") {
   });
   const events: AgentEvent[] = [];
   agents.on((e) => void events.push(e));
+  void agents.goOn();
   const info = () => agents.hostInfo().find((h) => h.name === "box");
   return { dir, agents, box, events, info };
 }

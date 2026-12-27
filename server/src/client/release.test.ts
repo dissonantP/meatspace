@@ -5,8 +5,8 @@ import { claudeCli } from "../agents/cli/claude";
 import type { SessionSetup } from "../agents/cli/cli";
 import { codexCli } from "../agents/cli/codex";
 import { clientMachine } from "../agents/cli/codex-machine";
+import { AgentState, METHODS, Started } from "../machines/agents-api";
 import { PROTOCOL } from "../machines/hello";
-import { METHODS } from "./agent-input";
 import { RELEASE } from "./release";
 import { type ReleaseRecord, recordFile, releaseRecord } from "./release-record";
 
@@ -23,6 +23,10 @@ const DISPENSABLE: string[] = [
   // One without them doesn't say it takes a login, so it's sent none.
   "claude login",
   "claude login answer",
+  // One without these doesn't say it holds agents, so it's asked for them as before (see agents-api.ts).
+  "to what runs the agents",
+  "what runs the agents",
+  "from what runs the agents",
   // One without these lists no accounts: none to switch and none to remove.
   ...["List", "Switch", "Remove"].flatMap((call) => [`work.accounts${call} args`, `work.accounts${call} result`]),
 ];
@@ -36,6 +40,9 @@ const asBefore = (value: unknown) =>
     : JSON.parse(JSON.stringify(value), (key, v) =>
         key === "anyOf" ? v.filter((one: { properties?: object }) => !one.properties?.hasOwnProperty("addAccount")) : v,
       );
+
+/** What passes only between the server and a client that it's the ACP client of. */
+const before = { "agent started": z.toJSONSchema(Started), "agent state": z.toJSONSchema(AgentState) };
 
 /** Whatever the server sends to another machine to start a session, built by its own code */
 function sent() {
@@ -69,11 +76,12 @@ test("the clients out there take what this server sends, with nothing lost that 
   for (const { release, methods, sessions, exchanged } of same) {
     const advice = (what: string) =>
       `release ${release} doesn't take ${what}: raise PROTOCOL, or if agents there do without it safely, add it to DISPENSABLE`;
-    for (const method of METHODS)
-      expect(methods.includes(method) || DISPENSABLE.includes(method), advice(method)).toBe(true);
+    if (methods) for (const method of METHODS) expect(methods, advice(method)).toContain(method);
     // Simply the same: whether two that differ still fit each other is for a person to say.
-    for (const name of new Set([...Object.keys(now), ...Object.keys(exchanged)]))
-      if (!DISPENSABLE.includes(name)) expect(asBefore(now[name]), advice(name)).toEqual(asBefore(exchanged[name]));
+    const passes = methods ? { ...now, ...plain(before) } : now;
+    for (const name of new Set([...Object.keys(passes), ...Object.keys(exchanged)]))
+      if (exchanged[name] !== undefined || !DISPENSABLE.includes(name))
+        expect(asBefore(passes[name]), advice(name)).toEqual(asBefore(exchanged[name]));
     for (const [cli, schema] of Object.entries(sessions))
       for (const params of sent()[cli as keyof typeof sessions]) {
         // As JSON Schema it takes nothing it doesn't know, so what the client would drop shows here.

@@ -13,9 +13,9 @@ import { AgentLostError } from "./process";
 
 /**
  * Something the server has the holder do. `id` is the server's own; the end of every command names it. The holder does
- * it once, however often it comes.
+ * it once, however often it comes. `refused`: why the machine it's on doesn't take it, which is what it then comes to.
  */
-export type Command = { id: string } & CommandBody;
+export type Command = { id: string; refused?: string } & CommandBody;
 export type CommandBody =
   /** Runs a CLI's adapter; the command's id is the adapter's from then on. */
   | { type: "adapter_start"; cli: AgentCliId; clientCapabilities: acp.ClientCapabilities; env?: EnvChange }
@@ -27,9 +27,10 @@ export type CommandBody =
   | { type: "start"; adapter: string; params: acp.NewSessionRequest }
   | { type: "load"; adapter: string; params: acp.LoadSessionRequest }
   | ({ type: "close" } & InSession)
-  | ({ type: "prompt"; prompt: acp.ContentBlock[] } & InSession)
+  /** `modes`: it's refused unless the session is in one of these. */
+  | ({ type: "prompt"; prompt: acp.ContentBlock[]; modes?: AllowedModes } & InSession)
   /** Into the turn that's running; its outcome says whether one was. */
-  | ({ type: "steer"; prompt: acp.ContentBlock[] } & InSession)
+  | ({ type: "steer"; prompt: acp.ContentBlock[]; modes?: AllowedModes } & InSession)
   | ({ type: "cancel" } & InSession)
   | ({ type: "set_mode"; modeId: string } & InSession)
   | ({ type: "set_option"; configId: string; value: string } & InSession)
@@ -39,6 +40,9 @@ export type CommandBody =
   | { type: "tool_notify"; call: string; method: string; params?: Record<string, unknown> | null }
   | { type: "tool_answer"; call: string; outcome: McpOutcome | { failed: WireError } };
 type InSession = { adapter: string; session: string };
+
+/** Permission modes, by the agent's own names for them. */
+export type AllowedModes = string[] | "any";
 
 export type RequestAnswer = acp.RequestPermissionResponse | acp.CreateElicitationResponse;
 
@@ -78,7 +82,10 @@ export type HolderMessage =
   /** How its process ended, which is known only later. */
   | { type: "adapter_exited"; adapter: string; status: ExitStatus }
   | ToolCall
-  /** A call ends with one of these, once: the agent was given its answer, or doesn't wait for one any more. */
+  /**
+   * A call ends with one of these: the agent was given its answer, or doesn't wait for one any more. It's said again to
+   * a server that answers the call again, as one that was away didn't hear it.
+   */
   | { type: "tool_answered"; call: string }
   | { type: "tool_call_gone"; call: string };
 
@@ -149,8 +156,9 @@ export interface HolderInterface {
   /**
    * Fails while another server is attached. What `listener` hears comes after what this resolves with, though it may
    * hear it sooner. `lost` is called if the holder ends or lets go of this server by itself; nothing comes after it.
+   * `backlog`: how much of what `listener` was given (in bytes) it still has, so that the agents wait once that's much.
    */
-  attach(listener: (message: HolderMessage) => void, lost: () => void): Promise<Attachment>;
+  attach(listener: (message: HolderMessage) => void, lost: () => void, backlog?: () => number): Promise<Attachment>;
 }
 
 /** An error in a form that can be sent, and made one again with its class. */

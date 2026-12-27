@@ -20,6 +20,10 @@ export const looseness = (mode: string) => (Object.hasOwn(LOOSENESS, mode) ? (LO
 export const allowsMode = (loosest: LoosestMode, mode: string) =>
   loosest === "bypassPermissions" || looseness(mode) <= looseness(loosest);
 
+/** The modes a machine whose loosest is `loosest` allows. */
+export const modesUpTo = (loosest: LoosestMode): string[] | "any" =>
+  loosest === "bypassPermissions" ? "any" : Object.keys(LOOSENESS).filter((mode) => allowsMode(loosest, mode));
+
 /** The answers to a permission request that switch the mode too: how Claude's plan is to be carried out. */
 const SWITCHES: Record<string, string> = {
   "exit-plan-default": "default",

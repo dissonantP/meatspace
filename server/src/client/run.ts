@@ -5,9 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import { claudeAccounts } from "../claude-accounts/here";
 import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
 import { answer } from "../machines/link";
-import { Agents } from "./agents";
+import { type AgentsHere, AgentsInHere } from "./agents";
 import { agentStarters, claudeFolder, clientApp, clientRecords } from "./app";
 import { configFile, keepOwner, loadClientConfig, mayHave, ownerFile, ownerOf } from "./config";
+import { HeldAgents } from "./held-agents";
 import { RELEASE } from "./release";
 import { removeFile, removeIfAsked, takeFile } from "./shared-instructions";
 import { ClientSites } from "./sites";
@@ -23,7 +24,9 @@ export type RunOptions = {
   /** Called with whether Meatspace is connected, on every change. */
   onState?: (connected: boolean) => void;
   signal?: AbortSignal;
-  /** What runs the agents; tests pass a fake one. */
+  /** What runs the agents, if it isn't this process. */
+  agents?: AgentsHere | undefined;
+  /** What the server may ask of them; tests have their own. */
   starters?: typeof agentStarters;
   /** Starts the process that serves the Sites; tests have one of their own. */
   startSites?: () => ChildProcess;
@@ -35,17 +38,25 @@ export type RunOptions = {
  */
 export async function run(
   dir: string,
-  { log = console.log, onState = () => undefined, signal, starters = agentStarters, startSites }: RunOptions = {},
+  {
+    log = console.log,
+    onState = () => undefined,
+    signal,
+    agents = new AgentsInHere(),
+    starters = agentStarters,
+    startSites,
+  }: RunOptions = {},
 ): Promise<void> {
   const first = loadClientConfig(dir);
   if (!first) throw new Error("this machine isn't set up yet: get a command from Meatspace's Admin page");
   let current = first;
   chmodSync(dir, 0o700);
-  const agents = new Agents(starters(() => current, dir));
+  const held = new HeldAgents(agents, { dir, config: () => current, starters: starters(() => current, dir), log });
+  const endAgents = () => void held.end().catch((e: Error) => log(`the agents couldn't be ended: ${e.message}`));
   const terminals = new Terminals();
   const records = clientRecords(() => current, dir);
   const stopAll = () => {
-    agents.stopAll();
+    held.close();
     terminals.stopAll();
   };
   const sites = new ClientSites(dir, () => current, log, startSites);
@@ -73,7 +84,7 @@ export async function run(
     used = socket;
     log("Meatspace is connected");
     onState(true);
-    const app = clientApp(current, { agents, terminals, records, sites, dir });
+    const app = clientApp(current, { held, terminals, records, sites, dir });
     await answer(socket, app.fetch);
     if (used !== socket) return;
     used = undefined;
@@ -86,7 +97,7 @@ export async function run(
       .catch((e) => log(`a connection was dropped: ${(e as Error).message}`))
       .finally(() => socket.destroy());
   });
-  // However the client ends, its agents and terminals end with it, as the Sites' process does by itself.
+  // However the client ends, its terminals and the agents it runs itself end with it, as the Sites' process does by itself.
   process.on("exit", stopAll);
   /** Its owner no longer lets Meatspace say which account Claude here is on: a login it gave goes. */
   const giveBack = () => {
@@ -102,9 +113,10 @@ export async function run(
       if (isDeepStrictEqual(config, current)) return;
       if (!config.terminals) terminals.stopAll();
       // Sessions there are may be in a mode it no longer allows; they load again in one it does.
-      if (config.loosestMode !== current.loosestMode) agents.stopAll();
+      const tightened = config.loosestMode !== current.loosestMode;
       current = config;
       giveBack();
+      if (tightened) endAgents();
       sites.update();
       letGo();
     } catch (e) {
@@ -122,7 +134,8 @@ export async function run(
     }
     if (owner !== undefined && now !== owner) {
       // What the one before left here isn't the next one's.
-      stopAll();
+      terminals.stopAll();
+      endAgents();
       sites.clear();
       letGo();
     }
@@ -149,6 +162,8 @@ export async function run(
     watchFile(ownerFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtOwner);
     watchFile(takeFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtTake);
     watchFile(removeFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtRemove);
+    // In turn with whoever attaches.
+    void held.start().catch((e: Error) => log(`what runs the agents: ${e.message}`));
     // Asked for while no client was looking.
     lookAtRemove();
     giveBack();
@@ -161,6 +176,7 @@ export async function run(
     unwatchFile(removeFile(dir), lookAtRemove);
     letGo();
     close();
+    await held.makeWay().catch((e: Error) => log(`the agents couldn't be ended: ${e.message}`));
     stopAll();
     sites.stop();
     process.off("exit", stopAll);

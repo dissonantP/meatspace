@@ -35,6 +35,8 @@ export const ClientStatus = z.object({
   claudeAccounts: z.boolean().optional(),
   /** Whether Claude there uses a login Meatspace lent it. */
   borrowsClaude: z.boolean().optional(),
+  /** Whether the agents there go on while Meatspace is replaced. */
+  holdsAgents: z.boolean().optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 

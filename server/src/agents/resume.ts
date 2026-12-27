@@ -1,6 +1,5 @@
 import { type ActivityEvent, LOCAL_HOST } from "@meatspace/shared";
 import type { EndedTasks } from "./async-tasks";
-import { turnCutOffByRestart } from "./history";
 import { type AgentEvent, ConflictError, HostError } from "./manager";
 import { pendingWakeup } from "./wakeups";
 
@@ -77,11 +76,6 @@ export function resumePrompt(cutOffTurn: boolean, allTasks: readonly LostTask[],
 
 /** The pause between resumes. */
 export const RESUME_GAP_MS = 10_000;
-
-/** The sessions whose last turn a restart cut off, from their logs as the server starts (before anything new is logged). */
-export function lostTurns(ids: readonly string[], history: (id: string) => readonly ActivityEvent[]): string[] {
-  return ids.filter((id) => turnCutOffByRestart(history(id)));
-}
 
 /**
  * Prompts each session with its text, one at a time `gapMs` apart: each wakes an agent process, and

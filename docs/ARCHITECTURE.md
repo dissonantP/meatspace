@@ -12,7 +12,7 @@ An npm workspace in strict TypeScript:
 
 The web UI has two tabs: App, the real UI (being rebuilt on spaces), and Debug, with plain views of each feature.
 
-On a Linux service it's two processes: the server, and the holder that runs this machine's agents and outlives it (`server/src/agents/holder/`, [[docs/AGENTS|AGENTS]], "The holder").
+On a Linux service it's two processes: the server, and the holder that runs this machine's agents and outlives it (`server/src/agents/holder/`). Another machine with the client has the same two, the client and a holder, and the server works with every holder in the same way ([[docs/AGENTS|AGENTS]], "The holder").
 
 Tests use Vitest; lint and formatting use Biome. Both are configured once at the root.
 
@@ -22,7 +22,7 @@ A space can live on another machine, always by a command the server runs, such a
 
 - The client (`server/src/client/`, bundled to one file of its own) is the server's code running on the machine: the same modules for folders, files, repos, Sites and agent CLIs. It's a service there. The server runs `meatspace-client attach` on the machine, which joins its input and output to the service's socket, and speaks HTTP/2 over that, always asking, never asked (`server/src/machines/`).
 - The rest of the server doesn't know where a space is. `Host` (`agents/hosts.ts`) gives each host's work with folders and files, its agent processes and its terminals; behind it is this machine, SSH or a client.
-- An agent process on a machine outlives a dropped connection: both streams are kept until the other side has them, and taken up again. It ends with the client, or when another run of the server starts one.
+- Agents there outlive a dropped connection and a restart of the server: the server attaches to what runs them again and catches up ([[docs/AGENTS|AGENTS]], "The holder"). Whether this server or this client is replaced, that's one path.
 - The client serves the Sites there itself, from a process of its own, at the address the user gave that machine; the server only tells it which there are and sends the browser there. What their handlers tell agents waits at the client until the server has taken it (`server/src/machines/sites.ts`).
 - What a machine's agents may do to others and to Meatspace is its level (`machines/levels.ts`, the user's choice for each host in `settings.json`). `isRemote` says where something runs; `MachineLevels` says whether it's trusted. A new way for one agent's words to reach another has to ask it, as `Chain.notSend` does for inboxes and `machines/told.ts` for what's shown of an agent.
 - Every machine is assumed hacked by the server, and the server by the client: what each allows the other is in [[docs/SECURITY|SECURITY]], "The Meatspace client".

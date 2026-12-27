@@ -1,5 +1,6 @@
 import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { LOCAL_HOST } from "@meatspace/shared";
 import { SOCKET, UPDATE_WAITS } from "./holder/places";
 import type { LostWakeup } from "./manager";
 
@@ -8,18 +9,48 @@ const END_MS = 15_000;
 /** How long the new version may take to come up before trying to reach it. */
 const START_MS = 60_000;
 
+/** Where a newer version of what runs a host's agents may wait. */
+export type Waiting = {
+  /** Since when one does (ms), if one does. */
+  since(): number | undefined;
+  /** Ends the one that runs, for the new one to start. */
+  end(pid: number): Promise<void>;
+  /** It was tried, whatever came of it. */
+  done(): void;
+};
+
 /**
- * Has a new version of what runs this machine's agents take over at a quiet moment. install.sh put it beside the one
- * that runs and left a mark in that one's folder, which goes with it; this looks for the mark, and once no agent is at
- * anything ends the old one, whose unit then starts the new. Nothing is held back for it, so on a busy machine it may
- * wait long: `deploy.sh --now` doesn't.
+ * On this machine: install.sh put it beside the one that runs and left a mark in that one's folder, which goes with it;
+ * the unit starts it once the old one has ended.
+ */
+export function waitingHere(folder: string, { end = endProcess, startMs = START_MS } = {}): Waiting {
+  const [mark, socket] = [join(folder, UPDATE_WAITS), join(folder, SOCKET)];
+  return {
+    since: () => statSync(mark, { throwIfNoEntry: false })?.mtimeMs,
+    async end(pid) {
+      await end(pid);
+      // The old one leaves its socket behind, which would pass for the new one's.
+      rmSync(socket, { force: true });
+      // Until something listens there, or for a while: whoever attaches says what's wrong then.
+      const until = Date.now() + startMs;
+      while (!existsSync(socket) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+    },
+    // It's gone with the old one's folder already, unless that was kept; left there, this would never end.
+    done: () => rmSync(mark, { force: true }),
+  };
+}
+
+/**
+ * Has a new version of what runs a host's agents take over at a quiet moment: this looks whether one waits, and once no
+ * agent there is at anything ends the old one. Nothing is held back for it, so on a busy machine it may wait long:
+ * `deploy.sh --now` doesn't.
  */
 export class HolderUpdate {
-  private readonly mark: string;
   private switching = false;
 
   constructor(
-    private readonly folder: string,
+    /** Asked each time, as the host may have come to run its agents another way. */
+    private readonly waiting: () => Waiting | undefined,
     private readonly opts: {
       /** The manager's `renewHolder`. */
       renew: (
@@ -30,12 +61,10 @@ export class HolderUpdate {
       busy: () => boolean;
       /** Tells an agent that its wakeup is lost. */
       lost: (wakeup: LostWakeup) => void;
-      end?: (pid: number) => Promise<void>;
-      startMs?: number;
+      /** Whose agents they are, for the log. */
+      host: string;
     },
-  ) {
-    this.mark = join(folder, UPDATE_WAITS);
-  }
+  ) {}
 
   /** Whether the new version takes over just now. */
   get isSwitching() {
@@ -45,34 +74,23 @@ export class HolderUpdate {
   /** To be called again and again. */
   async look(): Promise<void> {
     if (this.switching || this.opts.busy()) return;
-    const since = statSync(this.mark, { throwIfNoEntry: false })?.mtimeMs;
-    if (since === undefined) return;
-    const { end = endProcess } = this.opts;
-    const update = this.opts.renew(since, async (pid) => {
-      await end(pid);
-      // The old one leaves its socket behind, which would pass for the new one's.
-      rmSync(join(this.folder, SOCKET), { force: true });
-      await this.isUp();
-    });
+    const waiting = this.waiting();
+    const since = waiting?.since();
+    if (!waiting || since === undefined) return;
+    const update = this.opts.renew(since, (pid) => waiting.end(pid));
     if (!update) return;
     this.switching = true;
-    console.log("agents: all are quiet, so the new version of what runs them takes over");
+    const on = this.opts.host === LOCAL_HOST ? "" : ` on ${this.opts.host}`;
+    console.log(`agents: all${on} are quiet, so the new version of what runs them takes over`);
     try {
       await update.renewed;
-      console.log("agents: the new version runs");
+      console.log(`agents: the new version runs${on}`);
     } finally {
       // Lost either way. Should this server end before it gets here, the next one finds them in the log.
       for (const wakeup of update.lost) this.opts.lost(wakeup);
-      // It's gone with the old one's folder already, unless that was kept; left there, this would never end.
-      rmSync(this.mark, { force: true });
+      waiting.done();
       this.switching = false;
     }
-  }
-
-  /** Resolves once something listens where the old one did, or after a while: whoever attaches says what's wrong then. */
-  private async isUp() {
-    const until = Date.now() + (this.opts.startMs ?? START_MS);
-    while (!existsSync(join(this.folder, SOCKET)) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   }
 }
 

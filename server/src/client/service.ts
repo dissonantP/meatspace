@@ -10,9 +10,12 @@ import { dataDir } from "./install";
 // The client as a service of the account it was installed by, never root: a systemd user service, or a macOS launch agent.
 
 const UNIT = "meatspace-client.service";
+/** What runs the agents, on Linux: apart from the client, so that they go on while that is replaced. */
+const AGENTS_UNIT = "meatspace-client-agents.service";
 const LABEL = "space.meatspace.client";
 const onMac = platform() === "darwin";
-const unitFile = () => join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user", UNIT);
+const unitFile = (unit = UNIT) =>
+  join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user", unit);
 const plistFile = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 
 export type ServiceSettings = {
@@ -26,20 +29,51 @@ export type ServiceSettings = {
 const unitWord = (word: string) =>
   `"${word.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("\n", "\\n")}"`;
 
+const execStart = (command: string[]) => command.map((word) => unitWord(word).replaceAll("$", "$$$$")).join(" ");
+const environment = (env: Record<string, string>) =>
+  Object.entries(env)
+    .map(([name, value]) => `Environment=${unitWord(`${name}=${value}`)}`)
+    .join("\n");
+
 /** It starts with the machine and again if it fails, but not once it ends by itself: its settings can't be used. */
 export const systemdUnit = ({ command, env }: ServiceSettings) => `[Unit]
 Description=Meatspace client
+Wants=meatspace-client-agents.service
+After=meatspace-client-agents.service
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=${command.map((word) => unitWord(word).replaceAll("$", "$$$$")).join(" ")}
-${Object.entries(env)
-  .map(([name, value]) => `Environment=${unitWord(`${name}=${value}`)}`)
-  .join("\n")}
+ExecStart=${execStart(command)}
+${environment(env)}
 Restart=on-failure
 RestartSec=5
 # What a Site or an agent runs may be ended for its memory; the rest goes on.
 OOMPolicy=continue
+
+[Install]
+WantedBy=default.target
+`;
+
+/**
+ * What runs the agents (agents/holder/main.ts). It starts again however it ends: the client ends it for a new version,
+ * or when no agent may go on. `program` isn't there with a client from before it, which runs the agents itself.
+ */
+export const agentsUnit = ({ command, env }: Pick<ServiceSettings, "command" | "env">, program: string) => `[Unit]
+Description=Meatspace client: agents
+ConditionPathExists=${program.replaceAll("%", "%%")}
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=${execStart(command)}
+${environment(env)}
+# The chats are in its memory.
+LimitCORE=0
+# When memory runs out, only the agent whose process is ended for it goes.
+OOMPolicy=continue
+# Only it is told to end, so its agents' end isn't taken for a crash of theirs.
+KillMode=mixed
+Restart=always
+RestartSec=1
 
 [Install]
 WantedBy=default.target
@@ -153,16 +187,17 @@ async function startOnMac(file: string) {
 export async function installService(dir: string) {
   if (!BUILD) throw new Error("only an installed client can be a service");
   const current = join(dataDir(), "current");
+  const node = join(current, "bin", "node");
   const theirs = shellEnv();
+  const folders = {
+    PATH: servicePath(theirs),
+    XDG_DATA_HOME: dirname(dataDir()),
+    ...agentFolders(dir, theirs),
+  };
   const settings: ServiceSettings = {
-    command: [join(current, "bin", "node"), join(current, "client", "main.js"), "run"],
+    command: [node, join(current, "client", "main.js"), "run", ...(onMac ? [] : ["--agents-apart"])],
     // The folders as they are here, which the service may not be told.
-    env: {
-      PATH: servicePath(theirs),
-      MEATSPACE_CLIENT_DIR: dir,
-      XDG_DATA_HOME: dirname(dataDir()),
-      ...agentFolders(dir, theirs),
-    },
+    env: { ...folders, MEATSPACE_CLIENT_DIR: dir },
     log: join(homedir(), "Library", "Logs", "meatspace-client.log"),
   };
   const file = onMac ? plistFile() : unitFile();
@@ -175,32 +210,45 @@ export async function installService(dir: string) {
     console.log(
       `The client runs only while you're logged in to this machine. To change that: sudo loginctl enable-linger ${userInfo().username}`,
     );
+  const program = agentsProgram();
+  const agents = { command: [node, program, agentsFolder(dir), "--needs-modes"], env: folders };
+  writeFileSync(unitFile(AGENTS_UNIT), agentsUnit(agents, program));
   must("systemctl", "--user", "daemon-reload");
-  must("systemctl", "--user", "enable", UNIT);
+  must("systemctl", "--user", "enable", UNIT, AGENTS_UNIT);
+  // Not again if it runs: its agents go on, and the new version takes over once none is at anything.
+  must("systemctl", "--user", "start", AGENTS_UNIT);
   // Last: an update started from a terminal in Meatspace ends with it.
   must("systemctl", "--user", "restart", UNIT);
 }
+
+/** What runs the agents, in the client that starts next. */
+export const agentsProgram = () => join(dataDir(), "current", "agents", "main.js");
+/** Where it's reached. */
+export const agentsFolder = (dir: string) => join(dir, "agents");
 
 export function removeService() {
   if (onMac) {
     say("launchctl", ["bootout", `gui/${userInfo().uid}/${LABEL}`]);
     return rmSync(plistFile(), { force: true });
   }
-  if (!existsSync(unitFile())) return;
+  const there = [UNIT, AGENTS_UNIT].filter((unit) => existsSync(unitFile(unit)));
+  if (!there.length) return;
   findUserServices();
-  must("systemctl", "--user", "disable", "--now", UNIT);
-  rmSync(unitFile());
+  must("systemctl", "--user", "disable", "--now", ...there);
+  for (const unit of there) rmSync(unitFile(unit));
   must("systemctl", "--user", "daemon-reload");
 }
 
-/** The service in a few words, for `status`. */
-export function serviceState(): string {
+/** The service in a few words, for `status`; `agents`: of what runs the agents, "none" if the client does. */
+export function serviceState(of?: "agents"): string {
+  const unit = of ? AGENTS_UNIT : UNIT;
   if (onMac) {
+    if (of) return "none";
     if (!existsSync(plistFile())) return "none";
     const { status, stdout } = say("launchctl", ["print", `gui/${userInfo().uid}/${LABEL}`]);
     return status === 0 && /state = running/.test(stdout) ? "active" : "stopped";
   }
-  if (!existsSync(unitFile())) return "none";
+  if (!existsSync(unitFile(unit))) return "none";
   findUserServices();
-  return say("systemctl", ["--user", "is-active", UNIT]).stdout?.trim() || "unknown";
+  return say("systemctl", ["--user", "is-active", unit]).stdout?.trim() || "unknown";
 }

@@ -24,6 +24,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { AgentTokens } from "../agent-api/tokens";
 import { claudeCli } from "../agents/cli/claude";
+import { spawnAgent } from "../agents/holder/process";
 import { AgentManager } from "../agents/manager";
 import { Registry } from "../agents/registry";
 import { fakeAgentCommand } from "../agents/testing/fake";
@@ -34,7 +35,7 @@ import { makeTestAuth } from "../auth/testing";
 import { Chain } from "../chain/chain";
 import { InboxStore } from "../chain/inbox";
 import { ClaudeSession } from "../client/agent-rules";
-import type { AgentStarters } from "../client/agents";
+import { type AgentStarters, AgentsInHere } from "../client/agents";
 import { saveClientConfig } from "../client/config";
 import { run } from "../client/run";
 import { useHosts } from "../machines/hosts";
@@ -79,12 +80,12 @@ function machine(shared: string, loosestMode: LoosestMode = "bypassPermissions")
   saveClientConfig(box.dir, { folders: [work], terminals: false, loosestMode });
   const starters = (): AgentStarters => ({
     claude: {
-      command: () => fakeAgentCommand(shared),
       rules: { session: ClaudeSession, folders: () => [work], loosestMode: () => loosestMode },
     },
   });
+  const agents = new AgentsInHere(() => spawnAgent(fakeAgentCommand(shared)));
   const stop = new AbortController();
-  const running = run(box.dir, { log: () => undefined, signal: stop.signal, starters });
+  const running = run(box.dir, { log: () => undefined, signal: stop.signal, starters, agents });
   cleanups.push(async () => {
     stop.abort();
     await running;
@@ -153,6 +154,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
   });
   await moves.recover();
   const stopChain = chain.start();
+  await agents.goOn();
   await moves.goOn();
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
   const app = createApp({

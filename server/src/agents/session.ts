@@ -24,6 +24,8 @@ type Pending = {
   since: string;
   /** Checks a question's answer. */
   check?: ZodType | undefined;
+  /** Meatspace asks it itself: nothing the agent says settles it. */
+  own?: boolean;
   /** Gives whoever asked an answer; `settleRequest` follows once it counts. */
   answer: (answer: RequestAnswer) => void;
 };
@@ -410,6 +412,8 @@ export class LiveSession {
       const cancel = () => settle(cancelled);
       signal?.addEventListener("abort", cancel, { once: true });
       this.showRequest(id, { kind: "permission", params }, settle);
+      const pending = this.pending.get(id);
+      if (pending) pending.own = true;
     });
   }
 
@@ -530,6 +534,11 @@ export class LiveSession {
     this.recordOutcome(item, outcome);
     this.put({ ...item, outcome } as PendingItem, pending.index);
     this.setSession(this.session);
+  }
+
+  /** As settleRequest, for what the agent or its machine says of one: only of those it asked. */
+  agentSettled(requestId: string, answer?: RequestAnswer) {
+    if (!this.pending.get(requestId)?.own) this.settleRequest(requestId, answer);
   }
 
   private cancelled(requestId: string): RequestAnswer {

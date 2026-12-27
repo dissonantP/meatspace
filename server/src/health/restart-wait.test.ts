@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { scriptRoutes } from "../spaces/script-routes";
 import { lifecycle } from "./lifecycle";
-import { RestartWait, type Work } from "./restart-wait";
+import { type Keeps, RestartWait, type Work } from "./restart-wait";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -14,7 +14,8 @@ function makeWait(working: Work[]) {
   const release = vi.fn();
   const changed = vi.fn();
   const hold = vi.fn((_waitsFor: (spaceId: string) => boolean) => ({ changed, release }));
-  return { wait: new RestartWait({ working: () => working, hold }), hold, changed, release, working };
+  const asked = vi.fn((_keeps: Keeps) => working);
+  return { wait: new RestartWait({ working: asked, hold }), asked, hold, changed, release, working };
 }
 const inMinutes = (m: number) => Date.now() + m * 60_000;
 
@@ -29,6 +30,19 @@ test("a restart waits for what works, but not for the space that asked, holding 
   working.pop();
   expect(wait.ask(ask)).toEqual({ ready: true, working: [] });
   expect(hold).toHaveBeenCalledTimes(1);
+});
+
+test("which agents go on is asked of this machine and of the others, and an older script's word is for both", () => {
+  const { wait, asked } = makeWait([]);
+  const until = inMinutes(30);
+  wait.ask({ until, keepsAgents: false, keepsElsewhere: true });
+  wait.ask({ until, keepsAgents: true });
+  wait.ask({ until });
+  expect(asked.mock.calls).toEqual([
+    [{ here: false, elsewhere: true }],
+    [{ here: true, elsewhere: true }],
+    [{ here: false, elsewhere: false }],
+  ]);
 });
 
 test("at its time limit the restart goes ahead whatever works, which it still names", () => {

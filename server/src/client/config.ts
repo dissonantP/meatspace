@@ -72,6 +72,9 @@ export const realFolders = (folders: string[]) => [...new Set(folders.map((f) =>
 /** Which Meatspace this machine belongs to: the first that connected (see ../machines/hello.ts). */
 export const ownerFile = (dir: string) => join(dir, "owner.json");
 
+/** Whom the agents that run here were started for (see held-agents.ts); without it they're nobody's, and end before anyone attaches. */
+export const agentsForFile = (dir: string) => join(dir, "agents-for.json");
+
 /** `left` is the one it belonged to before `forget`, which isn't let in again until then. */
 const Owner = z.union([z.object({ id: z.string() }), z.object({ left: z.string(), until: z.string() })]);
 type Owner = z.infer<typeof Owner>;
@@ -109,6 +112,7 @@ export const keepOwner = (dir: string, id: string) => write(dir, { id });
 
 /** Lets the next Meatspace that connects have this machine: another one, or after a while the same. */
 export function forget(dir: string) {
+  rmSync(agentsForFile(dir), { force: true });
   let left: string | undefined;
   try {
     left = ownerOf(dir);

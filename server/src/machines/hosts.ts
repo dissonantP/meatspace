@@ -3,15 +3,29 @@ import type { AgentCli } from "../agents/cli/cli";
 import { codexCli } from "../agents/cli/codex";
 import { clientMachine } from "../agents/cli/codex-machine";
 import { limitedTo } from "../agents/cli/loosest";
-import { type AnyHostSettings, type Machine, type MachineHostSettings, machineHost, remoteHost } from "../agents/hosts";
+import {
+  type AgentsApart,
+  type AnyHostSettings,
+  type Machine,
+  type MachineHostSettings,
+  machineHost,
+  remoteHost,
+} from "../agents/hosts";
 import type { AgentManager } from "../agents/manager";
 import { MachineAgent } from "./machine-agent";
+import { MachineHolder } from "./machine-holder";
 import type { Machines } from "./machines";
 import { machineRecords, machineWork } from "./work";
 
 /** The machine as the agents use it. */
-const machineOf = (machines: Machines, name: string, codex: AgentCli | undefined): Machine => ({
+const machineOf = (
+  machines: Machines,
+  name: string,
+  codex: AgentCli | undefined,
+  holder: AgentsApart | undefined,
+): Machine => ({
   codex,
+  holder,
   limited: (cli) => limitedTo(cli, () => machines.loosestMode(name)),
   work: machineWork(machines, name),
   records: machineRecords(machines, name),
@@ -43,10 +57,17 @@ export function useHosts(
     onChange?: () => void;
   },
 ): (name: string) => void {
+  /** What runs the agents of each machine whose client keeps them for the next server, the same one for as long as it does. */
+  const holders = new Map<string, AgentsApart>();
+  const holderOf = (name: string) => {
+    if (!machines.holdsAgents(name)) holders.delete(name);
+    else if (!holders.has(name)) holders.set(name, new MachineHolder(machines, name));
+    return holders.get(name);
+  };
   const setMachine = (name: string, host: MachineHostSettings) => {
     const there = machines.codex(name);
     const codex = there && codexCli(clientMachine(there), codexInstructions);
-    agents.setHost(name, machineHost(machineOf(machines, name, codex), machines.folders(name), host));
+    agents.setHost(name, machineHost(machineOf(machines, name, codex, holderOf(name)), machines.folders(name), host));
   };
   /** As last applied: what's in the file by now may be halfway through an edit. */
   const applied = new Map<string, AnyHostSettings | undefined>();
@@ -55,6 +76,8 @@ export function useHosts(
     applied.set(name, host);
     if (host?.client) setMachine(name, host);
     else if (host) agents.setHost(name, remoteHost(host));
+    // One that's added again later is another.
+    if (!host?.client) holders.delete(name);
     machines.set(name, host?.client ? host.prefix : undefined);
   };
   machines.on("change", (name) => {

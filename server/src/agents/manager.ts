@@ -29,14 +29,15 @@ import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
 import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog, timedChatFromLog } from "./history";
-import type { EnvChange } from "./holder/adapters";
 import { HolderClient, type ToolsHandler } from "./holder/client";
 import type { Once } from "./holder/current-call";
 import { Holder } from "./holder/holder";
 import { type AgentCommand, type AgentProcess, spawnAgent } from "./holder/process";
-import type { AgentRequest, ExitStatus, HolderInterface, SessionEvent, Snapshot } from "./holder/protocol";
+import type { AgentRequest, ExitStatus, SessionEvent, Snapshot } from "./holder/protocol";
+import type { Waiting } from "./holder-update";
+import { CLIS, HostAgents } from "./host-agents";
 import { HostError } from "./host-exec";
-import { type Host, localHost } from "./hosts";
+import { type AgentsApart, type Host, localHost } from "./hosts";
 import { isLimitMessage, limitError, notBeforeFor } from "./limit";
 import { type Loaded, ManagedSession, type PreparedBriefing } from "./managed-session";
 import { DEFAULT_MODE } from "./modes";
@@ -55,7 +56,7 @@ import { LiveSession, type TurnEnd } from "./session";
 import { withFreshModels } from "./shared-models";
 import { lastLogged, neverSent, openSteers, readyIn, type SteerSent, showAsLogged, untoldEnd } from "./take-over";
 import { copyTranscript } from "./transcripts";
-import type { OwnTurn, PromptedFor, PromptedTurn, RepliesTo } from "./turn";
+import { type OwnTurn, type PromptedFor, type PromptedTurn, type RepliesTo, TurnTracker } from "./turn";
 import { pendingWakeup } from "./wakeups";
 
 /** A request the session can't take in its current state, e.g. a prompt while a turn is running. */
@@ -117,11 +118,10 @@ export type AgentManagerOptions = {
   /** Codex on this machine: its adapter and how to speak to it (see ./cli). Left out, no session runs on it. */
   codex?: { cli: AgentCli; command: AgentCommand };
   /**
-   * What runs this machine's agents, if it's a process of its own: they go on when this one stops, and `takeOver` gets
-   * them back. `env` is what a CLI's adapter needs besides its environment; `packages` is a file beside the
-   * `node_modules` that has it. Left out, they're run here with `command`, and end with this process.
+   * What runs this machine's agents, if it's a process of its own: they go on when this one stops, and the next one gets
+   * them back at `goOn`. Left out, they're run here with `command`, and end with this process.
    */
-  holder?: { connect: HolderInterface; env?(cli: AgentCliId, packages: string): EnvChange | undefined };
+  holder?: AgentsApart;
   /** The CLI new spaces on a host start on, which is the one tried first to reach it; Claude if left out. */
   defaultCli?: (host: string) => AgentCliId;
   /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
@@ -231,8 +231,13 @@ export type AgentEvent =
   /** The user stopped it, whether it was in a turn or not. */
   | { type: "stopped"; id: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
-  /** Its machine restarted, and its agent with it: it's loaded again by the next prompt, like after a restart of this server. */
-  | { type: "cut_off"; id: string }
+  /**
+   * What ran it ended, and its agent with it: it's loaded again by the next prompt. `fromLastRun`: the server before
+   * this one left it running, and it's known only now that it didn't go on.
+   */
+  | { type: "cut_off"; id: string; fromLastRun?: true }
+  /** Its agent went on without a server, and this one has taken it over. */
+  | { type: "went_on"; id: string }
   /** The user ended it: it's gone from the registry; `session` is how it was. */
   /** `replacedBy`: a new session took over from it (a space's new conversation), with its inbox and followers. */
   | { type: "ended"; id: string; session: AgentSession; replacedBy?: string };
@@ -256,27 +261,12 @@ export type SessionPlace = z.infer<typeof SessionPlace>;
  * or until `checkHosts` tries the host; then its process stays up.
  */
 export class AgentManager {
-  /** Each agent process while it's starting or running, by runtimeKey. */
-  private readonly runtimes = new Map<string, Promise<Runtime>>();
-  /** What runs each host's agents. */
-  private readonly holders = new Map<string, Promise<HolderClient>>();
-  /** Those of them that are attached to. */
-  private readonly attached = new Map<string, HolderClient>();
-  /** The agent process last started, by runtimeKey. */
-  private readonly processes = new Map<string, AgentProcess>();
-  /** What's still to be done with the agents that were taken over, at `goOn`. */
-  private taken: (() => void)[] | undefined;
+  /** The hosts agents can run on, each with what runs its agents. */
+  private readonly hosts: Map<string, HostAgents>;
+  /** Resolves at `goOn`: agents that went on without a server are taken over only after it, whichever machine they're on. */
+  private readonly going = new Going();
   /** While something an agent said is handled: the events to emit once it's in the log. */
   private held: AgentEvent[] | undefined;
-  /** Why each agent process last failed to start, until it does start, by runtimeKey. */
-  private readonly startErrors = new Map<string, string>();
-  /** The agent processes that have started and not exited since, by runtimeKey. */
-  private readonly up = new Set<string>();
-  /** Why each host whose client isn't connected can't be reached, which goes for every CLI there. */
-  private readonly clientGone = new Map<string, string>();
-  /** Stops each agent process that is still starting, by the same key as `runtimes`. */
-  private readonly starts = new Map<string, AbortController>();
-  private readonly hosts: Map<string, Host>;
   private closed = false;
   private stopping = false;
   /** What's known of each session that was loaded, shown or prompted since the start, by id, until it's ended. */
@@ -287,7 +277,14 @@ export class AgentManager {
   private readonly listeners = new Set<(e: AgentEvent) => void>();
   constructor(private readonly opts: AgentManagerOptions) {
     this.now = opts.now ?? Date.now;
-    this.hosts = new Map([...Object.entries(opts.hosts ?? {}), [LOCAL_HOST, localHost(opts.command, opts.roots)]]);
+    const local = new HostAgents(LOCAL_HOST, localHost(opts.command, opts.roots), opts.holder);
+    this.hosts = new Map([
+      ...Object.entries(opts.hosts ?? {}).map(
+        ([name, host]) => [name, new HostAgents(name, host, host.machine?.holder)] as const,
+      ),
+      [LOCAL_HOST, local],
+    ]);
+    this.holdLeft();
     this.heldRetries = new Map(opts.onHold ? this.turnsWaitingForLogin().map((id) => [id, false]) : []);
   }
 
@@ -311,8 +308,8 @@ export class AgentManager {
   /** Each host, local first: its allowed folders, whether its agent process is up, and why it last failed to start. */
   hostInfo(): HostInfo[] {
     return this.hostNames().map((name) => {
-      const error = this.hostError(name);
-      const { roots, command, prefix, machine, sitesAddress } = this.host(name);
+      const { error, isUp, host } = this.agentsOn(name);
+      const { roots, command, prefix, machine, sitesAddress } = host;
       return {
         name,
         roots: [...roots],
@@ -321,7 +318,7 @@ export class AgentManager {
         ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
         ...(sitesAddress && { sitesAddress }),
-        connected: this.isUp(name),
+        connected: isUp,
         ...(error ? { error } : {}),
       };
     });
@@ -329,7 +326,7 @@ export class AgentManager {
 
   /** The folders agents on this machine may work in from now on. */
   setLocalRoots(roots: readonly string[]) {
-    this.hosts.set(LOCAL_HOST, localHost(this.opts.command, roots));
+    this.agentsOn(LOCAL_HOST).host = localHost(this.opts.command, roots);
   }
 
   /**
@@ -338,22 +335,31 @@ export class AgentManager {
    */
   setHost(name: string, host: Host) {
     if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
-    const before = this.hosts.get(name);
-    this.hosts.set(name, host);
+    const known = this.hosts.get(name);
+    const own = host.machine?.holder;
+    if (!known) return void this.hosts.set(name, new HostAgents(name, host, own));
+    const before = known.host;
+    known.host = host;
     // Reached another way now, which the processes there aren't: their sessions go on in new ones.
-    if (before && !before.machine !== !host.machine) this.stopRuntime(name, true);
+    if (!before.machine === !host.machine && known.own === own) return;
+    this.stopRuntime(known, true);
+    known.letGo();
+    known.own = own;
+    // One with a client is asked first (machineChanged).
+    if (!host.machine) void this.cutOffHeld(known);
   }
 
   /** Removes another host, stopping its agent process; refused while a session is on it. */
   removeHost(name: string) {
     if (name === LOCAL_HOST) throw new ConflictError(`${LOCAL_HOST} is this machine`);
-    this.host(name);
+    const agents = this.agentsOn(name);
     if (this.opts.registry.list().some((r) => r.host === name))
       throw new ConflictError(`agent sessions are on ${name}`);
-    this.stopRuntime(name);
+    this.stopRuntime(agents);
+    agents.letGo();
     this.hosts.delete(name);
-    this.holders.delete(name);
-    this.attached.delete(name);
+    // Its open tool calls are over.
+    this.opts.holderAttached?.(name, []);
   }
 
   /**
@@ -361,16 +367,20 @@ export class AgentManager {
    * process reports no exit of its own), and forgets why it last failed. With `lost` they aren't crashed: they're
    * loaded again when they're used, and a turn that was cut off is resumed.
    */
-  private stopRuntime(host: string, lost = false) {
-    this.clientGone.delete(host);
+  private stopRuntime(agents: HostAgents, lost = false) {
+    agents.clientGone = undefined;
     for (const cli of CLIS) {
-      const key = runtimeKey(host, cli);
-      this.startErrors.delete(key);
-      this.starts.get(key)?.abort();
-      const running = this.runtimes.get(key);
-      this.processes.delete(key);
+      const of = agents.cli(cli);
+      of.startError = undefined;
+      of.start?.abort();
+      const running = of.runtime;
+      of.process = undefined;
       if (!running) continue;
-      this.onExit(host, cli, running, { reason: `host ${host} was removed`, status: Promise.resolve({}), lost });
+      this.onExit(agents, cli, running, {
+        reason: `host ${agents.name} was removed`,
+        status: Promise.resolve({}),
+        lost,
+      });
       void running.then(
         (r) => r.kill(),
         () => undefined,
@@ -408,7 +418,7 @@ export class AgentManager {
   get(id: string): AgentSession | undefined {
     const session = this.stateOf(id);
     if (!session) return undefined;
-    const offline = this.offline(session.host ?? LOCAL_HOST);
+    const offline = this.offline(session.host ?? LOCAL_HOST) || !!this.sessions.get(id)?.held;
     const loginRequired = this.waitsForLogin(id);
     if (!offline && !loginRequired) return session;
     return { ...session, ...(offline && { offline }), ...(loginRequired && { loginRequired }) };
@@ -513,22 +523,7 @@ export class AgentManager {
    * start the last time it was tried.
    */
   offline(host: string): boolean {
-    return this.hostError(host) !== undefined;
-  }
-
-  /** An agent process of either CLI is up on the host, and can be reached. */
-  private isUp(host: string): boolean {
-    return !this.clientGone.has(host) && CLIS.some((cli) => this.up.has(runtimeKey(host, cli)));
-  }
-
-  private hostError(host: string): string | undefined {
-    if (this.clientGone.has(host)) return this.clientGone.get(host);
-    if (this.isUp(host)) return undefined;
-    return CLIS.map((cli) => this.startErrors.get(runtimeKey(host, cli))).find((e) => e !== undefined);
-  }
-
-  private hasRuntime(host: string): boolean {
-    return CLIS.some((cli) => this.runtimes.has(runtimeKey(host, cli)));
+    return this.hosts.get(host)?.error !== undefined;
   }
 
   /** Whether the CLI can be started on the host at all. */
@@ -544,7 +539,7 @@ export class AgentManager {
    * tried again once it's offline: its agent process starts when it's first needed.
    */
   async checkHosts(inUse: Iterable<string> = []): Promise<void> {
-    const untried = [...inUse].filter((h) => h !== LOCAL_HOST && !this.hasRuntime(h));
+    const untried = [...inUse].filter((h) => h !== LOCAL_HOST && !this.hosts.get(h)?.running);
     await Promise.all(
       [...new Set([...this.hostNames().filter((h) => this.offline(h)), ...untried])].map((host) =>
         this.reach(host).catch((e) => {
@@ -561,6 +556,7 @@ export class AgentManager {
     const record = this.opts.registry.get(id);
     if (!record) return undefined;
     if (s?.dead) return { ...toSession(record, "dead"), ...s.dead };
+    if (s?.held) return toSession(record, s.held.running ? "running" : "idle");
     return toSession(record, record.asleep ? "asleep" : "idle");
   }
 
@@ -621,7 +617,7 @@ export class AgentManager {
       await this.ensureRuntime(host, cli);
       return;
     }
-    const running = CLIS.find((cli) => this.runtimes.has(runtimeKey(host, cli)));
+    const { running } = this.agentsOn(host);
     if (running) {
       await this.ensureRuntime(host, running);
       return;
@@ -645,9 +641,19 @@ export class AgentManager {
   }
 
   private host(name: string): Host {
-    const host = this.hosts.get(name);
-    if (!host) throw new NotFoundError(`no host ${name}`);
-    return host;
+    return this.agentsOn(name).host;
+  }
+
+  /** Where a new version of what runs the host's agents waits to take over (see `renewHolder`), if it has one apart. */
+  updateOf(host: string): Waiting | undefined {
+    return this.hosts.get(host)?.own?.update;
+  }
+
+  /** What runs the agents on the host called `name`. */
+  private agentsOn(name: string): HostAgents {
+    const agents = this.hosts.get(name);
+    if (!agents) throw new NotFoundError(`no host ${name}`);
+    return agents;
   }
 
   /**
@@ -775,6 +781,13 @@ export class AgentManager {
     return true;
   }
 
+  /** Fails while nobody knows whether the session still runs: if it does, it wouldn't get what's picked now. */
+  private refuseHeld(id: string) {
+    if (!this.sessions.get(id)?.held) return;
+    this.refuseDisconnected(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
+    throw new ConflictError("Meatspace is only just reaching this agent: try again in a moment");
+  }
+
   /** Whether it's loaded, or loading. */
   private isLoaded(id: string): boolean {
     const s = this.sessions.get(id);
@@ -812,6 +825,7 @@ export class AgentManager {
 
   /** Switches the loaded session's model to one the agent offers, and records it so a reload keeps it. */
   async setModel(id: string, value: string) {
+    this.refuseHeld(id);
     if (this.setUnloaded(id, "model", value)) return;
     const { live, runtime, host } = this.loaded(id);
     this.refuseDisconnected(host);
@@ -822,6 +836,7 @@ export class AgentManager {
 
   /** Switches the loaded session's thinking level to one its model offers, and records it so a reload keeps it. */
   async setEffort(id: string, value: string) {
+    this.refuseHeld(id);
     if (this.setUnloaded(id, "effort", value)) return;
     const { live, runtime, host } = this.loaded(id);
     this.refuseDisconnected(host);
@@ -975,6 +990,14 @@ export class AgentManager {
     const s = this.managed(id);
     if (s.loading) return s.loading;
     if (s.loaded) return s.loaded.live;
+    if (s.held) {
+      const host = record.host ?? LOCAL_HOST;
+      this.refuseDisconnected(host);
+      const agents = this.agentsOn(host);
+      await (agents.own ? this.holderOf(agents) : this.cutOffHeld(agents));
+      // It's loaded by now, or it was cut off.
+      return this.open(id, { moving });
+    }
     s.loading = this.load(s).finally(() => {
       s.loading = undefined;
     });
@@ -1567,7 +1590,7 @@ export class AgentManager {
   private markCutOff(id: string, { session }: LiveSession, resetsAt?: string) {
     const record = this.opts.registry.get(id);
     if (!record || !this.opts.resumeAfterLimit?.()) return;
-    if (isRemote(session) && !this.hosts.get(session.host as string)?.machine) return;
+    if (isRemote(session) && !this.hosts.get(session.host as string)?.host.machine) return;
     const notBefore = notBeforeFor(resetsAt ?? record.limit?.notBefore, record.limitResumedAt, this.now());
     this.opts.registry.update(id, { limit: { ...(notBefore && { notBefore }) } });
   }
@@ -1742,14 +1765,17 @@ export class AgentManager {
 
   /**
    * The sessions a restart would cut off at work: in a turn, with background work, or loading for a prompt. One that
-   * waits on the user's answer isn't working: that can take all night. With `kept`, a restart that leaves what runs the
-   * agents alone, those that go on (see `goesOn`) only count while they start: that ends with this server.
+   * waits on the user's answer isn't working: that can take all night. `kept`: whether a
+   * restart leaves the agents of a host running, where they go on without this server (see `goesOn`). Those only count
+   * while they start: that ends with this server.
    */
-  atWork(kept = false): { id: string; doing: string }[] {
-    return [...this.sessions.values()].flatMap(({ id, loaded, loading, briefing, turn, work }) => {
+  atWork(kept: (host: string) => boolean = () => false): { id: string; doing: string }[] {
+    return [...this.sessions.values()].flatMap(({ id, held, loaded, loading, briefing, turn, work }) => {
+      const goesOn = () => this.goesOn(id) && kept(this.opts.registry.get(id)?.host ?? LOCAL_HOST);
+      if (held?.running && !goesOn()) return [{ id, doing: "a turn" }];
       if (!loaded && !loading) return [];
       if (!loaded || loading || briefing) return [{ id, doing: "starting" }];
-      if (kept && this.goesOn(id)) return [];
+      if (goesOn()) return [];
       if (turn.current && !loaded.live.hasPending) return [{ id, doing: "a turn" }];
       return work.running.length ? [{ id, doing: "background work" }] : [];
     });
@@ -1790,7 +1816,7 @@ export class AgentManager {
     return (
       !s.loading &&
       live.session.state === "idle" &&
-      this.hosts.get(host)?.machine?.connected() !== false &&
+      this.hosts.get(host)?.host.machine?.connected() !== false &&
       !live.hasPending &&
       !s.work.running.length
     );
@@ -1933,40 +1959,51 @@ export class AgentManager {
 
   /** Whether the session's agent goes on when this server stops. */
   goesOn(id: string): boolean {
-    const { loaded } = this.sessions.get(id) ?? {};
-    return !!loaded && this.isOwnProcess(loaded.host);
+    const { loaded, held } = this.sessions.get(id) ?? {};
+    return !!held || (!!loaded && this.isOwnProcess(loaded.host));
   }
 
   /** The process that runs this machine's agents, if it's not this one. */
   get holderPid(): number | undefined {
-    return this.isOwnProcess(LOCAL_HOST) ? this.attached.get(LOCAL_HOST)?.attachment.pid : undefined;
+    const here = this.hosts.get(LOCAL_HOST);
+    return here?.own && here.attached?.attachment.pid;
+  }
+
+  private attachedHolders(): HolderClient[] {
+    return [...this.hosts.values()].flatMap(({ attached }) => attached ?? []);
   }
 
   /** Resolves once the agents have the answers to their tool calls, or after `ms`. */
   async answersTaken(ms: number) {
-    await Promise.all([...this.attached.values()].map((holder) => holder.answersTaken(ms)));
+    await Promise.all(this.attachedHolders().map((holder) => holder.answersTaken(ms)));
   }
 
   /** Before a stop: from now on tool calls wait, in the agents' holders, for the next server, and no prompt is taken. */
   takeNoMore() {
     this.stopping = true;
-    for (const holder of this.attached.values()) holder.takeNoCalls();
+    for (const holder of this.attachedHolders()) holder.takeNoCalls();
   }
 
   /** Kills the agent processes, e.g. on server exit. Running ones are killed before this first awaits. */
   async close() {
     this.closed = true;
-    if (this.opts.holder) {
-      this.attached.get(LOCAL_HOST)?.detach();
-      this.forgetRuntimes(LOCAL_HOST);
-    }
+    const all = [...this.hosts.values()];
+    for (const agents of all)
+      if (agents.own) {
+        agents.attached?.detach();
+        agents.forgetRuntimes();
+      }
     const ending = this.allLoaded().filter(({ s }) => !this.goesOn(s.id));
     // Marks the log first: background work the kill ends was lost to the stop, and a restart tells the agent so.
     for (const { s } of ending) this.opts.record(s.id, { type: "server_stopping" });
-    for (const start of this.starts.values()) start.abort();
-    const starting = [...this.runtimes.values()];
-    this.runtimes.clear();
-    this.up.clear();
+    const starting = all.flatMap((agents) =>
+      CLIS.flatMap((cli) => {
+        const { start, runtime } = agents.cli(cli);
+        start?.abort();
+        return runtime ?? [];
+      }),
+    );
+    for (const agents of all) agents.forgetRuntimes();
     for (const { loaded } of ending) loaded.runtime.kill();
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
   }
@@ -2107,8 +2144,8 @@ export class AgentManager {
 
   /** From here on a server after this one can take the session over. */
   private recordReady(id: string, host: string, setup: string | undefined) {
-    const holder = this.isOwnProcess(host) && this.attached.get(host);
-    if (holder) this.opts.record(id, { type: "session_ready", holder: holder.holder, ...(setup && { setup }) });
+    const { own, attached: holder } = this.agentsOn(host);
+    if (own && holder) this.opts.record(id, { type: "session_ready", holder: holder.holder, ...(setup && { setup }) });
   }
 
   /** Which tools, hooks and instructions the session gets if it's loaded now, where it may be taken over later. */
@@ -2117,7 +2154,7 @@ export class AgentManager {
     host: string,
   ): Promise<string | undefined> {
     if (!this.isOwnProcess(host)) return undefined;
-    const params = this.cliFor(cliOf({ cli })).sessionParams({
+    const params = this.cliOn(host, cliOf({ cli })).sessionParams({
       cwd,
       role: role && sessionRole(role),
       tools: !!this.opts.tools,
@@ -2133,7 +2170,7 @@ export class AgentManager {
 
   /** Whether the host's agents run in a process of their own, which goes on without this one. */
   private isOwnProcess(host: string): boolean {
-    return host === LOCAL_HOST && !!this.opts.holder;
+    return !!this.hosts.get(host)?.own;
   }
 
   /** Records the modes and models the agent offers, to show while it isn't loaded. */
@@ -2189,7 +2226,15 @@ export class AgentManager {
    * Handles an event of `holder`'s. What it has the session record is written at once, with the event, and only then
    * does anyone hear of it: what they do about it can count on the log.
    */
-  private handling(holder: HolderClient, { session, n }: SessionEvent, handle: () => void) {
+  private handling(holder: HolderClient, event: SessionEvent, handle: () => void) {
+    const { session, n } = event;
+    // Another machine's word goes only for its own sessions; one that's just being made has no record yet.
+    const record = this.opts.registry.get(session);
+    if (record && (record.host ?? LOCAL_HOST) !== holder.host) {
+      // Whoever sent it a command still waits for that.
+      if (event.type === "done") holder.done(event);
+      return holder.confirm(session, n);
+    }
     const outer = this.held;
     const held = outer ?? [];
     this.held = held;
@@ -2268,7 +2313,7 @@ export class AgentManager {
 
   /** What the agent CLIs on another machine keep there about their sessions; HostError if it has no client to ask. */
   recordsOn(host: string): MachineRecords {
-    const records = this.hosts.get(host)?.machine?.records;
+    const records = this.hosts.get(host)?.host.machine?.records;
     if (!records) throw new HostError(`what ran in the background is only known on ${host}`);
     return records;
   }
@@ -2280,7 +2325,8 @@ export class AgentManager {
 
   /** Fails (HostError) while the host's client isn't connected: what's sent then would wait there unseen. */
   private refuseDisconnected(host: string) {
-    if (this.hosts.get(host)?.machine?.connected() === false) throw new HostError(`${host}'s client isn't connected`);
+    if (this.hosts.get(host)?.host.machine?.connected() === false)
+      throw new HostError(`${host}'s client isn't connected`);
   }
 
   /**
@@ -2288,20 +2334,30 @@ export class AgentManager {
    * are only offline; `host_up` follows once they can take messages again.
    */
   async machineChanged(host: string) {
-    const { machine } = this.host(host);
+    const agents = this.agentsOn(host);
+    const { machine } = agents.host;
     if (!machine) return;
     if (!machine.connected()) {
-      this.clientGone.set(host, machine.error?.() ?? `${host}'s client isn't connected`);
+      agents.clientGone = machine.error?.() ?? `${host}'s client isn't connected`;
       return;
     }
-    if (this.isUp(host)) return;
+    if (agents.isUp) return;
+    if (agents.own && !agents.attached) {
+      // From here on, what keeps its agents from being reached isn't the client.
+      agents.clientGone = undefined;
+      await this.holderOf(agents);
+      if (!agents.running) await this.reach(host);
+      return;
+    }
+    if (agents.own) await agents.own.settled?.();
+    else await this.cutOffHeld(agents);
     // One that ended meanwhile has crashed by then, or lost its sessions (see onExit).
-    for (const key of CLIS.map((cli) => runtimeKey(host, cli)))
-      if (await this.runtimes.get(key)?.catch(() => undefined)) await this.processes.get(key)?.settled?.();
+    for (const of of CLIS.map((cli) => agents.cli(cli)))
+      if (await of.runtime?.catch(() => undefined)) await of.process?.settled?.();
     // It may have gone again meanwhile.
-    if (!this.hosts.get(host)?.machine?.connected()) return;
-    this.clientGone.delete(host);
-    if (!this.hasRuntime(host)) return this.reach(host);
+    if (!this.hosts.get(host)?.host.machine?.connected()) return;
+    agents.clientGone = undefined;
+    if (!agents.running) return this.reach(host);
     this.emit({ type: "host_up", host });
   }
 
@@ -2312,65 +2368,67 @@ export class AgentManager {
   private ensureRuntime(host: string, cli: AgentCliId = "claude"): Promise<Runtime> {
     // A machine that connects now, say, would have its sessions loaded only to be killed.
     if (this.closed) return Promise.reject(new HostError("Meatspace is stopping"));
+    const agents = this.agentsOn(host);
     try {
       this.refuseDisconnected(host);
     } catch (e) {
-      this.clientGone.set(host, (e as Error).message);
+      agents.clientGone = (e as Error).message;
       return Promise.reject(e);
     }
-    const key = runtimeKey(host, cli);
-    const running = this.runtimes.get(key);
-    if (running) return running;
+    // It may have one of those that went on.
+    if (agents.own && !agents.attached) return this.holderOf(agents).then(() => this.ensureRuntime(host, cli));
+    const of = agents.cli(cli);
+    if (of.runtime) return of.runtime;
     // Says now what keeps it from starting there.
     this.spawnerOf(host, cli);
     const driver = this.cliOn(host, cli);
     const start = new AbortController();
-    this.starts.set(key, start);
-    const started: Promise<Runtime> = this.holderOf(host)
+    of.start = start;
+    const started: Promise<Runtime> = this.holderOf(agents)
       .then((holder) =>
         Runtime.start(
           holder,
-          this.handlersFor(host, cli, holder, () => started),
+          this.handlersFor(agents, cli, holder, () => started),
           driver,
           {
             signal: start.signal,
-            env: this.isOwnProcess(host) ? this.opts.holder?.env?.(cli, holder.attachment.packages) : undefined,
+            env: agents.own?.env?.(cli, holder.attachment.packages),
           },
         ),
       )
       .finally(() => {
-        if (this.starts.get(key) === start) this.starts.delete(key);
+        if (of.start === start) of.start = undefined;
       })
       .then(
         (runtime) => {
           // Stopped while it started (its host removed): it's no longer the host's.
-          if (this.runtimes.get(key) !== started) {
+          if (of.runtime !== started) {
             runtime.kill();
             throw new HostError(`host ${host} was removed`);
           }
-          this.startErrors.delete(key);
-          this.up.add(key);
+          of.startError = undefined;
+          of.up = true;
           this.emit({ type: "host_up", host });
           return runtime;
         },
         (e: Error) => {
-          if (this.runtimes.get(key) === started) this.runtimes.delete(key);
-          // Unless the host was removed meanwhile.
-          if (this.hosts.has(host)) this.startErrors.set(key, e.message);
+          if (of.runtime === started) of.runtime = undefined;
+          of.startError = e.message;
           throw new HostError(`couldn't start the agent on host ${host}: ${e.message}`);
         },
       );
-    this.runtimes.set(key, started);
+    of.runtime = started;
     return started;
   }
 
   /** What an adapter's agents say and ask goes to; `runtime` gives the one it is. */
   private handlersFor(
-    host: string,
+    agents: HostAgents,
     cli: AgentCliId,
     holder: HolderClient,
     runtime: () => Promise<Runtime>,
   ): RuntimeHandlers {
+    const { name: host } = agents;
     return {
       event: (event, handle) => this.handling(holder, event, handle),
       // Each process can only reach the sessions it hosts.
@@ -2397,8 +2455,8 @@ export class AgentManager {
         const loaded = this.loadedOn(host, cli, sessionId);
         if (loaded) this.steerKnown(sessionId, loaded, command, end);
       },
-      settled: (sessionId, request, answer) => this.liveOn(host, cli, sessionId)?.settleRequest(request, answer),
-      exit: (exit) => this.onExit(host, cli, runtime(), exit),
+      settled: (sessionId, request, answer) => this.liveOn(host, cli, sessionId)?.agentSettled(request, answer),
+      exit: (exit) => this.onExit(agents, cli, runtime(), exit),
     };
   }
 
@@ -2413,20 +2471,21 @@ export class AgentManager {
   }
 
   /**
-   * Moves this machine's agents to the new version of what runs them that is installed, if none of them is at anything
+   * Moves a machine's agents to the new version of what runs them that is installed, if none of them is at anything
    * right now; else gives undefined. `end` ends the process they're in, whose unit then starts the new one. Their
    * sessions are put to sleep first, and whatever needs one meanwhile waits for the new process to load it.
    * A wakeup that an agent set before `since` is waited for. One set later isn't, or an agent that has itself woken
    * again and again would never let this happen: `lost` are those. `renewed` rejects if the new process doesn't answer.
    */
   renewHolder(
+    host: string,
     since: number,
     end: (pid: number) => Promise<void>,
   ): { lost: LostWakeup[]; renewed: Promise<void> } | undefined {
-    const host = LOCAL_HOST;
-    const old = this.attached.get(host);
-    if (!this.opts.holder || !old || old.isBusy || this.stopping || this.closed) return undefined;
-    if (CLIS.some((cli) => this.starts.has(runtimeKey(host, cli)))) return undefined;
+    const agents = this.agentsOn(host);
+    const old = agents.attached;
+    if (!agents.own || !old || old.isBusy || this.stopping || this.closed) return undefined;
+    if (agents.isStarting) return undefined;
     const isHere = ({ id }: ManagedSession) => (this.opts.registry.get(id)?.host ?? LOCAL_HOST) === host;
     if ([...this.sessions.values()].some((s) => (s.loading || s.briefing) && isHere(s))) return undefined;
     const here = this.allLoaded().filter(({ loaded }) => loaded.host === host);
@@ -2439,142 +2498,201 @@ export class AgentManager {
     });
     // All of it is synchronous until the new one is what everybody gets, so nothing starts in the old one.
     const closed = Promise.all(here.map(({ s }) => this.sleep(s.id, true)));
-    this.forgetRuntimes(host);
-    this.attached.delete(host);
+    agents.forgetRuntimes();
+    agents.attached = undefined;
     const ended = Promise.race([closed, new Promise((r) => setTimeout(r, CLOSE_ALL_MS).unref())])
       .then(() => end(old.attachment.pid))
       // One that couldn't be ended takes no other server while it has this one.
       .finally(() => old.detach());
-    return { lost, renewed: this.attachOwn((holder) => this.stopAll(holder), ended).then(() => undefined) };
+    return { lost, renewed: this.attachTo(agents, ended).then(() => this.comeBack(agents)) };
   }
 
   /** What runs the host's agents. */
-  private holderOf(host: string): Promise<HolderClient> {
-    const known = this.holders.get(host);
-    if (known) return known;
-    if (this.isOwnProcess(host)) return this.attachOwn((holder) => this.stopAll(holder));
-    const spawn = (cli: AgentCliId) => {
-      const process = this.spawnerOf(host, cli)();
-      this.processes.set(runtimeKey(host, cli), process);
-      return process;
-    };
-    const holder = HolderClient.attach(new Holder(spawn), host).then((client) => {
-      if (this.holders.get(host) !== holder) return client;
-      this.attached.set(host, client);
-      if (this.stopping) client.takeNoCalls();
-      this.opts.holderAttached?.(host, client.openCalls);
-      client.begin();
-      return client;
-    });
-    this.holders.set(host, holder);
-    return holder;
+  private holderOf(agents: HostAgents): Promise<HolderClient> {
+    return agents.holder ?? this.attachTo(agents);
+  }
+
+  /** Has a host's agents run again after what ran them ended. */
+  private comeBack(agents: HostAgents) {
+    if (this.closed) return;
+    const back = agents.host.machine ? this.machineChanged(agents.name) : this.holderOf(agents);
+    back.catch((e) => console.error(`agents: ${agents.name}: ${(e as Error).message}`));
   }
 
   /**
-   * Attaches to the process that runs this machine's agents, once `after` has resolved; `first` sees to what's there,
-   * before anything goes on.
+   * Attaches to what runs a host's agents, once `after` has resolved: to what goes on without this server, where there's
+   * such a thing, not before the server goes on; else to a holder in this process. Whatever is there is taken over,
+   * whenever that is.
    */
-  private attachOwn(first: (holder: HolderClient) => void, after?: Promise<void>): Promise<HolderClient> {
-    const host = LOCAL_HOST;
-    const { connect } = this.opts.holder!;
+  private attachTo(agents: HostAgents, after?: Promise<void>): Promise<HolderClient> {
+    const { name: host, own } = agents;
     const forget = () => {
-      if (this.holders.get(host) !== holder) return;
-      this.holders.delete(host);
-      this.attached.delete(host);
+      if (agents.holder !== holder) return;
+      agents.holder = undefined;
+      agents.attached = undefined;
     };
-    const attach = () => HolderClient.attach(connect, host, forget);
-    const holder: Promise<HolderClient> = (after ? after.then(attach) : attach()).then(
+    const lost = () => {
+      if (agents.holder !== holder) return;
+      forget();
+      // Its machine starts another. Once everyone has heard that this one is gone.
+      queueMicrotask(() => this.comeBack(agents));
+    };
+    const inHere = () =>
+      new Holder((cli) => {
+        const process = this.spawnerOf(host, cli)();
+        agents.cli(cli).process = process;
+        return process;
+      });
+    const start = async () => {
+      await after;
+      if (own) await this.going.gone;
+      return HolderClient.attach(own ?? inHere(), host, lost);
+    };
+    const holder: Promise<HolderClient> = start().then(
       (client) => {
-        this.attached.set(host, client);
+        // The server stopped, or the host is reached another way, before it came to this.
+        if (this.closed || agents.holder !== holder) {
+          client.detach();
+          throw new HostError(`the agents on ${host} were let go`);
+        }
+        agents.holderError = undefined;
+        agents.attached = client;
         if (this.stopping) client.takeNoCalls();
         try {
-          first(client);
+          this.takeOver(agents, client);
         } catch (e) {
           // Whoever needs an agent next attaches anew, so nothing may be left that goes by this one.
           client.detach();
           forget();
-          for (const { s, loaded } of this.allLoaded()) if (loaded.host === host) s.unload();
-          this.forgetRuntimes(host);
+          for (const { s, loaded } of this.allLoaded()) {
+            if (loaded.host !== host) continue;
+            // Whoever attaches next takes it over, or finds that it's gone.
+            s.held = { running: !!s.turn.current && s.turn.current.kind !== "hook" };
+            s.unload();
+          }
+          agents.forgetRuntimes();
           throw e;
         }
         return client;
       },
       (e: Error) => {
+        // Tried again by whoever needs an agent, and by checkHosts.
+        if (agents.holder === holder) agents.holderError = e.message;
         forget();
         throw new HostError(e.message);
       },
     );
-    this.holders.set(host, holder);
+    agents.holder = holder;
     return holder;
   }
 
-  private forgetRuntimes(host: string) {
-    for (const cli of CLIS) {
-      this.runtimes.delete(runtimeKey(host, cli));
-      this.up.delete(runtimeKey(host, cli));
+  /**
+   * At the start: the sessions that the server before this one left running, by the log, whatever machine they're on.
+   * Until that's attached to nobody knows whether they went on, so they're shown as the log has them.
+   */
+  private holdLeft() {
+    for (const { id } of this.opts.registry.list()) {
+      const log = this.logOf(id);
+      if (!readyIn(log)) continue;
+      const turn = new TurnTracker(() => undefined);
+      rebuild(log, turn);
+      this.managed(id).held = { running: !!turn.current && turn.current.kind !== "hook" };
     }
   }
 
-  /** Ends all that runs in a holder that was lost for a while: its sessions were told already that they were cut off. */
-  private stopAll(holder: HolderClient) {
-    for (const { adapter } of holder.attachment.snapshot.adapters) holder.stopAdapter(adapter);
-    holder.begin();
+  /** The session's log; as if it had none if it can't be read, which is no reason to do without every other session. */
+  private logOf(id: string): readonly ActivityEvent[] {
+    try {
+      return this.opts.history?.(id) ?? [];
+    } catch (e) {
+      console.error(`agents: ${id}'s log can't be read:`, e);
+      return [];
+    }
+  }
+
+  /** The sessions a server before this one left running that aren't taken over yet, nor known to be gone. */
+  left(): string[] {
+    return [...this.sessions.values()].flatMap(({ id, held }) => (held ? [id] : []));
   }
 
   /**
-   * At the start, before anything else is asked of the agents: takes over those that went on while no server ran, each
-   * as the log and the process that runs them have it. Gives the sessions' ids. What they said meanwhile is handled at
-   * `goOn`, once everyone who hears of it listens.
+   * Once everyone who hears of the agents listens: those that went on without a server are taken over (`went_on`), each
+   * host's as it's reached, and the rest are cut off. Resolves once that's done for the hosts that are always there;
+   * another machine may be off or asleep.
    */
-  async takeOver(): Promise<string[]> {
-    if (!this.opts.holder) return [];
-    const ids: string[] = [];
-    this.taken = [];
-    try {
-      await this.attachOwn((holder) => {
-        this.opts.holderAttached?.(LOCAL_HOST, holder.openCalls);
-        ids.push(...this.adopt(holder));
-        this.taken?.push(() => {
-          holder.begin();
-          if (this.isUp(LOCAL_HOST)) this.emit({ type: "host_up", host: LOCAL_HOST });
-        });
-      });
-    } catch (e) {
-      // Tried again by whoever needs an agent.
-      this.taken = [];
-      console.error("agents:", (e as Error).message);
-    }
-    return ids;
+  async goOn(): Promise<void> {
+    this.going.go();
+    const there = [...this.hosts.values()].filter(({ host }) => !host.machine);
+    await Promise.all(
+      there.map((agents) =>
+        agents.own
+          ? this.holderOf(agents).catch((e: Error) => console.error("agents:", e.message))
+          : this.cutOffHeld(agents),
+      ),
+    );
+    // Theirs was removed.
+    this.cutOff(this.unhold((host) => !this.hosts.has(host)));
   }
 
-  /** The agents taken over go on: what they said meanwhile is handled, and what they never got is sent. */
-  goOn() {
-    for (const next of this.taken?.splice(0) ?? []) {
+  /** What went on without a server is taken over: what it said meanwhile is handled, and what it never got is sent. */
+  private takeOver(agents: HostAgents, holder: HolderClient) {
+    const { name, own } = agents;
+    this.opts.holderAttached?.(name, holder.openCalls);
+    const { ids, goOn } = this.adopt(agents, holder);
+    const cutOff = own ? this.unhold((host) => host === name) : [];
+    this.each([...goOn, () => holder.begin()]);
+    if (own && agents.isUp) this.emit({ type: "host_up", host: name });
+    for (const id of ids) this.emit({ type: "went_on", id });
+    this.cutOff(cutOff);
+  }
+
+  private each(goOn: (() => void)[]) {
+    for (const next of goOn) {
       try {
         next();
       } catch (e) {
         console.error("agents: going on with a session failed:", e);
       }
     }
-    this.taken = undefined;
   }
 
-  private adopt(holder: HolderClient): string[] {
+  /** Nothing goes on without this server on the host (any more), so none that a server before this one left there did. */
+  private async cutOffHeld({ name }: HostAgents) {
+    await this.going.gone;
+    this.cutOff(this.unhold((host) => host === name));
+  }
+
+  private cutOff(ids: string[]) {
+    for (const id of ids) this.emit({ type: "cut_off", id, fromLastRun: true });
+  }
+
+  /** The sessions that are still held on such a host didn't go on: gives their ids. */
+  private unhold(on: (host: string) => boolean): string[] {
+    return [...this.sessions.values()].flatMap((s) => {
+      const record = s.held && this.opts.registry.get(s.id);
+      if (!record || !on(record.host ?? LOCAL_HOST)) return [];
+      s.held = undefined;
+      this.opts.record(s.id, { type: "server_stopping" });
+      return [s.id];
+    });
+  }
+
+  private adopt(agents: HostAgents, holder: HolderClient): { ids: string[]; goOn: (() => void)[] } {
+    const { name: host } = agents;
     const { snapshot, events } = holder.attachment;
-    const host = LOCAL_HOST;
     const runtimes = new Map<string, Runtime>();
     for (const { adapter, cli, ready } of snapshot.adapters) {
-      const key = runtimeKey(host, cli);
+      const of = agents.cli(cli);
       // One that was still starting has no sessions.
-      if (!ready || this.runtimes.has(key)) {
+      if (!ready || of.runtime) {
         holder.stopAdapter(adapter);
         continue;
       }
-      const handlers = this.handlersFor(host, cli, holder, () => started);
-      const runtime = Runtime.takeOver(holder, adapter, handlers, this.cliFor(cli));
+      const handlers = this.handlersFor(agents, cli, holder, () => started);
+      const runtime = Runtime.takeOver(holder, adapter, handlers, this.cliOn(host, cli));
       const started = Promise.resolve(runtime);
-      this.runtimes.set(key, started);
-      this.up.add(key);
+      of.runtime = started;
+      of.up = true;
       runtimes.set(adapter, runtime);
     }
     const eventsOf = new Map<string, SessionEvent[]>();
@@ -2589,12 +2707,13 @@ export class AgentManager {
       first && !there.has(session) ? [{ session, adapter: first.adapter, n: 0, tools: [], running: [] }] : [],
     );
     const ids: string[] = [];
+    const goOn: (() => void)[] = [];
     for (const session of [...snapshot.sessions, ...ended]) {
       const { session: id } = session;
       const events = eventsOf.get(id) ?? [];
       const record = this.opts.registry.get(id);
-      const log = this.opts.history?.(id) ?? [];
-      const known = record && !isRemote(record) && !session.loading && readyIn(log, holder.holder);
+      const log = this.logOf(id);
+      const known = record && this.isLeft(record, host) && !session.loading && readyIn(log, holder.holder);
       const running = runtimes.get(session.adapter);
       const runtime =
         running ??
@@ -2602,13 +2721,15 @@ export class AgentManager {
           ? Runtime.takeOver(
               holder,
               session.adapter,
-              this.handlersFor(host, cliOf(record), holder, () => Promise.reject(new Error("the agent process died"))),
-              this.cliFor(cliOf(record)),
+              this.handlersFor(agents, cliOf(record), holder, () =>
+                Promise.reject(new Error("the agent process died")),
+              ),
+              this.cliOn(host, cliOf(record)),
             )
           : undefined);
       if (known && runtime) {
         try {
-          this.adoptSession({ record, log, holder, runtime, session, events });
+          goOn.push(this.adoptSession({ agents, record, log, holder, runtime, session, events }));
           ids.push(id);
           continue;
         } catch (e) {
@@ -2622,11 +2743,17 @@ export class AgentManager {
       const last = events.at(-1);
       if (last) holder.confirm(id, last.n);
     }
-    return ids;
+    return { ids, goOn };
   }
 
-  /** Has a session as it was with the server before this one, and what's to be done for it at `goOn`. */
+  /** Whether a server before this one left the session on `host`, and nobody has taken it over yet. */
+  private isLeft(record: SessionRecord, host: string): boolean {
+    return (record.host ?? LOCAL_HOST) === host && !!this.sessions.get(record.id)?.held;
+  }
+
+  /** Has a session as it was with the server before this one; gives what's to be done for it as it goes on. */
   private adoptSession({
+    agents,
     record,
     log,
     holder,
@@ -2634,22 +2761,28 @@ export class AgentManager {
     session,
     events,
   }: {
+    agents: HostAgents;
     record: SessionRecord;
     log: readonly ActivityEvent[];
     holder: HolderClient;
     runtime: Runtime;
     session: Snapshot["sessions"][number];
     events: SessionEvent[];
-  }) {
+  }): () => void {
     const { id } = record;
-    const host = LOCAL_HOST;
+    const { name: host } = agents;
     const cli = cliOf(record);
     const s = this.managed(id);
     const { work, from, wakesAt, wakeSetAt } = rebuild(log, s.turn);
     s.work = work;
     s.wakesAt = wakesAt;
     s.wakeSetAt = wakeSetAt;
-    const live = this.liveSession(toSession(record, "idle"));
+    // Who watches its chat from the log sees what's missing of it in one step.
+    const { preview } = s;
+    s.preview = undefined;
+    preview?.hold();
+    const live = preview?.restart(toSession(record, "idle")) ?? this.liveSession(toSession(record, "idle"));
+    live.hold();
     const commands = record.offered?.commands;
     if (commands?.length) live.applyUpdate({ sessionUpdate: "available_commands_update", availableCommands: commands });
     const last = log.findLast((e) => e.type === "prompt" && !e.steering);
@@ -2669,14 +2802,14 @@ export class AgentManager {
       session.tools,
       this.toolsFor(host, () => id),
     );
-    const handlers = this.handlersFor(host, cli, holder, () => Promise.resolve(runtime));
+    const handlers = this.handlersFor(agents, cli, holder, () => Promise.resolve(runtime));
     const showRequest = (request: string, ask: AgentRequest) =>
       live.showRequest(request, ask, (answer) => runtime.answer(id, request, answer));
     const shown: RuntimeHandlers = {
       ...handlers,
       update: ({ update }) => live.applyUpdate(update),
       request: (_, request, ask) => showRequest(request, ask),
-      settled: (_, request, answer) => live.settleRequest(request, answer),
+      settled: (_, request, answer) => live.agentSettled(request, answer),
       ended: () => undefined,
       steered: () => undefined,
     };
@@ -2692,6 +2825,8 @@ export class AgentManager {
     const running = turn && turn.kind !== "hook";
     live.setSession({ ...live.session, ...work.shown, state: running ? "running" : "idle" });
     live.showOwnTurn(s.turn.hooked);
+    live.release();
+    s.held = undefined;
     this.touch(id);
     const untold = untoldEnd(log, id);
     void this.setupOf(record, host)
@@ -2699,7 +2834,7 @@ export class AgentManager {
         loaded.outdated = log.findLast((e) => e.type === "session_ready")?.setup !== setup;
       })
       .catch((e) => console.error("agents: comparing a session's tools:", e));
-    this.taken?.push(() => {
+    return () => {
       if (untold) this.tell(untold);
       for (const e of left) {
         if (e.type === "gone") this.handling(holder, e, () => this.emit(this.lose(s, loaded, e)));
@@ -2717,9 +2852,9 @@ export class AgentManager {
       // Picked just as the server stopped.
       const mode = record.mode ?? DEFAULT_MODE;
       const changed = left.some((e) => e.type === "update" && e.update.update.sessionUpdate === "current_mode_update");
-      if (!changed && this.cliFor(cli).agentModeId(mode) !== session.mode)
+      if (!changed && this.cliOn(host, cli).agentModeId(mode) !== session.mode)
         void runtime.setMode(id, mode).catch((e: Error) => live.addError(`setting the mode failed: ${e.message}`));
-    });
+    };
   }
 
   /** Sends the prompt of a turn that the log has but the agent never got, as the server before this one ended first. */
@@ -2824,7 +2959,7 @@ export class AgentManager {
     // A machine that can't say now is asked again at the next turn's end, or by the sleep check.
     void this.hosts
       .get(live.session.host as string)
-      ?.machine?.records.endedTasks(id, open)
+      ?.host.machine?.records.endedTasks(id, open)
       .then(
         ({ ended }) => {
           if (s.loaded?.live === live) this.endTasks(s, live, ended);
@@ -2935,17 +3070,17 @@ export class AgentManager {
    * reloads it.
    */
   private onExit(
-    host: string,
+    agents: HostAgents,
     cli: AgentCliId,
     runtime: Promise<Runtime>,
     { reason, status, lost, events }: AgentExit,
   ) {
     // Only one process per CLI runs on a host at a time, so every one of its sessions there was on this one.
-    const key = runtimeKey(host, cli);
-    if (this.runtimes.get(key) !== runtime) return;
-    this.runtimes.delete(key);
-    this.up.delete(key);
-    const holder = this.attached.get(host);
+    const of = agents.cli(cli);
+    if (of.runtime !== runtime) return;
+    of.runtime = undefined;
+    of.up = false;
+    const { name: host, attached: holder } = agents;
     const crash = { at: new Date(this.now()).toISOString() };
     const crashed: AgentEvent[] = [];
     for (const { s, loaded } of this.allLoaded()) {
@@ -3014,6 +3149,14 @@ export class AgentManager {
   }
 }
 
+/** Settles once: the server goes on with what the one before it left. */
+class Going {
+  go: () => void = () => undefined;
+  readonly gone = new Promise<void>((resolve) => {
+    this.go = resolve;
+  });
+}
+
 /** A turn that failed because the agent CLI's login expired, to run again after a login. */
 type LoginRetry = NonNullable<NonNullable<SessionRecord["loginWait"]>["retry"]>;
 const textOf = (prompt: acp.ContentBlock[]) =>
@@ -3036,12 +3179,7 @@ const heldSinceNote = (since: string) =>
 
 const conversationBlocks = (conversation: boolean) => (conversation ? [contextBlock(CONVERSATION_NOTE)] : []);
 
-const CLIS = Object.keys(AGENT_CLIS) as AgentCliId[];
-
 const cliOf = (record: { cli?: AgentCliId | undefined }): AgentCliId => record.cli ?? "claude";
-
-/** A host's agent process for Claude Code goes by the host's name; other CLIs' beside it. */
-const runtimeKey = (host: string, cli: AgentCliId) => (cli === "claude" ? host : `${host}/${cli}`);
 
 const isCompacted = (update: { sessionUpdate: string; status?: unknown }) =>
   update.sessionUpdate === "compaction_update" && update.status === "completed";

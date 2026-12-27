@@ -4,6 +4,16 @@ import { lifecycle } from "./lifecycle";
 /** Something at work that a restart would cut off, as the waiting script's log names it. */
 export type Work = { spaceId?: string | undefined; name: string; doing: string };
 
+/** Where agents that go on without the server stay with the next one. */
+export type Keeps = { here: boolean; elsewhere: boolean };
+
+type Ask = {
+  from?: string | undefined;
+  until: number;
+  keepsAgents?: boolean | undefined;
+  keepsElsewhere?: boolean | undefined;
+};
+
 /** How long the wait outlives the last word from the script that asked for it (it builds after waiting, which takes minutes). */
 const LEASE_MS = 10 * 60_000;
 
@@ -29,8 +39,8 @@ export class RestartWait {
 
   constructor(
     private readonly opts: {
-      /** With `keepsAgents`, those a restart leaves running don't count. */
-      working: (keepsAgents: boolean) => Work[];
+      /** The agents a restart leaves running don't count. */
+      working: (keeps: Keeps) => Work[];
       /** Keeps new work from starting, but for what a space with work that the restart waits for needs (see Chain.hold). */
       hold: (waitsFor: (spaceId: string) => boolean) => Hold;
     },
@@ -38,16 +48,19 @@ export class RestartWait {
 
   /**
    * Starts the wait, or carries it on. The space `from` asked for the restart, so its own work isn't waited for.
-   * `keepsAgents`: what runs the agents isn't restarted, if it's a process of its own.
+   * `keepsAgents`: what runs this machine's agents isn't restarted. `keepsElsewhere`: the next server can talk to what
+   * runs those of other machines, which a restart here doesn't touch; left out by a script from before it asked.
    */
-  ask({ from, until, keepsAgents = false }: { from?: string | undefined; until: number; keepsAgents?: boolean }): {
+  ask({ from, until, keepsAgents = false, keepsElsewhere = keepsAgents }: Ask): {
     ready: boolean;
     working: Work[];
   } {
     clearTimeout(this.lease);
     this.lease = setTimeout(() => this.end(), LEASE_MS);
     this.lease.unref();
-    const working = this.opts.working(keepsAgents).filter((w) => !from || w.spaceId !== from);
+    const working = this.opts
+      .working({ here: keepsAgents, elsewhere: keepsElsewhere })
+      .filter((w) => !from || w.spaceId !== from);
     const now = Date.now();
     this.since ??= now;
     const ready = !working.length || now >= until;

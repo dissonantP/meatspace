@@ -3,7 +3,8 @@
 # restart the service. The agents go on meanwhile; a new version of what runs them (meatspace-agents.service) takes over
 # by itself later, once none is at anything. Only if the new server may not be able to talk to the one that runs, this
 # first waits until no agent is working, as the restart ends them (they resume from their transcripts). It always waits
-# for what the server runs itself: scheduled commands, agents that are just starting and agents of hosts without a client.
+# for what the server runs itself: scheduled commands, agents that are just starting and agents of hosts without a
+# client, or with one from before release 9.
 #   ./deploy.sh                 waits, 30 minutes at most; does nothing if a deploy already waits
 #   ./deploy.sh --now           doesn't wait, not for a new version of what runs the agents either, and takes over
 #                               from a deploy that does
@@ -66,17 +67,18 @@ trap 'exit 143' TERM INT HUP
 trap 'trap - EXIT; exit 143' USR1
 echo "$$ waiting" >"$mine"
 
-# Whether the agents go on over the restart to what's on main, whose server may not know how to talk to what runs them.
-keeps_agents() {
-  deploy/agents-go-on.sh >/dev/null 2>&1 && git fetch -q 9>&- &&
-    git diff --quiet HEAD '@{upstream}' -- server/src/agents/holder/versions.ts
-}
+# Whether this machine's agents go on over the restart to what's on main, whose server may not know how to talk to what runs them.
+keeps_agents() { [ "$elsewhere" = true ] && deploy/agents-go-on.sh >/dev/null 2>&1; }
+# Whether it can talk to what runs the agents of other machines as today's does. The restart doesn't touch those.
+elsewhere=false
+speaks_as_before() { git fetch -q 9>&- && git diff --quiet HEAD '@{upstream}' -- server/src/agents/holder/versions.ts; }
 
 # Asks the server until it says to go ahead: nothing the restart would end is working, or it's $1 (seconds since 1970).
-# $2: whether the agents go on over it (true or false).
+# $2: whether this machine's agents go on over it (true or false).
 wait_for_agents() {
   local ask now said='' down=0 rc
-  ask=$(jq -nc --arg from "$from" --argjson until "$(($1 * 1000))" --argjson keepsAgents "$2" '{$until, $keepsAgents} + if $from == "" then {} else {$from} end')
+  ask=$(jq -nc --arg from "$from" --argjson until "$(($1 * 1000))" --argjson keepsAgents "$2" --argjson keepsElsewhere "$elsewhere" \
+    '{$until, $keepsAgents, $keepsElsewhere} + if $from == "" then {} else {$from} end')
   while :; do
     rc=0
     script_api POST restart-wait "$ask" || rc=$?
@@ -112,6 +114,7 @@ wait_for_agents() {
 
 until=$(($(date +%s) + minutes * 60))
 if [ "$minutes" != 0 ]; then
+  if speaks_as_before; then elsewhere=true; fi
   if keeps_agents; then keeps=true; else keeps=false; fi
   wait_for_agents "$until" "$keeps"
 fi

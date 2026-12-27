@@ -13,6 +13,7 @@ import { EventStore } from "./event-store";
 import type { AgentProcess } from "./process";
 import {
   type AgentRequest,
+  type AllowedModes,
   type Attachment,
   type Command,
   type CommandBody,
@@ -70,8 +71,11 @@ type OpenCall = {
 
 type On<T extends CommandBody["type"]> = Extract<Command, { type: T }>;
 
-/** A command comes again only soon after the first time (the server didn't hear that it arrived). */
-const REMEMBERED_COMMANDS = 10_000;
+/**
+ * A command comes again only soon after the first time (the server didn't hear that it arrived, or what it came to), and
+ * no others come in between while it's away.
+ */
+const REMEMBERED_COMMANDS = 1000;
 
 /**
  * How much may wait for the server: what it hasn't been given yet, and what the agents wait for its answer on. Beyond
@@ -100,8 +104,10 @@ export class Holder implements HolderInterface {
   private readonly sessions = new Map<string, Session>();
   private readonly requests = new Map<string, OpenRequest>();
   private readonly calls = new Map<string, OpenCall>();
-  /** The last commands' ids, oldest first, with the end of a message to an agent, in case it comes again. */
+  /** The last commands' ids, oldest first, with what those that are done came to, in case they come again. */
   private readonly taken = new Map<string, Done | undefined>();
+  /** The last calls whose answer the agent was given. */
+  private readonly answered = new Set<string>();
   /** What each session's tools said about themselves, by the tools' id, then the method. */
   private readonly aboutTools = new Map<string, Map<string, McpOutcome>>();
 
@@ -110,6 +116,8 @@ export class Holder implements HolderInterface {
     private readonly spawn: (cli: AgentCliId, env?: EnvChange) => AgentProcess,
     private readonly events = new EventStore(),
     private readonly maxWaiting = MAX_WAITING,
+    /** Takes a message to an agent only if it names the modes the session may be in, and the session is in one. */
+    private readonly needsModes = false,
   ) {}
 
   async attach(
@@ -205,11 +213,8 @@ export class Holder implements HolderInterface {
   }
 
   private async run(command: Command) {
-    if (this.taken.has(command.id)) {
-      const done = this.taken.get(command.id);
-      if (done) this.deliver({ type: "done", ...done });
-      return;
-    }
+    // It's only told again what became of the call.
+    if (this.taken.has(command.id) && command.type !== "tool_answer") return this.again(command);
     this.taken.set(command.id, undefined);
     const [oldest] = this.taken.keys();
     if (this.taken.size > REMEMBERED_COMMANDS && oldest) this.taken.delete(oldest);
@@ -232,14 +237,24 @@ export class Holder implements HolderInterface {
     session?.running.delete(command.id);
     if (session?.prompt === command.id) delete session.prompt;
     const done: Done = { command: command.id, kind: command.type, outcome };
-    if ((command.type === "prompt" || command.type === "steer") && this.taken.has(command.id))
-      this.taken.set(command.id, done);
+    if (this.taken.has(command.id)) this.taken.set(command.id, done);
     if (session && this.sessions.get(session.id) === session) this.happened(session, { type: "done", ...done });
     else this.deliver({ type: "done", ...done });
     if (command.type === "close" && session) this.drop(session);
   }
 
+  /** What a command that came before came to, if it's done. */
+  private again({ id, type }: Command) {
+    const done = this.taken.get(id);
+    if (!done) return;
+    // It has ended since, which the server may not have heard either.
+    const gone = type === "adapter_start" && "result" in done.outcome && !this.adapters.has(id);
+    const outcome = gone ? { error: toWire(new Error("the agent process ended")) } : done.outcome;
+    this.deliver({ type: "done", ...done, outcome });
+  }
+
   private execute(command: Command, session: Session | undefined): unknown {
+    if (command.refused !== undefined) throw new Error(command.refused);
     switch (command.type) {
       case "adapter_start":
         return this.startAdapter(command);
@@ -263,9 +278,11 @@ export class Holder implements HolderInterface {
       case "close":
         return this.close(session);
       case "prompt":
+        this.checkMode(session, command.modes);
         session.prompt = command.id;
         return agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: command.prompt });
       case "steer":
+        this.checkMode(session, command.modes);
         return agent.request("_session/steering", {
           sessionId,
           prompt: command.prompt,
@@ -274,22 +291,44 @@ export class Holder implements HolderInterface {
       case "cancel":
         return agent.notify(acp.methods.agent.session.cancel, { sessionId });
       case "set_mode":
-        // Not known until it's answered, nor if that fails.
-        delete session.mode;
-        return agent
-          .request(acp.methods.agent.session.setMode, { sessionId, modeId: command.modeId })
-          .then((result) => {
-            session.mode = command.modeId;
-            return result;
-          });
+        return this.changingMode(
+          session,
+          agent.request(acp.methods.agent.session.setMode, { sessionId, modeId: command.modeId }),
+          () => command.modeId,
+        );
       case "set_option":
-        // It may change the mode too, which the agent then says.
-        delete session.mode;
-        return agent.request(acp.methods.agent.session.setConfigOption, {
-          sessionId,
-          configId: command.configId,
-          value: command.value,
-        });
+        return this.changingMode(
+          session,
+          agent.request(acp.methods.agent.session.setConfigOption, {
+            sessionId,
+            configId: command.configId,
+            value: command.value,
+          }),
+          modeAmong,
+        );
+    }
+  }
+
+  private checkMode(session: Session, allowed: AllowedModes | undefined) {
+    if (allowed === "any" || (!allowed && !this.needsModes)) return;
+    if (session.mode === undefined || !allowed?.includes(session.mode))
+      throw new Error(
+        `the session is in a permission mode that isn't allowed here (${session.mode ?? "it isn't known"})`,
+      );
+  }
+
+  /** The session's mode isn't known until the request, which may change it, is answered. The agent may say it before. */
+  private async changingMode<T>(session: Session, request: Promise<T>, now: (result: T) => string | undefined) {
+    const before = session.mode;
+    delete session.mode;
+    try {
+      const result = await request;
+      session.mode = now(result) ?? session.mode ?? before;
+      return result;
+    } catch (e) {
+      // It was refused.
+      session.mode ??= before;
+      throw e;
     }
   }
 
@@ -516,13 +555,21 @@ export class Holder implements HolderInterface {
 
   private toolSays(command: On<"tool_notify" | "tool_answer">) {
     const open = this.calls.get(command.call);
-    if (!open) return;
     if (command.type === "tool_notify") {
+      if (!open) return;
       // Failing means that the connection is closing, which ends the call by itself.
       void open.notify(command.method, command.params).catch(() => undefined);
       return;
     }
+    if (!open)
+      return this.deliver({
+        type: this.answered.has(command.call) ? "tool_answered" : "tool_call_gone",
+        call: command.call,
+      });
     this.calls.delete(command.call);
+    this.answered.add(command.call);
+    const [oldest] = this.answered;
+    if (this.answered.size > REMEMBERED_COMMANDS && oldest) this.answered.delete(oldest);
     if ("failed" in command.outcome) open.reject(fromWire(command.outcome.failed));
     else {
       this.remember(open.message, command.outcome);
@@ -535,6 +582,12 @@ export class Holder implements HolderInterface {
     if (!ABOUT_TOOLS.has(context.method) || "error" in outcome) return;
     this.aboutTools.get(server)?.set(context.method, outcome);
   }
+}
+
+/** The mode among a session's options, for an agent that has it there. */
+function modeAmong({ configOptions }: acp.SetSessionConfigOptionResponse): string | undefined {
+  const mode = configOptions?.find((o) => o.category === "mode" || o.id === "mode");
+  return mode && "currentValue" in mode && typeof mode.currentValue === "string" ? mode.currentValue : undefined;
 }
 
 const sizeOf = (message: unknown) => Buffer.byteLength(JSON.stringify(message));

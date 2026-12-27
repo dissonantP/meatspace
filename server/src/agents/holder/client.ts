@@ -56,7 +56,7 @@ export class HolderClient {
   private constructor(
     /** What was there when it attached. */
     readonly attachment: Attachment,
-    private readonly host: string,
+    readonly host: string,
     private readonly onLost: (() => void) | undefined,
   ) {}
 
@@ -104,6 +104,14 @@ export class HolderClient {
     if (this.lost) return;
     this.detached = true;
     this.attachment.detach();
+  }
+
+  /** Lets go of it for good, and stops what it runs for this server: whoever waits for anything of it fails. */
+  leave() {
+    if (this.lost || this.detached) return;
+    for (const adapter of [...this.adapters.keys()]) this.stopAdapter(adapter);
+    this.attachment.detach();
+    this.end();
   }
 
   /** Resolves once the agents have the answers to their tool calls that were given so far, or after `ms`. */
@@ -258,6 +266,8 @@ export class HolderClient {
       case "tool_answered": {
         const call = this.calls.get(message.call);
         this.calls.delete(message.call);
+        // It says so of one that has no answer yet: nobody waits for that one then.
+        if (call && !call.answering) return call.control.abort(new Error("the agent has another answer"));
         for (const told of call?.answered ?? []) told();
         return;
       }
@@ -285,13 +295,17 @@ export class HolderClient {
     if (this.stopping && context.method === "tools/call") return;
     // A second one under its id would take its place, and the limit wouldn't count it.
     if (this.calls.has(call)) return;
+    // Not kept either, or a machine that asks on and on would fill the memory.
+    if (this.calls.size >= MAX_CALLS) {
+      const failed = toWire(new Error("too many tool calls are running on this machine"));
+      return void this.send({ type: "tool_answer", call, outcome: { failed } });
+    }
     const open: Call = {
       isTool: context.method === "tools/call",
       control: new AbortController(),
       answering: false,
       answered: [],
     };
-    const full = this.calls.size >= MAX_CALLS;
     this.calls.set(call, open);
     // One the agent gave up on has no use for an answer.
     const waits = () => this.calls.get(call) === open && !open.answering;
@@ -302,7 +316,6 @@ export class HolderClient {
     };
     const { signal } = open.control;
     try {
-      if (full) throw new Error("too many tool calls are running on this machine");
       const tools = this.tools.get(server);
       if (!tools) throw new Error("these tools aren't served any more");
       const run = () =>

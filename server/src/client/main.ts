@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { LoosestMode } from "@meatspace/shared";
+import { runningVersion } from "../agents/holder/places";
 import { claudeAccounts } from "../claude-accounts/here";
 import { writeJsonFile } from "../json-file";
+import { agentsApart } from "./agents";
 import { claudeFolder } from "./app";
 import { BUILD } from "./build";
 import {
@@ -21,7 +23,7 @@ import {
 import { removeOldVersions, uninstall } from "./install";
 import { RELEASE } from "./release";
 import { run } from "./run";
-import { installService, removeService, serviceState } from "./service";
+import { agentsFolder, agentsProgram, installService, removeService, serviceState } from "./service";
 import { askToRemove, askToTake, keptFolder, removed, removeFile, removeShared, takeFile } from "./shared-instructions";
 import { serveSites } from "./sites-process";
 import { attach, isRunning } from "./socket";
@@ -64,7 +66,8 @@ Used by the installer, the service and Meatspace itself:
                       what's allowed here at first: the folders given, or ~/meatspace
   service install|remove
                       start it with this account and keep it running, or stop that
-  run                 what the service runs
+  run [--agents-apart]
+                      what the service runs; the agents are then a service of their own
   sites               what serves the Sites, started by the above
   attach              what Meatspace starts here, over SSH say, to reach it`;
 
@@ -99,6 +102,7 @@ async function main(argv: string[]) {
       terminals: { type: "boolean" },
       "no-terminals": { type: "boolean" },
       "claude-accounts": { type: "boolean" },
+      "agents-apart": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -129,7 +133,7 @@ async function main(argv: string[]) {
         // Once it works, and is known to be the only one that runs.
         tidy = true;
         try {
-          removeOldVersions();
+          removeOldVersions(runningVersion(agentsFolder(dir)));
         } catch (e) {
           console.error(`older versions couldn't be removed: ${(e as Error).message}`);
         }
@@ -140,7 +144,8 @@ async function main(argv: string[]) {
         // Ended well, so the service doesn't start it again and again.
         return console.error(`${(e as Error).message}\nOnce that's put right: meatspace-client service install`);
       }
-      return run(dir, { signal: stop.signal, onState });
+      const agents = values["agents-apart"] ? agentsApart(agentsFolder(dir), agentsProgram()) : undefined;
+      return run(dir, { signal: stop.signal, onState, agents });
     }
     case "status": {
       const config = loadClientConfig(dir);
@@ -153,6 +158,8 @@ async function main(argv: string[]) {
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       console.log(`service:   ${serviceState()}`);
+      const agents = serviceState("agents");
+      console.log(`agents:    ${agents === "none" ? "end with the service" : `go on without it (${agents})`}`);
       return console.log(`release:   ${RELEASE}${BUILD ? ` (${BUILD})` : ", not an installed one"}`);
     }
     case "terminals":

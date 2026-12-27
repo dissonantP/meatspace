@@ -1,7 +1,8 @@
 import type { AgentCliId } from "@meatspace/shared";
 import { z } from "zod";
 
-// The client's requests for agent processes. An agent's input and output are one request that streams both ways; when
+// How a client of release 8 or older is asked for agent processes; since then what runs them is attached to
+// (holder-api.ts). The server is the ACP client then. An agent's input and output are one request that streams both ways; when
 // the connection drops the process goes on, and the next such request takes up both streams where they were.
 //
 //   POST   /agents/<cli>?run=…          starts it; `run` is this run of the server, whose earlier runs' agents end
@@ -15,6 +16,22 @@ export const AGENTS = "/agents";
 
 export const agentPath = (cli: AgentCliId, id?: string, action?: "io" | "ack") =>
   [AGENTS, cli, id, action].filter(Boolean).join("/");
+
+/** The requests and notifications of ACP that the server makes of one. `mcp/message` carries its tools' own. */
+export const METHODS = new Set([
+  "initialize",
+  "session/new",
+  "session/load",
+  "session/close",
+  "session/prompt",
+  "session/cancel",
+  "session/set_mode",
+  "session/set_config_option",
+  "_session/steering",
+  "mcp/message",
+  "auth/status",
+  "$/cancel_request",
+]);
 
 export const Started = z.object({ id: z.string() });
 export type Started = z.infer<typeof Started>;

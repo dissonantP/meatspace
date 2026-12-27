@@ -5,13 +5,13 @@ import type { SessionEvent, Snapshot } from "./holder/protocol";
 import type { AgentEvent } from "./manager";
 import type { LiveSession } from "./session";
 
-/** Whether the log leaves the session loaded and ready in the holder `holder`: a load that was still going on isn't. */
-export function readyIn(log: readonly ActivityEvent[], holder: string): boolean {
+/** Whether the log leaves the session loaded and ready in the holder `holder` (or in any): a load that was still going on isn't. */
+export function readyIn(log: readonly ActivityEvent[], holder?: string): boolean {
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i];
     switch (e?.type) {
       case "session_ready":
-        return e.holder === holder;
+        return holder === undefined || e.holder === holder;
       case "session_created":
       case "session_loaded":
       case "session_woken":

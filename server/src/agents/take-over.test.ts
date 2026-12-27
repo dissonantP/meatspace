@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ChatItem } from "@meatspace/shared";
+import { type ChatItem, LOCAL_HOST } from "@meatspace/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { RoleStore } from "../roles/store";
@@ -40,6 +40,7 @@ async function machine() {
     await running.end();
   });
   type Opts = Partial<AgentManagerOptions>;
+  const reach = () => new RemoteHolder(socket, 1000);
   const start = async (opts: Opts | ((activity: ActivityLog) => Opts) = {}, connect?: HolderInterface) => {
     const activity = new ActivityLog(dir);
     const registry = new Registry(dir);
@@ -48,7 +49,7 @@ async function machine() {
       roles: new RoleStore(join(dir, "claude", "agents"), dir),
       roots: [dir],
       command: { command: "false", args: [] },
-      holder: { connect: connect ?? new RemoteHolder(socket, 1000) },
+      holder: connect ?? reach(),
       record: activity.record,
       handling: activity.handling,
       messageOpen: activity.messageOpen,
@@ -58,7 +59,7 @@ async function machine() {
     servers.push(agents);
     const events: string[] = [];
     agents.on((e) => void events.push(e.type));
-    const taken = await agents.takeOver();
+    const taken = agents.left();
     return {
       agents,
       activity,
@@ -79,7 +80,7 @@ async function machine() {
     await running.end();
     running = await run();
   };
-  return { dir, holder: running.holder, start, restartHolder };
+  return { dir, holder: running.holder, reach, start, restartHolder };
 }
 
 /** The chat as someone who opens it sees it. */
@@ -106,7 +107,7 @@ const lines = (activity: ActivityLog, id: string) => activity.events(id).map((e)
 test("a turn goes on over a restart, and its chat and log are as if there was none", async () => {
   const { dir, start } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "hello", { fromUser: true });
   await vi.waitFor(() => expect(first.state(id)).toBe("idle"));
@@ -118,7 +119,7 @@ test("a turn goes on over a restart, and its chat and log are as if there was no
   const second = await start();
   expect(second.taken).toEqual([id]);
   expect(second.state(id)).toBe("running");
-  second.agents.goOn();
+  await second.agents.goOn();
   await vi.waitFor(() => expect(second.state(id)).toBe("idle"), 3000);
   expect(await second.chat(id)).toEqual(["user: hello", "agent: echo: hello", "user: slowly", `agent: ${slowly}`]);
   expect(second.activity.events(id).flatMap((e) => (e.type === "message" ? [e.text] : []))).toEqual([
@@ -134,7 +135,7 @@ test("a turn goes on over a restart, and its chat and log are as if there was no
 test("a turn that ended while no server ran is ended by the next one", async () => {
   const { dir, start } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "slowly", { fromUser: true });
   await first.stop();
@@ -142,14 +143,14 @@ test("a turn that ended while no server ran is ended by the next one", async () 
   const second = await start();
   expect(second.state(id)).toBe("running");
   expect(second.events).toEqual([]);
-  second.agents.goOn();
+  await second.agents.goOn();
   expect(second.state(id)).toBe("idle");
   expect(second.events).toContain("turn_end");
   expect(await second.chat(id)).toEqual(["user: slowly", `agent: ${slowly}`]);
   // All of it is written down, so a third one has nothing to handle.
   await second.stop();
   const third = await start();
-  third.agents.goOn();
+  await third.agents.goOn();
   expect(third.state(id)).toBe("idle");
   expect(third.events).not.toContain("turn_end");
   expect(await third.chat(id)).toEqual(["user: slowly", `agent: ${slowly}`]);
@@ -158,7 +159,7 @@ test("a turn that ended while no server ran is ended by the next one", async () 
 test("a turn's end that not everyone had heard of is told again by the next server, once", async () => {
   const { dir, start } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "hello", { fromUser: true });
   await vi.waitFor(() => expect(first.state(id)).toBe("idle"));
@@ -174,7 +175,7 @@ test("a turn's end that not everyone had heard of is told again by the next serv
   for (let i = 0; i < 2; i++) {
     const next = await start();
     next.agents.on((e) => void (e.type === "turn_end" && heard.push(e)));
-    next.agents.goOn();
+    await next.agents.goOn();
     expect(await next.chat(id)).toEqual(["user: hello", "agent: echo: hello"]);
     await next.stop();
   }
@@ -193,7 +194,7 @@ test("agents whose tools or hooks a new server gives differently are loaded agai
       described: async () => described,
     });
   const first = await start({ tools: tools("one") });
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "hello", { fromUser: true });
   await vi.waitFor(() => expect(first.state(id)).toBe("idle"));
@@ -201,14 +202,14 @@ test("agents whose tools or hooks a new server gives differently are loaded agai
   const loads = (activity: ActivityLog) => lines(activity, id).filter((type) => type === "session_woken").length;
 
   const same = await start({ tools: tools("one") });
-  same.agents.goOn();
+  await same.agents.goOn();
   await new Promise((r) => setTimeout(r, 100));
   await same.agents.sleepIdle(60_000);
   expect(loads(same.activity)).toBe(0);
   await same.stop();
 
   const changed = await start({ tools: tools("two") });
-  changed.agents.goOn();
+  await changed.agents.goOn();
   await changed.agents.prompt(id, "slowly", { fromUser: true });
   await changed.agents.sleepIdle(60_000);
   expect(changed.state(id)).toBe("running");
@@ -224,14 +225,14 @@ test("agents whose tools or hooks a new server gives differently are loaded agai
 test("what the agent asked is still open after a restart, and can be answered", async () => {
   const { dir, start } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir, { mode: "default" });
   await first.agents.prompt(id, "ask", { fromUser: true });
   await vi.waitFor(async () => expect((await first.chat(id)).at(-1)).toBe("question: open"));
   await first.stop();
 
   const second = await start();
-  second.agents.goOn();
+  await second.agents.goOn();
   expect(second.agents.get(id)?.waiting).toMatchObject({ kind: "question", text: "Which database?" });
   const request = second.agents.get(id)?.waiting?.request;
   if (request?.kind !== "question") throw new Error("no question");
@@ -250,13 +251,13 @@ test("what the agent asked is still open after a restart, and can be answered", 
 test("an agent that died while no server ran has crashed for the next one", async () => {
   const { dir, start } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "crash", { fromUser: true });
   await first.stop();
   await new Promise((r) => setTimeout(r, 500));
   const second = await start();
-  second.agents.goOn();
+  await second.agents.goOn();
   expect(second.state(id)).toBe("dead");
   expect(second.events).toContain("crashed");
   expect(lines(second.activity, id)).toContain("session_crashed");
@@ -287,13 +288,13 @@ function cutBefore(holder: HolderInterface, type: string): HolderInterface {
 test("a prompt that was written down but never sent is sent by the next server, once", async () => {
   const { dir, holder, start } = await machine();
   const first = await start({}, cutBefore(holder, "prompt"));
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "hello", { fromUser: true });
   await first.stop();
   for (let i = 0; i < 2; i++) {
     const next = await start();
-    next.agents.goOn();
+    await next.agents.goOn();
     await vi.waitFor(() => expect(next.state(id)).toBe("idle"));
     expect(await next.chat(id)).toEqual(["user: hello", "agent: echo: hello"]);
     await next.stop();
@@ -314,7 +315,7 @@ test("something of an agent's that can't be handled is passed over, and its turn
   const { dir, start } = await machine();
   const logged = errors();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "slowly", { fromUser: true });
   await first.stop();
@@ -323,7 +324,7 @@ test("something of an agent's that can't be handled is passed over, and its turn
     record: (session, input) => (input.type === "chunk" ? noRoom() : record(session, input)),
   }));
   expect(next.taken).toEqual([id]);
-  next.agents.goOn();
+  await next.agents.goOn();
   await vi.waitFor(() => expect(next.state(id)).toBe("idle"), 5_000);
   expect(logged).toHaveBeenCalledWith(expect.stringContaining("failed"), expect.any(Error));
   expect(lines(next.activity, id)).toContain("turn_end");
@@ -333,7 +334,7 @@ test("an event that can neither be handled nor written down is there for the nex
   const { dir, start } = await machine();
   const logged = errors();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "slowly", { fromUser: true });
   await first.stop();
@@ -345,34 +346,56 @@ test("an event that can neither be handled nor written down is there for the nex
       return false;
     },
   });
-  second.agents.goOn();
+  await second.agents.goOn();
   await vi.waitFor(() => expect(second.state(id)).toBe("idle"), 5_000);
   expect(logged).toHaveBeenCalledWith(expect.stringContaining("failed"), expect.any(Error));
   await second.stop();
   const third = await start();
   expect(third.taken).toEqual([id]);
-  third.agents.goOn();
+  await third.agents.goOn();
   await vi.waitFor(() => expect(third.state(id)).toBe("idle"), 5_000);
   expect(await third.chat(id)).toEqual(["user: slowly", `agent: ${slowly}`]);
   expect(third.events).toContain("turn_end");
+});
+
+test("sessions whose process can't be reached at the start stay as they were, until it can", async () => {
+  const { dir, reach, start } = await machine();
+  const logged = errors();
+  const first = await start();
+  await first.agents.goOn();
+  const { id } = await first.agents.create(dir);
+  await first.agents.prompt(id, "slowly", { fromUser: true });
+  await first.stop();
+  const own = reach();
+  vi.spyOn(own, "attach").mockRejectedValueOnce(new Error("no answer"));
+  const second = await start({}, own);
+  await second.agents.goOn();
+  expect(logged).toHaveBeenCalledWith("agents:", "no answer");
+  expect(second.agents.left()).toEqual([id]);
+  expect(second.agents.get(id)).toMatchObject({ state: "running", offline: true });
+  expect(second.events).toEqual([]);
+  // Whoever looks at its chat has it attached to.
+  await second.agents.open(id);
+  expect(second.agents.left()).toEqual([]);
+  await vi.waitFor(() => expect(second.state(id)).toBe("idle"), 5_000);
+  expect(await second.chat(id)).toEqual(["user: slowly", `agent: ${slowly}`]);
+  expect(second.events).not.toContain("cut_off");
 });
 
 test("a take-over that fails leaves nothing behind that goes by it", async () => {
   const { dir, start } = await machine();
   const logged = errors();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   const other = await first.agents.create(dir);
   await first.agents.prompt(id, "hello", { fromUser: true });
   await first.stop();
-  const second = await start((activity) => ({
-    history: (session) => (session === other.id ? noRoom() : activity.events(session)),
-  }));
-  expect(second.taken).toEqual([]);
+  const second = await start({ holderAttached: vi.fn().mockImplementationOnce(noRoom) });
+  await second.agents.goOn();
   expect(logged).toHaveBeenCalledWith("agents:", "no room for it");
-  second.agents.goOn();
   expect(second.events).toEqual([]);
+  expect(second.agents.left().sort()).toEqual([id, other.id].sort());
   // It attaches anew for the next one.
   const { id: made } = await second.agents.create(dir);
   for (const session of [made, id]) {
@@ -385,7 +408,7 @@ test("a turn ends for everyone even if what the usage limit did to it can't be w
   const { dir, start } = await machine();
   const logged = errors();
   const { agents, registry, events, state } = await start({ resumeAfterLimit: () => true });
-  agents.goOn();
+  await agents.goOn();
   const { id } = await agents.create(dir);
   const update = registry.update.bind(registry);
   vi.spyOn(registry, "update").mockImplementation((session, change) =>
@@ -400,7 +423,7 @@ test("a turn ends for everyone even if what the usage limit did to it can't be w
 test("a message sent into a turn still counts for its request when the next server hears that it was taken", async () => {
   const { dir, holder, start } = await machine();
   const first = await start({}, cutBefore(holder, "steer"));
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "wait", { fromUser: true });
   const about = { request: "r1", title: "paint it" };
@@ -410,7 +433,7 @@ test("a message sent into a turn still counts for its request when the next serv
   const second = await start();
   const events: AgentEvent[] = [];
   second.agents.on((e) => void events.push(e));
-  second.agents.goOn();
+  await second.agents.goOn();
   await vi.waitFor(() => expect(second.state(id)).toBe("idle"));
   expect((await second.chat(id)).sort()).toEqual(["agent: steered: now", "user: now", "user: wait"]);
   expect(events.find((e) => e.type === "steered")).toEqual({ type: "steered", id, about });
@@ -419,14 +442,14 @@ test("a message sent into a turn still counts for its request when the next serv
 test("a session that was still being made is closed, and one nobody loaded stays as it was", async () => {
   const { dir, holder, start } = await machine();
   const first = await start({}, cutBefore(holder, "set_mode"));
-  first.agents.goOn();
+  await first.agents.goOn();
   void first.agents.create(dir, { mode: "plan" });
   await vi.waitFor(async () => expect(first.events).toContain("host_up"));
   await new Promise((r) => setTimeout(r, 300));
   await first.stop();
   const second = await start();
   expect(second.taken).toEqual([]);
-  second.agents.goOn();
+  await second.agents.goOn();
   const { id } = await second.agents.create(dir);
   await second.agents.prompt(id, "open", { fromUser: true });
   await vi.waitFor(async () => expect((await second.chat(id)).at(-1)).toBe(`agent: ["${id}"]`));
@@ -435,7 +458,7 @@ test("a session that was still being made is closed, and one nobody loaded stays
 test("agents are lost with the process they run in, and can be loaded in the next one", async () => {
   const { dir, start, restartHolder } = await machine();
   const first = await start();
-  first.agents.goOn();
+  await first.agents.goOn();
   const { id } = await first.agents.create(dir);
   await first.agents.prompt(id, "wait", { fromUser: true });
   await restartHolder();
@@ -457,14 +480,14 @@ test("what runs the agents is replaced only once none is at anything, and they g
   const { agents, state, chat, activity, events } = await start({
     tools: () => ({ handler, close: async () => undefined, described: async () => "one" }),
   });
-  agents.goOn();
+  await agents.goOn();
   const [{ id }, { id: other }] = [await agents.create(dir), await agents.create(dir)];
   const end = vi.fn(restartHolder);
   await agents.prompt(id, "slowly", { fromUser: true });
-  expect(agents.renewHolder(Date.now(), end)).toBeUndefined();
+  expect(agents.renewHolder(LOCAL_HOST, Date.now(), end)).toBeUndefined();
   await vi.waitFor(() => expect(state(id)).toBe("idle"), 5000);
 
-  const renewed = agents.renewHolder(Date.now(), end);
+  const renewed = agents.renewHolder(LOCAL_HOST, Date.now(), end);
   // Whoever writes in the middle of it waits for the new one.
   const written = agents.prompt(id, "during", { fromUser: true });
   expect(renewed?.lost).toEqual([]);
@@ -482,15 +505,15 @@ test("what runs the agents is replaced only once none is at anything, and they g
 test("a wakeup set before an update came up is waited for, and one set since is lost and said to be", async () => {
   const { dir, start, restartHolder } = await machine();
   const { agents, state, chat, activity } = await start();
-  agents.goOn();
+  await agents.goOn();
   const { id } = await agents.create(dir);
   const before = Date.now();
   await agents.prompt(id, "wake me in 600", { fromUser: true });
   await vi.waitFor(() => expect(state(id)).toBe("idle"));
-  expect(agents.renewHolder(Date.now() + 1000, restartHolder)).toBeUndefined();
+  expect(agents.renewHolder(LOCAL_HOST, Date.now() + 1000, restartHolder)).toBeUndefined();
   const at = activity.events(id).flatMap((e) => (e.type === "wakeup_set" ? [e.at] : []))[0];
   // Should this server end in the middle, the next one still finds it.
-  const update = agents.renewHolder(before, async () => {
+  const update = agents.renewHolder(LOCAL_HOST, before, async () => {
     throw new Error("won't end");
   });
   expect(update?.lost).toEqual([{ id, at }]);

@@ -1,7 +1,7 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test, vi } from "vitest";
 import type { EndedTasks } from "./async-tasks";
-import { ResumeElsewhere } from "./resume-elsewhere";
+import { ResumeCutOff } from "./resume-cut-off";
 
 const ran = (taskId: string): ActivityPayload => ({ type: "background_task", taskId, state: "running" });
 const prompt: ActivityPayload = { type: "prompt", text: "x" };
@@ -19,7 +19,7 @@ function setup(payloads: ActivityPayload[], ...answers: (() => EndedTasks | Prom
   add(...payloads);
   const asked: string[][] = [];
   const resumed: { cutOffTurn: boolean; lost: string[]; ended: string[] }[] = [];
-  const elsewhere = new ResumeElsewhere({
+  const resumer = new ResumeCutOff({
     log: () => log,
     ended: async (_id, _host, taskIds) => {
       asked.push(taskIds);
@@ -29,7 +29,7 @@ function setup(payloads: ActivityPayload[], ...answers: (() => EndedTasks | Prom
     resume: (_id, cutOffTurn, work) =>
       resumed.push({ cutOffTurn, lost: work.lost.map((t) => t.taskId), ended: work.ended.map((t) => t.taskId) }),
   });
-  return { add, asked, resumed, elsewhere };
+  return { add, asked, resumed, resumer };
 }
 const fails = (message: string) => () => {
   throw new Error(message);
@@ -39,17 +39,17 @@ const settled = () => new Promise((r) => setTimeout(r));
 
 test("a machine that's away is asked once it's back, and what ended there isn't lost", async () => {
   const s = setup([prompt, ran("a"), ran("b")], fails("away"), fails("away"), () => says("a"));
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
-  s.elsewhere.again("other");
+  s.resumer.again("other");
   expect(s.asked).toHaveLength(1);
-  s.elsewhere.again("box");
+  s.resumer.again("box");
   await settled();
   expect(s.resumed).toEqual([]);
-  s.elsewhere.again("box");
+  s.resumer.again("box");
   await settled();
   expect(s.resumed).toEqual([{ cutOffTurn: true, lost: ["b"], ended: ["a"] }]);
-  s.elsewhere.again("box");
+  s.resumer.again("box");
   await settled();
   expect(s.asked).toHaveLength(3);
 });
@@ -57,7 +57,7 @@ test("a machine that's away is asked once it's back, and what ended there isn't 
 test("one that can't say, as over SSH or with an older client, has its sessions resumed as if nothing had ended", async () => {
   const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const s = setup([prompt, ran("a")], fails("doesn't know that request"));
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
   expect(s.resumed).toEqual([{ cutOffTurn: true, lost: ["a"], ended: [] }]);
   quiet.mockRestore();
@@ -65,7 +65,7 @@ test("one that can't say, as over SSH or with an older client, has its sessions 
 
 test("with no background work the machine isn't asked", async () => {
   const s = setup([prompt]);
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
   expect(s.asked).toEqual([]);
   expect(s.resumed).toEqual([{ cutOffTurn: true, lost: [], ended: [] }]);
@@ -77,7 +77,7 @@ test.each([
 ])("%s", async (_, meanwhile, lost) => {
   let answer = (_: EndedTasks) => {};
   const s = setup([prompt, ran("a")], () => new Promise((r) => (answer = r)));
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
   s.add(...meanwhile);
   answer(says());
@@ -92,10 +92,10 @@ test("cut off again while its machine is asked, it's resumed once, by the later 
     () => new Promise((r) => (first = r)),
     () => says(),
   );
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
   s.add(prompt, ran("b"));
-  s.elsewhere.cutOff("s", "box");
+  s.resumer.cutOff("s", "box");
   await settled();
   first(says());
   await settled();

@@ -34,7 +34,11 @@ const Claims = z.object({
   sharedInstructions: claim(said.sharedInstructions),
   claudeAccounts: claim(said.claudeAccounts),
   borrowsClaude: claim(said.borrowsClaude),
+  holdsAgents: claim(said.holdsAgents),
 });
+
+/** Says nothing: an older client than the last one there doesn't say all that one did, which doesn't hold for it. */
+const NOT_SAID = Object.fromEntries(Object.keys(Claims.shape).map((name) => [name, undefined]));
 
 /** What's kept of a machine: what its client last said. */
 const Machine = z.object({ lastSeen: z.string().optional(), ...Claims.shape, codex: claim(CodexInfo) });
@@ -136,6 +140,11 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
   /** The loosest permission mode the machine allows, as its client last said. */
   loosestMode(name: string): LoosestMode {
     return this.known[name]?.loosestMode ?? "bypassPermissions";
+  }
+
+  /** Whether the agents there go on without this server, as its client last said. */
+  holdsAgents(name: string): boolean {
+    return this.known[name]?.holdsAgents === true;
   }
 
   /** Whether the machine takes the shared instructions, as its client says now. */
@@ -287,7 +296,7 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
       signal.throwIfAborted();
       this.links.set(name, link);
       Object.assign(machine, { error: undefined, needs: undefined });
-      this.update(name, { ...status, lastSeen: new Date().toISOString() });
+      this.update(name, { ...NOT_SAID, ...status, lastSeen: new Date().toISOString() });
       onUsed();
       this.emit("change", name);
       this.emit("tried", name);

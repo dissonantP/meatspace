@@ -162,7 +162,7 @@ export function makeServer(
     inbox,
     roots: [dirs.projects],
     command: fakeAgentCommand(dirs.transcripts),
-    ...(holder && { holder: { connect: holder } }),
+    ...(holder && { holder }),
     activity,
     summarize,
     judge,
@@ -197,11 +197,12 @@ export function makeServer(
     stops.push(chain.start(goingOn), ...(onHold ? [] : [subscriptions.start()]));
     tasks.start();
     if (heldSince) tasks.skipMissed();
-    agents.goOn();
     if (goingOn) spaceAgents.goOn(goingOn);
+    const taken = agents.goOn();
     if (!onHold) stops.push(scheduler.start(), ...(describeIdle ? [descriptions.start()] : []));
+    return taken;
   };
-  if (!holder) start();
+  if (!holder) void start();
   const server = {
     agents,
     stop: () => {
@@ -211,9 +212,9 @@ export function makeServer(
   running.push(server);
   /** Takes over the agents the server before it left running; returns their ids. */
   const begin = async () => {
-    const taken = new Set(await agents.takeOver());
-    start(taken);
-    return taken;
+    const left = new Set(agents.left());
+    await start(left);
+    return left;
   };
   /** Stops it as a deploy does: the agents in `holder` go on. */
   const leave = async () => {

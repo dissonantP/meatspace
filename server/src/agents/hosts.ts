@@ -4,7 +4,10 @@ import { z } from "zod";
 import { commandWork, type HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
 import type { AgentCli } from "./cli/cli";
+import type { EnvChange } from "./holder/adapters";
 import type { AgentCommand, AgentProcess } from "./holder/process";
+import type { HolderInterface } from "./holder/protocol";
+import type { Waiting } from "./holder-update";
 import type { CommandPrefix } from "./host-exec";
 import { FolderError, resolveWorkingFolder } from "./registry";
 
@@ -61,6 +64,8 @@ export type Machine = {
   connected(): boolean;
   /** Why it isn't connected, if that's known. */
   error?(): string | undefined;
+  /** What runs its agents and goes on without this server; else `spawn` starts them, for a client from before that. */
+  holder?: AgentsApart | undefined;
   /** Runs an agent CLI's adapter there. */
   spawn(cli: AgentCliId): AgentProcess;
   /** How Codex there is spoken to, if it has it. */
@@ -73,6 +78,16 @@ export type Machine = {
   records: MachineRecords;
   /** Saves a file attached to a message to the space there, and returns its full path. */
   attach(spaceId: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
+};
+
+/** What runs a machine's agents and goes on when this server stops, whichever machine it's on: how it's reached. */
+export type AgentsApart = HolderInterface & {
+  /** Resolves once what was missed while the machine was away is made up for; none if it's never away. */
+  settled?(): Promise<void>;
+  /** What a CLI's adapter needs besides its environment, if it's for this server to say; `packages`: see Attachment. */
+  env?(cli: AgentCliId, packages: string): EnvChange | undefined;
+  /** Where a newer version of it waits. */
+  update?: Waiting;
 };
 
 /** This machine: folders are checked by their real path, so symlinks and `..` can't escape the roots. */

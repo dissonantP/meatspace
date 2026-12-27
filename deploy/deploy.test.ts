@@ -51,7 +51,7 @@ function setUp(
     `case $1 in fetch) ;; diff) [ ! -e "${dir}/versions-change" ] ;; *) echo "git $1" >>"${log}" ;; esac`,
   );
   program(join(bin, "sleep"), "exec /bin/sleep 0.05");
-  const asks: { from?: string; until: number; keepsAgents: boolean }[] = [];
+  const asks: { from?: string; until: number; keepsAgents: boolean; keepsElsewhere: boolean }[] = [];
   if (answer) {
     const server = createServer((req, res) => {
       let body = "";
@@ -104,6 +104,8 @@ test("it builds once no agent works, looks again after the build, then restarts"
   expect(s.asks[0]?.from).toBe("project-space");
   // Nothing says that the agents go on.
   expect(new Set(s.asks.map((a) => a.keepsAgents))).toEqual(new Set([false]));
+  // Those of other machines aren't touched by a restart here.
+  expect(s.asks.map((a) => a.keepsElsewhere)).toEqual([true, true, true, true]);
 });
 
 test("agents that go on over the restart aren't waited for", async () => {
@@ -121,6 +123,8 @@ test("they are if the new server may not know what runs them, in full if only th
   for (const f of ["agents-go-on", "versions-change"]) writeFileSync(join(maybe.dir, f), "");
   expect(await maybe.deploy().done).toBe(0);
   expect(maybe.asks.map((a) => a.keepsAgents)).toEqual([false, true]);
+  // What other machines run isn't here to be looked at.
+  expect(maybe.asks.map((a) => a.keepsElsewhere)).toEqual([false, false]);
   expect(minutesLeft(maybe.asks[1]?.until)).toBeLessThanOrEqual(5);
 
   const unseen = setUp(() => ({ ready: true }));

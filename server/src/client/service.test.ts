@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
-import { launchAgent, RELOAD, servicePath, shellEnv, systemdUnit } from "./service";
+import { agentsUnit, launchAgent, RELOAD, servicePath, shellEnv, systemdUnit } from "./service";
 
 const root = resolve(import.meta.dirname, "../../..");
 const settings = {
@@ -19,11 +19,14 @@ test("the service's file keeps paths as they are, whatever is in them", () => {
   expect(launchAgent(settings)).toContain("<key>PATH</key><string>/a &amp; b:/50%/bin</string>");
 });
 
-test.skipIf(spawnSync("systemd-analyze", ["--version"]).status !== 0)("systemd takes the unit", () => {
+test.skipIf(spawnSync("systemd-analyze", ["--version"]).status !== 0)("systemd takes the units", () => {
   const file = join(mkdtempSync(join(tmpdir(), "client-unit-")), "meatspace-client.service");
-  writeFileSync(file, systemdUnit({ ...settings, command: [process.execPath, ...settings.command.slice(1)] }));
-  const { status, stderr } = spawnSync("systemd-analyze", ["--user", "verify", file], { encoding: "utf8" });
-  expect([status, stderr]).toEqual([0, ""]);
+  const runs = { ...settings, command: [process.execPath, ...settings.command.slice(1)] };
+  for (const unit of [systemdUnit(runs), agentsUnit(runs, "/a b/50%/main.js")]) {
+    writeFileSync(file, unit);
+    const { status, stderr } = spawnSync("systemd-analyze", ["--user", "verify", file], { encoding: "utf8" });
+    expect([status, stderr]).toEqual([0, ""]);
+  }
 });
 
 test("a machine's agent CLIs are the ones the server has", () => {

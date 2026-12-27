@@ -1,105 +1,20 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import type { LoosestMode } from "@meatspace/shared";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ActivityLog } from "../activity/log";
-import { HostAdmin } from "../agents/host-admin";
+import { expect, test, vi } from "vitest";
+import { spawnAgent } from "../agents/holder/process";
 import type { AnyHostSettings } from "../agents/hosts";
-import { type AgentEvent, AgentManager, HostError } from "../agents/manager";
-import { Registry } from "../agents/registry";
+import { HostError } from "../agents/manager";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { ClaudeSession } from "../client/agent-rules";
-import type { AgentStarters } from "../client/agents";
+import { type AgentStarters, AgentsInHere } from "../client/agents";
 import { saveClientConfig } from "../client/config";
 import { run } from "../client/run";
-import { RoleStore } from "../roles/store";
 import { loadSettings } from "../settings";
-import { useHosts } from "./hosts";
-import { chatOnly } from "./levels";
-import { Machines } from "./machines";
 import { fakeBox } from "./testing/box";
-
-// A server and a client in one process, over a real connection, with the fake agent on the client.
+import { cleanups, machine, startServer, temp, waitFor } from "./testing/sessions";
 
 vi.setConfig({ testTimeout: 40_000 });
-const waitFor = <T>(check: () => T) => vi.waitFor(check, { timeout: 12_000, interval: 20 });
-const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "machine-sessions-")));
-const cleanups: (() => unknown)[] = [];
-beforeEach(() => vi.stubEnv("HOME", temp()));
-afterEach(async () => {
-  for (const c of cleanups.splice(0).reverse()) await c();
-  vi.unstubAllEnvs();
-});
-
-async function startServer(dir = temp(), hosts?: Record<string, AnyHostSettings>) {
-  const settings = join(dir, "settings.json");
-  if (hosts) writeFileSync(settings, JSON.stringify({ hosts }));
-  const activity = new ActivityLog(dir);
-  const events: AgentEvent[] = [];
-  const agents = new AgentManager({
-    registry: new Registry(dir),
-    roles: new RoleStore(join(dir, "claude", "agents"), dir),
-    roots: [dir],
-    command: fakeAgentCommand(dir),
-    record: activity.record,
-    history: (id) => activity.events(id),
-    resumeAfterLimit: () => true,
-  });
-  agents.on((e) => void events.push(e));
-  const machines = new Machines(dir);
-  const apply = useHosts(machines, agents, { settings: () => loadSettings(dir).hosts });
-  const admin = new HostAdmin(
-    dir,
-    agents,
-    chatOnly(),
-    () => false,
-    undefined,
-    apply,
-    (host) => machines.tryNow(host),
-  );
-  let stopped = false;
-  const stop = async () => {
-    if (stopped) return;
-    stopped = true;
-    await agents.close();
-    await machines.close();
-  };
-  cleanups.push(stop);
-  const chat = async (id: string, text: string, reply = `echo: ${text}`) => {
-    await agents.prompt(id, text);
-    await waitFor(() => expect(agents.lastMessage(id)).toBe(reply));
-    await waitFor(() => expect(agents.get(id)?.state).toBe("idle"));
-  };
-  const up = () => waitFor(() => expect(agents.hostInfo().find((h) => h.name === "box")?.connected).toBe(true));
-  return { dir, agents, activity, machines, events, admin, stop, chat, up };
-}
-type Server = Awaited<ReturnType<typeof startServer>>;
-
-/** The other machine: its folder for work, its agent's transcripts, and its client. */
-function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions") {
-  const box = fakeBox();
-  const dirs = { config: box.dir, work: temp(), agent: temp() };
-  saveClientConfig(dirs.config, { folders: [dirs.work], terminals: false, loosestMode });
-  const starters = (): AgentStarters => ({
-    claude: {
-      command: () => fakeAgentCommand(dirs.agent),
-      rules: { session: ClaudeSession, folders: () => [dirs.work], loosestMode: () => loosestMode },
-    },
-  });
-  const start = () => {
-    const stop = new AbortController();
-    const running = run(dirs.config, { log: () => undefined, signal: stop.signal, starters });
-    const end = async () => {
-      stop.abort();
-      await running;
-    };
-    cleanups.push(end);
-    return end;
-  };
-  server.admin.save("box", { client: true, prefix: box.prefix });
-  return { ...dirs, prefix: box.prefix, start };
-}
 
 test("a session on the machine: start, chat, sleep and wake, and nowhere but in its folders", async () => {
   const server = await startServer();
@@ -201,17 +116,68 @@ test("a turn the usage limit cuts off there is marked, with its machine", async 
   await waitFor(() => expect(server.agents.limitCutOffs()).toMatchObject([{ id, host: "box" }]));
 });
 
-test("the server restarting ends the agents of its earlier run, and the session goes on", async () => {
+test("with an older client, the server restarting ends the agents of its earlier run, and the session goes on", async () => {
+  const first = await startServer();
+  const box = machine(first);
+  box.startOld();
+  await first.up();
+  expect(first.machines.holdsAgents("box")).toBe(false);
+  const { id } = await first.agents.create(box.work, { host: "box" });
+  await first.chat(id, "hello");
+  await first.agents.prompt(id, "wait");
+  await first.stop();
+  const again = await startServer(first.dir);
+  await again.up();
+  expect(again.agents.get(id)?.state).toBe("idle");
+  await again.chat(id, "back");
+});
+
+test("a turn on a machine with an older client goes on through a dropped connection", async () => {
+  const server = await startServer();
+  const box = machine(server);
+  box.startOld();
+  await server.up();
+  const { id } = await server.agents.create(box.work, { host: "box" });
+  await server.agents.prompt(id, "slowly");
+  await waitFor(() => expect(server.agents.lastMessage(id)).toContain("3 "));
+  server.machines.disconnect("box");
+  await waitFor(() => expect(server.agents.get(id)?.state).toBe("idle"));
+  expect(server.agents.lastMessage(id)).toBe(Array.from({ length: 20 }, (_, i) => `${i} `).join(""));
+  await server.up();
+  await server.chat(id, "after");
+});
+
+test("a machine's client that runs the agents itself keeps them through a restart of the server, with no turn cut off", async () => {
   const first = await startServer();
   const box = machine(first);
   box.start();
   await first.up();
   const { id } = await first.agents.create(box.work, { host: "box" });
-  await first.chat(id, "hello");
+  await first.agents.prompt(id, "slowly");
   await first.stop();
   const again = await startServer(first.dir);
-  await again.up();
+  await waitFor(() => expect(again.events).toContainEqual({ type: "went_on", id }));
+  await waitFor(() => expect(again.agents.get(id)?.state).toBe("idle"));
+  expect(again.events.map((e) => e.type)).not.toContain("cut_off");
   await again.chat(id, "back");
+});
+
+test("a client that's updated goes over to the new way, and back, with the turn there resumed each time", async () => {
+  const server = await startServer();
+  const box = machine(server);
+  let end = box.startOld();
+  await server.up();
+  const { id } = await server.agents.create(box.work, { host: "box" });
+  await server.chat(id, "hello");
+  for (const start of [box.start, box.startOld]) {
+    await server.agents.prompt(id, "wait");
+    server.events.length = 0;
+    await end();
+    end = start();
+    await server.back();
+    await waitFor(() => expect(server.events.map((e) => e.type)).toContain("cut_off"));
+    await server.chat(id, "there");
+  }
 });
 
 test("a session isn't offered a looser mode than its machine allows, starts in one it does, and can't be put in one", async () => {
@@ -254,15 +220,14 @@ test("a host set up over SSH goes over to its client, sessions and all, and back
   saveClientConfig(box.dir, { folders: [work], terminals: false });
   const starters = (): AgentStarters => ({
     claude: {
-      command: () => ({
-        command: "sh",
-        args: ["-c", 'echo $$ > "$0"; exec "$@"', pidFile, command, ...args],
-      }),
       rules: { session: ClaudeSession, folders: () => [work], loosestMode: () => "auto" },
     },
   });
+  const agents = new AgentsInHere(() =>
+    spawnAgent({ command: "sh", args: ["-c", 'echo $$ > "$0"; exec "$@"', pidFile, command, ...args] }),
+  );
   const stop = new AbortController();
-  const running = run(box.dir, { log: () => undefined, signal: stop.signal, starters });
+  const running = run(box.dir, { log: () => undefined, signal: stop.signal, starters, agents });
   cleanups.push(async () => {
     stop.abort();
     await running;

@@ -73,6 +73,7 @@ export class InboxStore {
     createdAt = new Date().toISOString(),
     ...entry
   }: Omit<InboxEntry, "id" | "createdAt"> & { id?: string | undefined; createdAt?: string | undefined }): InboxEntry {
+    if (this.get(id)) throw new Error(`there's an inbox entry ${id} already`);
     const added = InboxEntry.parse({ ...entry, id, createdAt });
     this.entries = [...this.entries, added];
     this.save();

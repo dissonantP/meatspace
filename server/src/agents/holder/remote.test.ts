@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { Holder } from "./holder";
 import { SECRET, SOCKET } from "./places";
 import { spawnAgent } from "./process";
 import type { Attachment, HolderMessage } from "./protocol";
-import { OtherProtocolError, RemoteHolder } from "./remote";
+import { RemoteHolder } from "./remote";
 import { serveHolder } from "./serve";
 
 const folder = () => mkdtempSync(join(tmpdir(), "meatspace-holder-"));
@@ -47,17 +48,49 @@ test("without the secret, or in a folder others can open, nobody attaches", asyn
   await expect(serveHolder(new Holder(vi.fn()), open)).rejects.toThrow("isn't its owner's alone");
 });
 
-test("a holder that speaks another version is refused at once, and let go of", async () => {
+test("a holder that speaks another version is ended, and the one that starts in its place attached to", async () => {
+  const dir = folder();
+  const old = new Holder(() => spawnAgent(fakeAgentCommand(folder())));
+  const attach = old.attach.bind(old);
+  const its = spawn("sleep", ["600"]);
+  old.attach = async (...args) => ({ ...(await attach(...args)), protocol: 2 as never, pid: its.pid ?? 0 });
+  let served = await serveHolder(old, dir);
+  onTestFinished(() => served.close());
+  const next = new Holder(() => spawnAgent(fakeAgentCommand(folder())));
+  its.once("exit", async () => {
+    await served.close();
+    served = await serveHolder(next, dir);
+  });
+  const lost = vi.fn();
+  const { holder } = await new RemoteHolder(dir, 5000).attach(() => undefined, lost);
+  expect(holder).toBe((next as unknown as { id: string }).id);
+  expect(lost).not.toHaveBeenCalled();
+});
+
+test("while the listener still has much of what it was told, the rest waits, and nothing is lost", async () => {
   const dir = folder();
   const holder = new Holder(() => spawnAgent(fakeAgentCommand(folder())));
+  let say!: (message: HolderMessage) => void;
   const attach = holder.attach.bind(holder);
-  holder.attach = async (...args) => ({ ...(await attach(...args)), protocol: 2 as never });
-  const server = await serveHolder(holder, dir);
-  onTestFinished(() => server.close());
-  const lost = vi.fn();
-  // Long to try, so it would time out if it tried again.
-  await expect(new RemoteHolder(dir, 60_000).attach(() => undefined, lost)).rejects.toThrow(OtherProtocolError);
-  expect(lost).not.toHaveBeenCalled();
+  holder.attach = (listener, ...rest) => {
+    say = listener;
+    return attach(listener, ...rest);
+  };
+  const served = await serveHolder(holder, dir);
+  onTestFinished(() => served.close());
+  const heard: string[] = [];
+  let backlog = 2 * 1024 * 1024;
+  const { detach } = await new RemoteHolder(dir).attach(
+    (m) => heard.push((m as { call: string }).call.slice(100_000)),
+    () => undefined,
+    () => backlog,
+  );
+  for (let n = 0; n < 100; n++) say({ type: "tool_call_gone", call: `${" ".repeat(100_000)}${n}` });
+  await new Promise((r) => setTimeout(r, 300));
+  expect(heard.length).toBeLessThan(10);
+  backlog = 0;
+  await vi.waitFor(() => expect(heard).toEqual(Array.from({ length: 100 }, (_, n) => String(n))));
+  detach();
 });
 
 const startSession = (attachment: Attachment) => {

@@ -11,13 +11,16 @@ import { keptFolder } from "./shared-instructions";
 /** Where the installed client is, with its Node and the agent CLIs. */
 export const dataDir = () => join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "meatspace-client");
 
-/** Removes every version but this one and `current`, which starts next. Only for the client that runs here. */
-export function removeOldVersions() {
+/**
+ * Removes every version but this one, `current`, which starts next, and `inUse`, that of what runs the agents. Only for
+ * the client that runs here.
+ */
+export function removeOldVersions(inUse?: string) {
   const data = dataDir();
-  const kept = [join(data, "current"), join(import.meta.dirname, "..")].flatMap((version) => [
-    realpathSync(version),
-    dirname(dirname(realpathSync(join(version, "bin", "node")))),
-  ]);
+  const versionsKept = [join(data, "current"), join(import.meta.dirname, ".."), ...(inUse ? [inUse] : [])];
+  const kept = versionsKept
+    .filter(existsSync)
+    .flatMap((version) => [realpathSync(version), dirname(dirname(realpathSync(join(version, "bin", "node"))))]);
   const versions = join(data, "versions");
   const others = [
     ...readdirSync(versions).map((name) => join(versions, name)),

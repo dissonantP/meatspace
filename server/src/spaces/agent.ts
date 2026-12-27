@@ -116,6 +116,10 @@ export class SpaceAgents {
     // space gets a new conversation, which takes over the inbox (the brief and preamble among it), without waiting for a restart.
     opts.agents.on((e) => {
       if (e.type === "turn_end" && this.restarts.has(e.id)) return this.restartAsAsked(e.id);
+      if (e.type === "cut_off") return this.restarts.remove(e.id);
+      // Its turn may have ended as the server before this one did.
+      if (e.type === "went_on" && this.restarts.has(e.id) && opts.agents.get(e.id)?.state === "idle")
+        return this.restartAsAsked(e.id);
       if (e.type !== "crashed" || !e.gone) return;
       const spaceId = opts.agents.get(e.id)?.spaceId;
       if (spaceId) void this.recoverGone(spaceId, e.id);
@@ -123,15 +127,11 @@ export class SpaceAgents {
   }
 
   /**
-   * Once the server goes on with the agents it took over (`taken`): the restarts they asked for whose turn ended as the
-   * server did are done now. The others' agents were restarted with the server.
+   * As the server starts: agents that asked for a restart got one if they ended with the server before it. The others
+   * (`left`) get theirs once it's known whether they went on.
    */
-  goOn(taken: ReadonlySet<string>) {
-    for (const { id } of this.restarts.cutOff) {
-      const state = this.opts.agents.get(id)?.state;
-      if (!taken.has(id) || state === undefined || state === "dead") this.restarts.remove(id);
-      else if (state !== "running") this.restartAsAsked(id);
-    }
+  goOn(left: ReadonlySet<string>) {
+    for (const { id } of this.restarts.cutOff) if (!left.has(id)) this.restarts.remove(id);
   }
 
   private restartAsAsked(id: string) {

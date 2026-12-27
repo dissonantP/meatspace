@@ -40,6 +40,11 @@ export class ManagedSession {
   loaded: Loaded | undefined;
   /** The load that's running. */
   loading: Promise<LiveSession> | undefined;
+  /**
+   * The server before this one left it loaded, and what runs its machine's agents hasn't been attached to since: it may
+   * still be at work there. `running`: it was in a turn.
+   */
+  held: { running: boolean } | undefined;
   /** Why and when it died, until it's reopened. */
   dead: Pick<AgentSession, "error" | "crash"> | undefined;
   /** Put to sleep (or shown while asleep): kept so its watchers stay on it, with its close in the agent, which a wake waits for. */

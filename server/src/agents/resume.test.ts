@@ -1,8 +1,9 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import { notifiedTaskIds } from "./async-tasks";
+import { turnCutOffByRestart } from "./history";
 import { ConflictError } from "./manager";
-import { lostTasks, lostTurns, lostWork, RESUME_PROMPT, resumeAfterTurn, resumePrompt, resumeTurns } from "./resume";
+import { lostTasks, lostWork, RESUME_PROMPT, resumeAfterTurn, resumePrompt, resumeTurns } from "./resume";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -48,7 +49,7 @@ const logs: Record<string, ActivityEvent[]> = {
 };
 
 test("only sessions whose last turn never ended are lost; a user's stop, a crash and a failed turn aren't", () => {
-  expect(lostTurns(Object.keys(logs), (id) => logs[id] ?? [])).toEqual([
+  expect(Object.keys(logs).filter((id) => turnCutOffByRestart(logs[id] ?? []))).toEqual([
     "cut",
     "killedByStop",
     "again",
