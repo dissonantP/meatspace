@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
-import { HostError } from "./host-exec";
-import type { AgentCommand } from "./runtime";
+import { HostError } from "../host-error";
+
+/** How to start the agent process; `env` replaces ours. */
+export type AgentCommand = { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 
 /** The machine an agent ran on came back without it: its client, or the machine, was restarted. */
 export class AgentLostError extends HostError {}
 
-/** A running agent process, wherever it runs: what the holder (./holder/holder.ts) speaks ACP with. */
+/** A running agent process, wherever it runs: what the holder (./holder.ts) speaks ACP with. */
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;

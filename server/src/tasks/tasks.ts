@@ -2,7 +2,14 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ActivityPayload, CreateTaskRequest, Task, type TaskView, taskLog } from "@meatspace/shared";
+import {
+  type ActivityEvent,
+  type ActivityPayload,
+  CreateTaskRequest,
+  Task,
+  type TaskView,
+  taskLog,
+} from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { summarize } from "../activity/log";
@@ -52,6 +59,31 @@ type Outcome = {
   exitCode?: number | null;
   error?: string;
 };
+/** A run that the server's end cut off. */
+const CUT_OFF: Outcome = { outcome: "failed", error: "Meatspace restarted during the run" };
+
+function turnOutcome(prompted: string, stopReason: string, output?: string): Outcome {
+  const ok = stopReason === "end_turn";
+  return {
+    outcome: ok ? "ok" : "failed",
+    prompted,
+    ...(output ? { output } : {}),
+    ...(ok ? {} : { error: `the turn stopped: ${stopReason}` }),
+  };
+}
+
+/** How the turn that delivered the inbox entry ended, if the session's log has its end. */
+function endInLog(log: readonly ActivityEvent[], session: string, entry: string): Outcome | undefined {
+  const from = log.findIndex((e) => e.type === "prompt" && e.entry === entry);
+  if (from < 0) return undefined;
+  const turn = log.slice(from);
+  const i = turn.findIndex((e) => e.type === "turn_telling");
+  const end = turn[i];
+  if (end?.type !== "turn_telling") return undefined;
+  const said = turn.slice(0, i).findLast((e) => e.type === "message" && e.role === "agent");
+  return turnOutcome(session, end.stopReason, said?.type === "message" ? said.text : undefined);
+}
+
 /** A run going: its process, or how to end a prompt run's wait. */
 type Running = { child?: ChildProcess; cancel?: (why: string) => void };
 
@@ -70,6 +102,8 @@ export class Tasks {
   private readonly lastRuns = new Map<string, number>();
   /** How each task's last run that wasn't skipped ended, from its log. */
   private readonly lastOutcomes = new Map<string, "ok" | "failed">();
+  /** The runs that were going when the server before this one ended, whose agent may still be at it. */
+  private readonly unfinished: { task: Task; entry: string }[] = [];
 
   constructor(private readonly opts: TasksOptions) {
     this.file = join(opts.dataDir, "tasks.json");
@@ -80,16 +114,35 @@ export class Tasks {
       if (started) this.lastRuns.set(t.id, Date.parse(started.ts));
       const ended = events.findLast((e) => e.type === "task_run_ended" && e.outcome !== "skipped");
       if (ended?.type === "task_run_ended" && ended.outcome !== "skipped") this.lastOutcomes.set(t.id, ended.outcome);
-      if (events.at(-1)?.type === "task_run_started") {
-        this.record(t.id, { type: "task_run_ended", outcome: "failed", error: "Meatspace restarted during the run" });
-        this.lastOutcomes.set(t.id, "failed");
-      }
+      const last = events.at(-1);
+      if (last?.type !== "task_run_started") continue;
+      if (last.entry) this.unfinished.push({ task: t, entry: last.entry });
+      else this.ended(t.id, CUT_OFF);
     }
   }
 
-  /** Puts the enabled tasks on the scheduler (which runs them once it's started). */
+  /**
+   * Puts the enabled tasks on the scheduler (which runs them once it's started), and goes on with the runs of the
+   * server before this one: before the agents it left running go on, so their turns' ends are heard.
+   */
   start() {
+    for (const { task, entry } of this.unfinished.splice(0)) void this.goOn(task, entry);
     for (const t of this.tasks) this.schedule(t);
+  }
+
+  private async goOn(task: Task, entry: string) {
+    const { inbox, agents, activity } = this.opts;
+    const sent = inbox.get(entry);
+    const session = sent && agents.get(sent.to);
+    if (!session) return this.ended(task.id, CUT_OFF);
+    let result = sent.deliveredAt ? endInLog(activity.events(sent.to), sent.to, entry) : undefined;
+    if (!result && sent.deliveredAt && session.state !== "running") result = CUT_OFF;
+    if (!result) {
+      const running: Running = {};
+      this.running.set(task.id, running);
+      result = await this.waitFor(sent.to, running, () => entry).finally(() => this.running.delete(task.id));
+    }
+    await this.conclude(task, result);
   }
 
   list(): TaskView[] {
@@ -257,9 +310,16 @@ export class Tasks {
     } finally {
       this.running.delete(task.id);
     }
-    const { output, ...rest } = result;
-    this.lastOutcomes.set(task.id, result.outcome);
-    this.record(task.id, { type: "task_run_ended", ...rest, ...(output ? { output: summarize(output) } : {}) });
+    await this.conclude(task, result);
+  }
+
+  private ended(id: string, { output, ...rest }: Outcome) {
+    this.lastOutcomes.set(id, rest.outcome);
+    this.record(id, { type: "task_run_ended", ...rest, ...(output ? { output: summarize(output) } : {}) });
+  }
+
+  private async conclude(task: Task, result: Outcome) {
+    this.ended(task.id, result);
     if (this.tasks.some((t) => t.id === task.id)) await this.sendOutput(task, result);
   }
 
@@ -305,8 +365,29 @@ export class Tasks {
     running: Running,
     { entry, byUser }: { entry: string; byUser: boolean },
   ): Promise<Outcome> {
-    const { agents, chain, inbox } = this.opts;
     const sessionId = (await this.opts.spaceAgents.start(task.spaceId)).id;
+    return this.waitFor(
+      sessionId,
+      running,
+      () =>
+        this.opts.chain.send({
+          id: entry,
+          to: sessionId,
+          from: null,
+          kind: "task",
+          task: task.id,
+          taskName: task.name,
+          showInWhatsNew: task.showInWhatsNew,
+          ...(byUser && { byUser }),
+          request: task.request,
+          text,
+        }).id,
+    );
+  }
+
+  /** How the turn that delivers the inbox entry `send` gives the id of ends. */
+  private async waitFor(sessionId: string, running: Running, send: () => string): Promise<Outcome> {
+    const { agents, inbox } = this.opts;
     // The turn that delivered the entry is the run: entries go one at a time, between turns. Chain
     // marks the entry delivered as soon as the prompt is taken, which is before its turn can end
     // (that takes a reply from the agent process).
@@ -329,32 +410,13 @@ export class Tasks {
         if (e.type === "ended")
           return resolve({ outcome: "failed", prompted: sessionId, error: "the agent was ended" });
         if (!delivered()) return;
-        if (e.type === "turn_end") {
-          const output = agents.lastMessage(sessionId);
-          const ok = e.stopReason === "end_turn";
-          resolve({
-            outcome: ok ? "ok" : "failed",
-            prompted: sessionId,
-            ...(output ? { output } : {}),
-            ...(ok ? {} : { error: `the turn stopped: ${e.stopReason}` }),
-          });
-        } else if (e.type === "crashed")
+        if (e.type === "turn_end") resolve(turnOutcome(sessionId, e.stopReason, agents.lastMessage(sessionId)));
+        else if (e.type === "crashed")
           resolve({ outcome: "failed", prompted: sessionId, error: `the session crashed: ${e.reason}` });
       });
     });
     try {
-      entryId = chain.send({
-        id: entry,
-        to: sessionId,
-        from: null,
-        kind: "task",
-        task: task.id,
-        taskName: task.name,
-        showInWhatsNew: task.showInWhatsNew,
-        ...(byUser && { byUser }),
-        request: task.request,
-        text,
-      }).id;
+      entryId = send();
       return await ended;
     } finally {
       off();

@@ -39,6 +39,8 @@ const State = z.object({
   /** What the user wrote since the last turn ended. */
   said: z.array(z.string()).default([]),
   turns: z.array(Turn).default([]),
+  /** What its own agent said about the marker in the turn that's running, which may go on over a restart. */
+  stated: z.boolean().optional(),
 });
 type State = z.infer<typeof State>;
 
@@ -65,8 +67,6 @@ const now = () => new Date().toISOString();
 export class NeedsYou {
   private readonly file: string;
   private readonly states: Map<string, State>;
-  /** What each space's own agent said about the marker in the turn that's running. */
-  private readonly stated = new Map<string, boolean>();
   private readonly judging = new Set<string>();
 
   constructor(
@@ -94,11 +94,10 @@ export class NeedsYou {
       const spaceId = agents.get(e.id)?.spaceId;
       if (!spaceId || !spaces.has(spaceId)) return;
       if (e.type === "user_message") return this.wrote(spaceId, e.text, e.waiting);
-      const stated = this.stated.get(spaceId);
-      this.stated.delete(spaceId);
-      if (e.type === "crashed") return;
       const state = this.state(spaceId);
-      const { said } = state;
+      const { said, stated } = state;
+      state.stated = undefined;
+      if (e.type === "crashed") return this.save();
       state.said = [];
       if (e.stopReason === "end_turn" && !e.quiet && e.reply)
         state.turns.push({
@@ -118,10 +117,8 @@ export class NeedsYou {
       const own = agents.get(by)?.spaceId === id;
       const state = this.state(id);
       state.turns = [];
-      if (own) {
-        this.stated.set(id, needsYou);
-        if (needsYou) agents.asksUser(by);
-      } else this.stated.delete(id);
+      state.stated = own ? needsYou : undefined;
+      if (own && needsYou) agents.asksUser(by);
       // An agent's own reply comes at its turn's end; until then there's only that it asks something.
       state.asked = undefined;
       state.about = undefined;
@@ -164,7 +161,7 @@ export class NeedsYou {
     if (CLI_COMMAND.test(text)) return;
     const state = this.state(spaceId);
     if (!waiting) state.said = [...state.said, end(text, 800)].slice(-3);
-    this.stated.delete(spaceId);
+    state.stated = undefined;
     for (const turn of state.turns) turn.answered = true;
     state.byHand = undefined;
     this.mark(spaceId, false);
@@ -174,7 +171,6 @@ export class NeedsYou {
   /** The space's agent is gone, and with it whatever it asked. */
   private forget(spaceId?: string) {
     if (!spaceId || !this.spaces.has(spaceId)) return;
-    this.stated.delete(spaceId);
     const { byHand, at } = this.state(spaceId);
     this.states.set(spaceId, { said: [], turns: [], ...(byHand && { byHand, at }) });
     if (!byHand) this.mark(spaceId, false);
@@ -260,7 +256,7 @@ export class NeedsYou {
   private save() {
     for (const id of this.states.keys()) if (!this.spaces.has(id)) this.states.delete(id);
     const kept = [...this.states].filter(
-      ([, s]) => s.asked !== undefined || s.at || s.byHand || s.said.length || s.turns.length,
+      ([, s]) => s.asked !== undefined || s.at || s.byHand || s.stated !== undefined || s.said.length || s.turns.length,
     );
     writeJsonFile(this.file, Object.fromEntries(kept));
   }

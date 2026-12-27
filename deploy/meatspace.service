@@ -7,27 +7,26 @@
 # itself drops any other source. net.ipv4.ip_nonlocal_bind=1 (set by the Pi installer's
 # 'traefik' module) lets it bind before Docker has created the bridge at boot.
 #
-# ACP agents run as children of this service, so there is no tight MemoryMax and no
-# NoNewPrivileges: agents behave as they would in the user's own shell (sudo prompts included). A
-# restart kills them; a session reopened afterwards resumes from its transcript.
+# The agents run in a service of their own (meatspace-agents.service), so they go on while this one restarts. Terminals
+# and scheduled commands are started from here, so there is no NoNewPrivileges.
 [Unit]
 Description=meatspace agent harness
 Documentation=file://@ROOT@/README.md
+Wants=meatspace-agents.service
+After=meatspace-agents.service
 StartLimitIntervalSec=60
 StartLimitBurst=10
 
 [Service]
 Type=simple
 WorkingDirectory=@ROOT@
-ExecStart=@ROOT@/deploy/run.sh
+ExecStart=@ROOT@/deploy/run.sh --agents %t/meatspace-agents
 Environment=MEATSPACE_ADDR=@ADDR@
 Environment=MEATSPACE_ALLOWED_SOURCE=@ALLOWED@
 Environment=MEATSPACE_CONFIG=@CONFIG@
-# Only the server gets SIGTERM: it marks each session's log (server_stopping) and then kills the agents itself, so an
-# agent's exit is never logged as a crash first (which made a restart's cut-off turns and background work look finished).
+# Only the server gets SIGTERM: it finishes what the agents' tool calls are doing, and ends by itself what else it started.
 KillMode=mixed
-# When memory runs out and the kernel kills one agent's process, only that one ends (as a crash). By default systemd would
-# stop the whole service, with every agent.
+# When memory runs out and the kernel kills one process it started, only that one ends, not the whole service.
 OOMPolicy=continue
 # always, not on-failure: earlyoom ends the server with SIGTERM, which it handles by exiting 0, so systemd
 # would call that a clean stop. `systemctl --user stop` still keeps it down.

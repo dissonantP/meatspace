@@ -8,8 +8,8 @@ import { InboxStore } from "../chain/inbox";
 import { RoleStore } from "../roles/store";
 import { SpaceStore } from "../spaces/store";
 import { claudeCli } from "./cli/claude";
+import { spawnAgent } from "./holder/process";
 import { type AgentEvent, AgentManager, HostError } from "./manager";
-import { spawnAgent } from "./process";
 import { Registry } from "./registry";
 import { fakeAgentCommand } from "./testing/fake";
 

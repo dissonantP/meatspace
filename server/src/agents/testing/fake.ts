@@ -7,9 +7,9 @@ import { ActivityLog } from "../../activity/log";
 import { InboxStore } from "../../chain/inbox";
 import { InstructionsStore } from "../../instructions/store";
 import { RoleStore } from "../../roles/store";
+import type { AgentCommand } from "../holder/process";
 import { AgentManager, type AgentManagerOptions } from "../manager";
 import { Registry } from "../registry";
-import type { AgentCommand } from "../runtime";
 
 let bundle: string | undefined;
 /**

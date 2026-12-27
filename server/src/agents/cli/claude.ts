@@ -29,6 +29,9 @@ const TOOL_TIMES = {
   CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
 };
 
+/** How long a hook waits for us, in seconds: a day, as it goes on while the server restarts. Ours is shorter (see above). */
+const HOOK_TIMEOUT_S = 24 * 60 * 60;
+
 /**
  * What the claude-agent-acp adapter is told about a session beyond ACP, as SDK options:
  * - `MEATSPACE=1` in its environment, on any host, so instructions (a CLAUDE.md, skills) can tell
@@ -63,31 +66,15 @@ export function sessionMeta(
     CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: idleCompactMinTokens(windowSize),
     ...TOOL_TIMES,
   };
+  const call = (tool: string, input: Record<string, string> = {}) => ({
+    hooks: [{ type: "mcp_tool", server: "meatspace", tool, input, timeout: HOOK_TIMEOUT_S }],
+  });
   const hooks = tools
     ? {
-        UserPromptSubmit: [
-          {
-            hooks: [
-              {
-                type: "mcp_tool",
-                server: "meatspace",
-                tool: "pending_briefing",
-                input: { prompt: "${prompt}" },
-                timeout: 120,
-              },
-            ],
-          },
-        ],
-        SessionStart: [
-          {
-            matcher: "compact",
-            hooks: [{ type: "mcp_tool", server: "meatspace", tool: "after_compaction", input: {} }],
-          },
-        ],
-        Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: {} }] }],
-        StopFailure: [
-          { hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped", input: { error: "${error}" } }] },
-        ],
+        UserPromptSubmit: [call("pending_briefing", { prompt: "${prompt}" })],
+        SessionStart: [{ matcher: "compact", ...call("after_compaction") }],
+        Stop: [call("turn_stopped")],
+        StopFailure: [call("turn_stopped", { error: "${error}" })],
       }
     : undefined;
   const dirs = readable?.length ? { additionalDirectories: [...readable] } : {};

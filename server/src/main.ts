@@ -1,16 +1,19 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { type AgentCliId, LOCAL_HOST } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedAmong } from "./agents/async-tasks";
-import { codexAdapterCommand, codexCli } from "./agents/cli/codex";
+import { codexAdapterCommand, codexCli, codexSetup } from "./agents/cli/codex";
 import { codexExec } from "./agents/cli/codex-exec";
 import { thisMachine } from "./agents/cli/codex-machine";
 import { backgroundCli, type DetectClis, detectClis, readyClis } from "./agents/clis";
 import { codexLogin } from "./agents/codex-login";
+import { adapterCommand } from "./agents/holder/adapters";
+import { RemoteHolder } from "./agents/holder/remote";
 import { HostAdmin } from "./agents/host-admin";
 import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
@@ -29,7 +32,6 @@ import {
   resumeTurns,
 } from "./agents/resume";
 import { ResumeElsewhere } from "./agents/resume-elsewhere";
-import { claudeAdapterCommand } from "./agents/runtime";
 import { readTranscript } from "./agents/transcripts";
 import { createApp } from "./app";
 import { MayEmbed } from "./auth/embedding";
@@ -98,6 +100,9 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException, origin) => {
 const { title } = process;
 if (process.execArgv.some((arg) => arg.startsWith("--title="))) process.title = title;
 
+// The folder of the program that runs this machine's agents (agents/holder/main.ts), where it's a process of its own; else
+// they run in this one, and end with it. Not an environment variable: a server an agent starts to try something would have it.
+const { agents: agentsFolder } = parseArgs({ options: { agents: { type: "string" } } }).values;
 const config = loadConfig();
 dropOwnSettings();
 const auth = new Auth(config.configDir);
@@ -186,6 +191,11 @@ const noticingLogin =
       codexLogins.failed(e);
       throw e;
     });
+const codexFolders = {
+  dir: codexHomeDir,
+  claudeDir: config.claudeDir,
+  attachments: join(config.dataDir, "attachments"),
+};
 const {
   agents,
   chain,
@@ -210,7 +220,7 @@ const {
   skillOverrides: () => skillOverrides.get(),
   resumeAfterLimit: () => resumeAfterLimit.get(),
   roots: localRoots(),
-  command: claudeAdapterCommand(),
+  command: adapterCommand("claude"),
   defaultCli: (host) =>
     (newSpaceSettings(spaceDefaults, roles, host === LOCAL_HOST ? ready.get() : []).agentCli ?? "claude") as AgentCliId,
   codex: {
@@ -218,12 +228,14 @@ const {
       thisMachine({ claudeDir: config.claudeDir, home: codexHomeDir, dir: join(config.configDir, "codex") }),
       codexInstructions,
     ),
-    command: codexAdapterCommand({
-      dir: codexHomeDir,
-      claudeDir: config.claudeDir,
-      attachments: join(config.dataDir, "attachments"),
-    }),
+    command: codexAdapterCommand(codexFolders),
   },
+  ...(agentsFolder && {
+    holder: {
+      connect: new RemoteHolder(agentsFolder),
+      env: (cli, packages) => (cli === "codex" ? codexSetup(codexFolders, packages) : undefined),
+    },
+  }),
   hosts: Object.fromEntries(
     // Those with a client come below (useHosts).
     Object.entries(settings.hosts).flatMap(([name, host]) => (host.client ? [] : [[name, remoteHost(host)]])),
@@ -260,10 +272,12 @@ const applyHost = useHosts(machines, agents, {
 });
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
+// The agents that went on without a server. What they said meanwhile is handled once everything listens (goOn, below).
+const taken = new Set(await agents.takeOver());
 // Delivers what was waiting in inboxes before a restart, and everything from now on.
 // Every turn the restart cut off is resumed, one at a time (each wakes an agent process).
 const lost = lostTurns(
-  agents.list().map((s) => s.id),
+  agents.list().flatMap((s) => (taken.has(s.id) ? [] : [s.id])),
   (id) => activity.events(id),
 );
 // Each is told what it lost: its cut-off turn, and the background work a restart killed (the log gets a mark, so it's said once).
@@ -282,6 +296,7 @@ function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended }: LostWor
   return resumePrompt(cutOff, tasks);
 }
 for (const { id, host } of agents.list()) {
+  if (taken.has(id)) continue;
   const events = activity.events(id);
   if (isRemote({ host })) {
     if (lostTasks(events).length) waitingElsewhere.push(id);
@@ -293,13 +308,13 @@ for (const { id, host } of agents.list()) {
   if (text) resumes.set(id, text);
 }
 // Those going on, with a cut-off turn, lost work to hear of or a turn that waits for a login, still owe what they owed.
-chain.start(new Set([...lost, ...resumes.keys(), ...waitingElsewhere, ...agents.turnsWaitingForLogin()]));
+chain.start(new Set([...taken, ...lost, ...resumes.keys(), ...waitingElsewhere, ...agents.turnsWaitingForLogin()]));
 spaceAgents.sendCutOff();
 workers.tellCutOff();
 const sendResume = (id: string, text: string) => agents.prompt(id, text, { continues: true });
 const resumeFailed = (id: string, e: unknown) => console.error(`resume ${id}:`, e);
 // A turn Claude Code started on load makes the prompt a conflict: it goes at that turn's end instead of being lost.
-const deferResume = resumeAfterTurn(agents, sendResume, resumeFailed);
+const { defer: deferResume, waiting: deferred } = resumeAfterTurn(agents, sendResume, resumeFailed);
 let resumesLeft = 1;
 void resumeTurns(resumes, sendResume, RESUME_GAP_MS, undefined, (id, e) =>
   deferResume(id, resumes.get(id) ?? "", e),
@@ -309,7 +324,8 @@ void resumeTurns(resumes, sendResume, RESUME_GAP_MS, undefined, (id, e) =>
 let resuming = Promise.resolve();
 const elsewhere = new ResumeElsewhere({
   log: (id) => activity.events(id),
-  ended: async (id, host, taskIds) => agents.recordsOn(host).endedTasks(id, taskIds),
+  ended: async (id, host, taskIds) =>
+    isRemote({ host }) ? agents.recordsOn(host).endedTasks(id, taskIds) : endedAmong(taskIds, localTranscript(id)),
   isAway: (e) => e instanceof DisconnectedError,
   resume: (id, cutOffTurn, work) => {
     const text = agents.get(id) && lostBy(id, cutOffTurn, work);
@@ -324,11 +340,11 @@ const elsewhere = new ResumeElsewhere({
 });
 machines.on("change", (host) => elsewhere.again(host));
 for (const { id, host } of agents.list()) if (host && isRemote({ host })) elsewhere.cutOff(id, host);
-// A machine's client restarting does to the sessions there what a restart of this server does to all.
+// What runs the agents of a machine restarting, this one's too, does to them what a restart of this server does to those it runs itself.
 agents.on((e) => {
   if (e.type !== "cut_off") return;
-  const host = agents.get(e.id)?.host;
-  if (host) elsewhere.cutOff(e.id, host);
+  const session = agents.get(e.id);
+  if (session) elsewhere.cutOff(e.id, session.host ?? LOCAL_HOST);
 });
 subscriptions.start();
 descriptions.start();
@@ -351,6 +367,8 @@ const tasks = new Tasks({
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();
+agents.goOn();
+spaceAgents.goOn(taken);
 // Once, as the record of which spaces use which workflows starts: what was used before it.
 if (flows.uses.isNew)
   flows.uses.fill(
@@ -361,8 +379,8 @@ const spaceName = (id?: string) => (id && spaces.has(id) ? spaces.get(id).name :
 // A deploy waits here until no agent is working. What it holds back meanwhile is on disk: the inboxes, the schedule's
 // clocks (what came due runs at the next start) and the marks of turns the limit cut off.
 const restartWait = new RestartWait({
-  working: () => [
-    ...agents.atWork().map(({ id, doing }) => {
+  working: (keepsAgents) => [
+    ...agents.atWork(keepsAgents).map(({ id, doing }) => {
       const session = agents.get(id);
       return { spaceId: session?.spaceId, name: spaceName(session?.spaceId) ?? session?.title ?? id, doing };
     }),
@@ -372,7 +390,9 @@ const restartWait = new RestartWait({
       doing: "a scheduled command",
     })),
     // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
-    ...(resumesLeft ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
+    ...(resumesLeft || [...deferred.keys()].some((id) => agents.get(id)?.state === "running")
+      ? [{ name: "turns the last restart cut off", doing: "resuming" }]
+      : []),
   ],
   hold: (waitsFor) => {
     stopSchedule();
@@ -415,14 +435,16 @@ setInterval(() => {
   for (const host of spaces.hosts()) elsewhere.again(host);
   checkHosts();
 }, settings.checkEveryMinutes * 60_000).unref();
-// Agent processes don't outlive the server, however it exits; messages they were streaming are kept.
+// The agents this process runs itself don't outlive it, however it exits; messages they were streaming are kept.
 process.on("exit", () => {
   tasks.stopAll();
-  activity.flushAll();
+  activity.flushAll((id) => agents.goesOn(id));
   void agents.close();
 });
 /** How long a stop waits for what the agents' tool calls are doing. */
 const FINISH_CALLS_MS = 30_000;
+/** And then for the agents' own process to say it has the answers. */
+const ANSWERS_TAKEN_MS = 5_000;
 let stopping = false;
 async function stop() {
   // A second signal stops it at once.
@@ -433,6 +455,7 @@ async function stop() {
   chain.hold();
   agents.takeNoMore();
   await calls.finished(FINISH_CALLS_MS);
+  await agents.answersTaken(ANSWERS_TAKEN_MS);
   await agents.close();
   await machineSites.close();
   await machines.close();
@@ -452,7 +475,7 @@ const limitResumer = new LimitResumer({
   },
   gapMs: RESUME_GAP_MS,
 });
-const deferLimitResume = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
+const { defer: deferLimitResume } = resumeAfterTurn(agents, (id, text) => agents.resumeCutOff(id, text), resumeFailed);
 setInterval(() => {
   if (!restartWait.holding && !stopping) void limitResumer.tick().catch((e) => console.error("resume after limit:", e));
 }, 60_000).unref();
@@ -532,7 +555,7 @@ const app = createApp({
     monitor: new LoadMonitor(),
     owners: async () =>
       meatspaceOwners({
-        serverPid: process.pid,
+        serverPids: [process.pid, agents.holderPid],
         // Without herdr-core its terminals just aren't told apart.
         terminals: await terminals.list().catch(() => []),
         sessions: agents.list(),

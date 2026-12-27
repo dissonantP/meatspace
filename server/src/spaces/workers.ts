@@ -8,6 +8,7 @@ import {
   SpaceFolderChoice,
 } from "@meatspace/shared";
 import { z } from "zod";
+import { onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { callerMode } from "../agents/modes";
 import { type Chain, ChainError } from "../chain/chain";
@@ -91,13 +92,13 @@ export class SpaceWorkers {
     try {
       first = await Promise.race([work, slow]);
     } catch (e) {
-      jobs.remove(id);
+      onceAnswered(() => jobs.remove(id));
       throw e;
     } finally {
       clearTimeout(timer);
     }
     if (first !== "slow") {
-      jobs.remove(id);
+      onceAnswered(() => jobs.remove(id));
       return first;
     }
     // Slow: it goes on, and its outcome comes to the caller as a message from Meatspace.

@@ -16,12 +16,13 @@ export function claudeSessionOf(args: readonly string[]): string | undefined {
  * itself), and each agent's Claude process (named after its space).
  */
 export function meatspaceOwners({
-  serverPid,
+  serverPids,
   terminals,
   sessions,
   spaceName,
 }: {
-  serverPid: number;
+  /** This server's, and that of what runs its agents. */
+  serverPids: readonly (number | undefined)[];
   terminals: readonly Terminal[];
   sessions: readonly AgentSession[];
   spaceName: (id: string) => string | undefined;
@@ -29,7 +30,7 @@ export function meatspaceOwners({
   const terminalsByPid = new Map(terminals.flatMap((t) => (t.pid ? [[t.pid, t] as const] : [])));
   const sessionsById = new Map(sessions.map((s) => [s.id, s]));
   return (p: Proc): Owner | undefined => {
-    if (p.pid === serverPid) return { kind: "server", name: "Meatspace" };
+    if (serverPids.includes(p.pid)) return { kind: "server", name: "Meatspace" };
     const terminal = terminalsByPid.get(p.pid);
     if (terminal) {
       const own = terminal.name || terminal.foreground || "terminal";

@@ -29,18 +29,25 @@ export class RestartWait {
 
   constructor(
     private readonly opts: {
-      working: () => Work[];
+      /** With `keepsAgents`, those a restart leaves running don't count. */
+      working: (keepsAgents: boolean) => Work[];
       /** Keeps new work from starting, but for what a space with work that the restart waits for needs (see Chain.hold). */
       hold: (waitsFor: (spaceId: string) => boolean) => Hold;
     },
   ) {}
 
-  /** Starts the wait, or carries it on. The space `from` asked for the restart, so its own work isn't waited for. */
-  ask({ from, until }: { from?: string | undefined; until: number }): { ready: boolean; working: Work[] } {
+  /**
+   * Starts the wait, or carries it on. The space `from` asked for the restart, so its own work isn't waited for.
+   * `keepsAgents`: what runs the agents isn't restarted, if it's a process of its own.
+   */
+  ask({ from, until, keepsAgents = false }: { from?: string | undefined; until: number; keepsAgents?: boolean }): {
+    ready: boolean;
+    working: Work[];
+  } {
     clearTimeout(this.lease);
     this.lease = setTimeout(() => this.end(), LEASE_MS);
     this.lease.unref();
-    const working = this.opts.working().filter((w) => !from || w.spaceId !== from);
+    const working = this.opts.working(keepsAgents).filter((w) => !from || w.spaceId !== from);
     const now = Date.now();
     this.since ??= now;
     const ready = !working.length || now >= until;

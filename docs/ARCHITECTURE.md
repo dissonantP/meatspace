@@ -12,6 +12,8 @@ An npm workspace in strict TypeScript:
 
 The web UI has two tabs: App, the real UI (being rebuilt on spaces), and Debug, with plain views of each feature.
 
+On a Linux service it's two processes: the server, and the holder that runs this machine's agents and outlives it (`server/src/agents/holder/`, [[docs/AGENTS|AGENTS]], "The holder").
+
 Tests use Vitest; lint and formatting use Biome. Both are configured once at the root.
 
 ## Other machines

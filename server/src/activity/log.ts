@@ -75,11 +75,13 @@ export class ActivityLog {
   }
 
   /** Records `input`. A failed write goes to stderr rather than being thrown: the log mustn't stop the agents. */
-  readonly record: RecordActivity = (sessionId, input) => this.safely(sessionId, () => this.take(sessionId, input));
+  readonly record: RecordActivity = (sessionId, input) =>
+    void this.safely(sessionId, () => this.take(sessionId, input));
 
-  /** Runs `handle`, writing all that it records for the session at once, as coming from `event`. */
-  readonly handling = (sessionId: string, event: EventRef, handle: () => void) => {
+  /** Runs `handle`, writing all that it records for the session at once, as coming from `event`. False if that failed. */
+  readonly handling = (sessionId: string, event: EventRef, handle: () => void): boolean => {
     const lines: ActivityEvent[] = [];
+    let written = true;
     this.groups.set(sessionId, { event, lines });
     try {
       handle();
@@ -91,16 +93,17 @@ export class ActivityLog {
           ? { ...line, event: { ...line.event, more: true as const } }
           : line,
       );
-      if (marked.length) this.safely(sessionId, () => this.append(sessionId, marked));
+      if (marked.length) written = this.safely(sessionId, () => this.append(sessionId, marked));
     }
+    return written;
   };
 
   /** Whether a message of the session's is held until it's complete. */
   readonly messageOpen = (sessionId: string): boolean => this.open.has(sessionId);
 
-  /** Writes every held message, e.g. before the server exits. */
-  flushAll() {
-    for (const id of [...this.open.keys()]) this.safely(id, () => this.flush(id));
+  /** Writes every held message before the server exits, but not those of the agents that go on: theirs comes again, whole. */
+  flushAll(goesOn: (sessionId: string) => boolean = () => false) {
+    for (const id of [...this.open.keys()]) if (!goesOn(id)) this.safely(id, () => this.flush(id));
   }
 
   /** Whether the session has any events. */
@@ -149,12 +152,14 @@ export class ActivityLog {
     return { events, next: events.at(-1)?.pos ?? after };
   }
 
-  private safely(sessionId: string, write: () => void) {
+  private safely(sessionId: string, write: () => void): boolean {
     try {
       write();
+      return true;
     } catch (e) {
       this.torn.add(sessionId);
       console.error(`activity log: can't write for session ${JSON.stringify(sessionId)}:`, e);
+      return false;
     }
   }
 

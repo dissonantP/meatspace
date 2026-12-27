@@ -14,6 +14,7 @@ import { generateSignedCookie } from "hono/cookie";
 import { expect } from "vitest";
 import { ActivityLog } from "../../activity/log";
 import { AgentTokens } from "../../agent-api/tokens";
+import type { HolderInterface } from "../../agents/holder/protocol";
 import { HostAdmin } from "../../agents/host-admin";
 import type { AgentManager } from "../../agents/manager";
 import { spaceIsRemote } from "../../agents/off-machine";
@@ -96,7 +97,18 @@ export function makeServer(
   summarize: Summarizer = fakeSummarize,
   inputChars = 200_000,
   /** Off for tests of the summaries themselves, which the descriptions' background runs would interleave with. */
-  { describeIdle = true, judge }: { describeIdle?: boolean; judge?: Summarizer } = {},
+  {
+    describeIdle = true,
+    judge,
+    summaryWaitMs,
+    holder,
+  }: {
+    describeIdle?: boolean;
+    judge?: Summarizer;
+    summaryWaitMs?: number;
+    /** Its agents run there, and go on without it: call `begin` once it's made, as main.ts does at its start. */
+    holder?: HolderInterface;
+  } = {},
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
   const flows = new FlowStore(dirs.config);
@@ -138,9 +150,11 @@ export function makeServer(
     inbox,
     roots: [dirs.projects],
     command: fakeAgentCommand(dirs.transcripts),
+    ...(holder && { holder: { connect: holder } }),
     activity,
     summarize,
     judge,
+    summaryWaitMs,
     briefAhead: false,
     prompts,
     inputChars,
@@ -163,19 +177,38 @@ export function makeServer(
     workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
     usedWorkflow: (space, flow) => flows.uses.add(space, flow),
   });
-  tasks.start();
-  const stops = [
-    chain.start(),
-    subscriptions.start(),
-    scheduler.start(),
-    ...(describeIdle ? [descriptions.start()] : []),
-  ];
-  running.push({
+  const stops: (() => void)[] = [];
+  const start = (goingOn?: ReadonlySet<string>) => {
+    stops.push(chain.start(goingOn), subscriptions.start());
+    tasks.start();
+    agents.goOn();
+    if (goingOn) spaceAgents.goOn(goingOn);
+    stops.push(scheduler.start(), ...(describeIdle ? [descriptions.start()] : []));
+  };
+  if (!holder) start();
+  const server = {
     agents,
     stop: () => {
       for (const s of stops) s();
     },
-  });
+  };
+  running.push(server);
+  /** Takes over the agents the server before it left running; returns their ids. */
+  const begin = async () => {
+    const taken = new Set(await agents.takeOver());
+    start(taken);
+    return taken;
+  };
+  /** Stops it as a deploy does: the agents in `holder` go on. */
+  const leave = async () => {
+    running.splice(running.indexOf(server), 1);
+    server.stop();
+    chain.hold();
+    agents.takeNoMore();
+    await agents.answersTaken(5000);
+    await agents.close();
+    activity.flushAll((id) => agents.goesOn(id));
+  };
   // Alerts are kept here instead of going out: through which notifier, to whom, and what.
   const alerts: { via: "push" | "pushover"; to: string; alert: PushAlert }[] = [];
   const notifications = notificationsFor(dirs.config, {
@@ -295,6 +328,8 @@ export function makeServer(
   return {
     flows,
     app,
+    begin,
+    leave,
     agentTokens,
     dirs,
     notifications,

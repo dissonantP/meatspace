@@ -4,7 +4,7 @@ import type { ClientStatus, CodexInfo } from "@meatspace/shared";
 import { Hono } from "hono";
 import { codexAdapterCommand } from "../agents/cli/codex";
 import { type CodexSetup, codexInfo, thisMachine } from "../agents/cli/codex-machine";
-import { claudeAdapterCommand } from "../agents/runtime";
+import { adapterCommand } from "../agents/holder/adapters";
 import type { MachineRecords } from "../machines/work-api";
 import { ClaudeSession, CodexSession } from "./agent-rules";
 import { type AgentStarters, type Agents, agentRoutes } from "./agents";
@@ -65,7 +65,7 @@ export const clientRecords = (config: () => ClientConfig, dir: string) =>
 /** The agent CLIs this client can run, each with its own pinned adapter and this machine's own login. `dir` is the client's own folder. */
 export const agentStarters = (config: () => ClientConfig, dir: string): AgentStarters => ({
   claude: {
-    command: claudeAdapterCommand,
+    command: () => adapterCommand("claude"),
     rules: { ...limits(config), session: ClaudeSession, prepare: withAttachments },
   },
   codex: {

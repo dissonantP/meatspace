@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { Readable, Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 import type { AgentCliId } from "@meatspace/shared";
-import { AgentLostError, type AgentProcess } from "../agents/process";
+import { AgentLostError, type AgentProcess } from "../agents/holder/process";
 import { AgentState, agentPath, Started, TAKEN_HEADER } from "./agents-api";
 import { AnswerError, DisconnectedError } from "./link";
 import type { Machines } from "./machines";

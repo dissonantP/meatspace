@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { McpServerAdapter } from "@agentclientprotocol/sdk/experimental/mcp-server";
 import { McpProtocolError, type McpServerAcpDeclaration } from "@agentclientprotocol/sdk/unstable";
 import { asCall, callId } from "./current-call";
+import { AgentLostError } from "./process";
 import {
   type Attachment,
   type CommandBody,
+  type Done,
   type ExitStatus,
   fromWire,
   type HolderInterface,
@@ -16,7 +18,10 @@ import {
 } from "./protocol";
 
 /** One session's tools (see ../../chain/tools.ts): handles their MCP requests, and closes them. */
-export type ToolsHandler = Pick<McpServerAdapter, "handler" | "close">;
+export type ToolsHandler = Pick<McpServerAdapter, "handler" | "close"> & {
+  /** What the agent is told of them: their descriptions and instructions. */
+  described?: () => Promise<string>;
+};
 
 /** Hears of one adapter. */
 export type AdapterListener = {
@@ -33,19 +38,77 @@ const MAX_CALLS = 1000;
 
 /** The server's end of one machine's holder: gives each of its messages to whoever it's for, and runs the tools. */
 export class HolderClient {
-  private readonly attachment: Attachment;
   /** The commands that aren't done yet. */
   private readonly waiting = new Map<string, (outcome: Outcome) => void>();
   private readonly adapters = new Map<string, AdapterListener>();
   private readonly tools = new Map<string, ToolsHandler>();
   private readonly calls = new Map<string, Call>();
   private stopping = false;
+  private detached = false;
+  /** Why the holder is gone, once it is. */
+  private lost: Error | undefined;
+  /** What it said while nobody listened yet. */
+  private early: HolderMessage[] | undefined = [];
 
-  constructor(
-    holder: HolderInterface,
+  private constructor(
+    /** What was there when it attached. */
+    readonly attachment: Attachment,
     private readonly host: string,
-  ) {
-    this.attachment = holder.attach((message) => this.on(message));
+    private readonly onLost: (() => void) | undefined,
+  ) {}
+
+  /**
+   * Attaches to a holder. What it says waits until `begin`, so that who takes over what's there can do so first. `lost`
+   * is called when the holder ends by itself, before its adapters' listeners hear that they're gone.
+   */
+  static async attach(holder: HolderInterface, host: string, lost?: () => void): Promise<HolderClient> {
+    const before: HolderMessage[] = [];
+    let client: HolderClient | undefined;
+    let gone = false;
+    const attachment = await holder.attach(
+      (message) => (client ? client.take(message) : void before.push(message)),
+      () => {
+        gone = true;
+        client?.end();
+      },
+    );
+    client = new HolderClient(attachment, host, lost);
+    for (const message of before) client.take(message);
+    if (gone) client.end();
+    return client;
+  }
+
+  /** Runs the tool calls that were open when it attached, and gives on what the holder said since. */
+  begin() {
+    for (const call of this.attachment.snapshot.calls) void this.callTool(call);
+    // What one of them has it say comes after those that wait.
+    for (let next = this.early?.shift(); next; next = this.early?.shift()) {
+      try {
+        this.on(next);
+      } catch (e) {
+        // The ones after it still count, and so does all that's to come.
+        console.error("agents: what the holder said couldn't be handled:", e);
+      }
+    }
+    this.early = undefined;
+  }
+
+  /**
+   * Lets go of the holder, whose agents go on. What it was sent stays without an answer here, and so does what would be
+   * from now on: the next server sees to both.
+   */
+  detach() {
+    if (this.lost) return;
+    this.detached = true;
+    this.attachment.detach();
+  }
+
+  /** Resolves once the agents have the answers to their tool calls that were given so far, or after `ms`. */
+  async answersTaken(ms: number) {
+    const taken = [...this.calls.values()].flatMap((call) =>
+      call.answering ? [new Promise<void>((resolve) => call.answered.push(resolve))] : [],
+    );
+    if (taken.length) await Promise.race([Promise.all(taken), new Promise((r) => setTimeout(r, ms).unref())]);
   }
 
   /** The tool calls that were open when it attached, by the server's ids. */
@@ -66,6 +129,12 @@ export class HolderClient {
   /** Sends a command; `done` is called within the event of its end. Gives the command's id, a new one if it has none. */
   send(command: CommandBody & { id?: string }, done?: (outcome: Outcome) => void): string {
     const id = command.id ?? randomUUID();
+    if (this.detached) return id;
+    const { lost } = this;
+    if (lost) {
+      if (done) queueMicrotask(() => done({ error: toWire(lost) }));
+      return id;
+    }
     if (done) this.waiting.set(id, done);
     this.attachment.send({ ...command, id });
     return id;
@@ -94,6 +163,11 @@ export class HolderClient {
     return { id, started };
   }
 
+  /** From now on `listener` hears of an adapter that was running when it attached. */
+  adoptAdapter(adapter: string, listener: AdapterListener) {
+    this.adapters.set(adapter, listener);
+  }
+
   stopAdapter(adapter: string) {
     this.adapters.delete(adapter);
     this.send({ type: "adapter_stop", adapter });
@@ -114,11 +188,41 @@ export class HolderClient {
     return { type: "acp", name: "meatspace", serverId };
   }
 
+  /** Serves tools under the id that a session which was loaded already knows them by. */
+  adoptTools(serverId: string, tools: ToolsHandler): McpServerAcpDeclaration {
+    this.tools.set(serverId, tools);
+    return { type: "acp", name: "meatspace", serverId };
+  }
+
   /** Ends what `serve` began: its calls get no answer any more. */
   async unserve({ serverId }: McpServerAcpDeclaration): Promise<void> {
     const tools = this.tools.get(serverId);
     this.tools.delete(serverId);
     await tools?.close();
+  }
+
+  private take(message: HolderMessage) {
+    if (this.early) this.early.push(message);
+    else this.on(message);
+  }
+
+  /** The holder is gone, and every agent with it. */
+  private end() {
+    if (this.lost || this.detached) return;
+    const lost = new AgentLostError("what runs the agents stopped");
+    this.lost = lost;
+    this.early = undefined;
+    this.onLost?.();
+    for (const listener of this.adapters.values()) {
+      listener.gone({ reason: lost.message, lost: true, events: [] });
+      listener.exited({});
+    }
+    this.adapters.clear();
+    for (const { control } of this.calls.values()) control.abort(lost);
+    this.calls.clear();
+    const waiting = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const done of waiting) done({ error: toWire(lost) });
   }
 
   private on(message: HolderMessage) {
@@ -129,11 +233,11 @@ export class HolderClient {
         if (listener) return listener.event(event);
         // Its adapter was stopped.
         this.confirm(event.session, event.n);
-        if (event.type === "done") this.done(event.command, event.outcome);
+        if (event.type === "done") this.done(event);
         return;
       }
       case "done":
-        return this.done(message.command, message.outcome);
+        return void this.done(message);
       case "adapter_gone":
         return this.adapters.get(message.adapter)?.gone(message);
       case "adapter_exited": {
@@ -157,11 +261,15 @@ export class HolderClient {
     }
   }
 
-  /** A command is done; one that was in a session is so by an event, whose listener calls this. */
-  done(command: string, outcome: Outcome) {
+  /**
+   * A command is done; one that was in a session is so by an event, whose listener calls this. Gives whether anything
+   * here waited for it: nothing does if a server before this one sent it.
+   */
+  done({ command, outcome }: Omit<Done, "kind">): boolean {
     const done = this.waiting.get(command);
     this.waiting.delete(command);
     done?.(outcome);
+    return !!done;
   }
 
   private async callTool({ call, server, context }: ToolCall) {

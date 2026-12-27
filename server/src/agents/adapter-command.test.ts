@@ -2,13 +2,13 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { claudeAdapterCommand } from "./runtime";
+import { adapterCommand } from "./holder/adapters";
 
 // By that name earlyoom can be told to spare it: every session of the CLI ends with it.
 test.runIf(process.platform === "linux")(
   "the real adapter answers, as a process with its own name",
   async () => {
-    const { command, args } = claudeAdapterCommand();
+    const { command, args } = adapterCommand("claude");
     const adapter = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
     try {
       const params = { protocolVersion: 1, clientCapabilities: {} };

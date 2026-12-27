@@ -7,18 +7,21 @@ import {
   type McpServerRegistration,
 } from "@agentclientprotocol/sdk/unstable";
 import type { AgentCliId } from "@meatspace/shared";
-import type { AgentProcess } from "../process";
 import { Adapter } from "./adapter";
+import type { EnvChange } from "./adapters";
 import { EventStore } from "./event-store";
+import type { AgentProcess } from "./process";
 import {
   type AgentRequest,
   type Attachment,
   type Command,
   type CommandBody,
+  type Done,
   fromWire,
   type HolderInterface,
   type HolderMessage,
   type Outcome,
+  PROTOCOL,
   type RequestAnswer,
   type SessionEvent,
   type SessionHappening,
@@ -42,18 +45,23 @@ type Session = {
   mode?: string;
   /** The prompt command it's on. */
   prompt?: string;
+  loading: boolean;
+  /** The commands in it that aren't done. */
+  running: Set<string>;
   closing?: Promise<void>;
 };
 
 type OpenRequest = {
   session: Session;
   request: AgentRequest;
+  bytes: number;
   settle(answer: RequestAnswer): void;
   cancelled: RequestAnswer;
 };
 
 type OpenCall = {
   message: ToolCall;
+  bytes: number;
   adapter: Running;
   notify: McpOperationContext["notify"];
   resolve(outcome: McpOutcome): void;
@@ -66,67 +74,102 @@ type On<T extends CommandBody["type"]> = Extract<Command, { type: T }>;
 const REMEMBERED_COMMANDS = 10_000;
 
 /**
+ * How much may wait for the server: what it hasn't been given yet, and what the agents wait for its answer on. Beyond
+ * it the agents aren't read any more, and so wait, until the server has taken some.
+ */
+const MAX_WAITING = 64 * 1024 * 1024;
+
+/** What a starting agent asks of its tools, which is the same each time and so can be told without a server. */
+const ABOUT_TOOLS = new Set(["server/discover", "tools/list"]);
+
+/**
  * Runs the agents of one machine: the adapter processes, the ACP connections to them, and what can't be made again
  * while an agent runs (its sessions, its open requests and tool calls, the events the server hasn't confirmed). The
- * server uses agents only through what `attach` gives (see ./protocol.ts), so this can become a process of its own.
+ * server uses agents only through what `attach` gives (see ./protocol.ts), as this may be a process of its own.
  * It knows nothing of what differs between Claude and Codex, and of ACP's updates it reads only the mode.
  */
 export class Holder implements HolderInterface {
   private readonly id = randomUUID();
   private generation = 0;
   private listener: ((message: HolderMessage) => void) | undefined;
+  /** How much of what the server was sent is still on its way. */
+  private backlog = () => 0;
   private readonly queue: HolderMessage[] = [];
   private delivering = false;
   private readonly adapters = new Map<string, Running>();
   private readonly sessions = new Map<string, Session>();
   private readonly requests = new Map<string, OpenRequest>();
   private readonly calls = new Map<string, OpenCall>();
-  /** The last commands' ids, oldest first. */
-  private readonly taken = new Set<string>();
+  /** The last commands' ids, oldest first, with the end of a message to an agent, in case it comes again. */
+  private readonly taken = new Map<string, Done | undefined>();
+  /** What each session's tools said about themselves, by the tools' id, then the method. */
+  private readonly aboutTools = new Map<string, Map<string, McpOutcome>>();
 
   constructor(
     /** Runs a CLI's adapter. */
-    private readonly spawn: (cli: AgentCliId) => AgentProcess,
+    private readonly spawn: (cli: AgentCliId, env?: EnvChange) => AgentProcess,
     private readonly events = new EventStore(),
+    private readonly maxWaiting = MAX_WAITING,
   ) {}
 
-  attach(listener: (message: HolderMessage) => void): Attachment {
+  async attach(
+    listener: (message: HolderMessage) => void,
+    _lost?: () => void,
+    backlog: () => number = () => 0,
+  ): Promise<Attachment> {
     if (this.listener) throw new Error("another server is attached");
     this.listener = listener;
+    this.backlog = backlog;
     const generation = ++this.generation;
-    const current = () => {
-      if (this.generation !== generation || !this.listener) throw new Error("this server isn't attached any more");
-    };
+    const current = () => this.generation === generation && this.listener !== undefined;
     return {
+      protocol: PROTOCOL,
       holder: this.id,
+      pid: process.pid,
+      packages: import.meta.url,
       generation,
       snapshot: this.snapshot(),
-      events: this.events.unconfirmed(),
+      events: this.events.deliverAll(),
       send: (command) => {
-        current();
-        void this.run(command);
+        if (current()) void this.run(command);
       },
       confirm: (session, n) => {
-        current();
-        this.events.confirm(session, n);
+        if (current()) this.events.confirm(session, n);
       },
       detach: () => {
-        current();
+        if (!current()) return;
         this.listener = undefined;
+        this.backlog = () => 0;
         this.queue.length = 0;
       },
     };
   }
 
+  /** Ends every adapter. */
+  end() {
+    for (const id of [...this.adapters.keys()]) this.stopAdapter(id);
+  }
+
+  private hasRoom(): boolean {
+    let waiting = this.events.undelivered + this.backlog();
+    for (const { bytes } of this.calls.values()) waiting += bytes;
+    for (const { bytes } of this.requests.values()) waiting += bytes;
+    return waiting < this.maxWaiting;
+  }
+
   private snapshot(): Snapshot {
     return {
       adapters: [...this.adapters.values()].map(({ id, cli, ready }) => ({ adapter: id, cli, ready })),
-      sessions: [...this.sessions.values()].map(({ id, adapter, mode, prompt }) => ({
+      sessions: [...this.sessions.values()].map(({ id, adapter, mode, prompt, loading, tools, running }) => ({
         session: id,
         adapter: adapter.id,
         n: this.events.last(id),
+        ...(this.events.dropped(id) && { dropped: this.events.dropped(id) }),
         ...(mode !== undefined && { mode }),
         ...(prompt !== undefined && { prompt }),
+        ...(loading && { loading }),
+        tools: tools.map(({ serverId }) => serverId),
+        running: [...running],
       })),
       requests: [...this.requests].map(([request, open]) => ({ request, session: open.session.id, ...open.request })),
       calls: [...this.calls.values()].map(({ message }) => message),
@@ -156,15 +199,19 @@ export class Holder implements HolderInterface {
   }
 
   private happened(session: Session, happening: SessionHappening): SessionEvent {
-    const event = this.events.add(session.id, session.adapter.id, happening);
+    const event = this.events.add(session.id, session.adapter.id, happening, this.listener !== undefined);
     this.deliver({ type: "event", event });
     return event;
   }
 
   private async run(command: Command) {
-    if (this.taken.has(command.id)) return;
-    this.taken.add(command.id);
-    const [oldest] = this.taken;
+    if (this.taken.has(command.id)) {
+      const done = this.taken.get(command.id);
+      if (done) this.deliver({ type: "done", ...done });
+      return;
+    }
+    this.taken.set(command.id, undefined);
+    const [oldest] = this.taken.keys();
     if (this.taken.size > REMEMBERED_COMMANDS && oldest) this.taken.delete(oldest);
     // These have no end of their own: an answer's is the event, a tool's nothing.
     if (command.type === "answer") return this.answer(command);
@@ -173,6 +220,7 @@ export class Holder implements HolderInterface {
     let session: Session | undefined;
     try {
       session = "session" in command ? this.loaded(command) : undefined;
+      session?.running.add(command.id);
       const result = await this.execute(command, session);
       if (command.type === "start") session = this.sessions.get((result as acp.NewSessionResponse).sessionId);
       if (command.type === "load")
@@ -181,10 +229,13 @@ export class Holder implements HolderInterface {
     } catch (e) {
       outcome = { error: toWire(e) };
     }
+    session?.running.delete(command.id);
     if (session?.prompt === command.id) delete session.prompt;
-    if (session && this.sessions.get(session.id) === session)
-      this.happened(session, { type: "done", command: command.id, outcome });
-    else this.deliver({ type: "done", command: command.id, outcome });
+    const done: Done = { command: command.id, kind: command.type, outcome };
+    if ((command.type === "prompt" || command.type === "steer") && this.taken.has(command.id))
+      this.taken.set(command.id, done);
+    if (session && this.sessions.get(session.id) === session) this.happened(session, { type: "done", ...done });
+    else this.deliver({ type: "done", ...done });
     if (command.type === "close" && session) this.drop(session);
   }
 
@@ -223,6 +274,8 @@ export class Holder implements HolderInterface {
       case "cancel":
         return agent.notify(acp.methods.agent.session.cancel, { sessionId });
       case "set_mode":
+        // Not known until it's answered, nor if that fails.
+        delete session.mode;
         return agent
           .request(acp.methods.agent.session.setMode, { sessionId, modeId: command.modeId })
           .then((result) => {
@@ -230,6 +283,8 @@ export class Holder implements HolderInterface {
             return result;
           });
       case "set_option":
+        // It may change the mode too, which the agent then says.
+        delete session.mode;
         return agent.request(acp.methods.agent.session.setConfigOption, {
           sessionId,
           configId: command.configId,
@@ -249,12 +304,13 @@ export class Holder implements HolderInterface {
     return s?.adapter.id === adapter ? s : undefined;
   }
 
-  private async startAdapter({ id, cli, clientCapabilities }: On<"adapter_start">) {
+  private async startAdapter({ id, cli, clientCapabilities, env }: On<"adapter_start">) {
+    if (this.adapters.has(id)) throw new Error("this agent process is running already");
     const adapter: Running = {
       id,
       cli,
       ready: false,
-      process: new Adapter(this.spawn(cli), {
+      process: new Adapter(this.spawn(cli, env), {
         update: (notification) => this.update(adapter, notification),
         permission: (params, signal) =>
           this.ask(adapter, params.sessionId, { kind: "permission", params }, signal, {
@@ -273,6 +329,7 @@ export class Holder implements HolderInterface {
         // One that ends before it's ready is a start that failed.
         gone: (reason, lost) => adapter.ready && this.gone(adapter, reason, lost),
         exited: (status) => this.deliver({ type: "adapter_exited", adapter: id, status }),
+        room: () => this.hasRoom(),
       }),
     };
     this.adapters.set(id, adapter);
@@ -304,7 +361,7 @@ export class Holder implements HolderInterface {
     const why = { reason, ...(lost && { lost: true as const }) };
     const events = this.on(adapter).map((session) => {
       this.drop(session);
-      return this.events.add(session.id, adapter.id, { type: "gone", ...why });
+      return this.events.add(session.id, adapter.id, { type: "gone", ...why }, this.listener !== undefined);
     });
     this.deliver({ type: "adapter_gone", adapter: adapter.id, ...why, events });
   }
@@ -319,12 +376,12 @@ export class Holder implements HolderInterface {
     try {
       const answer = await adapter.process.agent.request(acp.methods.agent.session.new, params);
       if (this.sessions.has(answer.sessionId)) throw new Error(`session ${answer.sessionId} is loaded already`);
-      const session: Session = { id: answer.sessionId, adapter, tools };
+      const session: Session = { id: answer.sessionId, adapter, tools, loading: false, running: new Set() };
       if (answer.modes) session.mode = answer.modes.currentModeId;
       if (this.adapters.get(id) === adapter) this.sessions.set(session.id, session);
       return answer;
     } catch (e) {
-      await disposeAll(tools);
+      await this.disposeAll(tools);
       throw e;
     }
   }
@@ -333,11 +390,18 @@ export class Holder implements HolderInterface {
     await this.sessions.get(params.sessionId)?.closing?.catch(() => undefined);
     const adapter = this.adapter(id);
     if (this.sessions.has(params.sessionId)) throw new Error(`session ${params.sessionId} is loaded already`);
-    const session: Session = { id: params.sessionId, adapter, tools: this.serve(adapter, params.mcpServers) };
+    const session: Session = {
+      id: params.sessionId,
+      adapter,
+      tools: this.serve(adapter, params.mcpServers),
+      loading: true,
+      running: new Set(),
+    };
     // From the start, as the adapter replays its history as updates before it answers.
     this.sessions.set(session.id, session);
     try {
       const answer = await adapter.process.agent.request(acp.methods.agent.session.load, params);
+      session.loading = false;
       if (answer.modes) session.mode = answer.modes.currentModeId;
       return answer;
     } catch (e) {
@@ -355,7 +419,7 @@ export class Holder implements HolderInterface {
       } finally {
         for (const [id, open] of [...this.requests]) if (open.session === session) this.withdraw(id);
         // Only now, as the agent may use its tools until it's closed.
-        await disposeAll(session.tools);
+        await this.disposeAll(session.tools);
       }
     })();
     return session.closing;
@@ -368,6 +432,7 @@ export class Holder implements HolderInterface {
       this.requests.delete(id);
       open.settle(open.cancelled);
     }
+    for (const { serverId } of session.tools) this.aboutTools.delete(serverId);
     if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
   }
 
@@ -376,7 +441,7 @@ export class Holder implements HolderInterface {
     // Also what a new session says before its start is answered: no one knows it yet.
     if (!session) return;
     if (notification.update.sessionUpdate === "current_mode_update") session.mode = notification.update.currentModeId;
-    this.happened(session, { type: "update", update: notification });
+    this.happened(session, { type: "update", update: notification, ...(session.loading && { replay: true }) });
   }
 
   /** Waits for the server's answer, however long; `cancelled` if the agent withdraws the request. */
@@ -391,7 +456,8 @@ export class Holder implements HolderInterface {
     if (!session || signal.aborted) return cancelled;
     const id = randomUUID();
     return new Promise((resolve) => {
-      this.requests.set(id, { session, request, cancelled, settle: resolve as OpenRequest["settle"] });
+      const settle = resolve as OpenRequest["settle"];
+      this.requests.set(id, { session, request, bytes: sizeOf(request), cancelled, settle });
       signal.addEventListener("abort", () => this.withdraw(id), { once: true });
       this.happened(session, { type: "request", request: id, ...request });
     });
@@ -405,26 +471,36 @@ export class Holder implements HolderInterface {
     open.settle(open.cancelled);
   }
 
-  private answer({ request, answer }: On<"answer">) {
+  private answer({ session, request, answer }: On<"answer">) {
     const open = this.requests.get(request);
-    if (!open) return;
+    if (!open || open.session.id !== session) return;
+    if (!fits(answer, open.request)) return console.error(`agents: an answer that doesn't fit ${open.request.kind}`);
     this.requests.delete(request);
     this.happened(open.session, { type: "answered", request, answer });
     open.settle(answer);
   }
 
   private serve(adapter: Running, servers: acp.McpServer[]): McpServerRegistration[] {
-    return (servers as unknown[])
-      .filter(isMcpServerAcp)
-      .map((server) => adapter.process.serve(server, (context) => this.callTool(adapter, context)));
+    return (servers as unknown[]).filter(isMcpServerAcp).map((server) => {
+      this.aboutTools.set(server.serverId, new Map());
+      return adapter.process.serve(server, (context) => this.callTool(adapter, context));
+    });
+  }
+
+  /** Ends their calls first, which each dispose waits for. */
+  private async disposeAll(tools: McpServerRegistration[]) {
+    await Promise.all(tools.map((t) => t.dispose()));
+    for (const { serverId } of tools) this.aboutTools.delete(serverId);
   }
 
   /** The server runs the tool. This waits only as long as the agent does, so closing a session never hangs on a tool. */
   private callTool(adapter: Running, { signal, notify, ...context }: McpOperationContext): Promise<McpOutcome> {
+    const known = this.listener ? undefined : this.aboutTools.get(context.serverId)?.get(context.method);
+    if (known) return Promise.resolve(known);
     const call = randomUUID();
     const message: ToolCall = { type: "tool_call", call, server: context.serverId, context };
     return new Promise((resolve, reject) => {
-      this.calls.set(call, { message, adapter, notify, resolve, reject });
+      this.calls.set(call, { message, bytes: sizeOf(message), adapter, notify, resolve, reject });
       signal.addEventListener("abort", () => this.dropCall(call, signal.reason), { once: true });
       this.deliver(message);
     });
@@ -448,12 +524,25 @@ export class Holder implements HolderInterface {
     }
     this.calls.delete(command.call);
     if ("failed" in command.outcome) open.reject(fromWire(command.outcome.failed));
-    else open.resolve(command.outcome);
+    else {
+      this.remember(open.message, command.outcome);
+      open.resolve(command.outcome);
+    }
     this.deliver({ type: "tool_answered", call: command.call });
+  }
+
+  private remember({ server, context }: ToolCall, outcome: McpOutcome) {
+    if (!ABOUT_TOOLS.has(context.method) || "error" in outcome) return;
+    this.aboutTools.get(server)?.set(context.method, outcome);
   }
 }
 
-/** Ends their calls first, which each dispose waits for. */
-const disposeAll = async (tools: McpServerRegistration[]) => {
-  await Promise.all(tools.map((t) => t.dispose()));
-};
+const sizeOf = (message: unknown) => Buffer.byteLength(JSON.stringify(message));
+
+/** Whether an answer is one the request can have. */
+function fits(answer: RequestAnswer, request: AgentRequest): boolean {
+  if (request.kind === "question") return "action" in answer;
+  if (!("outcome" in answer)) return false;
+  const { outcome } = answer as acp.RequestPermissionResponse;
+  return outcome.outcome === "cancelled" || request.params.options.some((o) => o.optionId === outcome.optionId);
+}

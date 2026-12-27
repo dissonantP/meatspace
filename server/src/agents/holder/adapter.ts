@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { Readable, Writable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 import * as acp from "@agentclientprotocol/sdk";
 // MCP-over-ACP, which serves our tools to the agent, is only in the unstable entry point.
 import {
@@ -9,9 +10,9 @@ import {
   type McpServerAcpDeclaration,
   type McpServerRegistration,
 } from "@agentclientprotocol/sdk/unstable";
-import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "../async-tasks";
-import { AgentLostError, type AgentProcess } from "../process";
+import { AgentLostError, type AgentProcess } from "./process";
 import type { ExitStatus } from "./protocol";
+import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./unlisted-updates";
 
 /** What an adapter tells and asks. The requests must settle; `signal` aborts if the agent withdraws one. */
 export type AdapterHandlers = {
@@ -25,6 +26,8 @@ export type AdapterHandlers = {
    * when its connection closed is killed, so its signal is ours.
    */
   exited(status: ExitStatus): void;
+  /** Whether more of what it says can be taken now. While it can't, it isn't read, so the agent waits. */
+  room(): boolean;
 };
 
 /**
@@ -32,6 +35,9 @@ export type AdapterHandlers = {
  * too; a command that hasn't in this long started something that isn't an ACP agent.
  */
 const START_TIMEOUT_MS = 30_000;
+
+/** How often it's tried again while there's no room for what an adapter says. */
+const ROOM_MS = 200;
 
 /** One running adapter process, and the ACP connection to it. */
 export class Adapter {
@@ -62,7 +68,7 @@ export class Adapter {
     const app = acp
       .client({ name: "meatspace" })
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
-      // The async task updates, which the stream below sends this way (see ../async-tasks.ts).
+      // The async task updates, which the stream below sends this way (see ./unlisted-updates.ts).
       .onNotification(ASYNC_TASK_METHOD, sessionNotificationOf, ({ params }) => handlers.update(params))
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) =>
         handlers.permission(params, signal),
@@ -74,7 +80,12 @@ export class Adapter {
     this.connection = app.connect({
       writable: stream.writable,
       readable: stream.readable.pipeThrough(
-        new TransformStream({ transform: (m, out) => out.enqueue(routeAsyncTasks(m)) }),
+        new TransformStream({
+          transform: async (m, out) => {
+            while (!handlers.room() && !this.killed) await setTimeout(ROOM_MS);
+            out.enqueue(routeAsyncTasks(m));
+          },
+        }),
       ),
     });
 

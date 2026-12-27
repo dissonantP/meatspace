@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
+import { HostError } from "./host-error";
 
-/** A host couldn't be reached or couldn't run what it was asked to, e.g. it's offline. */
-export class HostError extends Error {}
+export { HostError };
 
 /**
  * How to run a command on a host: the words put before it, e.g. `ssh -T <host>` or

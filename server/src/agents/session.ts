@@ -76,15 +76,21 @@ export class LiveSession {
    * is sent; watchers are sent nothing else until release.
    */
   private held?: StreamEvent[];
+  /** While what's in the log already is shown again (see resume): when it was logged. */
+  private resuming?: { at?: string | undefined };
   private commandsEntry: { seq: number; commands: acp.AvailableCommand[] } = { seq: 0, commands: [] };
 
   /** `record` gets the activity this class sees: errors, and requests with their answers. `turn` is the session's. */
   constructor(
     session: AgentSession,
-    private readonly record: (input: ActivityInput) => void,
+    private readonly log: (input: ActivityInput) => void,
     private readonly turn: Pick<TurnTracker, "reply" | "asks"> = new TurnTracker(),
   ) {
     this.sessionEntry = { seq: ++this.seq, session };
+  }
+
+  private record(input: ActivityInput) {
+    if (!this.resuming) this.log(input);
   }
 
   get epoch(): string {
@@ -94,6 +100,11 @@ export class LiveSession {
   /** Whether the agent is waiting on an answer to a permission request or question. */
   get hasPending(): boolean {
     return this.pending.size > 0;
+  }
+
+  /** Whether this request waits on an answer. */
+  isPending(requestId: string): boolean {
+    return this.pending.has(requestId);
   }
 
   /** Whether a load is replaying the transcript (its updates are history, not new activity). */
@@ -222,10 +233,7 @@ export class LiveSession {
         const { sessionUpdate: _, ...toolCall } = update;
         const index = this.toolCalls.get(toolCall.toolCallId);
         const name = toolNameOf(toolCall);
-        this.toolCalls.set(
-          toolCall.toolCallId,
-          this.put({ kind: "tool_call", toolCall, ...(name && { name }) }, index),
-        );
+        this.put({ kind: "tool_call", toolCall, ...(name && { name }) }, index);
         if (index === undefined && this.replaying)
           for (const request of this.replayRequests.get(toolCall.toolCallId) ?? []) this.put(request);
         return;
@@ -309,6 +317,25 @@ export class LiveSession {
       this.startTurn();
     } finally {
       this.replaying = false;
+    }
+  }
+
+  /** Shows, within `show`, what's in the log already, since `at`, of a turn that still runs: nothing of it is logged again. */
+  resume(show: () => void, at?: string) {
+    this.resuming = { at };
+    try {
+      show();
+    } finally {
+      this.resuming = undefined;
+    }
+  }
+
+  /** Adds an item of the turn that still runs, within `resume`. */
+  addLogged(item: ChatItem) {
+    this.put(item);
+    if (item.kind === "message" && item.role === "user") {
+      this.planIndex = undefined;
+      if (!item.steering) this.startTurn();
     }
   }
 
@@ -482,8 +509,13 @@ export class LiveSession {
     // A turn that needs the user shows what it said.
     this.turn.asks();
     this.unhide();
-    const index = this.put(item);
-    this.pending.set(item.requestId, { index, since: new Date().toISOString(), check, answer });
+    // One from the log, which doesn't have all of it, is there already.
+    const logged = this.resuming
+      ? this.entries.findIndex(({ item: i }) => "requestId" in i && i.requestId === item.requestId)
+      : -1;
+    const index = this.put(item, logged < 0 ? undefined : logged);
+    const since = this.entries[index]?.at ?? new Date().toISOString();
+    this.pending.set(item.requestId, { index, since, check, answer });
     this.setSession(this.session);
     // Recorded once the session shows it waiting, so whoever hears of it sees what it asks.
     this.recordRequest(item);
@@ -615,10 +647,11 @@ export class LiveSession {
     // When it first appeared; replayed transcript items have no time.
     const time =
       index === undefined
-        ? (loggedAt ?? (this.replaying ? undefined : new Date().toISOString()))
+        ? (loggedAt ?? this.resuming?.at ?? (this.replaying ? undefined : new Date().toISOString()))
         : this.entries[at]?.at;
     this.entries[at] = { seq, history, item, ...(time && { at: time }) };
     if (index === undefined) this.openMessage = undefined;
+    if (item.kind === "tool_call") this.toolCalls.set(item.toolCall.toolCallId, at);
     this.emit(seq, { type: "item", index: at, history, item, ...(time && { at: time }) });
     return at;
   }

@@ -21,6 +21,12 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   }),
   /** Opened from its transcript (after a restart or a crash). */
   z.object({ type: z.literal("session_loaded") }),
+  /**
+   * It's created or loaded, with its mode, model and thinking level put back, in the holder `holder` (the server's
+   * agents/holder): a server that finds it there still takes it over as it is. `setup`: which tools, hooks and
+   * instructions it has, to compare with those a later server would give it.
+   */
+  z.object({ type: z.literal("session_ready"), holder: z.string(), setup: z.string().optional() }),
   /** Put to sleep after no input for a while: its Claude process was stopped. */
   z.object({ type: z.literal("session_slept") }),
   /** Loaded again from its transcript after sleeping (by a wake or a prompt). */
@@ -35,7 +41,7 @@ export const ActivityPayload = z.discriminatedUnion("type", [
    * `byAgent`: another agent did. `wrote`: what the user wrote or did, if they sent it, without what Meatspace put on top;
    * prompts logged before 2026-12-26 don't have it. `fromUser`, `update`, `fast`: what its turn was started for (see
    * PromptedFor in server/src/agents/turn.ts), not logged before 436. `command`: the id its command to the holder has.
-   * `entry`: the inbox entry it delivers.
+   * `entry`: the inbox entry it delivers. `conversation`: said in conversation mode, which the agent is told.
    */
   z.object({
     type: z.literal("prompt"),
@@ -49,10 +55,12 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     fast: z.boolean().optional(),
     command: z.string().optional(),
     entry: z.string().optional(),
+    conversation: z.boolean().optional(),
   }),
   /**
    * Something is about to be sent into the running turn. Then comes the `prompt` with `steering` and the same `command`
-   * if the agent took it, or a `steer_refused`; with neither, the server stopped before it knew.
+   * if the agent took it, or a `steer_refused`; with neither, the server stopped before it knew. `about`: the request
+   * it's for (TurnAbout in server/src/agents/manager.ts).
    */
   z.object({
     type: z.literal("steer_sent"),
@@ -61,6 +69,10 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     entry: z.string().optional(),
     answersUser: z.boolean().optional(),
     wrote: z.string().optional(),
+    conversation: z.boolean().optional(),
+    about: z
+      .object({ request: z.string().optional(), title: z.string().optional(), fromHost: z.string().optional() })
+      .optional(),
   }),
   z.object({ type: z.literal("steer_refused"), command: z.string() }),
   /** A whole agent message or thought (streamed chunks merged). Non-text blocks show as `[type]`. */
@@ -71,6 +83,22 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   z.object({ type: z.literal("own_turn") }),
   /** The turn is over though the agent didn't say so with a `turn_end`: the prompt failed, or the turn had only a hook. */
   z.object({ type: z.literal("turn_over") }),
+  /**
+   * A turn's end is about to set off what waits for it (reports, notifications, held messages), and has. With only the
+   * first, the server ended in between, and the next one does it again. `replied`: the turn wrote a reply.
+   */
+  z.object({
+    type: z.literal("turn_telling"),
+    stopReason: z.string(),
+    fromUser: z.boolean(),
+    update: z.boolean(),
+    quiet: z.literal(true).optional(),
+    by: z.enum(["user", "agent"]).optional(),
+    replied: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal("turn_told") }),
+  /** The agent has itself woken later, at `at`: until then its process has to stay. */
+  z.object({ type: z.literal("wakeup_set"), at: z.string() }),
   /** The last prompt, which failed for an expired login, runs again; its fields are as the prompt's. */
   z.object({
     type: z.literal("turn_retry"),

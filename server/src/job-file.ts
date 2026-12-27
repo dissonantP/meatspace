@@ -9,11 +9,16 @@ export class JobFile<T extends { id: string }> {
   readonly cutOff: readonly T[];
 
   constructor(
-    private readonly file: string,
+    /** Without one it's only kept in memory, for tests. */
+    private readonly file: string | undefined,
     schema: z.ZodType<T>,
   ) {
-    this.jobs = existsSync(file) ? z.array(schema).parse(JSON.parse(readFileSync(file, "utf8"))) : [];
+    this.jobs = file && existsSync(file) ? z.array(schema).parse(JSON.parse(readFileSync(file, "utf8"))) : [];
     this.cutOff = this.jobs;
+  }
+
+  has(id: string) {
+    return this.jobs.some((j) => j.id === id);
   }
 
   /** Adds the job, or replaces the one with its id. */
@@ -22,11 +27,11 @@ export class JobFile<T extends { id: string }> {
   }
 
   remove(id: string) {
-    if (this.jobs.some((j) => j.id === id)) this.save(this.jobs.filter((j) => j.id !== id));
+    if (this.has(id)) this.save(this.jobs.filter((j) => j.id !== id));
   }
 
   private save(jobs: T[]) {
-    writeJsonFile(this.file, jobs);
+    if (this.file) writeJsonFile(this.file, jobs);
     this.jobs = jobs;
   }
 }

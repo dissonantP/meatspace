@@ -2,12 +2,12 @@ import { EventEmitter } from "node:events";
 import { PassThrough, Readable, Writable } from "node:stream";
 // Unstable: the stable schema refuses `acp` MCP servers (MCP-over-ACP).
 import * as acp from "@agentclientprotocol/sdk/unstable";
-import { expect, test, vi } from "vitest";
-import type { AgentProcess } from "../process";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { HolderClient, type ToolsHandler } from "./client";
 import { callId, currentCall, onceAnswered } from "./current-call";
 import { Holder } from "./holder";
-import type { CommandBody, HolderMessage, SessionEvent } from "./protocol";
+import { AgentLostError, type AgentProcess } from "./process";
+import type { Command, CommandBody, HolderInterface, HolderMessage, SessionEvent } from "./protocol";
 
 const options = [{ optionId: "yes", name: "Yes", kind: "allow_once" as const }];
 const cancelled = { outcome: { outcome: "cancelled" } };
@@ -61,12 +61,14 @@ function fakeAgent(turn: (client: acp.AgentContext, text: string, server?: strin
   return process satisfies AgentProcess;
 }
 
+const MAX_WAITING = 1_000_000;
+
 /** A holder with that agent, and all it says to the server attached to it. */
 async function start(...agent: Parameters<typeof fakeAgent>) {
   const process = fakeAgent(...agent);
-  const holder = new Holder(() => process);
+  const holder = new Holder(() => process, undefined, MAX_WAITING);
   const said: HolderMessage[] = [];
-  const attachment = holder.attach((m) => said.push(m));
+  const attachment = await holder.attach((m) => said.push(m));
   let count = 0;
   const send = (command: CommandBody) => {
     const id = `c${++count}`;
@@ -109,27 +111,27 @@ test("one server at a time; the next one gets what's there and what wasn't confi
     if (e?.type !== "request") throw new Error("nothing asked");
     return e.request;
   });
-  expect(() => holder.attach(() => undefined)).toThrow("another server is attached");
+  await expect(holder.attach(() => undefined)).rejects.toThrow("another server is attached");
   attachment.confirm("s", 1);
   attachment.detach();
-  expect(() => attachment.send({ id: "late", ...prompt("no") })).toThrow("isn't attached");
+  attachment.send({ id: "late", ...prompt("no") });
 
   const said: HolderMessage[] = [];
-  const next = holder.attach((m) => said.push(m));
+  const next = await holder.attach((m) => said.push(m));
   expect(next).toMatchObject({
     holder: attachment.holder,
     generation: 2,
     snapshot: {
       adapters: [{ adapter, cli: "claude", ready: true }],
-      sessions: [{ session: "s", adapter, n: 2, prompt: turn }],
+      sessions: [{ session: "s", adapter, n: 2, prompt: turn, running: [turn], tools: [] }],
       requests: [{ request, session: "s", kind: "permission" }],
       calls: [],
     },
   });
   expect(next.events.map(brief)).toEqual(["2 request"]);
   // The one before can't touch it any more.
-  expect(() => attachment.confirm("s", 2)).toThrow("isn't attached");
-  next.send({ id: "a", type: "answer", request, answer: yes });
+  attachment.confirm("s", 2);
+  next.send({ id: "a", type: "answer", session: "s", request, answer: yes });
   await vi.waitFor(() => expect(asked).toEqual(yes));
   await vi.waitFor(() =>
     expect(said.map((m) => m.type === "event" && brief(m.event))).toEqual(["3 answered", "4 done"]),
@@ -158,14 +160,14 @@ test("a start that's given the id of a loaded session fails, and leaves that one
   });
   expect(await run(prompt("still there?"))).toMatchObject({ result: { stopReason: "end_turn" } });
   attachment.detach();
-  expect(holder.attach(() => undefined).snapshot.sessions).toHaveLength(1);
+  expect((await holder.attach(() => undefined)).snapshot.sessions).toHaveLength(1);
 });
 
 test("a load that fails leaves no session", async () => {
   const { attachment, holder, run, adapter, params } = await start(async () => undefined);
   expect(await run({ type: "load", adapter, params: { ...params, sessionId: "missing" } })).toHaveProperty("error");
   attachment.detach();
-  expect(holder.attach(() => undefined).snapshot.sessions).toEqual([]);
+  expect((await holder.attach(() => undefined)).snapshot.sessions).toEqual([]);
 });
 
 test("only the first answer to a request counts", async () => {
@@ -180,10 +182,10 @@ test("only the first answer to a request counts", async () => {
     if (e?.type !== "request") throw new Error("nothing asked");
     return e.request;
   });
-  send({ type: "answer", request, answer: yes });
-  send({ type: "answer", request, answer: { outcome: { outcome: "cancelled" } } });
+  send({ type: "answer", session: "s", request, answer: yes });
+  send({ type: "answer", session: "s", request, answer: { outcome: { outcome: "cancelled" } } });
   await turn;
-  send({ type: "answer", request, answer: { outcome: { outcome: "cancelled" } } });
+  send({ type: "answer", session: "s", request, answer: { outcome: { outcome: "cancelled" } } });
   expect(answers).toEqual([yes]);
   expect(events().filter((e) => e.type === "answered")).toHaveLength(1);
 });
@@ -210,7 +212,7 @@ test("stopping an adapter lets go of its sessions' events", async () => {
   await run({ type: "start", adapter, params });
   await run({ type: "adapter_stop", adapter });
   attachment.detach();
-  const next = holder.attach(() => undefined);
+  const next = await holder.attach(() => undefined);
   expect(next.snapshot.sessions).toEqual([]);
   expect(next.events).toEqual([]);
 });
@@ -245,11 +247,12 @@ async function withTools(handler: ToolsHandler["handler"]) {
     const call = mcp.request(client, server ?? "none", "tools/call", { name: text }, { signal: giveUp.signal });
     got.push(await call.catch((e: Error) => e.message));
   });
-  const client = new HolderClient(new Holder(() => process), "host");
+  const client = await HolderClient.attach(new Holder(() => process), "host");
+  client.begin();
   const { id, started } = client.startAdapter(
     { type: "adapter_start", cli: "claude", clientCapabilities: {} },
     {
-      event: (e) => e.type === "done" && client.done(e.command, e.outcome),
+      event: (e) => e.type === "done" && client.done(e),
       gone: () => undefined,
       exited: () => undefined,
     },
@@ -350,4 +353,208 @@ test("a command that comes again is done once", async () => {
   await vi.waitFor(() => expect(events().some((e) => e.type === "done" && e.command === "same")).toBe(true));
   await new Promise((r) => setTimeout(r, 20));
   expect(prompts).toBe(1);
+});
+
+test("a prompt that comes again when its turn is over is told how that ended", async () => {
+  const { run, said, adapter, params, prompt, attachment } = await start(async () => undefined);
+  await run({ type: "start", adapter, params });
+  const command = { ...prompt("go"), id: "same" };
+  const ends = () => said.filter((m) => m.type === "done" && m.command === "same");
+  attachment.send(command);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ends()).toEqual([]);
+  attachment.send(command);
+  expect(ends()).toMatchObject([{ kind: "prompt", outcome: { result: { stopReason: "end_turn" } } }]);
+});
+
+test("an answer that isn't the session's, or doesn't fit the request, does nothing", async () => {
+  const answers: unknown[] = [];
+  const { run, send, events, adapter, params, prompt } = await start(async (client) => {
+    answers.push(await client.request(acp.methods.client.session.requestPermission, permission));
+  });
+  await run({ type: "start", adapter, params });
+  const turn = run(prompt("go"));
+  await vi.waitFor(() => expect(events().some((e) => e.type === "request")).toBe(true));
+  const [request] = events().flatMap((e) => (e.type === "request" ? [e.request] : []));
+  if (!request) throw new Error("nothing asked");
+  send({ type: "answer", session: "other", request, answer: yes });
+  send({ type: "answer", session: "s", request, answer: { action: "cancel" } });
+  send({ type: "answer", session: "s", request, answer: { outcome: { outcome: "selected", optionId: "no such" } } });
+  expect(events().some((e) => e.type === "answered")).toBe(false);
+  send({ type: "answer", session: "s", request, answer: yes });
+  await turn;
+  expect(answers).toEqual([yes]);
+});
+
+test("what a load brings back is marked", async () => {
+  const { run, events, adapter, params } = await start(async () => undefined);
+  await run({ type: "load", adapter, params: { ...params, sessionId: "s" } });
+  expect(events()[0]).toMatchObject({ type: "update", replay: true });
+});
+
+test("a server that comes while a session loads is told so, and what the load brings is still marked", async () => {
+  const { holder, process, attachment, send, adapter, params } = await start(async () => undefined);
+  process.stdin.cork();
+  send({ type: "load", adapter, params: { ...params, sessionId: "s" } });
+  await new Promise((r) => setTimeout(r, 20));
+  attachment.detach();
+  const said: HolderMessage[] = [];
+  const next = await holder.attach((m) => said.push(m));
+  expect(next.snapshot.sessions).toMatchObject([{ session: "s", loading: true }]);
+  process.stdin.uncork();
+  await vi.waitFor(() => expect(said).toHaveLength(2));
+  expect(said).toMatchObject([
+    { type: "event", event: { type: "update", replay: true } },
+    { type: "event", event: { type: "done" } },
+  ]);
+});
+
+test("an agent that starts while no server is there gets what its tools said about themselves before", async () => {
+  const mcp = new acp.McpOverAcpCaller({ clientInfo: { name: "fake", version: "0" } });
+  const got: unknown[] = [];
+  const process = fakeAgent(async (client, method, server) => {
+    got.push(await mcp.request(client, server ?? "none", method, {}).catch((e: Error) => e.message));
+  });
+  const holder = new Holder(() => process);
+  const said: HolderMessage[] = [];
+  const first = await holder.attach((m) => said.push(m));
+  first.send({ id: "a", type: "adapter_start", cli: "claude", clientCapabilities: {} });
+  const params = { cwd: "/x", mcpServers: [{ type: "acp", name: "m", serverId: "tools" }] };
+  first.send({ id: "s", type: "start", adapter: "a", params } as never);
+  const ask = (id: string, method: string) =>
+    ({ id, type: "prompt", adapter: "a", session: "s", prompt: [{ type: "text", text: method }] }) satisfies Command;
+  await vi.waitFor(() => expect(said.some((m) => m.type === "event" && m.event.type === "done")).toBe(true));
+  first.send(ask("1", "tools/list"));
+  const asked = await vi.waitFor(() => {
+    const call = said.find((m) => m.type === "tool_call");
+    if (call?.type !== "tool_call") throw new Error("not asked");
+    return call;
+  });
+  first.send({ id: "2", type: "tool_answer", call: asked.call, outcome: { result: { tools: [] } } as never });
+  await vi.waitFor(() => expect(got).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(said.some((m) => m.type === "event" && m.event.type === "done" && m.event.command === "1")).toBe(true),
+  );
+
+  first.send(ask("3", "tools/list"));
+  first.detach();
+  await vi.waitFor(() => expect(got).toHaveLength(2));
+  expect(got[1]).toEqual(got[0]);
+  // The next server isn't asked for it, and does get what it's asked itself.
+  const next = await holder.attach((m) => said.push(m));
+  expect(next.snapshot.calls).toEqual([]);
+  const before = said.length;
+  next.send(ask("4", "tools/list"));
+  await vi.waitFor(() => expect(said.slice(before).some((m) => m.type === "tool_call")).toBe(true));
+});
+
+test("agents wait while too much is there for a server that's away, and nothing is lost", async () => {
+  const { holder, attachment, run, adapter, params, prompt } = await start(async (client) => {
+    for (let i = 0; i < 100; i++)
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: "s",
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${i} `.repeat(20_000) } },
+      });
+  });
+  await run({ type: "start", adapter, params });
+  attachment.detach();
+  const other = await holder.attach(() => undefined);
+  const turn = { id: "turn", ...prompt("go") };
+  other.send(turn);
+  other.detach();
+  await new Promise((r) => setTimeout(r, 300));
+  const said: HolderMessage[] = [];
+  const next = await holder.attach((m) => said.push(m));
+  expect(next.snapshot.sessions[0]?.prompt).toBe("turn");
+  const held = next.events.filter((e) => e.type === "update").length;
+  expect(held).toBeLessThan(100);
+  await vi.waitFor(() => expect(said.some((m) => m.type === "event" && m.event.type === "done")).toBe(true), 5000);
+  expect(held + said.filter((m) => m.type === "event" && m.event.type === "update").length).toBe(100);
+});
+
+test("a client that attaches runs the calls that waited, before what came since; a lost holder ends what's open", async () => {
+  const order: string[] = [];
+  let hear!: (m: HolderMessage) => void;
+  let lose!: () => void;
+  const call = (id: string) =>
+    ({
+      type: "tool_call",
+      call: id,
+      server: "tools",
+      context: { method: "tools/call", params: { name: id } },
+    }) as never;
+  const fake: HolderInterface = {
+    async attach(listener, lost) {
+      [hear, lose] = [listener, lost];
+      const snapshot = { adapters: [], sessions: [], requests: [], calls: [call("open")] };
+      const about = { protocol: 1, holder: "h", pid: 1, packages: "", generation: 1 };
+      return {
+        ...about,
+        snapshot,
+        events: [],
+        send: () => undefined,
+        confirm: () => undefined,
+        detach: () => undefined,
+      };
+    },
+  };
+  const client = await HolderClient.attach(fake, "host", () => order.push("lost"));
+  hear(call("new"));
+  const signals: AbortSignal[] = [];
+  const handler: ToolsHandler["handler"] = ({ params, signal }) => {
+    order.push((params as { name: string }).name);
+    signals.push(signal);
+    return new Promise(() => undefined);
+  };
+  client.adoptTools("tools", { handler, close: async () => undefined });
+  client.adoptAdapter("a", {
+    event: () => undefined,
+    gone: ({ lost }) => order.push(`gone ${lost}`),
+    exited: () => undefined,
+  });
+  expect(order).toEqual([]);
+  client.begin();
+  expect(order).toEqual(["open", "new"]);
+  const waiting = expect(client.request({ type: "cancel", adapter: "a", session: "s" })).rejects.toThrow(
+    AgentLostError,
+  );
+  lose();
+  expect(order).toEqual(["open", "new", "lost", "gone true"]);
+  expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+  await waiting;
+  await expect(client.request({ type: "cancel", adapter: "a", session: "s" })).rejects.toThrow(AgentLostError);
+});
+
+test("a message of the holder's that can't be handled keeps back none of the others", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  onTestFinished(() => logged.mockRestore());
+  let hear!: (m: HolderMessage) => void;
+  const about = { protocol: 1, holder: "h", pid: 1, packages: "", generation: 1 };
+  const nothing = () => undefined;
+  const client = await HolderClient.attach(
+    {
+      async attach(listener) {
+        hear = listener;
+        const snapshot = { adapters: [], sessions: [], requests: [], calls: [] };
+        return { ...about, snapshot, events: [], send: nothing, confirm: nothing, detach: nothing };
+      },
+    },
+    "host",
+  );
+  const heard: number[] = [];
+  client.adoptAdapter("a", {
+    event: ({ n }) => {
+      if (n === 1) throw new Error("no room for it");
+      heard.push(n);
+    },
+    gone: nothing,
+    exited: nothing,
+  });
+  const say = (n: number) => hear({ type: "event", event: { type: "update", adapter: "a", session: "s", n } } as never);
+  say(1);
+  say(2);
+  client.begin();
+  say(3);
+  expect(heard).toEqual([2, 3]);
+  expect(logged).toHaveBeenCalledOnce();
 });

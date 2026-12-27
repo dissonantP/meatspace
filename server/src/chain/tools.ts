@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { fromMcpServer } from "@agentclientprotocol/sdk/experimental/mcp-server";
 import { type AgentSession, QUIET_TOKEN, type Space, SpaceId, type SpaceNode, sitePath } from "@meatspace/shared";
-import { McpServer } from "@modelcontextprotocol/server";
+import { InMemoryTransport, type JSONRPCMessage, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ApiCall, type AppApi, callApi } from "../agent-api/call";
 import { withTimeLimit } from "../agent-api/time-limit";
@@ -386,7 +386,29 @@ export function makeTools(opts: ToolsOptions, self: () => string, host?: string)
       );
     return s;
   };
-  return fromMcpServer(server);
+  return Object.assign(fromMcpServer(server), { described: () => described(server()) });
+}
+
+/** The answers of `server` that an agent gets as it connects: its instructions and its tools. */
+async function described(server: McpServer): Promise<string> {
+  const [ours, its] = InMemoryTransport.createLinkedPair();
+  const answers: unknown[] = [];
+  const listed = new Promise<void>((resolve) => {
+    ours.onmessage = (message) => {
+      answers.push(message);
+      if (answers.length === 2) resolve();
+    };
+  });
+  await server.connect(its);
+  await ours.start();
+  const send = (message: object) => ours.send({ jsonrpc: "2.0", ...message } as JSONRPCMessage);
+  const params = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "meatspace", version: "1" } };
+  await send({ id: 1, method: "initialize", params });
+  await send({ method: "notifications/initialized" });
+  await send({ id: 2, method: "tools/list" });
+  await listed;
+  await server.close();
+  return JSON.stringify(answers);
 }
 
 /** How long branch_summary waits for a refresh before answering with the last summary, so the agent isn't kept waiting. */

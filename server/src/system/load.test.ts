@@ -43,7 +43,7 @@ test("each agent, terminal and the server is one program with all it started; th
     return procs;
   }, 1000);
   const owners = meatspaceOwners({
-    serverPid: 10,
+    serverPids: [10],
     terminals: [{ id: "t1", name: "", cwd: "/", foreground: "vim", cols: 80, rows: 24, spaceId: "sp", pid: 20 }],
     sessions: [{ id: "s1", spaceId: "sp", title: "x" } as AgentSession],
     spaceName: (id) => (id === "sp" ? "Builder" : undefined),

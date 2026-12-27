@@ -109,7 +109,7 @@ export function resumeAfterTurn(
   },
   prompt: (id: string, text: string) => Promise<void>,
   onError: (id: string, e: unknown) => void,
-): (id: string, text: string, e: unknown) => void {
+): { defer: (id: string, text: string, e: unknown) => void; waiting: ReadonlyMap<string, string> } {
   const waiting = new Map<string, string>();
   const failed = (id: string, text: string, e: unknown) => {
     const holds = e instanceof ConflictError || e instanceof HostError;
@@ -127,5 +127,5 @@ export function resumeAfterTurn(
     else if (e.type === "host_up")
       for (const id of [...waiting.keys()]) if ((agents.get(id)?.host ?? LOCAL_HOST) === e.host) again(id);
   });
-  return failed;
+  return { defer: failed, waiting };
 }

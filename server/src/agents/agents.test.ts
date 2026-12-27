@@ -603,7 +603,8 @@ test("activity log: every kind of event, per session and merged, kept across a c
   // Without errors: when the agent crashes, whether the turn also fails first is a race.
   const summary = (page: ActivityPage) =>
     page.events.flatMap((e) => {
-      if (e.type === "error") return [];
+      // That a turn's end is being told, and was, follows each end.
+      if (e.type === "error" || e.type === "turn_telling" || e.type === "turn_told") return [];
       const { v: _, ts: __, sessionId: ___, seq: ____, pos: _____, ...rest } = e;
       return [rest];
     });
@@ -892,12 +893,17 @@ test("folders the session may read without asking go in as additional directorie
 });
 
 test("a session with tools gets turn hooks that call its pending_briefing and turn_stopped tools", () => {
+  // They wait longer than a restart of the server takes.
+  const hook = (tool: string, input = {}) => ({
+    hooks: [{ type: "mcp_tool", server: "meatspace", tool, input, timeout: 86_400 }],
+  });
   expect(sessionMeta(undefined, {}, true)._meta.claudeCode.options).toMatchObject({
     settings: {
       hooks: {
-        UserPromptSubmit: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "pending_briefing" }] }],
-        Stop: [{ hooks: [{ type: "mcp_tool", server: "meatspace", tool: "turn_stopped" }] }],
-        StopFailure: [{ hooks: [{ tool: "turn_stopped", input: { error: "${error}" } }] }],
+        UserPromptSubmit: [hook("pending_briefing", { prompt: "${prompt}" })],
+        SessionStart: [{ matcher: "compact", ...hook("after_compaction") }],
+        Stop: [hook("turn_stopped")],
+        StopFailure: [hook("turn_stopped", { error: "${error}" })],
       },
     },
   });
@@ -1023,6 +1029,20 @@ test("a session with a Monitor running shows it and isn't put to sleep until it 
   await server.post(`/sessions/${session.id}/prompt`, { text: "monitor ends" });
   await chat.until((v) => texts(v).includes("agent: monitor ends") && idle(v) && v.session?.background === undefined);
   now = 120 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([session.id]);
+  await chat.close();
+});
+
+test("a session whose agent has itself woken isn't put to sleep until after that", async () => {
+  let now = 0;
+  const server = makeServer(undefined, () => now);
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "wake me in 3600" });
+  await chat.until((v) => texts(v).includes("agent: wake me in 3600") && idle(v));
+  now = 60 * MINUTE;
+  expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([]);
+  now = 66 * MINUTE;
   expect(await server.agents.sleepIdle(30 * MINUTE)).toEqual([session.id]);
   await chat.close();
 });
@@ -1172,7 +1192,15 @@ test("the log alone gives the turn a session is in and its background work", asy
 
   await prompt("wait");
   await chat.until((v) => v.session?.state === "running");
-  expect(fromLog()).toEqual({ kind: "prompted", fromUser: true, update: true, fast: false, stopped: false });
+  expect(fromLog()).toEqual({
+    kind: "prompted",
+    command: expect.any(String),
+    text: "wait",
+    fromUser: true,
+    update: true,
+    fast: false,
+    stopped: false,
+  });
   await server.post(`/sessions/${id}/cancel`);
   await chat.until(idle);
   expect(fromLog()).toBeUndefined();

@@ -102,15 +102,27 @@ Then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/meatspace.plist`. 
 
 ## Updating
 
+A Linux service from `install.sh`, with the same variables exported:
+
+```
+git pull --ff-only
+./install.sh apply build
+./install.sh apply service
+```
+
+Agents on this machine keep running, in `meatspace-agents.service`, unless the update changes what runs them: then they end and are resumed.
+
+Everywhere else:
+
 ```
 git pull --ff-only
 npm ci
 npm run build
 ```
 
-then restart (`systemctl --user restart meatspace`, `launchctl kickstart -k gui/$(id -u)/meatspace`, or stop and rerun `npm start`). A restart kills running agents; a session you reopen afterwards resumes from its transcript.
+then restart (`launchctl kickstart -k gui/$(id -u)/meatspace`, or stop and rerun `npm start`). That ends the agents, and a session you reopen afterwards resumes from its transcript.
 
-Don't use `./deploy.sh`: it's the author's Pi script and commits and pushes to the repo. On a Linux service, run `./install.sh apply build` and `./install.sh apply service` with the same variables exported.
+Don't use `./deploy.sh`: it's the author's Pi script and commits and pushes to the repo.
 
 ## Conversation mode (optional)
 

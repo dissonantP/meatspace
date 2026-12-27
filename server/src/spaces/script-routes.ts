@@ -18,8 +18,8 @@ export const ScriptMessage = z.object({
   text: z.string().min(1),
 });
 
-/** A script waiting to restart the server: the space that asked for it, and when it goes ahead whatever is still working (ms). */
-const AskRestart = z.object({ from: SpaceId.optional(), until: z.number() });
+/** A script waiting to restart the server: the space that asked for it, when it goes ahead whatever is still working (ms), and whether what runs the agents is left alone. */
+const AskRestart = z.object({ from: SpaceId.optional(), until: z.number(), keepsAgents: z.boolean().default(false) });
 
 /**
  * What a script on the host can do, with the token in `<config>/script-token` as `Authorization: Bearer` and nothing

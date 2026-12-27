@@ -325,6 +325,21 @@ test("a turn Claude Code starts itself gets the pending briefing from the turn-s
   expect(await s.agents.autonomousBriefing(manager)).toMatch(/^\[Meatspace briefing /);
 }, 30_000);
 
+test("a turn Claude Code starts itself doesn't wait long for its briefing's summary: it goes on with the facts", async () => {
+  let stuck = false;
+  const summarize = (prompt: string) =>
+    stuck ? new Promise<string>(() => undefined) : Promise.resolve(`summary of ${prompt.split("\n").at(-1)}`);
+  const s = makeServer(undefined, undefined, summarize, undefined, { summaryWaitMs: 200 });
+  const { lead: manager, worker } = await s.spaceTeam();
+  await s.ask(manager, "hi");
+  await s.ask(worker, "hello");
+  await s.idle(manager);
+  stuck = true;
+  const text = await s.agents.autonomousBriefing(manager);
+  expect(text).toMatch(/^\[Meatspace briefing /);
+  expect(text).toContain("couldn't write a summary");
+}, 30_000);
+
 test("a turn that only its hook told of is no news to the space's manager", async () => {
   const s = makeServer();
   const { lead: manager, worker } = await s.spaceTeam();
@@ -333,7 +348,7 @@ test("a turn that only its hook told of is no news to the space's manager", asyn
   expect(briefed(await s.ask(manager, "status?"))).toBe(true);
   await s.agents.autonomousBriefing(worker);
   s.agents.autonomousTurnStopped(worker);
-  expect((await s.activityOf(worker)).slice(-2).map((e) => e.type)).toEqual(["own_turn", "turn_over"]);
+  expect((await s.activityOf(worker)).slice(-4, -2).map((e) => e.type)).toEqual(["own_turn", "turn_over"]);
   expect(briefed(await s.ask(manager, "and now?"))).toBe(false);
 }, 30_000);
 

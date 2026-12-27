@@ -35,18 +35,20 @@ export const ASK_PROFILE = `meatspace_ask_${createHash("sha256").update(machineS
  * good, stays out of the user's `~/.codex`. Only the login is shared, by a link: Codex writes through it.
  *
  * The profile has to be in a config file (Codex lists no profile given any other way). Codex's own read-only
- * mode lets a command read any file, keys and logins included; this one only what's listed.
+ * mode lets a command read any file, keys and logins included; this one only what's listed. `packages` is a file beside
+ * the `node_modules` its Codex is in.
  */
 export function codexHome(
   { dir, claudeDir, attachments }: { dir: string; claudeDir: string; attachments: string },
   env: NodeJS.ProcessEnv,
+  packages = import.meta.url,
 ): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const login = join(dir, "auth.json");
   rmSync(login, { force: true });
   symlinkSync(join(env.CODEX_HOME || join(homedir(), ".codex"), "auth.json"), login);
   // Codex runs its own binary inside the sandbox.
-  const codex = dirname(dirname(createRequire(import.meta.url).resolve("@openai/codex/package.json")));
+  const codex = dirname(dirname(createRequire(packages).resolve("@openai/codex/package.json")));
   const readable = [codex, join(claudeDir, "skills"), attachments];
   writeFileSync(
     join(dir, "config.toml"),

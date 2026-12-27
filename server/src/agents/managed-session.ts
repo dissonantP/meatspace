@@ -3,6 +3,7 @@ import { BackgroundWork } from "./background";
 import type { Briefing } from "./manager";
 import type { Runtime } from "./runtime";
 import type { LiveSession } from "./session";
+import type { SteerSent } from "./take-over";
 import { TurnTracker } from "./turn";
 
 /** A loaded session, with the process that hosts it. */
@@ -19,6 +20,10 @@ export type Loaded = {
   lowered?: boolean;
   /** Its own effort is being put back. */
   restoring?: Promise<void> | undefined;
+  /** It was loaded by a server that gave it other tools, hooks or instructions than this one would. */
+  outdated?: boolean;
+  /** What the server before this one sent into the turn without knowing yet whether the agent took it, by command. */
+  steers?: Map<string, SteerSent>;
 };
 
 /** The briefing a session's next prompt will carry, being written or written; `previous`, the one before it, stands in meanwhile. */
@@ -48,6 +53,8 @@ export class ManagedSession {
   briefing = false;
   readonly turn = new TurnTracker((hooked) => this.loaded?.live.showOwnTurn(hooked));
   work = new BackgroundWork();
+  /** When the agent has itself woken (ms), which only its process knows of. */
+  wakesAt: number | undefined;
 
   constructor(readonly id: string) {}
 
@@ -55,6 +62,7 @@ export class ManagedSession {
   unload() {
     this.turn.end();
     this.work = new BackgroundWork();
+    this.wakesAt = undefined;
     this.loaded = undefined;
     this.lastInput = undefined;
   }

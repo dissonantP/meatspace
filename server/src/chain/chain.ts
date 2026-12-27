@@ -90,8 +90,8 @@ export class Chain {
   }
 
   /**
-   * From now on only what the user sends and the runs of tasks start turns (a task's run ends with this server, so its
-   * prompt can't wait for the next): everything else waits in its inbox, which outlives a restart. Not for an agent
+   * From now on only what the user sends and the runs of tasks start turns (a run whose prompt hasn't been sent isn't
+   * taken on by the next server): everything else waits in its inbox, which outlives a restart. Not for an agent
    * with background work in a space the restart `waitsFor`: it may need the message to finish. `changed` is for when
    * what `waitsFor` says has; `release` delivers it all.
    */
@@ -400,6 +400,15 @@ export class Chain {
       case "turn_start":
         this.reported.delete(e.id);
         return;
+      case "steer_known": {
+        const { taken, text, wrote, conversation } = e;
+        const entry = this.opts.inbox.waiting(e.id).find((x) => x.id === e.entry);
+        if (taken) return entry && this.settle(e.id, entry);
+        // What the user wrote straight into the turn is in no inbox yet.
+        if (!e.entry) this.send({ to: e.id, from: null, kind: "user", text, ...(wrote && { wrote }), conversation });
+        else void this.deliver(e.id);
+        return;
+      }
       case "turn_end": {
         this.briefManagers(e.id);
         if (!this.reported.has(e.id)) {

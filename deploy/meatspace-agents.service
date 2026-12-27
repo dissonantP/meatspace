@@ -1,0 +1,34 @@
+# What runs Meatspace's agents on this machine, apart from the server (meatspace.service) so that they go on while that is
+# replaced. install.sh fills in the folder of its own copy (see scripts/pack-holder.ts),
+# and restarts it only when that copy or this file has changed: a restart ends every agent, and the server resumes them
+# from their transcripts. It gets none of the server's settings, or a server that an agent starts would take them as its
+# own.
+#
+# The agents are its children, so there is no tight MemoryMax and no NoNewPrivileges: they behave as they would in the
+# user's own shell (sudo prompts included).
+[Unit]
+Description=meatspace agents
+Documentation=file://@ROOT@/docs/DEPLOY.md
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+ExecStart=@AGENTS@/run.sh run-agents %t/meatspace-agents
+# The socket the server reaches it by, and the secret it takes.
+RuntimeDirectory=meatspace-agents
+RuntimeDirectoryMode=0700
+# The chats are in its memory.
+LimitCORE=0
+# When memory runs out and the kernel kills one agent's process, only that one ends (as a crash). By default systemd would
+# stop them all.
+OOMPolicy=continue
+# Only it gets SIGTERM, so the server sees it go before its agents, and doesn't take their end for a crash of theirs.
+KillMode=mixed
+# always, not on-failure: earlyoom ends it with SIGTERM, which it handles by exiting 0, so systemd would call that a
+# clean stop.
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=default.target

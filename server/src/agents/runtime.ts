@@ -1,22 +1,19 @@
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { McpServerAcpDeclaration } from "@agentclientprotocol/sdk/unstable";
 import { effortOf, modelOf, type RoleFields, type SessionModel } from "@meatspace/shared";
 import type { AgentCli, SessionSetup } from "./cli/cli";
-import type { HolderClient, ToolsHandler } from "./holder/client";
+import type { EnvChange } from "./holder/adapters";
+import type { AdapterListener, HolderClient, ToolsHandler } from "./holder/client";
+import { AgentLostError } from "./holder/process";
 import {
   type AgentRequest,
   type CommandBody,
   type ExitStatus,
   fromWire,
+  type Outcome,
   type RequestAnswer,
   type SessionEvent,
 } from "./holder/protocol";
-import { AgentLostError } from "./process";
-
-/** How to start the agent process; `env` replaces ours. */
-export type AgentCommand = { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 
 /**
  * An ACP error's message is often just "Internal error"; what actually failed travels in its data.
@@ -31,26 +28,6 @@ function explainRequestError(e: unknown): never {
   throw e;
 }
 
-/**
- * This Node with an adapter's `script`, as a process named "meatspace-agent" (at most 15 characters): one adapter runs
- * every session of its CLI, so tools like earlyoom have to tell it from any other "node-MainThread". Set from inside, as
- * node names its main thread itself, over --title's.
- */
-export const adapterCommand = (script: string): AgentCommand => ({
-  command: process.execPath,
-  args: ["--import", 'data:text/javascript,process.title="meatspace-agent"', script],
-});
-
-/** The pinned claude-agent-acp adapter, run with this Node. It uses the local `claude` login. */
-export function claudeAdapterCommand(): AgentCommand {
-  const require = createRequire(import.meta.url);
-  const pkgPath = require.resolve("@agentclientprotocol/claude-agent-acp/package.json");
-  const pkg: { bin: Record<string, string> } = require(pkgPath);
-  const bin = pkg.bin["claude-agent-acp"];
-  if (!bin) throw new Error("claude-agent-acp has no claude-agent-acp bin");
-  return adapterCommand(join(dirname(pkgPath), bin));
-}
-
 /** What the agent says and asks. */
 export type RuntimeHandlers = {
   /** Something happened in a session: runs `handle`, which calls the others here for what it brought. */
@@ -60,6 +37,10 @@ export type RuntimeHandlers = {
   request(sessionId: string, request: string, ask: AgentRequest): void;
   /** That request has its answer, or none if the agent withdrew it. */
   settled(sessionId: string, request: string, answer?: RequestAnswer): void;
+  /** A prompt's turn ended that a server before this one sent; one of ours ends with its `done` instead. */
+  ended(sessionId: string, command: string, end: PromptEnd): void;
+  /** What became of what a server before this one sent into a turn; one of ours ends with its `done` instead. */
+  steered(sessionId: string, command: string, end: SteerEnd): void;
   /** The process is gone; every session it hosted is lost. Not called after kill(). */
   exit(exit: AgentExit): void;
 };
@@ -86,6 +67,21 @@ export type SessionStart = Omit<SessionSetup, "tools"> & { tools?: ToolsHandler 
 /** How a prompt's turn ended. */
 export type PromptEnd = { stopReason: acp.StopReason } | { error: Error };
 
+export function promptEnd(outcome: Outcome): PromptEnd {
+  return "error" in outcome
+    ? { error: fromWire(outcome.error) }
+    : { stopReason: (outcome.result as acp.PromptResponse).stopReason };
+}
+
+/** Whether the running turn took what was sent into it, or why that isn't known. */
+export type SteerEnd = { taken: boolean } | { error: Error };
+
+function steerEnd(outcome: Outcome): SteerEnd {
+  return "error" in outcome
+    ? { error: fromWire(outcome.error) }
+    : { taken: (outcome.result as { outcome?: string } | null)?.outcome === "injected" };
+}
+
 /** The agent refused a role's model, e.g. one it doesn't offer. */
 export class RoleModelError extends Error {}
 
@@ -105,28 +101,21 @@ export class Runtime {
     private readonly cli: AgentCli,
   ) {}
 
-  /** Starts the CLI's adapter; fails if it doesn't, or when `signal` aborts (its host removed, the server closing). */
+  /**
+   * Starts the CLI's adapter; fails if it doesn't, or when `signal` aborts (its host removed, the server closing).
+   * `env`: what its environment has besides the holder's own.
+   */
   static async start(
     holder: HolderClient,
     handlers: RuntimeHandlers,
     cli: AgentCli,
-    signal?: AbortSignal,
+    { signal, env }: { signal?: AbortSignal; env?: EnvChange | undefined } = {},
   ): Promise<Runtime> {
-    let exited: (status: ExitStatus) => void = () => undefined;
-    const status = new Promise<ExitStatus>((resolve) => {
-      exited = resolve;
-    });
+    signal?.throwIfAborted();
     const { id, started } = holder.startAdapter<acp.InitializeResponse>(
       // None of ACP's file-system or terminal capabilities: the agent uses its own tools.
-      { type: "adapter_start", cli: cli.id, clientCapabilities: cli.clientCapabilities },
-      {
-        event: (event) => handlers.event(event, () => runtime.handle(event, handlers)),
-        gone: ({ reason, lost, events }) => {
-          runtime.end(lost ? new AgentLostError(reason) : new Error(reason));
-          handlers.exit({ reason, status, events, ...(lost && { lost }) });
-        },
-        exited,
-      },
+      { type: "adapter_start", cli: cli.id, clientCapabilities: cli.clientCapabilities, ...(env && { env }) },
+      Runtime.listener(handlers, () => runtime),
     );
     const runtime = new Runtime(holder, id, cli);
     const stop = () => runtime.kill();
@@ -144,7 +133,45 @@ export class Runtime {
     }
   }
 
-  private handle(event: SessionEvent, handlers: RuntimeHandlers) {
+  /** One that was running already when the server attached to its holder. Its sessions come with `adopt`. */
+  static takeOver(holder: HolderClient, adapter: string, handlers: RuntimeHandlers, cli: AgentCli): Runtime {
+    const runtime = new Runtime(holder, adapter, cli);
+    holder.adoptAdapter(
+      adapter,
+      Runtime.listener(handlers, () => runtime),
+    );
+    return runtime;
+  }
+
+  private static listener(handlers: RuntimeHandlers, runtime: () => Runtime): AdapterListener {
+    let exited: (status: ExitStatus) => void = () => undefined;
+    const status = new Promise<ExitStatus>((resolve) => {
+      exited = resolve;
+    });
+    return {
+      event: (event) => handlers.event(event, () => runtime().handle(event, handlers)),
+      gone: ({ reason, lost, events }) => {
+        runtime().end(lost ? new AgentLostError(reason) : new Error(reason));
+        handlers.exit({ reason, status, events, ...(lost && { lost }) });
+      },
+      exited,
+    };
+  }
+
+  /** A session that's loaded in it already. `tools` are served under the ids `servers` its agent knows them by. */
+  adopt(sessionId: string, servers: string[], tools: ToolsHandler | undefined) {
+    const [server] = servers;
+    if (server && tools) this.served.set(sessionId, this.holder.adoptTools(server, tools));
+  }
+
+  /** What the agent asks, in Meatspace's terms. */
+  asked(ask: AgentRequest): AgentRequest {
+    if (ask.kind !== "permission") return ask;
+    return { ...ask, params: { ...ask.params, options: this.cli.permissionOptions(ask.params.options) } };
+  }
+
+  /** Tells `handlers` what an event brought. */
+  handle(event: SessionEvent, handlers: RuntimeHandlers) {
     switch (event.type) {
       case "update": {
         const ours = this.cli.update(event.update);
@@ -153,18 +180,17 @@ export class Runtime {
       }
       case "request": {
         const { kind, params } = event;
-        const ask: AgentRequest =
-          kind === "permission"
-            ? { kind, params: { ...params, options: this.cli.permissionOptions(params.options) } }
-            : { kind, params };
-        return handlers.request(event.session, event.request, ask);
+        return handlers.request(event.session, event.request, this.asked({ kind, params } as AgentRequest));
       }
       case "answered":
         return handlers.settled(event.session, event.request, event.answer);
       case "withdrawn":
         return handlers.settled(event.session, event.request);
       case "done":
-        return this.holder.done(event.command, event.outcome);
+        if (this.holder.done(event)) return;
+        if (event.kind === "steer") return handlers.steered(event.session, event.command, steerEnd(event.outcome));
+        if (event.kind !== "prompt") return;
+        return handlers.ended(event.session, event.command, promptEnd(event.outcome));
     }
   }
 
@@ -316,27 +342,19 @@ export class Runtime {
     const { failure } = this;
     if (failure) return queueMicrotask(() => done({ error: failure }));
     const command = { type: "prompt" as const, ...this.in(sessionId), prompt: this.asTaken(sessionId, prompt) };
-    this.holder.send({ ...command, ...(id && { id }) }, (outcome) =>
-      done(
-        "error" in outcome
-          ? { error: fromWire(outcome.error) }
-          : { stopReason: (outcome.result as acp.PromptResponse).stopReason },
-      ),
-    );
+    this.holder.send({ ...command, ...(id && { id }) }, (outcome) => done(promptEnd(outcome)));
   }
 
   /**
-   * Sends `prompt` into the turn that's running, through the adapter's `_session/steering` request. Resolves
-   * whether it went in: false when no turn is running there (it's a prompt's to send, not a steer's).
+   * Sends `prompt` into the turn that's running, through the adapter's `_session/steering` request. `done` hears, once
+   * and within the event of the answer, whether it went in: false when no turn is running there (it's a prompt's to
+   * send, not a steer's). So it's known before the turn's end is, which may come right behind it.
    */
-  async steer(sessionId: string, prompt: acp.ContentBlock[], id?: string): Promise<boolean> {
-    const { outcome } = await this.request<{ outcome: string }>({
-      type: "steer",
-      ...this.in(sessionId),
-      prompt: this.asTaken(sessionId, prompt),
-      ...(id && { id }),
-    });
-    return outcome === "injected";
+  steer(sessionId: string, prompt: acp.ContentBlock[], done: (end: SteerEnd) => void, id?: string) {
+    const { failure } = this;
+    if (failure) return queueMicrotask(() => done({ error: failure }));
+    const command = { type: "steer" as const, ...this.in(sessionId), prompt: this.asTaken(sessionId, prompt) };
+    this.holder.send({ ...command, ...(id && { id }) }, (outcome) => done(steerEnd(outcome)));
   }
 
   private asTaken(sessionId: string, prompt: acp.ContentBlock[]): acp.ContentBlock[] {
@@ -348,8 +366,13 @@ export class Runtime {
   }
 
   /** Answers what the agent waits on. Only the first answer counts, which `settled` then brings. */
-  answer(request: string, answer: RequestAnswer) {
-    if (!this.failure) this.holder.send({ type: "answer", request, answer });
+  answer(session: string, request: string, answer: RequestAnswer) {
+    if (!this.failure) this.holder.send({ type: "answer", session, request, answer });
+  }
+
+  /** The server needs none of the session's events up to `n` any more. */
+  confirm(session: string, n: number) {
+    this.holder.confirm(session, n);
   }
 
   kill() {

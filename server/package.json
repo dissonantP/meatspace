@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts src/client/main.ts --outbase=src --bundle --platform=node --format=esm --external:esbuild --outdir=dist --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && node ../scripts/pack-client.ts"
+    "build": "esbuild src/main.ts src/client/main.ts src/agents/holder/main.ts --metafile=dist/meta.json --outbase=src --bundle --platform=node --format=esm --external:esbuild --outdir=dist --sourcemap --log-level=warning --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && node ../scripts/pack-client.ts && node ../scripts/pack-holder.ts sources > dist/agents/sources"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",

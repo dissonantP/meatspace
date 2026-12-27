@@ -19,7 +19,7 @@ import { z } from "zod";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { isRemote, RateLimit } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
-import type { JobFile } from "../job-file";
+import { JobFile } from "../job-file";
 import type { Delivered } from "../machines/sites";
 import type { SiteMessage } from "../machines/sites-api";
 import type { SpaceStore } from "./store";
@@ -39,6 +39,10 @@ export const FirstMessage = z.object({
 });
 export type FirstMessage = z.infer<typeof FirstMessage>;
 
+/** A session whose agent asked to be restarted once its turn ends. */
+export const RestartAsked = z.object({ id: z.string() });
+export type RestartAsked = z.infer<typeof RestartAsked>;
+
 /** A space whose agent can't start as its settings say, e.g. an agent CLI Meatspace doesn't run. */
 export class SpaceAgentError extends Error {}
 
@@ -49,6 +53,8 @@ export type SpaceAgentsOptions = {
   updates: SpaceUpdates;
   /** The first messages on their way; left out by tests that don't use it. */
   firstMessages?: JobFile<FirstMessage>;
+  /** The restarts agents asked for; left out by tests that don't restart the server. */
+  restarts?: JobFile<RestartAsked>;
   /** The space's working folder on its host, made first if it needs one. */
   folderOf: (spaceId: string) => string | Promise<string>;
   /** Where the files attached to the space's messages are saved on its host (see SpaceFolders.attachmentsDir). */
@@ -94,24 +100,42 @@ export class SpaceAgents {
   /** How many of the user's messages each space is taking now (starting or waking its agent first). */
   private readonly taking = new Map<string, number>();
 
-  /** Sessions whose agent asked to be restarted once its turn ends. */
-  private readonly restartAfterTurn = new Set<string>();
+  private readonly restarts: JobFile<RestartAsked>;
+  /** Those being restarted because they asked for it. */
+  private readonly restarting = new Set<string>();
 
   private readonly fromSites = new RateLimit();
 
   constructor(private readonly opts: SpaceAgentsOptions) {
+    this.restarts = opts.restarts ?? new JobFile(undefined, RestartAsked);
     // A session whose transcript was never written (a restart came before its first turn) can't ever be loaded: its
     // space gets a new conversation, which takes over the inbox (the brief and preamble among it), without waiting for a restart.
     opts.agents.on((e) => {
-      if (e.type === "turn_end" && this.restartAfterTurn.delete(e.id)) {
-        const spaceId = opts.agents.get(e.id)?.spaceId;
-        if (spaceId) void this.restartAtRequest(spaceId, e.id);
-        return;
-      }
+      if (e.type === "turn_end" && this.restarts.has(e.id)) return this.restartAsAsked(e.id);
       if (e.type !== "crashed" || !e.gone) return;
       const spaceId = opts.agents.get(e.id)?.spaceId;
       if (spaceId) void this.recoverGone(spaceId, e.id);
     });
+  }
+
+  /**
+   * Once the server goes on with the agents it took over (`taken`): the restarts they asked for whose turn ended as the
+   * server did are done now. The others' agents were restarted with the server.
+   */
+  goOn(taken: ReadonlySet<string>) {
+    for (const { id } of this.restarts.cutOff) {
+      const state = this.opts.agents.get(id)?.state;
+      if (!taken.has(id) || state === undefined || state === "dead") this.restarts.remove(id);
+      else if (state !== "running") this.restartAsAsked(id);
+    }
+  }
+
+  private restartAsAsked(id: string) {
+    const spaceId = this.opts.agents.get(id)?.spaceId;
+    if (!spaceId) return this.restarts.remove(id);
+    if (this.restarting.has(id)) return;
+    this.restarting.add(id);
+    void this.restartAtRequest(spaceId, id).finally(() => this.restarting.delete(id));
   }
 
   /** Restarts the agent, then tells it so: it asked for this (see requestRestart). */
@@ -121,9 +145,10 @@ export class SpaceAgents {
         await this.restart(spaceId);
       } catch (e) {
         // A queued message started the next turn first: the restart stays pending for that turn's end.
-        if (e instanceof ConflictError) this.restartAfterTurn.add(id);
+        if (!(e instanceof ConflictError)) this.restarts.remove(id);
         throw e;
       }
+      this.restarts.remove(id);
       await this.prompt(spaceId, "Meatspace restarted you at your request, as your turn ended. Carry on.", {
         skipBriefing: true,
         by: id,
@@ -135,7 +160,7 @@ export class SpaceAgents {
 
   /** Has the space's agent restarted (same conversation) once its current turn ends: for an agent restarting itself. */
   requestRestart(spaceId: string) {
-    this.restartAfterTurn.add(this.mustOf(spaceId).id);
+    this.restarts.put({ id: this.mustOf(spaceId).id });
   }
 
   private async recoverGone(spaceId: string, id: string) {

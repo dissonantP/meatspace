@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Example deployment (the author's Pi): once no agent is working, deploys the latest main: pull, install dependencies,
-# build, then reinstall and restart the service (which kills running agents; they resume from their transcripts).
-#   ./deploy.sh                 waits for the agents, 30 minutes at most; does nothing if a deploy already waits
+# Example deployment (the author's Pi): deploys the latest main: pull, install dependencies, build, then reinstall and
+# restart the service. The agents go on meanwhile, unless what runs them (meatspace-agents.service) changes: then it
+# first waits until none is working, as the restart ends them (they resume from their transcripts). It always waits for
+# what the server runs itself: scheduled commands, agents that are just starting and agents of hosts without a client.
+#   ./deploy.sh                 waits, 30 minutes at most; does nothing if a deploy already waits
 #   ./deploy.sh --now           doesn't wait, and takes over from a deploy that does
 #   ./deploy.sh --wait MINUTES  another limit
 #   ./deploy.sh --from SPACE    the space it's started from, whose own work isn't waited for (default: the id in
@@ -17,7 +19,7 @@ while [ $# -gt 0 ]; do
     --now) minutes=0; shift ;;
     --wait) minutes=${2:?--wait needs minutes}; shift 2 ;;
     --from) from=${2:?--from needs a space id}; shift 2 ;;
-    *) sed -n '4,9p' "$0" >&2; exit 2 ;;
+    *) sed -n '6,11p' "$0" >&2; exit 2 ;;
   esac
 done
 [[ $minutes =~ ^[0-9]+$ ]] || { echo "--wait takes whole minutes" >&2; exit 2; }
@@ -62,10 +64,21 @@ trap 'exit 143' TERM INT HUP
 trap 'trap - EXIT; exit 143' USR1
 echo "$$ waiting" >"$mine"
 
-# Asks the server until it says to go ahead: no agent is working, or it's $1 (seconds since 1970).
+# Whether the agents go on over the restart to what's on main: what runs them is current, and nothing it's made of changed.
+keeps_agents() {
+  local sources
+  ./install.sh check agents >/dev/null 2>&1 || return
+  sources=$(cat server/dist/agents/sources 2>/dev/null) && [ -n "$sources" ] || return
+  git fetch -q 9>&- || return
+  # shellcheck disable=SC2086 # One path per word.
+  git diff --quiet HEAD '@{upstream}' -- $sources
+}
+
+# Asks the server until it says to go ahead: nothing the restart would end is working, or it's $1 (seconds since 1970).
+# $2: whether the agents go on over it (true or false).
 wait_for_agents() {
   local ask now said='' down=0 rc
-  ask=$(jq -nc --arg from "$from" --argjson until "$(($1 * 1000))" '{$until} + if $from == "" then {} else {$from} end')
+  ask=$(jq -nc --arg from "$from" --argjson until "$(($1 * 1000))" --argjson keepsAgents "$2" '{$until, $keepsAgents} + if $from == "" then {} else {$from} end')
   while :; do
     rc=0
     script_api POST restart-wait "$ask" || rc=$?
@@ -100,15 +113,20 @@ wait_for_agents() {
 }
 
 until=$(($(date +%s) + minutes * 60))
-[ "$minutes" = 0 ] || wait_for_agents "$until"
+if [ "$minutes" != 0 ]; then
+  if keeps_agents; then keeps=true; else keeps=false; fi
+  wait_for_agents "$until" "$keeps"
+fi
 echo "$$ built" >"$mine"
 # Without the lock: they may leave a process running.
 git pull --ff-only 9>&-
 ./install.sh apply build 9>&-
 # A message from the user may have started a turn during the build. Not for long: pages opened now are the new build's.
+# Unless only the build showed that the agents won't go on: they haven't been waited for yet.
 if [ "$minutes" != 0 ]; then
   soon=$(($(date +%s) + 300))
-  wait_for_agents "$((soon < until ? soon : until))"
+  if ./install.sh check agents >/dev/null 2>&1; then keeps=true; elif [ "$keeps" = true ]; then keeps=false soon=$until; fi
+  wait_for_agents "$((soon < until ? soon : until))" "$keeps"
 fi
 rm -f "$mine"
 # Tell every open app first, then give them a poll or two to show it (they poll every 3s).

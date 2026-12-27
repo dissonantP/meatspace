@@ -156,7 +156,7 @@ test("a resume that meets a running turn waits for its end, and again if another
   const listeners: ((e: { type: string; id: string }) => void)[] = [];
   const sent: string[] = [];
   let busy = 1;
-  const defer = resumeAfterTurn(
+  const { defer } = resumeAfterTurn(
     { on: (l) => (listeners.push(l as never), () => {}), get: () => undefined },
     async (id, text) => {
       if (busy-- > 0) throw new ConflictError("session is running");

@@ -1,17 +1,17 @@
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ASYNC_TASKS_CAPABILITY_META, type TurnChange, turnChange } from "../async-tasks";
-import { type AgentCommand, adapterCommand, type SessionRole } from "../runtime";
+import { adapterCommand, changed, type EnvChange } from "../holder/adapters";
+import type { AgentCommand } from "../holder/process";
+import type { SessionRole } from "../runtime";
 import { type AgentCli, isContext } from "./cli";
 import { ASK_PROFILE, codexHome } from "./codex-home";
 import type { CodexMachine } from "./codex-machine";
 
 /**
- * Variables that could have Codex use something other than the ChatGPT login, or run elsewhere. Every
- * `OPENAI_` and `CODEX_` one goes: the ones Meatspace wants are set below.
+ * How the names start of variables that could have Codex use something other than the ChatGPT login, or run elsewhere.
+ * Every `OPENAI_` and `CODEX_` one goes: the ones Meatspace wants are set below.
  */
-const NOT_THE_LOGIN = /^(OPENAI_|CODEX_|DEFAULT_AUTH_REQUEST$|MODEL_PROVIDER$)/;
+const NOT_THE_LOGIN = ["OPENAI_", "CODEX_", "DEFAULT_AUTH_REQUEST", "MODEL_PROVIDER"];
 
 /** Laid over the config files for every session, a project's `.codex/config.toml` included. */
 const CONFIG = {
@@ -35,10 +35,11 @@ const CONFIG = {
   mcp_servers: { meatspace: { tool_timeout_sec: 24 * 60 * 60 } },
 };
 
-export function codexEnv(env: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
-  const rest = Object.fromEntries(Object.entries(env).filter(([name]) => !NOT_THE_LOGIN.test(name)));
-  return {
-    ...rest,
+export const codexEnv = (env: NodeJS.ProcessEnv, home: string) => changed(env, codexEnvChange(home));
+
+const codexEnvChange = (home: string): EnvChange => ({
+  without: NOT_THE_LOGIN,
+  set: {
     CODEX_HOME: home,
     MEATSPACE: "1",
     MEATSTICK: "1",
@@ -49,21 +50,16 @@ export function codexEnv(env: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEn
     // without this Codex keeps whatever its config resolves to.
     INITIAL_AGENT_MODE: `permission-profile:${ASK_PROFILE}`,
     CODEX_CONFIG: JSON.stringify(CONFIG),
-  };
-}
+  },
+});
+
+/** Prepares Meatspace's Codex folder for the adapter (`packages`: where that is, if not here), and gives its environment. */
+export const codexSetup = (folders: Parameters<typeof codexHome>[0], packages?: string) =>
+  codexEnvChange(codexHome(folders, process.env, packages));
 
 /** The pinned codex-acp adapter, run with this Node. It brings its own Codex and uses the local ChatGPT login. */
-export function codexAdapterCommand(folders: Parameters<typeof codexHome>[0]): AgentCommand {
-  const require = createRequire(import.meta.url);
-  const pkgPath = require.resolve("@agentclientprotocol/codex-acp/package.json");
-  const pkg: { bin: Record<string, string> } = require(pkgPath);
-  const bin = pkg.bin["codex-acp"];
-  if (!bin) throw new Error("codex-acp has no codex-acp bin");
-  return {
-    ...adapterCommand(join(dirname(pkgPath), bin)),
-    env: codexEnv(process.env, codexHome(folders, process.env)),
-  };
-}
+export const codexAdapterCommand = (folders: Parameters<typeof codexHome>[0]): AgentCommand =>
+  adapterCommand("codex", codexSetup(folders));
 
 /**
  * Codex's modes, as Meatspace's. None gives more than the mode of the same name does in Claude. Accept edits

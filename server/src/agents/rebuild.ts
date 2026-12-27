@@ -4,13 +4,20 @@ import { lastTurnFromLog } from "./history";
 import { TurnTracker } from "./turn";
 
 /**
- * The turn and the background work a session's log leaves it in. Not in the log: that Stop was pressed in a prompt's
- * turn, and work that's only been streamed so far in one of the agent's own.
+ * The turn and the background work a session's log leaves it in; the turn goes into `turn`, and `from` is where its
+ * lines begin, the log's end without one. Not in the log: that Stop was pressed in a prompt's turn, and work that's
+ * only been streamed so far in one of the agent's own.
  */
-export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; work: BackgroundWork } {
-  const turn = new TurnTracker();
+export function rebuild(
+  events: readonly ActivityEvent[],
+  turn = new TurnTracker(),
+): { turn: TurnTracker; work: BackgroundWork; from: number; wakesAt: number | undefined } {
   let work = new BackgroundWork();
+  let from = events.length;
+  let text = "";
+  let wakesAt: number | undefined;
   for (const [i, e] of events.entries()) {
+    const before = turn.current;
     switch (e.type) {
       case "session_created":
       case "session_loaded":
@@ -21,18 +28,32 @@ export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; 
       case "server_stopping":
         turn.end();
         work = new BackgroundWork();
+        wakesAt = undefined;
+        break;
+      case "wakeup_set":
+        wakesAt = Date.parse(e.at);
         break;
       case "prompt":
-        if (e.steering) turn.steered(!!e.answersUser);
-        else
-          turn.startPrompted(
-            { fromUser: !!e.fromUser, update: !!e.update, fast: !!e.fast },
-            { answersUser: !!e.answersUser, byAgent: !!e.byAgent },
-          );
+        if (e.steering) {
+          turn.steered(!!e.answersUser);
+          break;
+        }
+        text = e.text;
+        turn.startPrompted(
+          {
+            fromUser: !!e.fromUser,
+            update: !!e.update,
+            fast: !!e.fast,
+            text,
+            command: e.command,
+            conversation: e.conversation,
+          },
+          { answersUser: !!e.answersUser, byAgent: !!e.byAgent },
+        );
         break;
       case "turn_retry":
         turn.startPrompted(
-          { fromUser: e.fromUser, update: e.update, fast: false },
+          { fromUser: e.fromUser, update: e.update, fast: false, text, command: e.command },
           lastTurnFromLog(events.slice(0, i)),
         );
         break;
@@ -61,6 +82,7 @@ export function rebuild(events: readonly ActivityEvent[]): { turn: TurnTracker; 
         work.noteCall(e);
         break;
     }
+    if (turn.current && turn.current !== before) from = i;
   }
-  return { turn, work };
+  return { turn, work, from: turn.current ? from : events.length, wakesAt };
 }

@@ -22,8 +22,12 @@ export type Reply = {
 };
 export type RepliesTo = Omit<Reply, "asked">;
 
-/** A turn of one of our prompts. `stopped`: Stop was pressed since it began. */
-export type PromptedTurn = PromptedFor & { kind: "prompted"; stopped: boolean };
+/**
+ * A turn of one of our prompts: `text`, sent as the command `command`, which one logged before 436 doesn't have.
+ * `conversation`: said in conversation mode. `stopped`: Stop was pressed since it began.
+ */
+export type PromptedTurn = PromptedFor & Sent & { kind: "prompted"; stopped: boolean };
+export type Sent = { text: string; command?: string | undefined; conversation?: boolean | undefined };
 
 /**
  * A turn Claude Code started by itself, seen from its task `taskId`. `worked`: it has shown work, an update that isn't
@@ -63,7 +67,7 @@ export class TurnTracker {
     return this.owed;
   }
 
-  startPrompted(what: PromptedFor, { answersUser, byAgent }: RepliesTo): PromptedTurn {
+  startPrompted(what: PromptedFor & Sent, { answersUser, byAgent }: RepliesTo): PromptedTurn {
     const turn: PromptedTurn = { kind: "prompted", ...what, stopped: false };
     this.owed = { answersUser, byAgent, asked: false };
     this.set(turn);

@@ -2,8 +2,10 @@
 # Starts the server with a node that survives nvm upgrades: it is looked up here on every start
 # instead of being baked into the unit. Order: $MEATSPACE_NODE (or the old name, $MEATSTICK_NODE), then nvm's default alias (the
 # newest installed version it names), then node on PATH. `run.sh --print` prints the choice.
-# Agents are children of the server, so node's folder and ~/.local/bin (where the Claude CLI
-# lives) go on PATH for them.
+# `run.sh run-agents <folder>`, in the folder of the copy scripts/pack-holder.ts makes, starts what runs the agents
+# instead. They are its children, or the server's where that runs them itself, so node's folder and ~/.local/bin (where
+# the Claude CLI lives) go on PATH for them.
+# Any other arguments go to the server.
 set -eu
 
 resolve() {
@@ -28,9 +30,16 @@ node=$(resolve) || { echo "meatspace: no node found (set MEATSPACE_NODE)" >&2; e
 [[ -x $node ]] || { echo "meatspace: $node is not executable" >&2; exit 1; }
 if [[ ${1:-} == --print ]]; then echo "$node"; exit 0; fi
 export PATH="$(dirname "$node"):$HOME/.local/bin:$PATH"
+# Its name, like the server's below, is what tools like earlyoom know it by. It's the adapters' (holder/adapters.ts).
+if [[ ${1:-} == run-agents ]]; then
+  shift
+  # Where install.sh sees which version runs.
+  cd "$(dirname "${BASH_SOURCE[0]}")"
+  exec "$node" --title=meatspace-agent main.js "$@"
+fi
 # Terminals need herdr-core, and nothing else starts it after a boot. It runs in its own units, so it
 # outlives the server; best-effort, Terminals just report an error if it can't start.
 "$HOME/.local/bin/hc" server start >/dev/null 2>&1 || true
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # The name is what tools like earlyoom know a process by; only the deployed server has it, not one run for a test.
-exec "$node" --title=meatspace --enable-source-maps server/dist/main.js
+exec "$node" --title=meatspace --enable-source-maps server/dist/main.js "$@"

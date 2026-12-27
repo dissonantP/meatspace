@@ -4,10 +4,9 @@ import { z } from "zod";
 import { commandWork, type HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
 import type { AgentCli } from "./cli/cli";
+import type { AgentCommand, AgentProcess } from "./holder/process";
 import type { CommandPrefix } from "./host-exec";
-import type { AgentProcess } from "./process";
 import { FolderError, resolveWorkingFolder } from "./registry";
-import type { AgentCommand } from "./runtime";
 
 /**
  * Another machine agents can run on, in settings.json's `hosts` (see HostSettings). The hub runs

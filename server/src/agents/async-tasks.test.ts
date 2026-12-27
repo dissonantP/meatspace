@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  ASYNC_TASK_METHOD,
   ASYNC_TASKS_CAPABILITY_META,
   backgroundAgentOf,
   backgroundSubagentOf,
@@ -8,10 +7,10 @@ import {
   endedSubagentIds,
   endedTaskIds,
   finishedSubagents,
-  routeAsyncTasks,
-  sessionNotificationOf,
   turnChange,
+  wakeupOf,
 } from "./async-tasks";
+import { ASYNC_TASK_METHOD, routeAsyncTasks, sessionNotificationOf } from "./holder/unlisted-updates";
 
 const spawned = (asyncTaskId: string, taskType: string, description = "d") => ({
   sessionUpdate: "async_task_spawned",
@@ -164,4 +163,17 @@ test("shells and Monitors that ended on their own: finished, or a Monitor's time
     n("s", "stopped", "Background shell command didn't finish before the previous session ended"),
   ].join("\n");
   expect([...endedTaskIds(text)]).toEqual(["b88b", "c", "f"]);
+});
+
+test("a wakeup is never further off than Claude Code allows, whatever its agent asks for", () => {
+  const wakeup = (rawInput: unknown) =>
+    wakeupOf({
+      sessionUpdate: "tool_call",
+      rawInput,
+      _meta: { claudeCode: { toolName: "ScheduleWakeup" } },
+    } as never);
+  expect(wakeup({ delaySeconds: 90 })).toBe(90_000);
+  expect(wakeup({ delaySeconds: 1e13 })).toBe(3_600_000);
+  expect(wakeup({ delaySeconds: -5 })).toBe(0);
+  expect(wakeup({ delaySeconds: "soon" })).toBeUndefined();
 });

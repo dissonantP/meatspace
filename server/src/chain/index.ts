@@ -9,7 +9,7 @@ import type { FlowStore } from "../flows/store";
 import { JobFile } from "../job-file";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
-import { FirstMessage, SpaceAgents } from "../spaces/agent";
+import { FirstMessage, RestartAsked, SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
 import { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
@@ -194,6 +194,7 @@ export function agentsWithChain(
     chain,
     updates,
     firstMessages: new JobFile(join(dataDir, "first-messages.json"), FirstMessage),
+    restarts: new JobFile(join(dataDir, "restarts-asked.json"), RestartAsked),
     summary: (id) => summaries.lastWritten(id),
     folderOf: (id) => spaces.folders.agentFolder(id),
     attachmentsDir: (id) => spaces.folders.attachmentsDir(id),

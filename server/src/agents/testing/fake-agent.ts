@@ -32,6 +32,7 @@
  * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read: with the
  *   picture, if the path is absolute and the file is there.
  * - `cat <path>`: replies with the file's text, as an agent reading an attachment would.
+ * - `wake me in <seconds>`: has itself woken then, as Claude's ScheduleWakeup tool does (it only says so here).
  * - `open`: reports, as JSON, the ids of the sessions open in this process.
  * - `mcp <tool> <json args>`: calls the tool on the session's `acp` MCP server (MCP-over-ACP),
  *   and reports the outcome as JSON. `mcp-on <serverId> <tool> <json args>` calls it on any
@@ -333,6 +334,21 @@ acp
             }
           : { sessionUpdate: "async_task_state_update", asyncTaskId: "mon1", state: "completed" };
       await client.notify(acp.methods.client.session.update, { sessionId, update } as never);
+      await say(text);
+      return { stopReason: "end_turn" };
+    }
+    if (text.startsWith("wake me in ")) {
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: `wakeup-${Date.now()}`,
+          title: "ScheduleWakeup",
+          status: "completed",
+          rawInput: { delaySeconds: Number(text.split(" ").at(-1)) },
+          _meta: { claudeCode: { toolName: "ScheduleWakeup" } },
+        },
+      });
       await say(text);
       return { stopReason: "end_turn" };
     }

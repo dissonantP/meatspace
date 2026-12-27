@@ -39,12 +39,19 @@ function setUp(
   };
   program(
     join(dir, "install.sh"),
-    `echo "install $*" >>"${log}"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
+    `[ "$*" != "check agents" ] || { [ -e "${dir}/agents-current" ]; exit; }; echo "install $*" >>"${log}"; [ "$*" != "apply build" ] || [ ! -e "${dir}/agents-change" ] || rm "${dir}/agents-current"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
   );
   program(join(dir, "scripts/publish.sh"), "true");
-  program(join(bin, "git"), `echo "git $1" >>"${log}"`);
+  // `agents-current`: what's built is what runs the agents. `agents-change`: main has another version of it, which
+  // `agents-unseen` keeps out of the diff.
+  program(
+    join(bin, "git"),
+    `case $1 in fetch) ;; diff) [ ! -e "${dir}/agents-change" ] || [ -e "${dir}/agents-unseen" ] ;; *) echo "git $1" >>"${log}" ;; esac`,
+  );
+  mkdirSync(join(dir, "server/dist/agents"), { recursive: true });
+  writeFileSync(join(dir, "server/dist/agents/sources"), "server/src/agents/holder/main.ts\n");
   program(join(bin, "sleep"), "exec /bin/sleep 0.05");
-  const asks: { from?: string; until: number }[] = [];
+  const asks: { from?: string; until: number; keepsAgents: boolean }[] = [];
   if (answer) {
     const server = createServer((req, res) => {
       let body = "";
@@ -93,6 +100,30 @@ test("it builds once no agent works, looks again after the build, then restarts"
   expect(new Set(s.asks.slice(0, 3).map((a) => a.until)).size).toBe(1);
   expect((s.asks[3]?.until ?? 0) - Date.now()).toBeLessThanOrEqual(5 * 60_000);
   expect(s.asks[0]?.from).toBe("project-space");
+  // Nothing says that what runs the agents stays as it is.
+  expect(new Set(s.asks.map((a) => a.keepsAgents))).toEqual(new Set([false]));
+});
+
+test("agents that go on over the restart aren't waited for", async () => {
+  const s = setUp(() => ({ ready: true }));
+  writeFileSync(join(s.dir, "agents-current"), "");
+  expect(await s.deploy().done).toBe(0);
+  expect(s.asks.map((a) => a.keepsAgents)).toEqual([true, true]);
+});
+
+test("they are when main changes what runs them, in full if only the build showed it", async () => {
+  const minutesLeft = (until = 0) => (until - Date.now()) / 60_000;
+  const seen = setUp(() => ({ ready: true }));
+  for (const f of ["agents-current", "agents-change"]) writeFileSync(join(seen.dir, f), "");
+  expect(await seen.deploy().done).toBe(0);
+  expect(seen.asks.map((a) => a.keepsAgents)).toEqual([false, false]);
+  expect(minutesLeft(seen.asks[1]?.until)).toBeLessThanOrEqual(5);
+
+  const unseen = setUp(() => ({ ready: true }));
+  for (const f of ["agents-current", "agents-change", "agents-unseen"]) writeFileSync(join(unseen.dir, f), "");
+  expect(await unseen.deploy().done).toBe(0);
+  expect(unseen.asks.map((a) => a.keepsAgents)).toEqual([true, false]);
+  expect(minutesLeft(unseen.asks[1]?.until)).toBeGreaterThan(28);
 });
 
 test("--now doesn't ask, and without a server there's nobody to wait for", async () => {

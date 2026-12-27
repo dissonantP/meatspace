@@ -15,7 +15,8 @@
 #      Traefik), MEATSPACE_CONFIG (default $SERVICES_DIR/Meatspace/config, or an existing
 #      $SERVICES_DIR/Meatstick/config), MEATSPACE_NODE (see
 #      deploy/run.sh), MEATSPACE_UNIT_DIR (default ~/.config/systemd/user; when set, systemctl
-#      is not touched, for tests).
+#      is not touched, for tests), MEATSPACE_AGENTS_DIR (where what runs the agents is
+#      installed, default ~/.local/share/meatspace-agents).
 set -euo pipefail
 
 # Each MEATSPACE_* setting falls back to its MEATSTICK_* name, the one before the rename.
@@ -24,6 +25,10 @@ env_of() { local new=MEATSPACE_$1 old=MEATSTICK_$1; echo "${!new:-${!old:-}}"; }
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UNIT_DIR=$(env_of UNIT_DIR); UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 UNIT="$UNIT_DIR/meatspace.service"
+# What runs the agents: a copy of its own for each version, so a build never touches the one that runs.
+AGENTS_UNIT="$UNIT_DIR/meatspace-agents.service"
+AGENTS_DIR=$(env_of AGENTS_DIR)
+[[ -n $AGENTS_DIR ]] || { if [[ -n $(env_of UNIT_DIR) ]]; then AGENTS_DIR=$UNIT_DIR/meatspace-agents; else AGENTS_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/meatspace-agents; fi; }
 HOST=$(env_of HOST); HOST=${HOST:-10.200.252.1}
 PORT=$(env_of PORT); PORT=${PORT:-8095}
 ALLOWED=$(env_of ALLOWED_SOURCE); ALLOWED=${ALLOWED:-10.200.252.2}
@@ -40,6 +45,7 @@ STEPS=(
   "build	user	Install dependencies and build the UI"
   "config	user	Make the config folder private (0700)"
   "password	user	Set the login password (prompts)"
+  "agents	user	Install, enable and start what runs the agents (a new version ends them)"
   "service	user	Install, enable and start the meatspace user service"
   "smoke	user	Smoke test: the server accepts connections"
   "bind	user	Verify the server listens only on meatstick-net's gateway"
@@ -48,11 +54,12 @@ STEPS=(
 use_systemd() { [[ -z $(env_of UNIT_DIR) ]]; }
 node_bin() { "$ROOT/deploy/run.sh" --print; }
 with_node() { PATH="$(dirname "$(node_bin)"):$PATH" "$@"; }
-render_unit() {
-  sed -e "s|@ROOT@|$ROOT|g" -e "s|@CONFIG@|$CONFIG|g" -e "s|@ADDR@|$HOST:$PORT|g" -e "s|@ALLOWED@|$ALLOWED|g" \
-      ${NODE:+-e "/^Environment=MEATSPACE_CONFIG=/a Environment=MEATSPACE_NODE=$NODE"} \
-      "$ROOT/deploy/meatspace.service"
+render_unit() {   # of the service $1
+  sed -e "s|@AGENTS@|$AGENTS_DIR/${agents_id:-}|g" -e "s|@ROOT@|$ROOT|g" -e "s|@CONFIG@|$CONFIG|g" -e "s|@ADDR@|$HOST:$PORT|g" -e "s|@ALLOWED@|$ALLOWED|g" \
+      ${NODE:+-e "/^ExecStart=/a Environment=MEATSPACE_NODE=$NODE"} \
+      "$ROOT/deploy/$1"
 }
+write_unit() { install -d "$UNIT_DIR"; render_unit "$1" > "$UNIT_DIR/$1.tmp"; mv "$UNIT_DIR/$1.tmp" "$UNIT_DIR/$1"; }
 
 # ---- steps ----
 
@@ -107,9 +114,61 @@ check_password() {
   echo "password set in $f"
 }
 
+# Its version goes by what it's made of (scripts/pack-holder.ts), so most builds leave the one that runs current. A new
+# one ends the agents, which resume from their transcripts.
+check_agents() {
+  local agents_id pid
+  agents_id=$(with_node node "$ROOT/scripts/pack-holder.ts" id 2>/dev/null) || { echo "it isn't built"; return 1; }
+  [[ -f $AGENTS_UNIT ]] || { echo "$AGENTS_UNIT missing"; return 1; }
+  [[ "$(render_unit meatspace-agents.service)" == "$(cat "$AGENTS_UNIT")" ]] || { echo "$AGENTS_UNIT is for another version, or differs from deploy/meatspace-agents.service"; return 1; }
+  [[ -d $AGENTS_DIR/$agents_id ]] || { echo "$AGENTS_DIR/$agents_id missing"; return 1; }
+  use_systemd || { echo "$AGENTS_UNIT is current (systemctl skipped)"; return 0; }
+  pid=$(systemctl --user show -p MainPID --value meatspace-agents.service)
+  [[ ${pid:-0} != 0 && $(readlink "/proc/$pid/cwd") == "$(readlink -f "$AGENTS_DIR/$agents_id")" ]] || { echo "meatspace-agents.service doesn't run this version"; return 1; }
+  # It starts the agents with its own node, which an update may have removed.
+  [[ $(readlink "/proc/$pid/exe") == "$(readlink -f "$(node_bin)")" ]] || { echo "meatspace-agents.service runs on another node than $(node_bin)"; return 1; }
+  systemctl --user is-enabled -q meatspace-agents.service || { echo "meatspace-agents.service isn't enabled"; return 1; }
+  echo "meatspace-agents.service runs this version ($agents_id)"
+}
+apply_agents() {
+  if ! check_agents >/dev/null; then
+    install_agents
+    if use_systemd; then
+      if systemctl --user is-active -q meatspace.service; then restart_with_agents
+      else systemctl --user restart meatspace-agents.service; fi
+    fi
+  fi
+  drop_old_agents
+}
+# The server stops first, or it would take its agents' end for a crash. systemd runs this, not this script: that may have
+# been started by an agent, and end with it, which would leave the server stopped. (One restart of both doesn't wait for
+# the server's stop.)
+restart_with_agents() {
+  systemd-run --user --quiet --collect --wait /bin/sh -c 'systemctl --user stop meatspace.service
+    systemctl --user restart meatspace-agents.service; agents=$?
+    systemctl --user start meatspace.service && exit $agents'
+}
+install_agents() {
+  with_node node "$ROOT/scripts/pack-holder.ts" install "$AGENTS_DIR" >/dev/null
+  local agents_id; agents_id=$(with_node node "$ROOT/scripts/pack-holder.ts" id)
+  write_unit meatspace-agents.service
+  if use_systemd; then
+    systemctl --user daemon-reload
+    systemctl --user enable meatspace-agents.service
+  fi
+}
+# Once this version runs: the copies before it, and nothing else that may be in there.
+drop_old_agents() {
+  # Just restarted, it may not have got to its own folder yet.
+  check_agents >/dev/null || { sleep 2; check_agents >/dev/null; } || return 0
+  local old agents_id; agents_id=$(with_node node "$ROOT/scripts/pack-holder.ts" id)
+  for old in "$AGENTS_DIR"/*; do
+    [[ ! -d $old || ! ${old##*/} =~ ^[0-9a-f]{12}(\.new)?$ || ${old##*/} == "$agents_id" ]] || rm -rf "$old"
+  done
+}
+
 # The unit is rewritten every time (it depends on this checkout). Linger keeps the user manager,
-# and so the service, running without a login and across reboots. Restarting kills running
-# agents; they resume from their transcripts.
+# and so the services, running without a login and across reboots. The agents go on over a restart.
 # Stops, disables and removes meatstick.service, which holds the same port; a no-op once gone.
 retire_legacy_unit() {
   [[ -f $LEGACY_UNIT ]] || return 0
@@ -118,20 +177,21 @@ retire_legacy_unit() {
 }
 apply_service() {
   node_bin >/dev/null || { echo "node not found (set MEATSPACE_NODE)" >&2; return 1; }
-  install -d "$UNIT_DIR"
-  render_unit > "$UNIT.tmp"
-  mv "$UNIT.tmp" "$UNIT"
+  local new_agents=''
+  check_agents >/dev/null || { install_agents; new_agents=yes; }
+  write_unit meatspace.service
   if use_systemd; then
     retire_legacy_unit
     systemctl --user daemon-reload
     systemctl --user enable meatspace.service
-    systemctl --user restart meatspace.service
+    if [[ $new_agents ]]; then restart_with_agents; else systemctl --user restart meatspace.service; fi
     loginctl enable-linger "$USER" || echo "could not enable linger; the service stops when you log out" >&2
   fi
+  drop_old_agents
 }
 check_service() {
   [[ -f $UNIT ]] || { echo "$UNIT missing"; return 1; }
-  [[ "$(render_unit)" == "$(cat "$UNIT")" ]] || { echo "$UNIT differs from deploy/meatspace.service for this checkout"; return 1; }
+  [[ "$(render_unit meatspace.service)" == "$(cat "$UNIT")" ]] || { echo "$UNIT differs from deploy/meatspace.service for this checkout"; return 1; }
   use_systemd || { echo "$UNIT is current (systemctl skipped)"; return 0; }
   [[ ! -f $LEGACY_UNIT ]] || { echo "$LEGACY_UNIT still installed"; return 1; }
   local s e
