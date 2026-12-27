@@ -25,7 +25,7 @@ export function parseFrontmatter(text: string): { doc: Document; data: Record<st
   return { doc, data: (doc.toJS() ?? {}) as Record<string, unknown>, body: text.slice(match[0].length) };
 }
 
-const PLAIN_VALUE = /^([A-Za-z0-9_-]+):[ \t]+([^\s"'[{|>&*!#%@`].*?)[ \t]*$/;
+const PLAIN_VALUE = /^([A-Za-z0-9_-]+):[ \t]+([^\s"'[{|>&*!#%@`](?:.*[^ \t])?)[ \t]*$/;
 
 /** Wraps each unquoted top-level `key: value` value in double quotes. */
 function quotePlainValues(yaml: string): string {

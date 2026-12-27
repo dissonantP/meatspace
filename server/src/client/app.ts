@@ -1,7 +1,9 @@
 import { arch, homedir, platform, release } from "node:os";
 import { join } from "node:path";
-import type { ClientStatus, CodexInfo } from "@meatspace/shared";
+import { type ClientStatus, type CodexInfo, SHARED_LIMITS, type SharedResult, SharedSet } from "@meatspace/shared";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import type { ZodType } from "zod";
 import { codexAdapterCommand } from "../agents/cli/codex";
 import { type CodexSetup, codexInfo, thisMachine } from "../agents/cli/codex-machine";
 import { adapterCommand } from "../agents/holder/adapters";
@@ -9,12 +11,33 @@ import type { MachineRecords } from "../machines/work-api";
 import { ClaudeSession, CodexSession } from "./agent-rules";
 import { type AgentStarters, type Agents, agentRoutes } from "./agents";
 import { attachmentRoutes, attachmentsFolder } from "./attachments";
-import type { ClientConfig } from "./config";
+import { type ClientConfig, loadClientConfig } from "./config";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
+import { applyShared } from "./shared-instructions";
 import { type ClientSites, sitesRoutes } from "./sites";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
+
+/** The set in base64 and JSON, at its largest, with room to spare. */
+export const SHARED_BODY_BYTES = 2 * SHARED_LIMITS.total;
+
+/** As withBody, reading no more than `max` bytes: the server may be hacked, and this machine's memory isn't its. */
+const cappedBody = <T>(schema: ZodType<T>, max: number) =>
+  Object.assign(
+    createMiddleware<{ Variables: { body: T } }>(async (c, next) => {
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of c.req.raw.body ?? []) {
+        size += chunk.length;
+        if (size > max) return c.json({ error: "that's too big" }, 413);
+        chunks.push(chunk);
+      }
+      c.set("body", schema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      await next();
+    }),
+    { bodySchema: schema },
+  );
 
 /** Everything the server can ask of this machine. A request that isn't here is a 404. */
 export const clientApp = (
@@ -24,7 +47,8 @@ export const clientApp = (
     terminals,
     records,
     sites,
-  }: { agents: Agents; terminals: Terminals; records: MachineRecords; sites: ClientSites },
+    dir,
+  }: { agents: Agents; terminals: Terminals; records: MachineRecords; sites: ClientSites; dir: string },
 ) =>
   new Hono()
     .get("/status", (c) =>
@@ -34,8 +58,15 @@ export const clientApp = (
         folders: config.folders,
         terminals: config.terminals,
         loosestMode: config.loosestMode,
+        sharedInstructions: config.sharedInstructions,
       } satisfies ClientStatus),
     )
+    .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), (c) => {
+      // As it is now: its owner may have just turned it off, and `config` is looked at only now and then.
+      if (!loadClientConfig(dir)?.sharedInstructions)
+        return c.json({ error: "this machine doesn't share instructions" }, 403);
+      return c.json(applyShared(c.var.body, { claudeDir: claudeFolder(), dir }) satisfies SharedResult);
+    })
     .get("/codex", (c) => c.json(codexInfo(claudeFolder()) satisfies CodexInfo))
     .route("/agents", agentRoutes(agents))
     .route("/terminals", terminalRoutes(terminals, config))
@@ -44,7 +75,7 @@ export const clientApp = (
     .route("/work", workRoutes(config.folders, attachmentsFolder(), records));
 
 /** Claude Code's own folder here, whose CLAUDE.md and skills Codex follows too. */
-const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+export const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 
 const codexHome = (dir: string) => join(dir, "codex-home");
 

@@ -162,10 +162,31 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 - `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
+- `meatspace-client shared-instructions on`: see [below](#shared-instructions).
 - `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
 Its log is `journalctl --user -u meatspace-client`, or `~/Library/Logs/meatspace-client.log` on a Mac.
+
+### Move a space there
+
+In a space's settings, choose the machine as its Host, then "Move files and chat". It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the folder here stays as it was, for you to delete. If a move fails, the space goes on here.
+
+Programs, logins, MCP servers and hooks you set up outside the folder don't come along. A Codex space starts a new conversation there, with a summary of the old one.
+
+Moves go from Meatspace's own machine to one with the client. They're copied over the same SSH command, so the key has to be allowed to run commands there, not just the client ([below](#limit-the-ssh-key-optional)).
+
+### Shared instructions
+
+A machine can have the same instructions, skills and roles as Meatspace's: `CLAUDE.md`, `rules`, `skills` and `agents` from the Claude folder. Settings, hooks and permission rules aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:
+
+```
+~/.local/bin/meatspace-client shared-instructions on
+```
+
+Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin › Instructions lists these under the machine. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
+
+In Admin › Instructions each machine also has instructions of its own, added on top and never copied elsewhere.
 
 ### Sites on the machine
 
@@ -211,7 +232,7 @@ Give Meatspace a key of its own for the machine, and put this in front of it in 
 command="~/.local/bin/meatspace-client attach",restrict ssh-ed25519 AAAA…
 ```
 
-The key then opens the client and nothing else, so what the machine allows holds for everything done with that key. That's only worth something with `meatspace-client terminals off`, as a terminal can run anything. Install the client first, and use another key to update it.
+The key then opens the client and nothing else, so what the machine allows holds for everything done with that key. That's only worth something with `meatspace-client terminals off`, as a terminal can run anything. Install the client first, and use another key to update it. Spaces can't be moved to the machine with a key like this.
 
 ### Over SSH instead
 

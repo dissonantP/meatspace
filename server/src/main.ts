@@ -54,11 +54,13 @@ import { FlowStore } from "./flows/store";
 import { lifecycle } from "./health/lifecycle";
 import { released, startHold } from "./health/on-hold";
 import { RestartWait } from "./health/restart-wait";
+import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { InstructionsStore } from "./instructions/store";
 import { useHosts } from "./machines/hosts";
 import { DisconnectedError } from "./machines/link";
 import { Machines } from "./machines/machines";
+import { SharedSync } from "./machines/shared-sync";
 import { MachineSites } from "./machines/sites";
 import { TerminalsEverywhere } from "./machines/terminals";
 import { listenScriptSocket } from "./net/script-socket";
@@ -76,6 +78,7 @@ import { AgentsAcrossSetting } from "./spaces/across-machines";
 import { AllowedFolders } from "./spaces/allowed-folders";
 import { newSpaceSettings, putHomeOnReadyCli, SpaceDefaultsSetting } from "./spaces/defaults";
 import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
+import { MachineMoves } from "./spaces/machine-move";
 import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
 import { SpaceStore } from "./spaces/store";
@@ -273,6 +276,7 @@ const usageElsewhere = new UsageElsewhere(
 );
 // Other machines' clients, which this connects to (see machines/machines.ts).
 const machines = new Machines(config.configDir);
+const shared = new SharedSync(machines, config.claudeDir, new MachineInstructions(config.claudeDir, config.configDir));
 const sites = new Sites(spaces, spaceFolders);
 const machineSites = new MachineSites({
   machines,
@@ -288,6 +292,27 @@ const applyHost = useHosts(machines, agents, {
 });
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
+const moves = new MachineMoves({
+  spaces,
+  folders: spaceFolders,
+  spaceAgents,
+  agents,
+  machines,
+  prefixOf: (host) => loadSettings(config.configDir).hosts[host]?.prefix,
+  schedules: () => tasks.list(),
+  terminals: (spaceId) => terminals.list(spaceId),
+  notNow: () => {
+    if (onHold) return "Meatspace is on hold";
+    return stopping || restartWait.holding || isResuming()
+      ? "Meatspace is restarting: try again in a minute"
+      : undefined;
+  },
+  dataDir,
+  claudeDir: config.claudeDir,
+  ownFolders: [config.configDir, dataDir, config.claudeDir, codexHomeDir],
+});
+// Before anything goes to the agents: a move that was cut off left some pointed at the other machine.
+await moves.recover();
 // The agents that went on without a server. What they said meanwhile is handled once everything listens (goOn, below).
 const taken = new Set(await agents.takeOver());
 // Delivers what was waiting in inboxes before a restart, and everything from now on.
@@ -403,6 +428,7 @@ tasks.start();
 if (releasing) tasks.skipMissed();
 agents.goOn();
 spaceAgents.goOn(taken);
+await moves.goOn();
 // Once, as the record of which spaces use which workflows starts: what was used before it.
 if (flows.uses.isNew)
   flows.uses.fill(
@@ -429,6 +455,7 @@ const restartWait = new RestartWait({
     })),
     // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
     ...(isResuming() ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
+    ...(moves.isMoving ? [{ name: "a space", doing: "moving to another machine" }] : []),
     ...(holderUpdate?.isSwitching ? [{ name: "the agents", doing: "moving to a new version of what runs them" }] : []),
   ],
   hold: (waitsFor) => {
@@ -447,7 +474,7 @@ if (agentsFolder) {
   const update = new HolderUpdate(agentsFolder, {
     renew: (since, end) => agents.renewHolder(since, end),
     // The end of a deploy's wait is a restart of this server, which would come in the middle.
-    busy: () => stopping || restartWait.holding || isResuming(),
+    busy: () => stopping || restartWait.holding || isResuming() || moves.isMoving,
     lost: ({ id, at }) => {
       // The agent can't be told any more, or not on hold: left in the log, the next server tells it.
       if (stopping || onHold) return;
@@ -507,10 +534,12 @@ async function stop() {
   stopSchedule();
   chain.hold();
   agents.takeNoMore();
+  await moves.stop();
   await calls.finished(FINISH_CALLS_MS);
   await agents.answersTaken(ANSWERS_TAKEN_MS);
   await agents.close();
   await machineSites.close();
+  shared.close();
   await machines.close();
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
@@ -599,7 +628,9 @@ const app = createApp({
   instructions,
   terminals,
   machines,
+  shared,
   machineSites,
+  moves,
   subscriptions,
   spaceSummaries,
   descriptions,

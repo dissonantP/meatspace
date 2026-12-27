@@ -1,0 +1,34 @@
+/* Moving a space to another machine (MachineMoveDialog.tsx): what stands in the way, and what won't be the same. */
+.ms-move-text {
+  margin: 0;
+  color: var(--muted);
+}
+.ms-move-points h3 {
+  margin: 0 0 var(--sp-2);
+  font-weight: 600;
+}
+.ms-move-points.blocking h3 {
+  color: var(--danger);
+}
+.ms-move-points ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  /* Room for the bullets, which the dialog would cut off. */
+  padding-left: calc(2 * var(--sp-5));
+  list-style: disc;
+}
+.ms-move-points li,
+.ms-move-points code {
+  overflow-wrap: anywhere;
+}
+.ms-move-points code {
+  display: block;
+  font: var(--fs-s) var(--mono);
+}
+/* A button in the dialog's body, as wide as its label. */
+.ms-move-button {
+  flex: none;
+  align-self: flex-start;
+}

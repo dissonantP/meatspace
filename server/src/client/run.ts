@@ -1,13 +1,14 @@
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, unwatchFile, watchFile } from "node:fs";
+import { chmodSync, existsSync, unwatchFile, watchFile } from "node:fs";
 import type { Socket } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
 import { answer } from "../machines/link";
 import { Agents } from "./agents";
-import { agentStarters, clientApp, clientRecords } from "./app";
+import { agentStarters, claudeFolder, clientApp, clientRecords } from "./app";
 import { configFile, keepOwner, loadClientConfig, mayHave, ownerFile, ownerOf } from "./config";
 import { RELEASE } from "./release";
+import { removeFile, removeIfAsked, takeFile } from "./shared-instructions";
 import { ClientSites } from "./sites";
 import { listen } from "./socket";
 import { Terminals } from "./terminals";
@@ -71,7 +72,7 @@ export async function run(
     used = socket;
     log("Meatspace is connected");
     onState(true);
-    const app = clientApp(current, { agents, terminals, records, sites });
+    const app = clientApp(current, { agents, terminals, records, sites, dir });
     await answer(socket, app.fetch);
     if (used !== socket) return;
     used = undefined;
@@ -117,6 +118,18 @@ export async function run(
     }
     owner = now;
   };
+  /** The owner asked for the shared versions: Meatspace is to come back and send them. */
+  const lookAtTake = () => {
+    if (existsSync(takeFile(dir))) letGo();
+  };
+  /** The owner asked for what was written to be removed. */
+  const lookAtRemove = () => {
+    try {
+      removeIfAsked({ claudeDir: claudeFolder(), dir });
+    } catch (e) {
+      log(`couldn't remove what was shared: ${(e as Error).message}`);
+    }
+  };
   try {
     owner = ownerOf(dir);
     // Only now that it's known to be the one client here; and not what a Meatspace left that has gone meanwhile.
@@ -124,11 +137,17 @@ export async function run(
     else sites.update();
     watchFile(configFile(dir), { interval: LOOK_AT_CONFIG_MS }, look);
     watchFile(ownerFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtOwner);
+    watchFile(takeFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtTake);
+    watchFile(removeFile(dir), { interval: LOOK_AT_CONFIG_MS }, lookAtRemove);
+    // Asked for while no client was looking.
+    lookAtRemove();
     if (!signal) await new Promise(() => undefined);
     else if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   } finally {
     unwatchFile(configFile(dir), look);
     unwatchFile(ownerFile(dir), lookAtOwner);
+    unwatchFile(takeFile(dir), lookAtTake);
+    unwatchFile(removeFile(dir), lookAtRemove);
     letGo();
     close();
     stopAll();

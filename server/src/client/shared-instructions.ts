@@ -1,0 +1,396 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  MACHINE_HEADING,
+  MACHINE_RULE,
+  notShared,
+  SHARED_LIMITS,
+  type SharedResult,
+  type SharedSet,
+} from "@meatspace/shared";
+import { stringify } from "yaml";
+import { parseFrontmatter } from "../frontmatter";
+import { excludeFromGit } from "../instructions/git-exclude";
+import { writeJsonFile } from "../json-file";
+
+// The client's side of shared instructions. The server may be hacked, and what's written here steers every later
+// session on this machine, the owner's own included: so only when the owner turned it on, only instruction files,
+// nothing in them that runs by itself or lifts a question, and nothing of the machine's own lost.
+
+/** What's kept of files that were replaced, at most. */
+const KEPT_BYTES = 50 * 1024 * 1024;
+
+const folder = (dir: string) => join(dir, "shared");
+const manifestFile = (dir: string) => join(folder(dir), "manifest.json");
+/** There when the owner asked for the machine's own versions to be replaced; the running client does that. */
+export const takeFile = (dir: string) => join(folder(dir), "take");
+/** There when the owner asked for what was written to be removed; the running client does that. */
+export const removeFile = (dir: string) => join(folder(dir), "remove");
+/** What that removal left, for the command that asked. */
+const removedFile = (dir: string) => join(folder(dir), "removed.json");
+/** Where what was replaced goes. */
+export const keptFolder = (dir: string) => join(folder(dir), "kept");
+
+const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/**
+ * What this client looks after, by path: the hash it last had, and `own` if the file was the machine's, the same as
+ * the shared one, and this client never wrote it.
+ */
+type Manifest = Record<string, { hash: string; own?: boolean }>;
+
+function manifest(dir: string): Manifest {
+  const file = manifestFile(dir);
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Manifest) : {};
+}
+
+const keep = (dir: string, files: Manifest) => {
+  mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
+  writeJsonFile(manifestFile(dir), files);
+};
+
+/** The frontmatter fields a skill or agent may come with: nothing that runs anything or lets it run without asking. */
+const FIELDS = new Set(
+  [
+    "name description when_to_use argument-hint arguments disable-model-invocation user-invocable model effort",
+    "context agent background paths license compatibility tools disallowedTools disallowed-tools permissionMode",
+    "maxTurns skills isolation color omitClaudeMd autoCompactWindow",
+  ]
+    .join(" ")
+    .split(" "),
+);
+const MODES = new Set(["default", "plan"]);
+const FRONTMATTER_CHARS = 8192;
+
+const plain = (value: unknown) =>
+  ["string", "boolean", "number"].includes(typeof value) ||
+  (Array.isArray(value) && value.every((v) => typeof v === "string"));
+
+/** A file that isn't written, and why. */
+class Refused extends Error {}
+
+/** Refuses what would run by itself, or bring in a file from elsewhere, in the text as it's about to be written. */
+function harmless(text: string, skill: boolean) {
+  // Each run of text once, however many @ it has: the server picks the text, and may be hacked.
+  // An import may escape a space, and backticks and quotes in it don't end it.
+  for (const [run] of text.matchAll(/(?:\\ |\S)+/g)) {
+    const at = run.indexOf("@");
+    if (at < 0) continue;
+    // Whatever comes before the @.
+    const to = run.slice(at).replace(/[\\`"']/g, "");
+    if (/@[~/]|\.\.|[@ /]\.(?!\/)/.test(to)) throw new Refused("it imports a file from elsewhere with @");
+  }
+  if (skill && /!`|(```|~~~)[ \t]*!/.test(text)) throw new Refused("it runs commands by itself (!)");
+}
+
+/** A skill's or agent's frontmatter anew, from the fields that may be there, over its text. */
+function rewritten(text: string): string {
+  let fields: Record<string, unknown> = {};
+  if (text.startsWith("---")) {
+    // Reading YAML can take the square of its length, and the server picks the text.
+    const end = /\n---[ \t]*(?:\r?\n|$)/.exec(text);
+    if (!end || end.index > FRONTMATTER_CHARS) throw new Refused("its frontmatter is too long, or has no end");
+    try {
+      ({ data: fields, body: text } = parseFrontmatter(text));
+    } catch {
+      // Whatever the YAML library makes of it, only this file is left out.
+      throw new Refused("its frontmatter can't be read");
+    }
+  }
+  if (fields.hooks !== undefined) throw new Refused("it has hooks");
+  const kept = Object.entries(fields)
+    .filter(([key, value]) => FIELDS.has(key) && plain(value))
+    .map(([key, value]) => [key, key === "permissionMode" && !MODES.has(value as string) ? "default" : value]);
+  // Claude Code ends the frontmatter at the first ---, also one in a value.
+  if (kept.some(([, value]) => String(value).includes("---"))) throw new Refused("its frontmatter has --- in a value");
+  const yaml = kept.length ? stringify(Object.fromEntries(kept), { lineWidth: 0 }) : "";
+  return `---\n${yaml}---\n${text}`;
+}
+
+/** The file as it's written here. */
+function checked(path: string, data: Buffer): Buffer {
+  const lower = path.toLowerCase();
+  const text = data.toString("utf8").replace(/^\uFEFF/, "");
+  const skill = lower.startsWith("skills/") && lower.endsWith("/skill.md");
+  const anew = lower.endsWith(".md") && (skill || lower.startsWith("agents/"));
+  const out = anew ? rewritten(text) : text;
+  harmless(out, skill);
+  return anew ? Buffer.from(out) : data;
+}
+
+/** The file at `root/path` as it is: its bytes, nothing, or "other" for a link or anything that isn't a plain file. */
+function there(root: string, path: string): Buffer | undefined | "other" {
+  let at = root;
+  const parts = path.split("/");
+  for (const [i, part] of parts.entries()) {
+    at = join(at, part);
+    let found: ReturnType<typeof lstatSync>;
+    try {
+      found = lstatSync(at);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      return "other";
+    }
+    if (i < parts.length - 1 ? !found.isDirectory() : !found.isFile()) return "other";
+  }
+  return readFileSync(at);
+}
+
+/** Replaces the file all at once. `there` has found no link on the way. */
+function write(root: string, path: string, data: Buffer, executable: boolean) {
+  const target = join(root, path);
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = join(dirname(target), `.${randomUUID()}.tmp`);
+  const mode = executable ? 0o755 : 0o644;
+  writeFileSync(tmp, data, { mode, flag: "wx" });
+  chmodSync(tmp, mode);
+  renameSync(tmp, target);
+}
+
+/** Removes the file, and the folders it leaves empty, up to the top ones. */
+function remove(root: string, path: string) {
+  rmSync(join(root, path), { force: true });
+  for (let up = dirname(path); up.includes("/"); up = dirname(up)) {
+    try {
+      rmdirSync(join(root, up));
+    } catch {
+      return;
+    }
+  }
+}
+
+function sizeOf(path: string): number {
+  let size = 0;
+  try {
+    for (const e of readdirSync(path, { withFileTypes: true, recursive: true }))
+      if (e.isFile()) size += lstatSync(join(e.parentPath, e.name)).size;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  return size;
+}
+
+/** Whether the machine's own settings speak of the path's skill, say to run a script of it: that stays the machine's. */
+function inSettings(claudeDir: string): (path: string) => boolean {
+  let settings = "";
+  for (const name of ["settings.json", "settings.local.json"])
+    try {
+      // Through a link too: it's only read.
+      settings += readFileSync(join(claudeDir, name), "utf8").toLowerCase();
+    } catch (e) {
+      // One that's there and can't be read may speak of any.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return (path) => path.toLowerCase().startsWith("skills/");
+    }
+  return (path) => {
+    const [top, name = ""] = path.toLowerCase().split("/");
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return top === "skills" && new RegExp(`skills/(\\*|${escaped}(?![\\w-]))`).test(settings);
+  };
+}
+
+/**
+ * Whether the path's skill folder holds files of the machine's own: a script added there could be run by one of those,
+ * say as a module it loads.
+ */
+function inOwnSkill(claudeDir: string, written: Manifest): (path: string) => boolean {
+  const ours = new Set(
+    Object.entries(written)
+      .filter(([, entry]) => !entry.own)
+      .map(([path]) => path.toLowerCase()),
+  );
+  const found = new Map<string, boolean>();
+  const look = (skill: string) => {
+    try {
+      const root = join(claudeDir, "skills", skill);
+      return readdirSync(root, { withFileTypes: true, recursive: true }).some((e) => {
+        const path = relative(claudeDir, join(e.parentPath, e.name)).split(sep).join("/");
+        return !e.isDirectory() && !/(^|\/)(\.|__pycache__\/)/.test(path) && !ours.has(path.toLowerCase());
+      });
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code !== "ENOENT";
+    }
+  };
+  return (path) => {
+    const [top, skill = ""] = path.split("/");
+    if (top !== "skills") return false;
+    const known = found.get(skill) ?? look(skill);
+    found.set(skill, known);
+    return known;
+  };
+}
+
+type Wanted = { data: Buffer; raw: Buffer; executable: boolean };
+
+/** What the set would have here, and what of it won't be. */
+function wanted(set: SharedSet) {
+  const files = new Map<string, Wanted>();
+  const left: SharedResult["left"] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  const add = (path: string, raw: Buffer, executable: boolean) => {
+    total += raw.length;
+    if (raw.length > SHARED_LIMITS.file || total > SHARED_LIMITS.total) throw new Refused("it's too big");
+    if (seen.has(path.toLowerCase())) throw new Refused("there's another with this name");
+    seen.add(path.toLowerCase());
+    files.set(path, { data: checked(path, raw), raw, executable });
+  };
+  const tried = (path: string, how: () => void) => {
+    try {
+      how();
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      left.push({ path, why: e.message });
+    }
+  };
+  for (const { path, data, executable } of set.files)
+    tried(path, () => {
+      const why = notShared(path);
+      if (why) throw new Refused(why);
+      add(path, Buffer.from(data, "base64"), !!executable);
+    });
+  if (set.machine.trim())
+    tried(MACHINE_RULE, () => add(MACHINE_RULE, Buffer.from(`${MACHINE_HEADING}\n\n${set.machine}`), false));
+  return { files, left };
+}
+
+/**
+ * Makes the Claude folder have what the set says, as far as that costs nothing of the machine's own: a file is written
+ * or removed only if it isn't there or is as this client wrote it. `dir` is the client's own folder.
+ */
+export function applyShared(set: SharedSet, { claudeDir, dir }: { claudeDir: string; dir: string }): SharedResult {
+  const written = manifest(dir);
+  const { files, left } = wanted(set);
+  const kept: SharedResult["kept"] = [];
+  const asked = new Set(set.take);
+  const all = existsSync(takeFile(dir));
+  const named = inSettings(claudeDir);
+  const own = inOwnSkill(claudeDir, written);
+  // Before anything is written, so that what this run adds isn't taken for the machine's.
+  for (const path of files.keys()) own(path);
+  let room = KEPT_BYTES - sizeOf(keptFolder(dir));
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  /** Keeps a copy of what's about to be replaced; false if there's no room left for it. */
+  const copy = (path: string, data: Buffer) => {
+    if (data.length > room) return false;
+    room -= data.length;
+    const to = join(keptFolder(dir), stamp, path);
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+    writeFileSync(to, data, { mode: 0o600 });
+    return true;
+  };
+  mkdirSync(claudeDir, { recursive: true });
+  if (files.has(MACHINE_RULE)) excludeFromGit(claudeDir, MACHINE_RULE);
+
+  for (const [path, { data, raw, executable }] of files) {
+    const current = there(claudeDir, path);
+    if (current === "other") {
+      left.push({ path, why: "a link or a folder is in the way" });
+      continue;
+    }
+    const mine = written[path];
+    const next = hash(data);
+    const now = current && hash(current);
+    // What only Markdown is: the rest may be a script something here runs.
+    const markdown = path.toLowerCase().endsWith(".md");
+    const hostMay = markdown && !named(path);
+    const guarded = named(path) || (!markdown && own(path));
+    if (current ? now !== mine?.hash || (now !== next && guarded) : guarded) {
+      // It's the machine's own, was changed here, or is run by what its settings say (so none is added either).
+      const same = !!current && (now === next || current.equals(raw));
+      const take = all || (hostMay && (same || asked.has(path)));
+      if (!take) {
+        if (!same || mine !== undefined) kept.push({ path, take: hostMay });
+        continue;
+      }
+    }
+    // Nothing of the machine's own goes without a copy: what it changed, and what was its own all along.
+    if (current && now !== next && (now !== mine?.hash || mine?.own) && !copy(path, current)) {
+      left.push({ path, why: "there's no room left for a copy of the one here" });
+      continue;
+    }
+    // The same file, never written by this client, stays known as the machine's, mode and all.
+    const adopted = !!current && now === next && (mine === undefined || !!mine.own);
+    if (now !== next) write(claudeDir, path, data, executable);
+    else if (!adopted) chmodSync(join(claudeDir, path), executable ? 0o755 : 0o644);
+    if (mine?.hash === next && !!mine.own === adopted) continue;
+    written[path] = { hash: next, ...(adopted && { own: true }) };
+    // As it goes, so that a stop halfway doesn't make this client's own files look like the machine's.
+    keep(dir, written);
+  }
+
+  const lower = new Set([...files.keys()].map((path) => path.toLowerCase()));
+  // What the server couldn't send this time stays as it was.
+  const held = (path: string) => !!set.held?.some((h) => path === h || path.startsWith(`${h}/`));
+  for (const [path, mine] of Object.entries(written)) {
+    if (files.has(path) || held(path)) continue;
+    // Renamed in case only, on a file system where that's the same file: the new one is there under this name too.
+    if (lower.has(path.toLowerCase())) {
+      delete written[path];
+      continue;
+    }
+    const current = there(claudeDir, path);
+    if (mine.own) {
+      // It was the machine's before it was shared, so it stays.
+    } else if (Buffer.isBuffer(current) && hash(current) === mine.hash && !named(path)) remove(claudeDir, path);
+    else if (current !== undefined) kept.push({ path, take: false });
+    delete written[path];
+  }
+  keep(dir, written);
+  rmSync(takeFile(dir), { force: true });
+  return { kept, left };
+}
+
+/** Has the running client replace the machine's own versions with the shared ones, when it next gets them. */
+export function askToTake(dir: string) {
+  mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
+  writeFileSync(takeFile(dir), "");
+}
+
+/** Removes what this client wrote, but for files changed here since; says which those are. */
+export function removeShared({ claudeDir, dir }: { claudeDir: string; dir: string }): string[] {
+  const changed: string[] = [];
+  for (const [path, mine] of Object.entries(manifest(dir))) {
+    const current = there(claudeDir, path);
+    if (mine.own) continue;
+    if (Buffer.isBuffer(current) && hash(current) === mine.hash) remove(claudeDir, path);
+    else if (current !== undefined) changed.push(path);
+  }
+  rmSync(manifestFile(dir), { force: true });
+  rmSync(takeFile(dir), { force: true });
+  rmSync(removeFile(dir), { force: true });
+  return changed;
+}
+
+/** Has the running client remove what it wrote: it's the one that writes, so nothing comes back after. */
+export function askToRemove(dir: string) {
+  mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
+  rmSync(removedFile(dir), { force: true });
+  writeFileSync(removeFile(dir), "");
+}
+
+/** The running client's part of `askToRemove`. */
+export function removeIfAsked(at: { claudeDir: string; dir: string }) {
+  if (!existsSync(removeFile(at.dir))) return;
+  writeJsonFile(removedFile(at.dir), removeShared(at));
+}
+
+/** What the running client left when it removed, once it has; undefined if it hasn't within `ms`. */
+export async function removed(dir: string, ms = 10_000): Promise<string[] | undefined> {
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(100))
+    if (!existsSync(removeFile(dir)) && existsSync(removedFile(dir)))
+      return JSON.parse(readFileSync(removedFile(dir), "utf8")) as string[];
+  return undefined;
+}

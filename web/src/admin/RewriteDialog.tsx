@@ -4,7 +4,7 @@ import { errorText } from "../api";
 import { MODELS } from "../roles";
 import { POLL_MS } from "../spaces/spaces";
 import { Dialog } from "../ui/Dialog";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { ErrorState, LoadingState, ProgressState } from "../ui/StatePatterns";
 import { getEstimate, getRewrite, startRewrite } from "./reporting";
 
 const count = (n: number) => n.toLocaleString();
@@ -82,11 +82,11 @@ function Progress({ status: { running, done, total, error } }: { status: Rewrite
   if (error) return <ErrorState message={`Stopped after ${done} of ${total}: ${error}`} />;
   if (!running) return <p className="ms-dialog-text">{count(total)} summaries rewritten.</p>;
   return (
-    <div className="ms-rewrite-progress" role="status">
-      <progress max={total || 1} value={done} aria-label="Summaries rewritten" />
-      <span>
-        Rewriting summaries… {count(done)} of {count(total)}
-      </span>
-    </div>
+    <ProgressState
+      name="Summaries rewritten"
+      label={`Rewriting summaries… ${count(done)} of ${count(total)}`}
+      value={done}
+      max={total}
+    />
   );
 }

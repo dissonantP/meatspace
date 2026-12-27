@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { type CodexInfo, SkillOverrides, type SkillSummary } from "@meatspace/shared";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { type CodexInfo, MACHINE_RULE, SkillOverrides, type SkillSummary } from "@meatspace/shared";
 import { z } from "zod";
 import { InstructionsStore } from "../../instructions/store";
 import { syncAgents } from "./codex-agents";
@@ -41,9 +41,10 @@ export const thisMachine = ({ claudeDir, home, dir }: Folders): CodexMachine => 
     distrust(home, cwd);
     const file = join(claudeDir, "CLAUDE.md");
     const own = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const rules = rulesText(join(claudeDir, "rules"));
     const style = new InstructionsStore(claudeDir).activeStyleText();
     const agents = syncAgents(claudeDir, home);
-    const text = [instructions, own, style, agents, role].filter(Boolean).join("\n\n");
+    const text = [instructions, own, ...rules, style, agents, role].filter(Boolean).join("\n\n");
     // A folder of links for each set of switches, so one space's don't turn another's skills back on.
     const set = createHash("sha256")
       .update(JSON.stringify(Object.entries(skillOverrides).sort()))
@@ -61,6 +62,17 @@ export const thisMachine = ({ claudeDir, home, dir }: Folders): CodexMachine => 
     };
   },
 });
+
+/** The rules that hold everywhere (those with `paths:` don't), a machine's own last, as it wins. */
+function rulesText(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  const own = basename(MACHINE_RULE);
+  return readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".md") && statSync(join(folder, path), { throwIfNoEntry: false })?.isFile())
+    .sort((a, b) => Number(a === own) - Number(b === own) || a.localeCompare(b))
+    .map((path) => readFileSync(join(folder, path), "utf8"))
+    .filter((text) => !/^---\r?\n((?!---)[^\n]*\n)*?paths:/.test(text));
+}
 
 /** What a machine's client tells the server of Codex there. */
 export const codexInfo = (claudeDir: string): CodexInfo => ({

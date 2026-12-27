@@ -618,10 +618,9 @@ export class SpaceAgents {
     if (!isAgentCli(to)) throw new SpaceAgentError(`agent CLI ${to} isn't supported`);
     if (agent.state === "running" || agent.waiting) throw new ConflictError("the agent is busy: stop it first");
     const from = AGENT_CLIS[agent.cli ?? DEFAULT_AGENT_CLI];
-    const summary = this.opts.summary?.(spaceId);
     const handover = [
       `This space's agent was switched from ${from} to ${AGENT_CLIS[to]}, which starts a new conversation: the earlier chat doesn't carry over.`,
-      summary ? `Summary of the space so far:\n\n${summary}` : "The space has no summary yet.",
+      this.summaryOf(spaceId),
     ].join("\n\n");
     const fresh = await this.newConversation(spaceId, to, handover);
     this.opts.spaces.change(spaceId, { settings: { model: null, effort: undefined } });
@@ -642,8 +641,31 @@ export class SpaceAgents {
     return start;
   }
 
-  /** Starts an agent for the space from its settings. */
-  private async create(spaceId: string, switchTo?: AgentCliId, handover?: string): Promise<AgentSession> {
+  /** Whether the space's agent is being started, or replaced. */
+  isStarting(spaceId: string): boolean {
+    return this.starting.has(spaceId);
+  }
+
+  /**
+   * A new agent for a space being moved to another machine, where its conversation can't go. It takes over from the
+   * space's agent once that is ended.
+   */
+  createForMove(spaceId: string, handover: string): Promise<AgentSession> {
+    return this.create(spaceId, undefined, [handover, this.summaryOf(spaceId)].join("\n\n"), true);
+  }
+
+  private summaryOf(spaceId: string): string {
+    const summary = this.opts.summary?.(spaceId);
+    return summary ? `Summary of the space so far:\n\n${summary}` : "The space has no summary yet.";
+  }
+
+  /** Starts an agent for the space from its settings. `moving`: see AgentManager.create. */
+  private async create(
+    spaceId: string,
+    switchTo?: AgentCliId,
+    handover?: string,
+    moving = false,
+  ): Promise<AgentSession> {
     const settingsNow = this.opts.spaces.get(spaceId).settings;
     // A model and thinking level are one CLI's own names, so a switch takes neither along.
     const { model: _, effort: __, ...portable } = settingsNow;
@@ -663,6 +685,7 @@ export class SpaceAgents {
       model: settings.model,
       effort: settings.effort,
       spaceId,
+      moving,
     });
   }
 }

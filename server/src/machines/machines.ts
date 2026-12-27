@@ -31,6 +31,7 @@ const Claims = z.object({
   folders: claim(said.folders),
   terminals: claim(said.terminals),
   loosestMode: claim(said.loosestMode),
+  sharedInstructions: claim(said.sharedInstructions),
 });
 
 /** What's kept of a machine: what its client last said. */
@@ -106,6 +107,7 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
       const { [name]: _, ...others } = this.known;
       this.save(others);
     }
+    if (!prefix && gone) this.emit("change", name);
   }
 
   list(): MachineInfo[] {
@@ -132,6 +134,11 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
   /** The loosest permission mode the machine allows, as its client last said. */
   loosestMode(name: string): LoosestMode {
     return this.known[name]?.loosestMode ?? "bypassPermissions";
+  }
+
+  /** Whether the machine takes the shared instructions, as its client says now. */
+  shares(name: string): boolean {
+    return this.links.has(name) && this.known[name]?.sharedInstructions === true;
   }
 
   /** Codex on the machine, as its client last said. */

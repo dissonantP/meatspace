@@ -159,6 +159,47 @@ export const MoveSpaceRequest = z.object({
 });
 export type MoveSpaceRequest = z.infer<typeof MoveSpaceRequest>;
 
+/** Moves a space's files and chat from this machine to `host`: with its subspaces, and with the spaces that use the same folder. */
+export const MachineMoveRequest = z.object({
+  host: z.string().min(1),
+  subspaces: z.boolean().default(false),
+  sharing: z.boolean().default(false),
+});
+export type MachineMoveRequest = z.infer<typeof MachineMoveRequest>;
+
+/** What such a move would do. With a blocker it can't be started; a warning says what won't be the same there. */
+export const MachineMoveCheck = z.object({
+  /** The spaces that would move. */
+  spaces: z.array(z.object({ id: SpaceId, name: z.string() })),
+  /** How many subspaces on this machine could go along. */
+  subspaces: z.number().int(),
+  /** The other spaces that use the same folder, by name. */
+  sharing: z.array(z.string()),
+  files: z.number().int(),
+  bytes: z.number(),
+  blockers: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+export type MachineMoveCheck = z.infer<typeof MachineMoveCheck>;
+
+/** The space's move that's under way, or the last one since Meatspace started; null without one. */
+export const MachineMoveStatus = z
+  .discriminatedUnion("state", [
+    z.object({
+      state: z.literal("moving"),
+      host: z.string(),
+      step: z.enum(["checking", "files", "chat", "starting"]),
+      /** How much of the files is there, of about how much. */
+      bytes: z.number(),
+      total: z.number(),
+    }),
+    z.object({ state: z.literal("failed"), host: z.string(), error: z.string() }),
+    /** `copies`: the folders on this machine, which stay as they were. */
+    z.object({ state: z.literal("done"), host: z.string(), copies: z.array(z.string()) }),
+  ])
+  .nullable();
+export type MachineMoveStatus = z.infer<typeof MachineMoveStatus>;
+
 /** Only the name is required; it goes last under Home unless `parentId` says otherwise. */
 export const CreateSpaceRequest = MoveSpaceRequest.extend({
   parentId: SpaceId.default(HOME_SPACE_ID),

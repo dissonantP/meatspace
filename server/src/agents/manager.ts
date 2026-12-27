@@ -17,6 +17,7 @@ import {
   type SessionState,
   type SkillOverrides,
 } from "@meatspace/shared";
+import type { z } from "zod";
 import type { ActivityInput, EventRef, RecordActivity } from "../activity/log";
 import type { Following } from "../flows/context";
 import type { HostWork } from "../hosts/work";
@@ -41,7 +42,7 @@ import { type Loaded, ManagedSession, type PreparedBriefing } from "./managed-se
 import { DEFAULT_MODE } from "./modes";
 import { isRemote, RateLimit } from "./off-machine";
 import { rebuild } from "./rebuild";
-import { FolderError, type Registry, type SessionRecord } from "./registry";
+import { FolderError, type Registry, SessionRecord } from "./registry";
 import {
   type AgentExit,
   type PromptEnd,
@@ -236,6 +237,19 @@ export type AgentEvent =
   /** `replacedBy`: a new session took over from it (a space's new conversation), with its inbox and followers. */
   | { type: "ended"; id: string; session: AgentSession; replacedBy?: string };
 
+/** What of a session's record depends on the machine it's on. */
+export const SessionPlace = SessionRecord.pick({
+  host: true,
+  cwd: true,
+  mode: true,
+  model: true,
+  effort: true,
+  handover: true,
+  asleep: true,
+  offered: true,
+});
+export type SessionPlace = z.infer<typeof SessionPlace>;
+
 /**
  * Agent sessions: the registry of known ones, the loaded ones, and the agent processes that host
  * them, one shared process per host. Nothing starts until a session is created or opened there,
@@ -267,6 +281,8 @@ export class AgentManager {
   private stopping = false;
   /** What's known of each session that was loaded, shown or prompted since the start, by id, until it's ended. */
   private readonly sessions = new Map<string, ManagedSession>();
+  /** The spaces being moved to another machine, each with its name: their agents don't start or load meanwhile. */
+  private readonly moving = new Map<string, string>();
   private readonly now: () => number;
   private readonly listeners = new Set<(e: AgentEvent) => void>();
   constructor(private readonly opts: AgentManagerOptions) {
@@ -565,6 +581,7 @@ export class AgentManager {
 
   /** Saves a file attached to a message to the space, in the folder `dir` gives, on `host`, and returns its full path there; see ./attachments.ts. */
   async attach(host: string, spaceId: string, dir: () => Promise<string>, name: string, base64: string) {
+    this.refuseMoving(spaceId);
     const { machine, prefix = [] } = this.host(host);
     if (machine) return machine.attach(spaceId, name, new Uint8Array(Buffer.from(base64, "base64")));
     this.work(host, "files can't be saved there");
@@ -649,6 +666,7 @@ export class AgentManager {
       host = LOCAL_HOST,
       cli = "claude",
       handover,
+      moving = false,
     }: {
       mode?: string;
       model?: string;
@@ -658,8 +676,11 @@ export class AgentManager {
       host?: string;
       cli?: AgentCliId;
       handover?: string;
+      /** It's the move itself that starts it (see holdForMove). */
+      moving?: boolean;
     } = {},
   ): Promise<AgentSession> {
+    if (!moving) this.refuseMoving(spaceId);
     const folder = this.resolveFolder(cwd, host);
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const mode = asked ?? role?.permissionMode ?? DEFAULT_MODE;
@@ -944,13 +965,15 @@ export class AgentManager {
 
   /**
    * The loaded session, loading it from its transcript first if needed (which wakes a sleeping
-   * one). Concurrent opens share one load.
+   * one). Concurrent opens share one load. `moving`: it's the move itself that loads it (see holdForMove).
    */
-  open(id: string): Promise<LiveSession> {
-    if (!this.opts.registry.get(id)) return Promise.reject(new NotFoundError(`no session ${id}`));
+  async open(id: string, { moving = false } = {}): Promise<LiveSession> {
+    const record = this.opts.registry.get(id);
+    if (!record) throw new NotFoundError(`no session ${id}`);
+    if (!moving) this.refuseMoving(record.spaceId);
     const s = this.managed(id);
     if (s.loading) return s.loading;
-    if (s.loaded) return Promise.resolve(s.loaded.live);
+    if (s.loaded) return s.loaded.live;
     s.loading = this.load(s).finally(() => {
       s.loading = undefined;
     });
@@ -1800,6 +1823,49 @@ export class AgentManager {
       throw new ConflictError("the session is busy: let its turn end or answer it first");
     await this.sleep(id);
     return this.get(id) as AgentSession;
+  }
+
+  /**
+   * Keeps the spaces' agents from starting and loading while they're moved to `host`: what's sent to them waits in
+   * their inbox. Until the function it returns is called, which has that delivered.
+   */
+  holdForMove(spaceIds: readonly string[], host: string): () => void {
+    for (const id of spaceIds) this.moving.set(id, host);
+    return () => {
+      for (const id of spaceIds) this.moving.delete(id);
+      for (const { id, spaceId } of this.opts.registry.list())
+        if (spaceId && spaceIds.includes(spaceId)) this.emit({ type: "ready", id });
+    };
+  }
+
+  private refuseMoving(spaceId: string | undefined) {
+    const host = spaceId && this.moving.get(spaceId);
+    if (host) throw new ConflictError(`the space is being moved to ${host}`);
+  }
+
+  /** Where the session runs and as what, to put it back there with `setPlace`. */
+  placeOf(id: string): SessionPlace {
+    const record = this.opts.registry.get(id);
+    if (!record) throw new NotFoundError(`no session ${id}`);
+    const { host, cwd, mode, model, effort, handover, asleep, offered } = record;
+    return { host, cwd, mode, model, effort, handover, asleep, offered };
+  }
+
+  /** Has the session, asleep, load from `place` from now on. Its transcript has to be there. */
+  setPlace(id: string, place: SessionPlace) {
+    // Not waited for: a machine that's gone may never answer.
+    void this.sleep(id);
+    // Each by name: what `place` leaves out is unset.
+    const { host, cwd, mode, model, effort, handover, offered } = place;
+    this.opts.registry.update(id, { host, cwd, mode, model, effort, handover, offered, asleep: true });
+    const record = this.opts.registry.get(id);
+    const s = this.sessions.get(id);
+    if (!record || !s) return;
+    s.dead = undefined;
+    const live = s.asleep?.live ?? s.preview;
+    s.preview = undefined;
+    live?.setSession(toSession(record, "asleep"));
+    s.asleep = live && { live, closed: Promise.resolve() };
   }
 
   /**

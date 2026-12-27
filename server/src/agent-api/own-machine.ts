@@ -22,7 +22,10 @@ type Deps = {
 
 const ONLY_MESSAGES = "agents can't act on another machine: only message its agents (message_agent)";
 
-/** Parts of the API that hold nothing on another machine. `account`, `logout` and `setup` are the user's anyway. */
+/**
+ * Parts of the API that hold nothing on another machine. `account`, `logout` and `setup` are the user's anyway, as
+ * are `instructions`, though the client on a machine that shares them takes a copy of this machine's.
+ */
 const NOT_ON_A_HOST = new Set(
   "account activity flows health instructions logout notifications reporting requests roles routes settings setup system usage".split(
     " ",
@@ -100,6 +103,8 @@ async function staysHere(c: Context, deps: Deps): Promise<boolean> {
       const [id, ...rest] = path;
       // Making and deleting one are decided before this.
       if (!id) return read;
+      // Moving one to another machine is the user's, whatever they let agents make there.
+      if (rest[0] === "machine-move") return false;
       // What deleting it takes is found by looking in the folders, on whichever hosts they are.
       if (read && rest.join("/") === "deletion") return !(await reachesElsewhere(id, deps));
       if (read) return READ_HERE.has(rest.join("/")) || !remoteSpace(id);

@@ -33,7 +33,7 @@ export type ClientHello = z.infer<typeof ClientHello>;
 export const HostHello = z.object({ id: z.string().min(1).max(100) });
 export type HostHello = z.infer<typeof HostHello>;
 
-const CLIENT = "meatspace-client ";
+export const CLIENT = "meatspace-client ";
 const HOST = "meatspace-host ";
 
 /** How much noise may come before the line, with the line itself. */

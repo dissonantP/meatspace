@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { SpaceId } from "@meatspace/shared";
+import { IGNORED_IN_NAMES, SpaceId } from "@meatspace/shared";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { FolderError, resolveWorkingFolder } from "../agents/registry";
@@ -25,15 +25,13 @@ const gitEnv = [
   ...settings.flatMap(([key, value], i) => [`GIT_CONFIG_KEY_${i}=${key}`, `GIT_CONFIG_VALUE_${i}=${value}`]),
 ];
 
-/** What some file systems leave out of a name, so `.git` with one in it is `.git` to them. */
-const IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
-
 /** What git, the agent CLIs, a Site's pages and this client have programs run from. A worktree Claude made is a folder like any other. */
 const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json", "meatspace-client"];
 
+// What some file systems leave out of a name, `.git` with one in it being `.git` to them, is taken out first.
 /** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs, and a Site's commands. */
 function notSettings(path: string) {
-  const parts = path.split("/").map((part) => part.replace(IGNORED, "").toLowerCase());
+  const parts = path.split("/").map((part) => part.replace(IGNORED_IN_NAMES, "").toLowerCase());
   const own = parts.findIndex(
     (part, i) => SETTINGS.includes(part) && !(part === ".claude" && parts[i + 1] === "worktrees"),
   );

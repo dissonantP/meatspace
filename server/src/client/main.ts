@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { LoosestMode } from "@meatspace/shared";
 import { writeJsonFile } from "../json-file";
+import { claudeFolder } from "./app";
 import { BUILD } from "./build";
 import {
   addressOf,
@@ -20,6 +21,7 @@ import { removeOldVersions, uninstall } from "./install";
 import { RELEASE } from "./release";
 import { run } from "./run";
 import { installService, removeService, serviceState } from "./service";
+import { askToRemove, askToTake, keptFolder, removed, removeFile, removeShared, takeFile } from "./shared-instructions";
 import { serveSites } from "./sites-process";
 import { attach, isRunning } from "./socket";
 
@@ -34,6 +36,16 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
   loosest-mode ask|accept-edits|auto|bypass
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
+  shared-instructions on|off
+                      let Meatspace keep your instructions, skills and roles here the same as on its own
+                      machine (off at first). Whoever controls Meatspace can then also steer the Claude
+                      sessions you start yourself here. Files of this machine's own stay as they are;
+                      if ~/.claude is a git repo, don't update these files with git any more
+  shared-instructions take
+                      turns it on and replaces this machine's differing versions with the shared ones,
+                      keeping copies
+  shared-instructions remove
+                      turns it off and removes the files it wrote (uninstall leaves them)
   sites-listen <address>:<port>
                       where Sites are served on this machine, for its web server to pass on
                       (127.0.0.1:8466 at first): one of its addresses, never all
@@ -130,6 +142,7 @@ async function main(argv: string[]) {
       console.log(`folders:   ${config.folders.join(", ")}`);
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
+      console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       console.log(`service:   ${serviceState()}`);
       return console.log(`release:   ${RELEASE}${BUILD ? ` (${BUILD})` : ", not an installed one"}`);
@@ -146,12 +159,50 @@ async function main(argv: string[]) {
       if (args.length) saveClientConfig(dir, { ...config, folders: realFolders(args) });
       return console.log((args.length ? realFolders(args) : config.folders).join("\n"));
     }
+    case "shared-instructions": {
+      const config = settings(dir);
+      const share = (sharedInstructions: boolean) => {
+        // A take that wasn't done yet mustn't happen when it's turned on again.
+        if (!sharedInstructions) rmSync(takeFile(dir), { force: true });
+        saveClientConfig(dir, { ...config, sharedInstructions });
+      };
+      switch (args[0]) {
+        case "on":
+        case "off":
+          if (args[0] === "on") rmSync(removeFile(dir), { force: true });
+          return share(args[0] === "on");
+        case "take":
+          rmSync(removeFile(dir), { force: true });
+          askToTake(dir);
+          share(true);
+          return console.log(`Copies of what gets replaced go to ${keptFolder(dir)}`);
+        case "remove": {
+          share(false);
+          let changed: string[] | undefined;
+          if (await isRunning(dir)) {
+            askToRemove(dir);
+            changed = await removed(dir);
+            if (!changed) return console.log("Sharing is off. The running client hasn't removed the files yet.");
+          } else changed = removeShared({ claudeDir: claudeFolder(), dir });
+          if (changed.length) console.log(`Changed here, so left as they are:\n${changed.join("\n")}`);
+          if (existsSync(keptFolder(dir))) console.log(`Copies of what it had replaced are in ${keptFolder(dir)}`);
+          return;
+        }
+        default:
+          throw new Error("shared-instructions on, off, take or remove");
+      }
+    }
     case "sites-listen":
       return saveClientConfig(dir, { ...settings(dir), sitesListen: args[0] ?? "" });
     case "sites":
       return serveSites();
-    case "forget":
+    case "forget": {
+      // What the next one sends isn't to be taken because the last one's was.
+      const config = loadClientConfig(dir);
+      if (config) saveClientConfig(dir, { ...config, sharedInstructions: false });
+      rmSync(takeFile(dir), { force: true });
       return forget(dir);
+    }
     case "uninstall":
       return uninstall(dir);
     case "service":

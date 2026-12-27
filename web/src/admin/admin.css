@@ -158,6 +158,42 @@
   resize: vertical;
 }
 
+/* A machine's own instructions, in its dialog. */
+.ms-own-instructions {
+  min-height: calc(8lh + 2 * var(--sp-2));
+  field-sizing: content;
+  max-height: 50vh;
+  resize: vertical;
+}
+
+/* The files a machine has otherwise than they're shared, one a line. */
+/* Its own size in the dialog's column, which would squash it. */
+.ms-take {
+  flex: none;
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.ms-paths {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-paths ul {
+  max-height: calc(8lh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.ms-paths code {
+  font: var(--fs-s) var(--mono);
+}
+.ms-paths span {
+  color: var(--muted);
+}
+
 /* A built-in output style's description, above its switch. */
 .ms-dialog-text {
   margin: 0;
@@ -265,15 +301,6 @@
 .ms-facts dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-}
-.ms-rewrite-progress {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-.ms-rewrite-progress progress {
-  width: 100%;
-  accent-color: var(--accent);
 }
 
 /* Switches one under another, e.g. Notifications' alert per event. */

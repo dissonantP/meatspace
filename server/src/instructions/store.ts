@@ -22,6 +22,7 @@ import {
   type OutputStyleList,
   type OutputStyleSummary,
   type SaveDescribedFileRequest,
+  SECRET_NAME,
   SkillName,
   type SkillSummary,
 } from "@meatspace/shared";
@@ -55,17 +56,10 @@ export class BadFileError extends Error {}
 /** The settings file wasn't JSON, so it can't be edited safely. */
 export class BadSettingsError extends Error {}
 
-/**
- * Names that may hold secrets, never shown or written even inside a skill: env files, keys,
- * certificates, credentials and tokens. Hidden names (`.env`, `.credentials.json`) are refused anyway.
- */
-const SECRET =
-  /^\.env|(^|[._-])(env|secrets?|credentials?|tokens?|keys?|passwords?)([._-]|$)|\.(pem|key|p12|pfx|jks|keystore)$|^id_(rsa|dsa|ecdsa|ed25519)/i;
-
 /** A name that may be used: not empty, `.` or `..`, hidden, or holding a slash or NUL. */
 const goodName = (s: string) => s !== "" && !s.startsWith(".") && !/[/\\\0]/.test(s);
 /** A segment of a file's path: a good name that isn't a secret's. */
-const goodSegment = (s: string) => goodName(s) && !SECRET.test(s);
+const goodSegment = (s: string) => goodName(s) && !SECRET_NAME.test(s);
 
 /**
  * The instruction files agents read, and nothing else on disk: the global `CLAUDE.md` in the
@@ -358,7 +352,7 @@ function resolveFile(root: string, rel: string): { real: string; text: string } 
   return { real, text };
 }
 
-function read(root: string, rel: string, { mayBeAbsent = false } = {}): InstructionFile {
+export function read(root: string, rel: string, { mayBeAbsent = false } = {}): InstructionFile {
   const path = join(root, rel);
   const found = resolveFile(root, rel);
   if (found) return { path, body: found.text, version: versionOf(found.text) };
@@ -370,7 +364,7 @@ function read(root: string, rel: string, { mayBeAbsent = false } = {}): Instruct
  * Replaces `root/rel` all at once (through a temporary file beside it, keeping its mode), if it's
  * still at `version`. ABSENT_VERSION creates it, and is stale if a file has appeared since.
  */
-function save(root: string, rel: string, version: string, body: string): InstructionFile {
+export function save(root: string, rel: string, version: string, body: string): InstructionFile {
   const path = join(root, rel);
   const found = resolveFile(root, rel);
   if ((found ? versionOf(found.text) : ABSENT_VERSION) !== version)

@@ -2,7 +2,7 @@ import { type CommandPrefix, quote, sh } from "../agents/host-exec";
 import { FolderError } from "../agents/registry";
 
 /** Runs git in `cwd` on the host `prefix` reaches, never prompting, and returns its trimmed output. */
-const git = (prefix: CommandPrefix, cwd: string, ...args: string[]) =>
+export const git = (prefix: CommandPrefix, cwd: string, ...args: string[]) =>
   sh(prefix, `cd ${quote(cwd)} && GIT_TERMINAL_PROMPT=0 exec git ${args.map(quote).join(" ")}`);
 
 /** Makes `folder` a new git repo. */

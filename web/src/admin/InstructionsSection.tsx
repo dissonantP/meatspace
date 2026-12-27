@@ -14,6 +14,7 @@ import { useList } from "../useList";
 import { createStyle, deleteDescribed, setActiveStyle, styleUrl, useClaudeFolder, useStyleList } from "./api";
 import { ClaudeMd } from "./ClaudeMd";
 import { EditDescribed, NewDescribed } from "./DescribedDialog";
+import { MachineInstructions } from "./MachineInstructions";
 import { Panel } from "./Panel";
 
 /** Admin › Instructions & skills: the files in the Claude folder that every agent reads. */
@@ -22,6 +23,7 @@ export function InstructionsSection() {
   return (
     <>
       <ClaudeMd folder={folder} />
+      <MachineInstructions />
       <Skills folder={folder} />
       <OutputStyles folder={folder} />
     </>

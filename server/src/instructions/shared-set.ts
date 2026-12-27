@@ -1,0 +1,96 @@
+import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { MACHINE_RULE, notShared, SHARED_LIMITS, type SharedFile, type SharedResult } from "@meatspace/shared";
+
+/** What every machine is to have of the Claude folder, and what's left here. */
+export type SharedFiles = { files: SharedFile[]; left: SharedResult["left"] };
+
+/**
+ * CLAUDE.md, the rules, the skills and the roles, as they are now. A link is followed only as far as it stays in the
+ * Claude folder, so nothing from elsewhere goes to another machine.
+ */
+export function sharedFiles(claudeDir: string): SharedFiles {
+  const files: SharedFile[] = [];
+  const left: SharedFiles["left"] = [];
+  let total = 0;
+  let root: string;
+  try {
+    root = realpathSync(claudeDir);
+  } catch (e) {
+    // One that can't be read isn't an empty one, which would take every file off the machines.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return { files, left };
+  }
+
+  /** The real path of `path`, if it's in the Claude folder and what it leads to could be shared under its own name. */
+  const inside = (path: string) => {
+    const real = realpathSync(join(root, path));
+    const to = relative(root, real);
+    if (!to || to === ".." || to.startsWith(`..${sep}`) || isAbsolute(to)) return undefined;
+    return { real, to: to.split(sep).join("/") };
+  };
+
+  const add = (path: string) => {
+    const why = notShared(path);
+    // Its own file and Codex's are simply not of the set; the rest is said.
+    if (why) {
+      if (path !== MACHINE_RULE && !path.startsWith("skills/synced/")) left.push({ path, why });
+      return;
+    }
+    const found = inside(path);
+    if (!found || (found.to !== path && notShared(found.to)))
+      return void left.push({ path, why: "it links to somewhere that isn't shared" });
+    const stat = statSync(found.real);
+    if (!stat.isFile()) return;
+    if (
+      stat.size > SHARED_LIMITS.file ||
+      total + stat.size > SHARED_LIMITS.total ||
+      files.length >= SHARED_LIMITS.files
+    )
+      return void left.push({ path, why: "it's too big, or there's too much" });
+    total += stat.size;
+    files.push({
+      path,
+      data: readFileSync(found.real).toString("base64"),
+      ...(stat.mode & 0o100 && { executable: true }),
+    });
+  };
+
+  /** Everything under `path`, a folder; `seen` are the real folders above, so a link can't go round. */
+  const walk = (path: string, seen: Set<string>, depth: number) => {
+    let entries: Dirent[];
+    let real: string;
+    try {
+      real = realpathSync(join(root, path));
+      entries = readdirSync(real, { withFileTypes: true });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") left.push({ path, why: "it can't be read" });
+      return;
+    }
+    if (depth > SHARED_LIMITS.depth || seen.has(real)) return;
+    seen.add(real);
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const child = `${path}/${entry.name}`;
+      if (entry.name.startsWith(".") || entry.name === "node_modules" || child === "skills/synced") continue;
+      try {
+        const target = entry.isSymbolicLink() ? inside(child) : undefined;
+        if (entry.isSymbolicLink() && !target) left.push({ path: child, why: "it links outside the Claude folder" });
+        else if (statSync(join(root, child)).isDirectory()) walk(child, seen, depth + 1);
+        else add(child);
+      } catch {
+        left.push({ path: child, why: "it can't be read" });
+      }
+    }
+    seen.delete(real);
+  };
+
+  try {
+    add("CLAUDE.md");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") left.push({ path: "CLAUDE.md", why: "it can't be read" });
+  }
+  walk("rules", new Set(), 1);
+  walk("skills", new Set(), 1);
+  walk("agents", new Set(), 1);
+  return { files, left };
+}

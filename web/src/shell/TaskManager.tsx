@@ -1,11 +1,11 @@
-import { type Program, type ProgramKind, SystemLoad } from "@meatspace/shared";
+import { formatBytes, type Program, type ProgramKind, SystemLoad } from "@meatspace/shared";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type Column, Table } from "../ui/Table";
 import { usePolled } from "../usePolled";
-import { formatBytes, percent } from "./numbers";
+import { percent } from "./numbers";
 
 const parseLoad = (body: unknown) => SystemLoad.parse(body);
 

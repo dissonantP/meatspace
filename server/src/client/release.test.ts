@@ -14,7 +14,11 @@ const read = (release: number) => JSON.parse(readFileSync(recordFile(release), "
 const releases = readdirSync(new URL("./releases", import.meta.url)).map((name) => Number.parseInt(name, 10));
 
 /** What an earlier release has otherwise, or not at all, and works well enough with: nothing that restricts an agent. */
-const DISPENSABLE: string[] = [];
+const DISPENSABLE: string[] = [
+  // One without them doesn't say it shares instructions, so it's sent none.
+  "shared instructions",
+  "shared result",
+];
 
 const plain = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 

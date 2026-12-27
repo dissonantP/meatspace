@@ -17,6 +17,10 @@ export class JobFile<T extends { id: string }> {
     this.cutOff = this.jobs;
   }
 
+  list(): readonly T[] {
+    return this.jobs;
+  }
+
   has(id: string) {
     return this.jobs.some((j) => j.id === id);
   }

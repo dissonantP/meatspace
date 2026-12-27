@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { copyTranscript } from "./transcripts";
+import { copyTranscript, writeMovedTranscript } from "./transcripts";
 
 test("a transcript is copied to the new folder's project, with its session folder, and kept in the old one", () => {
   const projects = mkdtempSync(join(tmpdir(), "projects-"));
@@ -27,4 +27,24 @@ test("nothing is copied without a transcript, and one already in the new folder 
   writeFileSync(join(projects, "-new", "s1.jsonl"), "newer");
   copyTranscript(projects, "s1", "/old", "/new");
   expect(readFileSync(join(projects, "-new", "s1.jsonl"), "utf8")).toBe("newer");
+});
+
+test("a transcript for another machine names the folders there, and says all else as it was", async () => {
+  const projects = mkdtempSync(join(tmpdir(), "projects-"));
+  mkdirSync(join(projects, "-old", "s1", "subagents"), { recursive: true });
+  // Longer than a chunk of the file, and with a character that ends a line for some.
+  const text = `\u2028${"é".repeat(100_000)}\u2029`;
+  const lines = (at: string) => [
+    JSON.stringify({ cwd: at, text }),
+    "",
+    JSON.stringify({ cwd: `${at}/web`, text: '"cwd":"/old"' }),
+    JSON.stringify({ text }),
+    '{"cwd":"/old","cut of',
+  ];
+  writeFileSync(join(projects, "-old", "s1.jsonl"), lines("/old").join("\n"));
+  writeFileSync(join(projects, "-old", "s1", "subagents", "a.jsonl"), `${lines("/old")[0]}\n`);
+  const out = join(projects, "out");
+  await writeMovedTranscript(projects, "s1", { from: "/old", to: "/new", out });
+  expect(readFileSync(join(out, "s1.jsonl"), "utf8")).toBe(`${lines("/new").join("\n")}\n`);
+  expect(readFileSync(join(out, "s1", "subagents", "a.jsonl"), "utf8")).toBe(`${lines("/new")[0]}\n`);
 });

@@ -1,8 +1,8 @@
-import { SystemLoad, Usage, type UsageLimit } from "@meatspace/shared";
+import { formatBytes, SystemLoad, Usage, type UsageLimit } from "@meatspace/shared";
 import { useState } from "react";
 import { clock } from "../ui/time";
 import { usePolled } from "../usePolled";
-import { formatBytes, isHigh, percent } from "./numbers";
+import { isHigh, percent } from "./numbers";
 import { TaskManager } from "./TaskManager";
 import { UsageDetails } from "./UsageDetails";
 

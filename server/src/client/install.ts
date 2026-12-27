@@ -1,7 +1,8 @@
-import { readdirSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { removeService } from "./service";
+import { keptFolder } from "./shared-instructions";
 
 // What was installed by deploy/client/install.sh.
 
@@ -26,9 +27,13 @@ export function removeOldVersions() {
 /** Takes the client off this machine: its service, its programs, and its settings in `dir`. */
 export function uninstall(dir: string) {
   removeService();
+  // The only copies of what shared instructions replaced: they stay, with the attachments.
+  const copies = keptFolder(dir);
+  const saved = join(homedir(), ".meatspace", "replaced-instructions");
+  if (existsSync(copies)) cpSync(copies, saved, { recursive: true });
   for (const path of [dir, dataDir(), join(homedir(), ".local", "bin", "meatspace-client")])
     rmSync(path, { recursive: true, force: true });
   console.log(
-    "The Meatspace client is gone from this machine. Your folders, and files attached to messages (~/.meatspace), are still here.\nRemove the machine in Meatspace too, in Admin, Hosts.",
+    `The Meatspace client is gone from this machine. Your folders, files attached to messages (~/.meatspace), and any shared instructions in ~/.claude, are still here.${existsSync(saved) ? ` Copies of files they replaced are in ${saved}.` : ""}\nRemove the machine in Meatspace too, in Admin, Hosts.`,
   );
 }

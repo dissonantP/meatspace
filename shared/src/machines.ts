@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HostId } from "./agents";
+import { SharedState } from "./shared-instructions";
 
 /** Codex on a machine: the name of its Ask permission profile, and the skills its sessions can be given. */
 export const CodexInfo = z.object({
@@ -28,6 +29,8 @@ export const ClientStatus = z.object({
   /** Whether that machine allows terminals. */
   terminals: z.boolean(),
   loosestMode: LoosestMode.optional(),
+  /** Whether that machine takes the shared instructions, skills and roles, and its own. */
+  sharedInstructions: z.boolean().optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 
@@ -48,6 +51,8 @@ export const MachineInfo = z.object({
   updateAvailable: z.boolean().optional(),
   lastSeen: z.string().optional(),
   ...ClientStatus.omit({ release: true }).partial().shape,
+  /** How sharing with it went, once something was sent. */
+  shared: SharedState.optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 

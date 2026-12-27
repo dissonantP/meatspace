@@ -41,6 +41,7 @@ import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
 import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
+import type { SharedSync } from "./machines/shared-sync";
 import type { MachineSites } from "./machines/sites";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
@@ -56,6 +57,8 @@ import { spaceAgentRoutes } from "./spaces/agent-routes";
 import type { AllowedFolders } from "./spaces/allowed-folders";
 import type { SpaceDefaultsSetting } from "./spaces/defaults";
 import type { SpaceFolders } from "./spaces/folders";
+import type { MachineMoves } from "./spaces/machine-move";
+import { machineMoveRoutes } from "./spaces/machine-move-routes";
 import { type PinsSetting, pinRoutes } from "./spaces/pins";
 import type { SpacesRoot } from "./spaces/root";
 import { allowedFoldersRoutes, spaceDefaultsRoutes, spaceRoutes, spacesRootRoutes } from "./spaces/routes";
@@ -108,7 +111,9 @@ export function createApp({
   across,
   pins,
   machines,
+  shared,
   machineSites,
+  moves,
   activity,
   instructions,
   terminals,
@@ -168,7 +173,11 @@ export function createApp({
   pins?: PinsSetting;
   /** Left out by tests that don't use them. */
   machines?: Machines;
+  /** Keeps their instructions in step; without it, there are none of their own to edit. */
+  shared?: SharedSync;
   machineSites?: Pick<MachineSites, "address">;
+  /** Left out by tests that don't use it. */
+  moves?: MachineMoves;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -265,6 +274,7 @@ export function createApp({
           )
         : new Hono(),
     )
+    .route("/api/spaces", moves ? machineMoveRoutes(moves) : new Hono())
     .route("/api/spaces", spaceAgents ? spaceAgentRoutes(spaceAgents, agents) : new Hono())
     .route(
       "/api/spaces",
@@ -295,7 +305,7 @@ export function createApp({
     .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
-    .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER) : new Hono())
+    .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER, shared) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

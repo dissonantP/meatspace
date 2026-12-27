@@ -293,3 +293,20 @@ test("what one machine sends is limited", () => {
     vi.useRealTimers();
   }
 });
+
+test("an agent can't move a space to another machine, whatever the user's setting says", async () => {
+  const { s, task, bare, api } = await setup();
+  for (const from of ["off", "from-here", "from-anywhere"]) {
+    const set = await s.call("/settings/agents-across-machines", { method: "PUT", body: { from } });
+    expect(set.status).toBe(200);
+    for (const { id } of [task, bare])
+      for (const [method, path, body] of [
+        ["GET", "machine-move?host=box"],
+        ["GET", "machine-move/status"],
+        ["POST", "machine-move", { host: "box" }],
+      ] as const)
+        expect((await api(method, `/api/spaces/${id}/${path}`, body)).status, `${from}: ${method} ${path}`).toBe(403);
+    // Nor by changing its machine.
+    expect((await api("PATCH", `/api/spaces/${task.id}`, { settings: { host: "box" } })).status).toBe(403);
+  }
+});

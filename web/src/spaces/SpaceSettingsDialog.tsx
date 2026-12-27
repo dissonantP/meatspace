@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { LOCAL_HOST, type MachineMoveStatus } from "@meatspace/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
@@ -13,6 +14,8 @@ import { SaveStatus } from "../ui/SaveStatus";
 import { SpaceColorField } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { HearField } from "./HearField";
+import { MachineMoveDialog, MachineMoveProgress } from "./MachineMoveDialog";
+import { moveStatus } from "./machineMove";
 import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
 import {
   changesFrom,
@@ -23,6 +26,8 @@ import {
   updateSpace,
   validDraft,
 } from "./spaceSettings";
+
+const MOVE_STATUS_MS = 1000;
 
 type Props = {
   spaceId: string;
@@ -57,6 +62,34 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
   });
   /** Which folder Browse is picking, if any. */
   const [browsing, setBrowsing] = useState<"folder" | "site">();
+  /** The space's last move to another machine. */
+  const [move, setMove] = useState<MachineMoveStatus>(null);
+  /** The host a move is being offered to, or whether the last one is shown. */
+  const [offer, setOffer] = useState<{ host: string } | "last">();
+  const readMove = useCallback(() => void moveStatus(spaceId).then(setMove, () => {}), [spaceId]);
+  useEffect(readMove, [readMove]);
+  const moving = move?.state === "moving";
+  const wasMoving = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when a move starts or ends
+  useEffect(() => {
+    // It has another host and folder now.
+    if (wasMoving.current && move?.state === "done")
+      void flush().finally(() => {
+        reload();
+        onSaved();
+      });
+    wasMoving.current = moving;
+    if (!moving) return;
+    const timer = setInterval(readMove, MOVE_STATUS_MS);
+    return () => clearInterval(timer);
+  }, [moving]);
+  // A folder is on one host: another host starts from Auto.
+  const startEmpty = (host: string) => draft && setDraft({ ...draft, host, folder: { kind: "auto" } });
+  /** From this machine, a space that has something can take it along. */
+  const chooseHost = (host: string) => {
+    if (!file?.settings.folder?.path || (file.settings.host ?? LOCAL_HOST) !== LOCAL_HOST) return startEmpty(host);
+    void flush().finally(() => setOffer({ host }));
+  };
   const close = () => void flush().finally(onClose);
   const error = loadError ?? (choices && "error" in choices ? choices.error : undefined);
 
@@ -74,7 +107,15 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
         ) : !draft || !choices || "error" in choices ? (
           <LoadingState />
         ) : (
-          <Fields draft={draft} onChange={setDraft} choices={choices} onBrowse={setBrowsing} />
+          <Fields
+            draft={draft}
+            onChange={setDraft}
+            onHost={chooseHost}
+            move={move}
+            onMove={() => setOffer("last")}
+            choices={choices}
+            onBrowse={setBrowsing}
+          />
         )}
       </Dialog>
       {browsing === "folder" && draft && (
@@ -85,6 +126,29 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
             setBrowsing(undefined);
           }}
           onClose={() => setBrowsing(undefined)}
+        />
+      )}
+      {offer && offer !== "last" && file && (
+        <MachineMoveDialog
+          space={{ id: spaceId, name: file.name }}
+          host={offer.host}
+          onStartEmpty={() => {
+            startEmpty(offer.host);
+            setOffer(undefined);
+          }}
+          onStarted={(status) => {
+            setMove(status);
+            setOffer("last");
+          }}
+          onClose={() => setOffer(undefined)}
+        />
+      )}
+      {offer === "last" && move && file && (
+        <MachineMoveProgress
+          name={file.name}
+          status={move}
+          onAgain={() => setOffer({ host: move.host })}
+          onClose={() => setOffer(undefined)}
         />
       )}
       {/* The saved folder, the one the server lists, even while a changed one is being saved. */}
@@ -108,14 +172,24 @@ const AGENT_INFO =
 const SITE_INFO =
   "Where this space's agent builds its site: pages that show its work, with handlers behind them. It shows in the Site tab and at its permalink. Changing it points the site at another folder; nothing is moved.";
 
+const moveLabel = ({ state, host }: NonNullable<MachineMoveStatus>) =>
+  state === "moving" ? `Moving to ${host}` : state === "failed" ? `Couldn't move to ${host}` : "Show the old copy";
+
 function Fields({
   draft,
   onChange,
+  onHost,
+  move,
+  onMove,
   choices,
   onBrowse,
 }: {
   draft: SettingsDraft;
   onChange: (d: SettingsDraft) => void;
+  onHost: (host: string) => void;
+  move: MachineMoveStatus;
+  /** Opens how the move goes, or went. */
+  onMove: () => void;
   choices: NewSpaceChoices;
   onBrowse: (which: "folder" | "site") => void;
 }) {
@@ -145,9 +219,13 @@ function Fields({
         label="Host"
         options={withValue(choices.hosts, draft.host)}
         value={draft.host}
-        // A folder is on one host: another host starts from Auto.
-        onChange={(host) => host !== draft.host && onChange({ ...draft, host, folder: { kind: "auto" } })}
+        onChange={(host) => host !== draft.host && onHost(host)}
       />
+      {move && (
+        <button type="button" className="ms-move-button" onClick={onMove}>
+          {moveLabel(move)}
+        </button>
+      )}
       <FolderField
         label="Folder"
         path={draft.folder?.path}

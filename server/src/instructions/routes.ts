@@ -10,7 +10,7 @@ import {
   SetSkillVisibilityRequest,
   SkillName,
 } from "@meatspace/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError, z } from "zod";
 import { ifMatch, withBody, withEtag, withQuery } from "../http";
@@ -47,6 +47,20 @@ export const skillOverrideRoutes = (overrides: SkillOverridesSetting) =>
       c.json(overrides.set(SkillName.parse(c.req.param("name")), c.var.body.visibility)),
     );
 
+/** What the store and its routes throw, as answers. */
+export const instructionError = (e: Error, c: Context) => {
+  if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
+  if (e instanceof BadPathError) return c.json({ error: e.message }, 400);
+  if (e instanceof BadSettingsError) return c.json({ error: e.message }, 409);
+  if (e instanceof BadFileError) return c.json({ error: e.message }, 422);
+  if (e instanceof NotFoundError) return c.json({ error: e.message }, 404);
+  if (e instanceof ExistsError) return c.json({ error: e.message }, 409);
+  if (e instanceof StaleFileError) return c.json({ error: e.message }, 412);
+  if ((e as NodeJS.ErrnoException).code === "ENAMETOOLONG") return c.json({ error: "the name is too long" }, 400);
+  if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
+  throw e;
+};
+
 /**
  * CLAUDE.md files and skills under /api/instructions. Each file comes with its version as ETag,
  * and a save needs it as If-Match (`absent` for a file not there yet), so an edit made on disk
@@ -54,18 +68,7 @@ export const skillOverrideRoutes = (overrides: SkillOverridesSetting) =>
  */
 export const instructionRoutes = (store: InstructionsStore) => {
   return new Hono()
-    .onError((e, c) => {
-      if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
-      if (e instanceof BadPathError) return c.json({ error: e.message }, 400);
-      if (e instanceof BadSettingsError) return c.json({ error: e.message }, 409);
-      if (e instanceof BadFileError) return c.json({ error: e.message }, 422);
-      if (e instanceof NotFoundError) return c.json({ error: e.message }, 404);
-      if (e instanceof ExistsError) return c.json({ error: e.message }, 409);
-      if (e instanceof StaleFileError) return c.json({ error: e.message }, 412);
-      if ((e as NodeJS.ErrnoException).code === "ENAMETOOLONG") return c.json({ error: "the name is too long" }, 400);
-      if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
-      throw e;
-    })
+    .onError(instructionError)
     .get("/folder", (c) => c.json({ path: shownPath(store.claudeDir) } satisfies ClaudeFolder))
     .get("/global", (c) => withEtag(c, store.global()))
     .put("/global", withBody(SaveInstructionFileRequest), async (c) =>

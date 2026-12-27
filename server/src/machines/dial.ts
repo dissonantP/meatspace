@@ -48,6 +48,12 @@ process.on("exit", () => {
   for (const child of running) child.kill();
 });
 
+/** Has the command end with the server. */
+export function endsWithServer(child: ChildProcess) {
+  running.add(child);
+  for (const event of ["error", "close"]) child.once(event, () => running.delete(child));
+}
+
 /** The machine was reached, but there's no client on it. */
 export class NotInstalledError extends Error {}
 
@@ -70,21 +76,15 @@ export async function dial(prefix: CommandPrefix, signal: AbortSignal): Promise<
   const [program, ...args] = shellThere(prefix);
   const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
   const { stdin, stdout, stderr } = child;
-  running.add(child);
+  endsWithServer(child);
   let said = "";
   stderr.on("data", (chunk: Buffer) => {
     said = (said + chunk).slice(-2000);
   });
   for (const stream of [stdin, stdout, stderr]) stream.on("error", () => undefined);
   const ended = new Promise<Error>((resolve) => {
-    child.once("error", (e) => {
-      running.delete(child);
-      resolve(new Error(`can't run ${program}: ${e.message}`));
-    });
-    child.once("close", (code) => {
-      running.delete(child);
-      resolve(whyNot(said, code));
-    });
+    child.once("error", (e) => resolve(new Error(`can't run ${program}: ${e.message}`)));
+    child.once("close", (code) => resolve(whyNot(said, code)));
   });
   const end = () => {
     stdin.destroy();

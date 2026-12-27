@@ -45,3 +45,23 @@ export function ErrorState({
     </div>
   );
 }
+
+/** How far something that takes a while is: a bar, with what it's doing under it. Without a `value` the bar stays empty. */
+export function ProgressState({
+  name,
+  label,
+  value,
+  max,
+}: {
+  name: string;
+  label: string;
+  value?: number;
+  max?: number;
+}) {
+  return (
+    <div className="ms-progress" role="status">
+      <progress max={max || 1} value={value} aria-label={name} />
+      <span>{label}</span>
+    </div>
+  );
+}

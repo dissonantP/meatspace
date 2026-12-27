@@ -14,3 +14,30 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.ms-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-variant-numeric: tabular-nums;
+}
+.ms-progress progress {
+  appearance: none;
+  width: 100%;
+  height: var(--sp-3);
+  border: var(--bw) solid var(--border);
+  background: none;
+}
+.ms-progress ::-webkit-progress-bar {
+  background: none;
+}
+.ms-progress ::-webkit-progress-value {
+  background: var(--accent);
+}
+.ms-progress ::-moz-progress-bar {
+  background: var(--accent);
+}
+/* Firefox fills a bar without a value. */
+.ms-progress :indeterminate::-moz-progress-bar {
+  background: none;
+}
