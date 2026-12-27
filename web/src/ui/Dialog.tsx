@@ -40,6 +40,9 @@ type ActionProps = {
 /** A dialog that only shows something has no primary: its footer is a single Close. */
 type ShowProps = { [K in keyof ActionProps]?: never };
 
+/** The footer's buttons, for a dialog that only sometimes has a primary. */
+export type DialogAction = ActionProps | ShowProps;
+
 export type DialogProps = {
   title: string;
   children: ReactNode;
@@ -48,7 +51,7 @@ export type DialogProps = {
   /** A narrower dialog, for a short list such as the keyboard shortcuts. */
   narrow?: boolean;
   onClose: () => void;
-} & (ActionProps | ShowProps);
+} & DialogAction;
 
 /**
  * A modal dialog: title, body, and a footer with Cancel then the primary button, or just Close when it has

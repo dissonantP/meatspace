@@ -80,3 +80,11 @@ export function clientSettings({ prefix, sitesAddress }: HostDraft): HostSetting
   });
   return parsed.success ? parsed.data : undefined;
 }
+
+/** How a host is reached: with the Meatspace client, or by a command, plain SSH as a rule. */
+export type Way = "client" | "command";
+
+export const wayOf = (h: HostInfo): Way => (h.client ? "client" : "command");
+
+/** The settings the draft says for a host reached that way, if they're valid. */
+export const settingsOf = (way: Way, d: HostDraft) => (way === "client" ? clientSettings(d) : fromHostDraft(d));

@@ -192,7 +192,7 @@ test.describe("164 host Command follows the prefix", () => {
     await openHosts(page);
     await section(page).getByRole("button", { name: "Add host" }).click();
     const add = page.getByRole("dialog", { name: "Add host" });
-    await add.getByRole("radio", { name: /^No client/ }).check();
+    await add.getByRole("radio", { name: "Plain SSH" }).check();
     const prefix = add.getByRole("textbox", { name: "Command prefix" });
     const command = add.getByRole("textbox", { name: "Command", exact: true });
     // Prefix comes before Command.
@@ -214,7 +214,7 @@ test.describe("164 host Command follows the prefix", () => {
     await command.fill("sprite exec -s box /opt/acp");
     await prefix.fill("env");
     await expect(command).toHaveValue("sprite exec -s box /opt/acp");
-    await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+    await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
     await add.getByRole("button", { name: "Add" }).click();
     await expect(add).toBeHidden();
     try {
@@ -249,10 +249,10 @@ test.describe("164 host Command follows the prefix", () => {
     await openHosts(page);
     await section(page).getByRole("button", { name: "Add host" }).click();
     const add = page.getByRole("dialog", { name: "Add host" });
-    await add.getByRole("radio", { name: /^No client/ }).check();
+    await add.getByRole("radio", { name: "Plain SSH" }).check();
     await add.getByRole("textbox", { name: "Name" }).fill(name);
     await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
-    await add.getByRole("textbox", { name: "Roots" }).fill("/srv/work");
+    await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
     await add.getByRole("button", { name: "Add" }).click();
     await expect(add).toBeHidden();
     try {

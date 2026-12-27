@@ -1,21 +1,16 @@
-import type { HostInfo, HostSettings, MachineInfo } from "@meatspace/shared";
+import type { HostInfo, MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
 import { modeName } from "../roles";
-import { useAutosavedFile } from "../ui/autosave";
-import { DeleteButton } from "../ui/ConfirmDelete";
-import { Dialog } from "../ui/Dialog";
 import { TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { CodeBlock } from "../ui/Markdown";
-import { SaveStatus } from "../ui/SaveStatus";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { when } from "../ui/time";
 import { CheckPanel, type Status } from "./CheckPanel";
-import { clientSettings, FOLDERS, getHost, type HostDraft, lines, saveHost, toHostDraft } from "./hosts";
-import { installCommand, useMachines } from "./machines";
+import { clientSettings, FOLDERS, type HostDraft, lines } from "./hosts";
+import { installCommand } from "./machines";
 
 /** A command to copy: a label over it, and a button that copies it. */
-function ToCopy({ label, text }: { label: string; text: string }) {
+export function ToCopy({ label, text }: { label: string; text: string }) {
   return (
     <div className="ms-field">
       <span className="ms-copy-label">{label}</span>
@@ -28,80 +23,32 @@ function ToCopy({ label, text }: { label: string; text: string }) {
   );
 }
 
-type Props = {
-  host: HostInfo;
-  /** Changes how it's reached; given the host with the folders its machine allows. */
-  onChangeWay: (host: HostInfo) => void;
-  onDelete: () => void;
-  onClose: () => void;
-};
-
-/**
- * A machine that runs the Meatspace client: how it's doing, how the client gets there, where its Sites are, and what's
- * set on the machine itself.
- */
-export function MachineDialog({ host, onChangeWay, onDelete, onClose }: Props) {
-  const { value, error, refresh } = useMachines();
-  const machine = value?.machines.find((m) => m.name === host.name);
-  const { file, loadError, draft, setDraft, state, reload, flush } = useAutosavedFile({
-    load: () => getHost(host.name),
-    // Only a valid draft is saved.
-    save: (d: HostDraft) => saveHost(host.name, clientSettings(d) as HostSettings),
-    toDraft: toHostDraft,
-    valid: (d) => !!clientSettings(d),
-  });
-  // Saved first, so what shows next has the edit.
-  const change = () =>
-    void flush().finally(() =>
-      onChangeWay({
-        ...(file ?? host),
-        ...(draft && clientSettings(draft)),
-        roots: machine?.folders ?? host.roots,
-      }),
-    );
-  return (
-    <Dialog
-      title={host.name}
-      onClose={() => void flush().finally(onClose)}
-      footer={
-        <>
-          <DeleteButton onClick={() => void flush().finally(onDelete)} />
-          <button type="button" onClick={change}>
-            Change connection
-          </button>
-          {draft && <SaveStatus state={state} />}
-        </>
-      }
-    >
-      {error && <ErrorState message={error} onRetry={refresh} />}
-      {value && machine ? (
-        <MachineFacts host={host} machine={machine} installer={value.installer}>
-          {loadError && <ErrorState message={loadError} onRetry={reload} />}
-          {draft && <SitesAddress name={host.name} draft={draft} onChange={setDraft} />}
-        </MachineFacts>
-      ) : (
-        !error && <LoadingState />
-      )}
-    </Dialog>
-  );
-}
-
 /** How the machine is doing, in a few words and a mark. What a new one still needs isn't a failure. */
-function statusOf({ name, connected, error, needs, folders }: MachineInfo): Status {
+function statusOf({ connected, error, needs, folders }: MachineInfo): Status {
   if (connected) return { text: "Connected", tone: "ok" };
   if (!error) return { text: "Connecting…", tone: "unknown" };
   if (needs === "update") return { text: "Needs an update", tone: "bad" };
-  if (needs === "install" && !folders) return { text: "Waiting for the client to be installed", tone: "unknown" };
-  return { text: folders ? "Not connected" : `Can't connect to ${name}`, tone: "bad" };
+  if (needs === "install" && !folders) return { text: "Client not installed yet", tone: "unknown" };
+  return { text: folders ? "Not connected" : "Can't connect", tone: "bad" };
 }
 
 /** The client's own command, as typed on the machine: it may not be on the PATH there. */
-const CLIENT = "~/.local/bin/meatspace-client";
+export const CLIENT = "~/.local/bin/meatspace-client";
 
-type FactsProps = { host: HostInfo; machine: MachineInfo; installer: string; children: ReactNode };
+type FactsProps = {
+  host: HostInfo;
+  machine: MachineInfo;
+  installer: string;
+  beforeCheck: () => Promise<void>;
+  /** What's set here rather than on the machine; it shows once the client is there. */
+  children: ReactNode;
+};
 
-/** `children` is what's set here rather than on the machine; it shows once the client is there. */
-function MachineFacts({ host, machine, installer, children }: FactsProps) {
+/**
+ * A machine that runs the Meatspace client: how it's doing, how the client gets there, and what's set on the machine
+ * itself.
+ */
+export function MachineStatus({ host, machine, installer, beforeCheck, children }: FactsProps) {
   const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode } = machine;
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
@@ -118,7 +65,11 @@ function MachineFacts({ host, machine, installer, children }: FactsProps) {
   ].filter((fact) => !!fact);
   return (
     <>
-      <CheckPanel host={{ ...known, connected, ...(error && !said && { error }) }} status={status} />
+      <CheckPanel
+        host={{ ...known, connected, ...(error && !said && { error }) }}
+        status={status}
+        beforeCheck={beforeCheck}
+      />
       {needs === "forget" && (
         <ToCopy label={`To use it with this Meatspace, run on ${name}`} text={`${CLIENT} forget`} />
       )}
@@ -164,7 +115,7 @@ function MachineFacts({ host, machine, installer, children }: FactsProps) {
 type SitesAddressProps = { name: string; draft: HostDraft; onChange: (d: HostDraft) => void };
 
 /** Where the browser finds the Sites of the spaces there. */
-const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
+export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
   <>
     <TextField
       label="Address of its Sites"

@@ -107,6 +107,10 @@
 .ms .ms-delete {
   color: var(--danger);
 }
+/* Away from a Save beside it. */
+.ms-dialog footer > button[type="submit"] ~ .ms-delete {
+  margin-left: auto;
+}
 
 /* The tool groups, one per row. */
 .ms-tools {

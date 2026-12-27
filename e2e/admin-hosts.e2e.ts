@@ -40,7 +40,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   // A command that fails at once.
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
-  await add.getByRole("radio", { name: /^No client/ }).check();
+  await add.getByRole("radio", { name: "Plain SSH" }).check();
   await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command", exact: true }).fill("false");
@@ -162,7 +162,7 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
   await openSection(page, "Hosts");
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
-  await add.getByRole("radio", { name: /^No client/ }).check();
+  await add.getByRole("radio", { name: "Plain SSH" }).check();
   const command = add.getByRole("textbox", { name: "Command", exact: true });
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
@@ -190,7 +190,7 @@ test("hosts: each text box of a host's dialog stays inside its field", async ({ 
   await openSection(page, "Hosts");
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
-  await add.getByRole("radio", { name: /^No client/ }).check();
+  await add.getByRole("radio", { name: "Plain SSH" }).check();
   const boxes = add.getByRole("textbox");
   await expect(boxes).toHaveCount(4);
   for (const box of await boxes.all()) {
@@ -200,5 +200,69 @@ test("hosts: each text box of a host's dialog stays inside its field", async ({ 
       return !!field && own.top >= field.top && own.bottom <= field.bottom;
     });
     expect(inside).toBe(true);
+  }
+});
+
+// Task 476. The client is looked for under a home folder that has none, so no machine is touched.
+test("hosts: move one from plain SSH to the client and back; nothing changes until Save", async ({ page }, info) => {
+  const name = unique("m");
+  const nowhere = joinWords(["env", `HOME=${join(projectsFixture, name)}`]);
+  const settings = { command: await fakeCommand(page), roots: ["/srv/work"] };
+  await page.request.put(`/api/hosts/${name}`, { data: settings });
+  const saved = async () => {
+    const hosts: { name: string }[] = await (await page.request.get("/api/hosts")).json();
+    return hosts.find((h) => h.name === name);
+  };
+  try {
+    await openSection(page, "Hosts");
+    const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
+    await row.click();
+    const dialog = page.getByRole("dialog", { name });
+    const client = dialog.getByRole("radio", { name: "Meatspace client" });
+    const ssh = dialog.getByRole("radio", { name: "Plain SSH" });
+    const save = dialog.getByRole("button", { name: "Save" });
+
+    await client.check();
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
+    await ssh.check();
+    await expect(save).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Command prefix" })).toHaveValue("");
+    await client.check();
+    await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(await saved()).toMatchObject(settings);
+    expect(await saved()).not.toHaveProperty("client");
+
+    await row.click();
+    await client.check();
+    await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
+    await page.screenshot({ path: info.outputPath("switching.png") });
+    await save.click();
+    await expect(dialog.getByRole("textbox", { name: /^Folders/ })).toHaveValue("/srv/work");
+    await expect(dialog.getByText(/To install the client/)).toBeVisible();
+    await expect(client).toBeChecked();
+    await page.screenshot({ path: info.outputPath("install.png") });
+    expect(await saved()).toMatchObject({ client: true });
+
+    // Saved on leaving the field, not while typed, as Meatspace dials what's saved.
+    const reach = dialog.getByRole("textbox", { name: /^Command to reach/ });
+    const edited = `${nowhere} A=1`;
+    await reach.fill(edited);
+    await page.waitForTimeout(1200);
+    expect(await saved()).toMatchObject({ prefix: ["env", expect.any(String)] });
+    await page.keyboard.press("Escape");
+    await expect.poll(saved).toMatchObject({ prefix: ["env", expect.any(String), "A=1"] });
+    await row.click();
+    await expect(dialog.getByText(/A=1.*</).first()).toBeVisible();
+
+    await ssh.check();
+    await dialog.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
+    await save.click();
+    await expect(save).toHaveCount(0);
+    await expect(ssh).toBeChecked();
+    await expect.poll(saved).not.toHaveProperty("client");
+  } finally {
+    await page.request.delete(`/api/hosts/${name}`);
   }
 });

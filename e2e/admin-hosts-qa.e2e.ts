@@ -36,10 +36,10 @@ const hostRow = (page: Page, name: string) => section(page).getByRole("button", 
 async function addHost(page: Page, name: string, command: string, roots: string) {
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
-  await add.getByRole("radio", { name: /^No client/ }).check();
+  await add.getByRole("radio", { name: "Plain SSH" }).check();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command", exact: true }).fill(command);
-  await add.getByRole("textbox", { name: "Roots" }).fill(roots);
+  await add.getByRole("textbox", { name: /^Folders/ }).fill(roots);
   return add;
 }
 
@@ -103,7 +103,7 @@ test.describe("127 Admin › Hosts", () => {
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: /default/i })).toHaveCount(0);
 
-    await dialog.getByRole("textbox", { name: "Roots" }).fill("/srv/work\n/srv/other");
+    await dialog.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work\n/srv/other");
     await expect(dialog.getByRole("status")).toHaveText("Saved");
     await shot("2-connected");
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -111,11 +111,11 @@ test.describe("127 Admin › Hosts", () => {
 
     await page.reload();
     await hostRow(page, name).click();
-    await expect(dialog.getByRole("textbox", { name: "Roots" })).toHaveValue("/srv/work\n/srv/other");
+    await expect(dialog.getByRole("textbox", { name: /^Folders/ })).toHaveValue("/srv/work\n/srv/other");
     expect((await hostNamed(page, name))?.roots).toEqual(["/srv/work", "/srv/other"]);
 
     // A root that isn't absolute isn't saved.
-    await dialog.getByRole("textbox", { name: "Roots" }).fill("relative");
+    await dialog.getByRole("textbox", { name: /^Folders/ }).fill("relative");
     await expect(dialog.getByRole("status")).toHaveText("Not saved");
     await dialog.getByRole("button", { name: "Close" }).click();
     expect((await hostNamed(page, name))?.roots).toEqual(["/srv/work", "/srv/other"]);
@@ -129,11 +129,11 @@ test.describe("127 Admin › Hosts", () => {
     await expect(addButton).toBeDisabled();
     await add.getByRole("textbox", { name: "Name" }).fill(unique("qa"));
     await expect(addButton).toBeEnabled();
-    await add.getByRole("textbox", { name: "Roots" }).fill("");
+    await add.getByRole("textbox", { name: /^Folders/ }).fill("");
     await expect(addButton).toBeDisabled();
-    await add.getByRole("textbox", { name: "Roots" }).fill("relative/path");
+    await add.getByRole("textbox", { name: /^Folders/ }).fill("relative/path");
     await expect(addButton).toBeDisabled();
-    await add.getByRole("textbox", { name: "Roots" }).fill("/srv");
+    await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv");
     await add.getByRole("textbox", { name: "Command", exact: true }).fill("sh -c 'open");
     await expect(add.getByRole("textbox", { name: "Command", exact: true })).toHaveAttribute("aria-invalid", "true");
     await expect(addButton).toBeDisabled();

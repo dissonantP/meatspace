@@ -145,7 +145,7 @@ You need, on Linux or a Mac:
 
 Then:
 
-1. In Admin › Hosts, choose Add host. Give the machine a name and the command that runs others on it, e.g. `ssh myhost`.
+1. In Admin › Hosts, choose Add host. Give the machine a name, keep Meatspace client, and enter the command that runs others on it, e.g. `ssh myhost`.
 2. Enter the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
 3. Run the command it shows on Meatspace's own machine, as the account Meatspace runs as. It installs the client on the other one, as the account you connect to and not as root. The page says Connected once it is.
 4. Log in to Claude or Codex there: run `claude` or `codex` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
@@ -213,7 +213,7 @@ The key then opens the client and nothing else, so what the machine allows holds
 
 ### Over SSH instead
 
-A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host and choose No client, with:
+A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host and choose Plain SSH, with:
 
 - a command that starts the adapter there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost claude-agent-acp`.
 - a prefix that runs other commands there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost`. It's used for the folder browser and terminals.
@@ -221,7 +221,7 @@ A machine can also be reached over SSH, or any command that gives a shell on it.
 
 Use key-based SSH, since the command must never prompt. Then use the host's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
 
-To move such a machine to the client, or back, open it in Admin › Hosts and choose Change connection. It keeps its name, so its spaces and their sessions stay.
+To move such a machine to the client, open it in Admin › Hosts, pick Meatspace client under How it connects, check the command that reaches it, and choose Save. Then run the command the same dialog shows, as in step 3 above; its spaces stop working until then. To move back, pick Plain SSH, fill in its command and Save. The machine keeps its name, so its spaces and their sessions stay.
 
 ## Troubleshooting
 
