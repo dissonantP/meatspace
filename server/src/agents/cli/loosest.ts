@@ -3,7 +3,7 @@ import type { AgentCli } from "./cli";
 import { ASK_PROFILE } from "./codex-home";
 
 // The loosest permission mode a machine allows. Its client enforces it (client/agent-input.ts); the server only keeps
-// from offering what the client would refuse.
+// from offering what the client would refuse, and compares modes by it (see ../modes.ts).
 
 /** Modes from strict to loose, under Claude Code's names and Codex's. One that isn't here is as loose as can be. */
 const LOOSENESS: Record<string, number> = {
@@ -15,7 +15,7 @@ const LOOSENESS: Record<string, number> = {
   auto: 3,
   agent: 3,
 };
-const looseness = (mode: string) => (Object.hasOwn(LOOSENESS, mode) ? (LOOSENESS[mode] as number) : 4);
+export const looseness = (mode: string) => (Object.hasOwn(LOOSENESS, mode) ? (LOOSENESS[mode] as number) : 4);
 
 export const allowsMode = (loosest: LoosestMode, mode: string) =>
   loosest === "bypassPermissions" || looseness(mode) <= looseness(loosest);

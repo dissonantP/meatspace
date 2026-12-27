@@ -236,12 +236,12 @@ export function SelectControl({ id, options, value, onChange }: Omit<ChoiceProps
 }
 
 /** A labelled group of radio options, each a bordered box that lights up when chosen. */
-export function RadioOptions({ label, options, value, onChange }: ChoiceProps) {
+export function RadioOptions({ label, options, value, onChange, stacked }: ChoiceProps & { stacked?: boolean }) {
   const name = useId();
   return (
     <fieldset className="ms-field ms-radios">
       <legend>{label}</legend>
-      <div className="ms-radio-opts">
+      <div className={stacked ? "ms-radio-opts ms-radio-stacked" : "ms-radio-opts"}>
         {options.map((o) => (
           <label key={o.value} className="ms-radio-opt">
             <input

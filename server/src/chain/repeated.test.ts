@@ -142,6 +142,25 @@ test("a first message cut off while its agent started goes to it after the resta
   expect(await third.inboxOf(agent)).toHaveLength(1);
 }, 30_000);
 
+test("a first message cut off by a stop still says which machine it came from, when its sender is gone", async () => {
+  const s = makeServer();
+  const { task } = await s.spaceTeam();
+  const agent = await s.startSpace(await s.createSpace("Started", task.id));
+  await stopServers();
+  const job = {
+    id: randomUUID(),
+    spaceId: s.agents.get(agent)?.spaceId,
+    from: randomUUID(),
+    fromHost: "box",
+    text: "go",
+  };
+  writeFileSync(join(s.dirs.config, "first-messages.json"), JSON.stringify([job]));
+  const after = makeServer(s.dirs);
+  after.spaceAgents.sendCutOff();
+  await until(async () => (await after.inboxOf(agent)).every((e) => e.deliveredAt), "delivery");
+  expect(await until(() => after.agents.lastMessage(agent), "its turn")).toContain('an agent on the machine "box"');
+}, 30_000);
+
 test("an agent whose worker was being made at a stop is told what came of it, once", async () => {
   const s = makeServer();
   const { task, worker } = await s.spaceTeam();

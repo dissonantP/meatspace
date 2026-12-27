@@ -33,6 +33,8 @@ export const FirstMessage = z.object({
   id: z.string(),
   spaceId: z.string(),
   from: z.string(),
+  /** The sender's machine, if that's another: it may be gone when this is sent after a stop. */
+  fromHost: z.string().optional(),
   text: z.string(),
   preamble: z.string().optional(),
   request: z.string().optional(),
@@ -314,7 +316,10 @@ export class SpaceAgents {
     const { id, from, text, request } = entry;
     const { firstMessages } = this.opts;
     const preamble = this.takePreamble(spaceId, (preamble) => {
-      if (id && from) firstMessages?.put({ id, spaceId, from, text, request, preamble, at: new Date().toISOString() });
+      if (!id || !from) return;
+      const sender = this.opts.agents.get(from);
+      const fromHost = isRemote(sender) ? sender?.host : undefined;
+      firstMessages?.put({ id, spaceId, from, fromHost, text, request, preamble, at: new Date().toISOString() });
     });
     try {
       const session = await this.start(spaceId);

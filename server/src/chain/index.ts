@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { plainReply } from "@meatspace/shared";
+import { type AgentsAcross, plainReply } from "@meatspace/shared";
 import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
@@ -9,6 +9,7 @@ import type { FlowStore } from "../flows/store";
 import { JobFile } from "../job-file";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
+import { AcrossMachines } from "../spaces/across-machines";
 import { FirstMessage, RestartAsked, SpaceAgents } from "../spaces/agent";
 import { attachmentsRoot, type SpaceFolders } from "../spaces/folders";
 import { NeedsYou } from "../spaces/needs-you";
@@ -32,7 +33,7 @@ import { makeTools } from "./tools";
  * The agent manager with the chain of command on top: every session gets the meatspace tools,
  * prompts get the briefings of the subscriptions delivered on them, `chain` delivers inboxes once
  * started (`chain.start()`), and `subscriptions` deliver the rest once started (and `scheduler`
- * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `tracker` the user's requests, `daily` their todos and past days, `calls` the tool calls that mustn't run twice, `workers` those agents start; agents start workers as child spaces through the tools.
+ * is). `summaries` are the spaces' branch summaries, `spaceSummaries` their Summary tabs, `descriptions` what each is for (refreshed as spaces go idle once started), and `spaceAgents` the spaces' agents, `updates` which spaces have new updates, `tracker` the user's requests, `daily` their todos and past days, `calls` the tool calls that mustn't run twice, `workers` those agents start, `across` what agents may do across machines; agents start workers as child spaces through the tools.
  */
 export function agentsWithChain(
   opts: Omit<AgentManagerOptions, "tools" | "brief" | "record" | "history" | "context" | "holderAttached"> & {
@@ -59,6 +60,8 @@ export function agentsWithChain(
     heldSince?: string;
     /** The space whose agent handles problems with the agent tools (see settings.supportSpaceId). */
     supportSpaceId?: string;
+    /** Which agents may make agents on other machines (see AgentsAcrossSetting); left out by tests that don't use it: none. */
+    agentsAcross?: () => AgentsAcross;
   },
 ): {
   agents: AgentManager;
@@ -74,6 +77,7 @@ export function agentsWithChain(
   daily: DailyGoals;
   calls: ToolCalls;
   workers: SpaceWorkers;
+  across: AcrossMachines;
 } {
   const {
     inbox,
@@ -89,6 +93,7 @@ export function agentsWithChain(
     flows,
     api,
     supportSpaceId,
+    agentsAcross = () => "off",
     onHold,
     heldSince,
     ...rest
@@ -121,6 +126,7 @@ export function agentsWithChain(
           folders: spaces.folders,
           spaceAgents,
           workers,
+          across,
           prompts,
           descriptions,
           tracker,
@@ -139,6 +145,7 @@ export function agentsWithChain(
       compacted: (id) => context.compacted(id),
     },
   });
+  const across = new AcrossMachines({ spaces: spaces.store, agents, setting: agentsAcross });
   const chain = new Chain({
     spaces: spaces.store,
     agents,
@@ -228,6 +235,7 @@ export function agentsWithChain(
     tracker,
     jobs: new JobFile(join(dataDir, "worker-jobs.json"), WorkerJob),
     working: (run) => calls.working(run),
+    across,
   });
   // An ended agent leaves nothing behind: its follows and its followers (the chain withdraws its
   // inbox and tells its manager). One replaced by a new conversation hands them over.
@@ -250,5 +258,6 @@ export function agentsWithChain(
     daily,
     calls,
     workers,
+    across,
   };
 }

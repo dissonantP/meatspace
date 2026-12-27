@@ -32,6 +32,7 @@ import { PushoverError } from "../../notify/pushover";
 import { importOldTracker } from "../../requests/import";
 import { RoleStore } from "../../roles/store";
 import { type Clock, Scheduler } from "../../schedule/scheduler";
+import { AgentsAcrossSetting } from "../../spaces/across-machines";
 import { newSpaceSettings, SpaceDefaultsSetting } from "../../spaces/defaults";
 import { SpaceFolders } from "../../spaces/folders";
 import { PinsSetting } from "../../spaces/pins";
@@ -133,6 +134,7 @@ export function makeServer(
   });
   const prompts = new ReportingPrompts(dirs.config);
   const summarizer = new SummarizerSetting(dirs.config);
+  const agentsAcross = new AgentsAcrossSetting(dirs.config);
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
   const {
     agents,
@@ -147,7 +149,9 @@ export function makeServer(
     tracker,
     daily,
     workers,
+    across,
   } = agentsWithChain({
+    agentsAcross: () => agentsAcross.get(),
     dayEnd: new DayEndSetting(dirs.config),
     registry: new Registry(dirs.config),
     roles,
@@ -245,6 +249,8 @@ export function makeServer(
     hosts: new HostAdmin(dirs.config, agents, (host) => spaces.hosts().has(host)),
     activity,
     pins: new PinsSetting(dirs.config),
+    agentsAcross,
+    across,
     subscriptions,
     spaceSummaries,
     descriptions,

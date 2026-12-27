@@ -20,7 +20,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError, z } from "zod";
 import { HostError } from "../agents/host-exec";
 import { type AgentManager, NotFoundError as HostNotFoundError } from "../agents/manager";
-import { callerMode } from "../agents/modes";
+import { modeFor } from "../agents/modes";
 import { isRemote } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import { agentError } from "../agents/routes";
@@ -95,7 +95,7 @@ export const spaceRoutes = (
         const agent = c.get("agentSession");
         if (agent) {
           const session = sessions.get(agent);
-          req.settings = { ...req.settings, permissionMode: callerMode(session) };
+          req.settings = { ...req.settings, permissionMode: modeFor(session, spaces, req.settings?.host) };
           if (session?.spaceId) req.createdBy = session.spaceId;
         }
         return c.json(withState(await folders.create(req)), 201);

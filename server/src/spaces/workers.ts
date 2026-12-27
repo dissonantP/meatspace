@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_AGENT_CLI,
+  HostId,
   LOCAL_HOST,
   NewSpaceName,
   RoleId,
@@ -10,12 +11,13 @@ import {
 import { z } from "zod";
 import { onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
-import { callerMode } from "../agents/modes";
+import { modeFor } from "../agents/modes";
 import { type Chain, ChainError } from "../chain/chain";
 import { TaskHanded } from "../chain/tracker-tool";
 import type { JobFile } from "../job-file";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
+import type { AcrossMachines } from "./across-machines";
 import type { SpaceAgents } from "./agent";
 import type { SpaceFolders } from "./folders";
 import type { SpaceStore } from "./store";
@@ -26,6 +28,7 @@ export const WorkerRequest = z.object({
   role: RoleId.optional().describe("defaults to the app's default role"),
   brief: z.string().min(1),
   folder: SpaceFolderChoice,
+  host: HostId.optional().describe("the machine it runs on, from list_hosts; defaults to yours"),
   task: TaskHanded,
 });
 export type WorkerRequest = z.infer<typeof WorkerRequest>;
@@ -55,6 +58,8 @@ export type SpaceWorkersOptions = {
   roles: RoleStore;
   tracker: Pick<Tracker, "requestOf" | "handOver">;
   jobs: JobFile<WorkerJob>;
+  /** What agents may start on another machine, or from one. */
+  across: Pick<AcrossMachines, "notCreate">;
   /** Runs what a planned stop waits for (see ToolCalls). */
   working: <T>(run: () => Promise<T>) => Promise<T>;
   /** How long start waits for the worker before answering that it's still starting (ms); on other machines Claude gives a tool call a minute. */
@@ -71,8 +76,8 @@ export class SpaceWorkers {
 
   /**
    * Starts a worker under the space whose agent `callerId` is. It runs in the caller's permission
-   * mode (so its mode never gets more than the caller's), on the caller's own host, where that mode
-   * is allowed. Its folder can be any the host allows, as in the new-space form. `id`: the brief's in its inbox.
+   * mode (so its mode never gets more than the caller's), on the caller's own host unless
+   * it names another and may (see AcrossMachines). Its folder can be any the host allows, as in the new-space form. `id`: the brief's in its inbox.
    */
   async start(
     callerId: string,
@@ -168,31 +173,30 @@ export class SpaceWorkers {
 
   private async make(
     job: WorkerJob,
-    { name, role, brief, folder }: WorkerRequest,
+    { name, role, brief, folder, host }: WorkerRequest,
     requestIn: (spaceId: string) => string | undefined,
   ): Promise<StartedWorker> {
     const { id, callerId } = job;
-    const { spaces, folders, spaceAgents, agents, chain, roles } = this.opts;
+    const { spaces, folders, spaceAgents, agents, chain, roles, across } = this.opts;
     const caller = agents.get(callerId);
     if (!caller?.spaceId) throw new ChainError("you aren't a space's agent, so there's no space to start workers in");
     // Checked before the space and its folder are made.
     if (role !== undefined) roles.load(role);
-    const mode = callerMode(caller);
-    const space = await folders.create(
-      spaces.withDefaults({
-        parentId: caller.spaceId,
-        createdBy: caller.spaceId,
-        name,
-        settings: {
-          folder,
-          ...(role !== undefined && { role }),
-          permissionMode: mode,
-          // A worker runs on the CLI of the agent that starts it.
-          agentCli: caller.cli ?? DEFAULT_AGENT_CLI,
-          host: caller.host ?? LOCAL_HOST,
-        },
-      }),
-    );
+    const asked = {
+      parentId: caller.spaceId,
+      name,
+      settings: {
+        folder,
+        ...(role !== undefined && { role }),
+        // A worker runs on the CLI of the agent that starts it.
+        agentCli: caller.cli ?? DEFAULT_AGENT_CLI,
+        host: host ?? caller.host ?? LOCAL_HOST,
+      },
+    };
+    const no = across.notCreate(caller, asked);
+    if (no) throw new ChainError(no);
+    const settings = { ...asked.settings, permissionMode: modeFor(caller, spaces, asked.settings.host) };
+    const space = await folders.create(spaces.withDefaults({ ...asked, createdBy: caller.spaceId, settings }));
     this.opts.jobs.put({ ...job, spaceId: space.id });
     const session = await spaceAgents.start(space.id).catch((e) => {
       throw new ChainError(`made the space ${space.id}, but its agent didn't start: ${(e as Error).message}`);

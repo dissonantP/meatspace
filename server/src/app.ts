@@ -50,6 +50,7 @@ import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
 import { siteApiRoutes, siteRoutes } from "./site/routes";
 import { Sites } from "./site/sites";
+import { AcrossMachines, type AgentsAcrossSetting, agentsAcrossRoutes } from "./spaces/across-machines";
 import type { SpaceAgents } from "./spaces/agent";
 import { spaceAgentRoutes } from "./spaces/agent-routes";
 import type { AllowedFolders } from "./spaces/allowed-folders";
@@ -103,6 +104,8 @@ export function createApp({
   mayEmbed,
   skillOverrides,
   resumeAfterLimit,
+  agentsAcross,
+  across,
   pins,
   machines,
   machineSites,
@@ -158,6 +161,10 @@ export function createApp({
   /** Left out by tests that don't use it. */
   resumeAfterLimit?: ResumeAfterLimitSetting;
   /** Left out by tests that don't use it. */
+  agentsAcross?: AgentsAcrossSetting;
+  /** What agents may do across machines, from agentsWithChain; without it, only send messages. */
+  across?: AcrossMachines;
+  /** Left out by tests that don't use it. */
   pins?: PinsSetting;
   /** Left out by tests that don't use them. */
   machines?: Machines;
@@ -202,6 +209,8 @@ export function createApp({
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
 }) {
+  // Without the user's setting it's closed.
+  const decides = across ?? (spaces && new AcrossMachines({ spaces: spaces.store, agents, setting: () => "off" }));
   const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
   const approve = askOnPermissionCard(agents);
@@ -215,8 +224,8 @@ export function createApp({
     .route("/api", scriptToken && spaceAgents ? scriptRoutes(scriptToken, spaceAgents) : new Hono())
     // Everything under /api after this needs a session: the user's, or an agent's.
     .use("/api/*", requireSession(auth, { agents: agentTokens }))
-    // An agent's calls act only on its own machine.
-    .use("/api/*", ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions }))
+    // An agent's calls act only on its own machine, but for what `across` allows.
+    .use("/api/*", ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions, across: decides }))
     .route("/api", authApi.session)
     // What agents can use: every route behind a session, but the user's own.
     .get("/api/routes", (c): Response => {
@@ -283,6 +292,7 @@ export function createApp({
     .route("/api/settings/spaces-root", spacesRoot ? spacesRootRoutes(spacesRoot) : new Hono())
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
+    .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
     .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER) : new Hono())

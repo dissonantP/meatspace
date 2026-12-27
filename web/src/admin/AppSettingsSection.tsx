@@ -9,12 +9,13 @@ import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { DayEndPanel } from "./DayEndPanel";
 import { EmbeddingPanel } from "./EmbeddingPanel";
+import { OtherMachinesPanel } from "./OtherMachinesPanel";
 import { Panel } from "./Panel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
 import { UsageLimitPanel } from "./UsageLimitPanel";
 
-/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, when a day ends, and who may embed Meatspace. */
+/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, which agents may create agents on other machines, when a day ends, and who may embed Meatspace. */
 export function AppSettingsSection() {
   return (
     <>
@@ -22,6 +23,7 @@ export function AppSettingsSection() {
       <FontPanel />
       <SchemePanel />
       <UsageLimitPanel />
+      <OtherMachinesPanel />
       <DayEndPanel />
       <EmbeddingPanel />
     </>

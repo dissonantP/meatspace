@@ -1,9 +1,10 @@
 import { LOCAL_HOST } from "@meatspace/shared";
 
 /**
- * The one rule across machines: through Meatspace an agent acts only on its own, and to another it can only send
- * messages. Agents on other hosts are untrusted (their ACP peer may be anything), so nothing here reads what a peer
- * says about itself: only the host Meatspace recorded for the session or set on the space.
+ * The rule across machines: through Meatspace an agent acts only on its own, and to another it can only send messages
+ * and, while the user's setting allows it, make spaces with agents (spaces/across-machines.ts). Agents on other hosts
+ * are untrusted (their ACP peer may be anything), so nothing here reads what a peer says about itself: only the host
+ * Meatspace recorded for the session or set on the space.
  */
 export const isRemote = (x?: { host?: string | undefined }) => (x?.host ?? LOCAL_HOST) !== LOCAL_HOST;
 

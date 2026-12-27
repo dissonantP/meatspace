@@ -240,6 +240,13 @@ export const HostInfo = z.object({
 });
 export type HostInfo = z.infer<typeof HostInfo>;
 
+/**
+ * Which agents may create agents on other machines: none; those on Meatspace's machine on any, and those elsewhere
+ * only on their own; or all of them on any.
+ */
+export const AgentsAcross = z.enum(["off", "from-here", "from-anywhere"]);
+export type AgentsAcross = z.infer<typeof AgentsAcross>;
+
 /** An agent CLI Meatspace can drive, by id. */
 export const AGENT_CLIS = { claude: "Claude Code", codex: "Codex" } as const;
 export type AgentCliId = keyof typeof AGENT_CLIS;

@@ -124,6 +124,10 @@
   grid-template-columns: repeat(2, minmax(max-content, 1fr));
   gap: var(--sp-2);
 }
+/* Choices that are steps of a scale read top to bottom. */
+.ms-radio-stacked {
+  grid-template-columns: 1fr;
+}
 /* Rows set their own direction, size and color, which the old App's `main form label` overrides otherwise. */
 .ms .ms-radio-opt {
   display: flex;

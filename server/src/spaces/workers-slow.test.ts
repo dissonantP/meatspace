@@ -11,6 +11,7 @@ const setup = (make: () => Promise<{ id: string }>, patience: number) => {
     agents: { get: () => ({ spaceId: "parent", host: undefined, modes: undefined }) },
     chain: { isSent: () => false, send: (e: (typeof sent)[number]) => void (e.kind === "message" && sent.push(e)) },
     roles: { load: () => {} },
+    across: { notCreate: () => undefined },
     tracker: { requestOf: () => undefined, handOver: () => () => undefined },
     jobs: { cutOff: [], put: () => {}, remove: () => {} },
     working: (run: () => unknown) => run(),

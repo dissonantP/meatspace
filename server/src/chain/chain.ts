@@ -262,7 +262,7 @@ export class Chain {
     task?: string;
     taskName?: string;
     sender?: string;
-    /** For a message from a Site: the machine it's on, and the message's id there. */
+    /** For a message from a Site, or one sent again after a stop: the machine it's from. For a Site's, also its id there. */
     fromHost?: string;
     idThere?: string;
     showInWhatsNew?: boolean;

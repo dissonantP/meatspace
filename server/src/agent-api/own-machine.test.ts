@@ -7,7 +7,8 @@ import { RateLimit } from "../agents/off-machine";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
 
-// Task 405: through Meatspace an agent acts only on its own machine; to another it can only send messages. The host
+// Task 405: through Meatspace an agent acts only on its own machine; to another it can only send messages, while the
+// user's setting for more is off (on: spaces/across-machines.test.ts). The host
 // "box" is the fake agent with transcripts of its own, standing in for a peer that may send anything.
 
 vi.setConfig({ testTimeout: 90_000 });
@@ -16,6 +17,8 @@ afterEach(stopServers);
 /** Team and its subspace Task here (each with an agent), and Far (with one) and Bare (without) on the host "box". */
 async function setup() {
   const s = makeServer();
+  const off = { method: "PUT", body: { from: "off" } };
+  expect((await s.call("/settings/agents-across-machines", off)).status).toBe(200);
   const { top, task, lead, worker } = await s.spaceTeam();
   const boxDir = tmp();
   const root = tmp();

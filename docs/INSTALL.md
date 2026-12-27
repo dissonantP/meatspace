@@ -150,6 +150,8 @@ Then:
 3. Run the command it shows on Meatspace's own machine, as the account Meatspace runs as. It installs the client on the other one, as the account you connect to and not as root. The page says Connected once it is.
 4. Log in to Claude or Codex there: run `claude` or `codex` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
 
+Agents on Meatspace's machine can create agents on your other machines too, and agents there can create them on their own machine only. "Agents can create agents on other machines" in Admin › App settings changes that, to none or to any agent on any machine. Whichever you choose, they can't run commands, open terminals or read files on another machine themselves. [Security](SECURITY.md#across-machines) has the details.
+
 The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
 
 To update it, run the command Admin › Hosts shows when there's an update. Running agents end, and their sessions go on when they're next used.

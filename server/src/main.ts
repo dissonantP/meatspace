@@ -72,6 +72,7 @@ import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
 import { loadSettings } from "./settings";
 import { Sites } from "./site/sites";
+import { AgentsAcrossSetting } from "./spaces/across-machines";
 import { AllowedFolders } from "./spaces/allowed-folders";
 import { newSpaceSettings, putHomeOnReadyCli, SpaceDefaultsSetting } from "./spaces/defaults";
 import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
@@ -159,6 +160,7 @@ importOldTracker(dataDir, spaces);
 const inbox = new InboxStore(dataDir);
 const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
+const agentsAcross = new AgentsAcrossSetting(config.configDir);
 const pins = new PinsSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");
@@ -219,6 +221,7 @@ const {
   daily,
   calls,
   workers,
+  across,
 } = agentsWithChain({
   dayEnd: new DayEndSetting(config.configDir),
   registry: new Registry(dataDir),
@@ -229,6 +232,7 @@ const {
   inbox,
   skillOverrides: () => skillOverrides.get(),
   resumeAfterLimit: () => resumeAfterLimit.get(),
+  agentsAcross: () => agentsAcross.get(),
   roots: localRoots(),
   command: adapterCommand("claude"),
   defaultCli: (host) =>
@@ -588,6 +592,8 @@ const app = createApp({
   mayEmbed: new MayEmbed(config.configDir),
   skillOverrides,
   resumeAfterLimit,
+  agentsAcross,
+  across,
   pins,
   activity,
   instructions,
