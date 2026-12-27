@@ -117,7 +117,9 @@ function SpaceView(props: Props & { space: Space }) {
     size: width,
     closing,
     grab,
-  } = useDragSize<HTMLElement>(side.width, side.setWidth, "left", () => side.setClosed(true));
+  } = useDragSize<HTMLElement>(side.width, side.setWidth, "left", {
+    close: () => side.setClosed(true),
+  });
   const sidePanel = useId();
   // The pane's own space, when it isn't this one (nor gone).
   const other = side.space && side.space !== space.id ? spaces.space(side.space) : undefined;

@@ -225,6 +225,7 @@
   --docs-tree-w: calc(11 * var(--u));
   /* A space's board, dropped down over its tab: what it takes of the window at most until dragged. */
   --board-drop-max-h: 30dvh;
+  --board-even-w: calc(32 * var(--u));
   /* Under it the composer's box grows less, and what's there keeps room for all of it. */
   --under-board-composer-max-h: min(8lh, 15dvh);
   --under-board-min-h: calc(var(--under-board-composer-max-h) + 1.5 * var(--row-h) + 2 * var(--sp-5));

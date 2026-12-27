@@ -1,13 +1,14 @@
 import type { TrackerCard, TrackerBoard as TrackerShape } from "@meatspace/shared";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
+import { useAtLeast } from "../ui/useAtLeast";
 import { COLUMNS } from "./columns";
 
 /**
- * The board dropped down over a tab: every column on screen at once, an empty one a sliver, and each card as small as
- * `card` makes it here. On a phone, what's asleep or finished is a sliver too, so the rest is readable, until it's
- * tapped.
+ * The board dropped down over a tab: every column on screen at once and each card as small as `card` makes it here.
+ * Where there's width for it the columns are even. Where there isn't, an empty one is a sliver, and on a phone what's
+ * asleep or finished is one too, so the rest is readable, until it's tapped.
  */
 export function CompactBoard({
   board,
@@ -25,11 +26,15 @@ export function CompactBoard({
 }) {
   const phone = usePhone();
   const [unfolded, setUnfolded] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const even = useAtLeast(box, probe);
   return (
-    <div className="ms-compact">
+    <div ref={box} className="ms-compact" data-even={even || undefined}>
+      <span ref={probe} className="ms-compact-probe" aria-hidden />
       {COLUMNS.map(({ list, label, short }) => {
         const count = board[list].length;
-        const folds = phone && count > 0 && (list === "sleeping" || list === "done");
+        const folds = phone && !even && count > 0 && (list === "sleeping" || list === "done");
         const folded = folds && unfolded !== list;
         const name = (
           <>
@@ -42,7 +47,7 @@ export function CompactBoard({
             key={list}
             className="ms-compact-col"
             data-list={list}
-            data-thin={!count || folded || undefined}
+            data-thin={folded || (!even && !count) || undefined}
             data-folded={folded || undefined}
             aria-label={list === "done" && older ? "Done" : label}
           >

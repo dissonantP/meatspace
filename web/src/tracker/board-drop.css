@@ -1,6 +1,6 @@
 /* The space's board, dropped down between its header and the open tab (BoardDrop.tsx). Only tokens. */
 
-/* As tall as its unfinished cards, up to a part of the window, unless dragged; it gives way in a short window, so the
+/* As tall as its unfinished cards, up to a part of the window, or up to the height it was dragged to; it gives way in a short window, so the
    message box always shows. Edge to edge, like the Tasks tab. */
 .ms-board-drop {
   display: flex;
@@ -15,8 +15,7 @@
   background: var(--bg);
 }
 .ms-board-drop[data-sized] {
-  min-height: calc(3 * var(--row-h));
-  max-height: none;
+  max-height: max(calc(3 * var(--row-h)), var(--board-h));
 }
 .ms-board-drop + .ms-space-split {
   --composer-max-h: var(--under-board-composer-max-h);
@@ -52,8 +51,9 @@
   }
 }
 
-/* All the columns on screen at once (CompactBoard.tsx): they share the width, an empty one a sliver. */
+/* All the columns on screen at once (CompactBoard.tsx): they share the width, evenly where it's enough for that. */
 .ms-compact {
+  position: relative;
   display: flex;
   gap: var(--sp-2);
   flex: 1;
@@ -61,8 +61,11 @@
   padding: 0 var(--sp-3);
   overflow: hidden auto;
 }
-.ms-compact:has([data-list="done"] li) {
-  min-height: calc(3.5 * var(--row-h));
+/* The least width for five even columns. */
+.ms-compact-probe {
+  position: absolute;
+  width: var(--board-even-w);
+  visibility: hidden;
 }
 .ms-compact-col {
   flex: 1 1 0;
@@ -160,6 +163,14 @@
   font-size: var(--fs);
   color: inherit;
 }
+/* "in" stays beside the name where that leaves the name room for its words. */
+.ms-compact-card > .ms-card-by > * {
+  min-width: 0;
+}
+.ms-compact-card > .ms-card-by > .ms-tag {
+  flex: 1 1 calc(6 * var(--u));
+  max-width: max-content;
+}
 .ms-compact-card > .ms-subtasks {
   flex-basis: 100%;
 }
@@ -182,7 +193,7 @@
   background: var(--panel);
 }
 
-/* An empty column, or a folded one, is only its name, read downwards. */
+/* Short of width, an empty column, or a folded one, is only its name, read downwards. */
 .ms-compact-col[data-thin] {
   flex: none;
 }
@@ -208,13 +219,15 @@
   overflow-y: auto;
   contain: size;
 }
+/* Room for a few, where the other columns have less. */
+.ms-compact-col[data-list="done"] > ul:has(> li) {
+  contain-intrinsic-block-size: var(--row-h);
+}
+.ms-compact-col[data-list="done"] > ul:has(> .ms-compact-card) {
+  contain-intrinsic-block-size: calc(2.5 * var(--row-h));
+}
 .ms-compact-col[data-list="done"] > ul > li {
   flex: none;
-}
-
-/* Dragged short, the columns give way to the height asked for, and scroll. */
-.ms-board-drop[data-sized] .ms-compact {
-  min-height: 0;
 }
 
 /* A folded phone: five columns in very little width, so what's live gets more of it than what's finished or asleep. */
@@ -230,7 +243,7 @@
     padding: 0 var(--sp-1);
   }
   /* A column is never narrower than its whole name. */
-  .ms-compact-col:not([data-thin]) {
+  .ms-compact:not([data-even]) > .ms-compact-col:not([data-thin]) {
     min-width: min-content;
   }
   .ms-compact-head span {
@@ -239,10 +252,10 @@
   .ms-compact-head {
     gap: var(--sp-1);
   }
-  .ms-compact-col:is([data-list="blocked"], [data-list="running"]):not([data-thin]) {
+  .ms-compact:not([data-even]) > .ms-compact-col:is([data-list="blocked"], [data-list="running"]):not([data-thin]) {
     flex-grow: 1.35;
   }
-  .ms-compact-col:is([data-list="sleeping"], [data-list="done"]):not([data-thin]) {
+  .ms-compact:not([data-even]) > .ms-compact-col:is([data-list="sleeping"], [data-list="done"]):not([data-thin]) {
     flex-grow: 0.8;
   }
   .ms-compact-col[data-thin] > .ms-compact-head {

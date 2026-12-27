@@ -22,11 +22,14 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     space: { id: space, name: "Garden" },
     status: "running",
   });
+  let more: object[] = [];
   await page.route("**/api/requests?**", (route) => {
     const own = new URL(route.request().url()).searchParams.get("space") === id;
     const running = [card("Plant the beans", id), ...(own ? [] : [card("Fix the gate", "elsewhere")])];
     const done = [{ ...card("Order seed", id), status: "done" }];
-    return route.fulfill({ json: { blocked: [], running, queued: [], sleeping: [], done, older: false } });
+    return route.fulfill({
+      json: { blocked: [], running: [...running, ...more], queued: [], sleeping: [], done, older: false },
+    });
   });
 
   await page.goto(`/s/${id}`);
@@ -57,20 +60,33 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     await close();
     await expect(board).toBeHidden();
   }
-  // Its lower edge drags, and the height is remembered. A tap on it leaves it as tall as its cards.
+  // Its lower edge drags, and the height is the most it takes, remembered. A tap on it leaves it as tall as its cards.
   await button.click();
   const grab = board.getByRole("separator", { name: "Resize the task board" });
   const height = async () => Math.round((await board.boundingBox())?.height ?? 0);
-  const fitted = await height();
+  const saved = () => page.evaluate(() => localStorage.getItem("meatspace.boardHeight"));
+  const dragDown = async () => {
+    const box = await grab.boundingBox();
+    if (!box) throw new Error("no grab");
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 120, { steps: 4 });
+    await page.mouse.up();
+    return x;
+  };
   await grab.click();
-  expect(await page.evaluate(() => localStorage.getItem("meatspace.boardHeight"))).toBeNull();
-  const box = await grab.boundingBox();
-  if (!box) throw new Error("no grab");
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y + 120, { steps: 4 });
-  await page.mouse.up();
+  expect(await saved()).toBeNull();
+  // With nothing more to show, dragging changes nothing.
+  const short = await height();
+  await dragDown();
+  expect(await height()).toBe(short);
+  expect(await saved()).toBeNull();
+  more = Array.from({ length: 30 }, (_, i) => card(`Weed row ${i}`, id));
+  // The next poll brings them.
+  await expect(board.getByText("Weed row 29")).toBeAttached({ timeout: 10_000 });
+  const fitted = await height();
+  const x = await dragDown();
   expect(await height()).toBe(fitted + 120);
   await page.reload();
   await expect(grab).toBeVisible();

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import { useDragSize } from "../ui/useDragSize";
 import { Board } from "./Tracker";
@@ -6,7 +6,7 @@ import "./board-drop.css";
 
 const HEIGHT_KEY = "meatspace.boardHeight";
 
-/** The height the user dragged the board to, in px, kept per browser; undefined for as tall as its cards. */
+/** The most height the user dragged the board to, in px, kept per browser; undefined for as tall as its cards. */
 function useSavedHeight() {
   const [height, setHeight] = useState(() => {
     try {
@@ -39,7 +39,7 @@ export function BoardDrop({
   onHere: () => void;
 }) {
   const [saved, save] = useSavedHeight();
-  const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom");
+  const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom", { upTo: true });
   return (
     <section
       ref={panel}
@@ -47,7 +47,7 @@ export function BoardDrop({
       className="ms-board-drop"
       aria-label="Task board"
       data-sized={size !== undefined || undefined}
-      style={size === undefined ? undefined : { height: size }}
+      style={size === undefined ? undefined : ({ "--board-h": `${size}px` } as CSSProperties)}
     >
       <Board key={space} spaces={spaces} space={space} onHere={onHere} compact />
       <hr className="ms-grab ms-board-grab" aria-label="Resize the task board" {...grab} />
