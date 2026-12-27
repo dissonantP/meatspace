@@ -97,7 +97,7 @@ export function OpenSpace({ open, ...props }: Props & { open?: string }) {
 /**
  * An open space: a title row (its state, the breadcrumb of its ancestors, its name and ⋯ menu), its tabs
  * (with the chat's options at their end) and the open tab. Its board drops down over the tab, from beside the Tasks tab.
- * With room to spare, the chat has a second tab beside it (Summary unless another was picked).
+ * With room to spare, the chat has a second tab beside it (Summary unless another was picked), unless closed.
  */
 function SpaceView(props: Props & { space: Space }) {
   const { space, spaces, routeTo, tab: name, onTab, menuFor, files = FILES_START } = props;
@@ -108,9 +108,16 @@ function SpaceView(props: Props & { space: Space }) {
   const section = useRef<HTMLElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const roomy = useAtLeast(section, probe);
-  const beside = roomy && !phone && tab === "chat";
   const side = useSide<TabName>(SIDE_VALUES, "summary");
-  const { panel: pane, size: width, grab } = useDragSize<HTMLElement>(side.width, side.setWidth, "left");
+  // Whether there's room for the pane, and whether it's open there.
+  const splits = roomy && !phone && tab === "chat";
+  const beside = splits && !side.closed;
+  const {
+    panel: pane,
+    size: width,
+    closing,
+    grab,
+  } = useDragSize<HTMLElement>(side.width, side.setWidth, "left", () => side.setClosed(true));
   const sidePanel = useId();
   // The pane's own space, when it isn't this one (nor gone).
   const other = side.space && side.space !== space.id ? spaces.space(side.space) : undefined;
@@ -135,7 +142,7 @@ function SpaceView(props: Props & { space: Space }) {
   // Where the pane's Files tab is, for the space it was last pointed at (any other space's starts anew).
   const [sideFiles, setSideFiles] = useState<{ space: string; place: FilesPlace }>();
   const paneFiles = sideFiles?.space === paneSpace.id ? sideFiles.place : FILES_START;
-  /** A path in a chat opens in the pane's Files tab, pointed at the chat's space (opened if closed); with no pane, in the Files tab. */
+  /** A path in a chat opens in the pane's Files tab, pointed at the chat's space; with the pane closed or no room for it, in the Files tab. */
   const openFile = (target: string, path: string) => {
     // A doc opens rendered in Docs at once, not as raw text in All.
     const place: FilesPlace =
@@ -232,6 +239,16 @@ function SpaceView(props: Props & { space: Space }) {
                 )}
               </div>
             )}
+            {/* One button at the row's end either way, so it stays put, and keeps focus, as the pane comes and goes. */}
+            {splits && (
+              <IconButton
+                name="side"
+                label={side.closed ? "Open the right panel" : "Close the right panel"}
+                className="ghost ms-side-toggle"
+                aria-expanded={!side.closed}
+                onClick={() => side.setClosed(!side.closed)}
+              />
+            )}
           </div>
         </header>
         {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} onHere={drop.leave} />}
@@ -284,6 +301,7 @@ function SpaceView(props: Props & { space: Space }) {
               className="ms-space-side"
               aria-label="Beside the chat"
               data-dropping={dropping || undefined}
+              data-closing={closing || undefined}
               onDragOver={(e) => {
                 if (!isPinDrag(e.dataTransfer.types)) return;
                 e.preventDefault();

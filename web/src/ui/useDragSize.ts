@@ -1,4 +1,4 @@
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import "./grab.css";
 
 /** The side of a panel its grab sits on. */
@@ -24,21 +24,32 @@ export function edgeSize(edge: Edge, box: Box, at: Point, grabbed: number) {
  * A panel resized by dragging one of its edges: `edge` is the side the grab sits on. Give the panel
  * `panel` and its width or height as `size` (px, or undefined for its default), and spread `grab` on an
  * `<hr className="ms-grab">` along that edge. `save` gets what the panel actually came to once a
- * drag that moved ends.
+ * drag that moved ends. With `close`, a drag to under half the panel's least width closes it instead,
+ * and `closing` says that letting go now would.
  */
 export function useDragSize<T extends HTMLElement>(
   saved: number | undefined,
   save: (size: number) => void,
   edge: Edge,
+  close?: () => void,
 ) {
   const panel = useRef<T>(null);
   // The size while dragging.
   const [dragged, setDragged] = useState<number>();
   const moved = useRef(false);
+  const [closing, setClosing] = useState(false);
   const from = useRef<Point>({ clientX: 0, clientY: 0 });
 
   // How far the pointer sat from the edge when it grabbed (the zone straddles the border), so the edge stays under it.
   const grabbed = useRef(0);
+
+  // Read once the dragged size is laid out: no narrower than the panel's least, so only a drag past
+  // that falls under half of it.
+  useLayoutEffect(() => {
+    const box = panel.current?.getBoundingClientRect();
+    if (!close || dragged === undefined || !box) return;
+    setClosing(dragged < (edge === "bottom" ? box.height : box.width) / 2);
+  }, [close, dragged, edge]);
 
   const drag = (e: PointerEvent<HTMLHRElement>) => {
     const box = panel.current?.getBoundingClientRect();
@@ -60,13 +71,17 @@ export function useDragSize<T extends HTMLElement>(
     if (dragged === undefined || !panel.current) return;
     const box = panel.current.getBoundingClientRect();
     // A tap leaves it as it was, which may be at its default.
-    if (moved.current) save(edge === "bottom" ? box.height : box.width);
+    // A closed panel keeps the size it had, to open at.
+    if (moved.current && closing) close?.();
+    else if (moved.current) save(edge === "bottom" ? box.height : box.width);
     setDragged(undefined);
+    setClosing(false);
   };
 
   return {
     panel,
     size: dragged ?? saved,
+    closing,
     grab: {
       "aria-orientation": edge === "bottom" ? ("horizontal" as const) : ("vertical" as const),
       "data-dragging": dragged !== undefined || undefined,

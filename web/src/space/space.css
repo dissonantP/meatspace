@@ -75,6 +75,7 @@
   min-width: 0;
 }
 .ms-space-tabrow > .ms-chat-options-button,
+.ms-space-tabrow > .ms-side-toggle,
 .ms-space-side-tabs > .ms-pin-button {
   flex: none;
   height: var(--band-h);
@@ -147,8 +148,19 @@
 .ms-space-tabrow > .ms-space-side-tabs {
   display: flex;
   flex: none;
-  width: var(--side-span);
+  /* The close button after it is over the pane too. */
+  width: calc(var(--side-span) - var(--band-h));
   border-left: var(--bw) solid var(--border);
+}
+.ms-space-tabrow > .ms-side-toggle {
+  /* Full strength: closed, it is the only way back to the pane. */
+  color: var(--fg);
+  width: var(--band-h);
+}
+/* Dragged narrow enough that letting go closes it. */
+.ms-space-side[data-closing],
+.ms-space:has(.ms-space-side[data-closing]) .ms-space-side-tabs {
+  opacity: var(--disabled-opacity);
 }
 .ms-space-side-tabs > .ms-tabs {
   flex: 1;

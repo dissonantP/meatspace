@@ -31,6 +31,7 @@ test.beforeEach(async ({ page }) => {
     localStorage.removeItem("meatspace.sideTab");
     localStorage.removeItem("meatspace.sideWidth");
     localStorage.removeItem("meatspace.sideSpace");
+    localStorage.removeItem("meatspace.sideClosed");
   });
 });
 
@@ -104,12 +105,58 @@ test("the pane's edge drags it wider and narrower, and the width is kept", async
   await page.reload();
   await expect.poll(() => width(page)).toBe(dragged);
   // Never narrower than its minimum, nor so wide the chat goes.
-  await dragTo(5000);
+  await dragTo((page.viewportSize()?.width ?? 0) - 350);
   const least = await width(page);
   expect(least).toBeGreaterThan(400);
   await dragTo(0);
   const chat = await page.getByRole("tabpanel", { name: "Chat" }).boundingBox();
   expect(chat?.width ?? 0).toBeGreaterThan(250);
+});
+
+test("the pane closes by its button or a drag past its narrowest, and stays closed until opened", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "wide", "Only a wide screen has the room.");
+  const { id } = await newSpace(page);
+  await page.goto(`/s/${id}`);
+  const chat = page.getByRole("tabpanel", { name: "Chat" });
+  const open = page.getByRole("button", { name: "Open the right panel" });
+  const close = page.getByRole("button", { name: "Close the right panel" });
+  const before = await width(page);
+  const at = await close.boundingBox();
+  await close.click();
+  await expect(side(page)).toHaveCount(0);
+  // The same button, in the same place, opens it again.
+  expect(await open.boundingBox()).toEqual(at);
+  await expect(open).toBeFocused();
+  expect((await chat.boundingBox())?.width ?? 0).toBeGreaterThan(before);
+  await page.screenshot({ path: info.outputPath("closed.png") });
+  await page.reload();
+  await expect(open).toBeVisible();
+  await expect(side(page)).toHaveCount(0);
+  await open.click();
+  await expect.poll(() => width(page)).toBe(before);
+
+  // One quick move to just above its narrowest doesn't close it.
+  const edge = await side(page).locator(".ms-side-grab").boundingBox();
+  if (!edge) throw new Error("no edge");
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+  await page.mouse.down();
+  await page.mouse.move((page.viewportSize()?.width ?? 0) - 600, edge.y + edge.height / 2);
+  await page.mouse.up();
+  await expect.poll(() => width(page)).toBeLessThan(before);
+  const narrowed = await width(page);
+
+  // Dragged to the screen's edge it closes, and opens at the width it had.
+  const box = await side(page).locator(".ms-side-grab").boundingBox();
+  if (!box) throw new Error("no edge");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move((page.viewportSize()?.width ?? 0) - 2, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(side(page)).toHaveCount(0);
+  await open.click();
+  await expect.poll(() => width(page)).toBe(narrowed);
 });
 
 test("a laptop, a tablet and a phone have no pane beside the chat", async ({ page }, info) => {
