@@ -57,15 +57,6 @@ test("a space's chat: your messages and the agent's Markdown replies, live, in o
   await page.reload();
   await expect(user).toHaveText([long, "second"]);
   await expect(agent).toHaveCount(2);
-
-  // A short reply with its time is one line: the box counts the time's width.
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.evaluate(() => localStorage.setItem("ms.showTimestamps", "1"));
-  await page.reload();
-  const short = await agent.last().boundingBox();
-  const time = await agent.last().locator(".ms-time").boundingBox();
-  if (!short || !time) throw new Error("the time isn't drawn");
-  expect(short.height).toBeLessThan(2 * time.height);
 });
 
 test("a message to a sleeping agent shows Waking… until the turn it woke for is done", async ({ page }, info) => {

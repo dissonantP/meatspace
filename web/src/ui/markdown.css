@@ -12,25 +12,6 @@
 .ms-md > :last-child {
   margin-bottom: 0;
 }
-/* With something floated before the text (the chat's time), the text's first element is still the first, and one that
-   paints its own box sits beside it rather than under it. */
-.ms-md > .ms-time + * {
-  margin-top: 0;
-}
-/* Inline, so a box that's as wide as its text counts the float's width too, rather than wrapping a short line. */
-.ms-md > .ms-time + :is(p, h1, h2, h3, h4, h5, h6):not([style]) {
-  display: inline;
-}
-.ms-md > .ms-time + :is(div, section, article, aside, header, footer, blockquote, details, figure, ul, ol, [style]) {
-  display: flow-root;
-}
-/* A block of its own keeps its ends' margins inside it, so they're taken off. */
-.ms-md > .ms-time + * > :is(:first-child, li:first-child > :first-child) {
-  margin-top: 0;
-}
-.ms-md > .ms-time + * > :last-child {
-  margin-bottom: 0;
-}
 .ms-md :is(ul, ol) {
   padding-left: var(--md-indent);
 }

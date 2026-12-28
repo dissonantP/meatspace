@@ -13,7 +13,17 @@ import {
   splitBriefings,
   withoutQuietToken,
 } from "@meatspace/shared";
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { ConversationMode } from "../conversation/ConversationMode";
@@ -45,7 +55,7 @@ import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkLis
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
-import { Time, TimesContext, useShowTimestamps } from "./timestamps";
+import { Time, TimeSpace, useShowTimestamps } from "./timestamps";
 import { useAttachments } from "./useAttachments";
 import { BlockedChildren, isBlocked } from "./Waiting";
 import "./chat.css";
@@ -80,10 +90,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   // Only the newest runs are drawn at first; the rest come as you scroll up to them.
   const [collapse] = useCollapseToolCalls();
   const [stamps] = useShowTimestamps();
-  const timeOf = useMemo(
-    () => (stamps ? (at: string) => items[Number.parseInt(at, 10)]?.at : () => undefined),
-    [stamps, items],
-  );
+  // When a turn began: the time of its first item, by its position (`Run.at`); nothing while timestamps are off.
+  const timeOf = (at: string) => (stamps ? items[Number.parseInt(at, 10)]?.at : undefined);
   const [showing, setShowing] = useState(RUNS);
   const chatItems = useMemo(() => items.map(({ item }) => item), [items]);
   const all = useMemo(() => runsOf(shownItems(chatItems, delivered)), [chatItems, delivered]);
@@ -157,65 +165,68 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         if (!down) attachments.attach([...e.dataTransfer.files]);
       }}
     >
-      <TimesContext.Provider value={timeOf}>
-        <Log follow={followed} jump={sentCount} earlier={earlier}>
-          {earlier > 0 && <Earlier onVisible={showMore} />}
-          {drawn.map((block) => {
-            const render = (run: Run) => (
-              <RunView
-                key={run.at}
-                run={run}
-                streaming={state === "running" && run === all.at(-1)}
-                spaceId={space.id}
-                spaceOf={spaceOf}
-              />
-            );
-            const parts = block.parts.map((part) => ({
-              box: part.box,
-              node: part.run ? (
-                render(part.run)
-              ) : (
-                <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)} at={part.at}>
-                  {part.steps.map(render)}
-                </ToolGroup>
-              ),
-            }));
-            return (
-              <section key={block.key} className={block.inbox ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn"}>
+      <Log follow={followed} jump={sentCount} earlier={earlier}>
+        {earlier > 0 && <Earlier onVisible={showMore} />}
+        {drawn.map((block) => {
+          const render = (run: Run) => (
+            <RunView
+              key={run.at}
+              run={run}
+              streaming={state === "running" && run === all.at(-1)}
+              spaceId={space.id}
+              spaceOf={spaceOf}
+            />
+          );
+          const parts = block.parts.map((part) => ({
+            box: part.box,
+            node: part.run ? (
+              render(part.run)
+            ) : (
+              <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
+                {part.steps.map(render)}
+              </ToolGroup>
+            ),
+          }));
+          return (
+            <Fragment key={block.key}>
+              <Time at={timeOf(block.key)} />
+              <section className={block.inbox ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn"}>
                 {block.fromAgent ? setApart(parts) : parts.map((p) => p.node)}
                 {block === runningBlock && workingRow}
               </section>
-            );
-          })}
-          {inLog.map((m) => (
-            <PendingRow key={m.key} message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)}>
+            </Fragment>
+          );
+        })}
+        {inLog.map((m) => (
+          <Fragment key={m.key}>
+            {/* The line its time will be on, so it doesn't push the message down when it comes. */}
+            {stamps && m.status === "sending" && <TimeSpace />}
+            <PendingRow message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)}>
               {m === sendingMessage && workingRow}
             </PendingRow>
-          ))}
-          {firstContext && (
-            <div className="ms-chat-context">
-              <div className="ms-chat-context-label">Context, sent with your first message</div>
-              {firstContext}
-            </div>
-          )}
-          {url && !session && <LoadingState />}
-          {!runningBlock && !sendingMessage && workingRow}
-          {down && (
-            <CrashCard
-              cli={space.agentCli}
-              // The space's has the exit status, which follows after the stream has ended.
-              crash={crash}
-              restarting={restarting}
-              error={restart.error}
-              onRestart={() => void restart.start()}
-            />
-          )}
-          {space.loginRequired && (
-            <LoginCard cli={space.agentCli} spaceId={space.id} onChange={() => void onChange()} />
-          )}
-          {space.offlineHost && <OfflineNote host={space.offlineHost} />}
-        </Log>
-      </TimesContext.Provider>
+          </Fragment>
+        ))}
+        {firstContext && (
+          <div className="ms-chat-context">
+            <div className="ms-chat-context-label">Context, sent with your first message</div>
+            {firstContext}
+          </div>
+        )}
+        {url && !session && <LoadingState />}
+        {!runningBlock && !sendingMessage && workingRow}
+        {down && (
+          <CrashCard
+            cli={space.agentCli}
+            // The space's has the exit status, which follows after the stream has ended.
+            crash={crash}
+            restarting={restarting}
+            error={restart.error}
+            onRestart={() => void restart.start()}
+          />
+        )}
+        {space.loginRequired && <LoginCard cli={space.agentCli} spaceId={space.id} onChange={() => void onChange()} />}
+        {space.offlineHost && <OfflineNote host={space.offlineHost} />}
+      </Log>
       <Composer
         spaceId={space.id}
         name={space.name}
@@ -569,7 +580,6 @@ function RunView({
     <Message
       by={run.message.role}
       text={textOf(run.message.content)}
-      at={run.at}
       steering={run.message.steering}
       streaming={streaming}
     />
@@ -644,35 +654,29 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
 
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 
-/** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. Its time leads its first line. */
+/** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. */
 export const Message = memo(function Message({
   by,
   text,
-  at,
   steering,
   streaming,
 }: {
   by: Message["role"];
   text: string;
-  at?: string;
   /** Sent into the turn that was running. */
   steering?: boolean;
   /** Still coming in. */
   streaming?: boolean;
 }) {
   const links = useImageLinks();
-  const time = at && <Time at={at} />;
   if (by === "agent") {
     const said = withoutQuietToken(text);
     return (
       <>
         {!said && text.includes(QUIET_TOKEN) ? (
-          <p className="ms-chat-notice">
-            {time}
-            Muted reply with no text
-          </p>
+          <p className="ms-chat-notice">Muted reply with no text</p>
         ) : (
-          <Markdown text={said} className="ms-chat-agent" lead={time} styled streaming={streaming} />
+          <Markdown text={said} className="ms-chat-agent" styled streaming={streaming} />
         )}
       </>
     );
@@ -686,12 +690,7 @@ export const Message = memo(function Message({
   return (
     <div className="ms-chat-user">
       {steering && <div className="ms-chat-steering">Steering</div>}
-      {(said || at) && (
-        <div className="ms-chat-said">
-          {time}
-          {said}
-        </div>
-      )}
+      {said && <div className="ms-chat-said">{said}</div>}
       {thumbs.length > 0 && (
         <div className="ms-chat-thumbs">
           {thumbs.map((f) => (

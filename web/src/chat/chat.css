@@ -162,28 +162,14 @@
   border: var(--bw) solid var(--border-strong);
   border-radius: var(--radius-in-turn);
 }
-/* An item's time (timestamps.tsx), before a message on its first line and after a row's label. */
+/* When a turn began (timestamps.tsx), on a line of its own over its bubble: close to it, a gap from the one above. */
 .ms-time {
   display: block;
+  padding: 0 var(--sp-3);
+  margin-bottom: calc(var(--sp-1) - var(--chat-gap));
   font-size: var(--fs-s);
+  line-height: 1.2;
   color: var(--muted);
-}
-/* Nothing typed and no time shown: no gap over the files. */
-.ms-chat-said:empty {
-  display: none;
-}
-.ms-chat-said > .ms-time,
-.ms-md > .ms-time {
-  float: left;
-  margin-right: var(--sp-3);
-  /* The text's line, so the two sit level. */
-  line-height: calc(var(--fs) * var(--lh));
-}
-.ms-chat-notice > .ms-time {
-  margin-right: var(--sp-3);
-}
-.ms-xrow .ms-time {
-  margin-left: var(--sp-3);
 }
 /* A turn an inbox entry started: its header, the entry, is set apart from your messages by the accent. An agent's
    entry is in .ms-chat-agents instead. */

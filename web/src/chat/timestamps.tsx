@@ -1,19 +1,14 @@
-import { createContext, useContext } from "react";
 import { useStoredFlag } from "../ui/storedFlag";
 
 const KEY = "ms.showTimestamps";
 
-/** Whether chat messages, turns and quiet lines show their time, kept per browser. */
+/** Whether each turn of a chat shows when it began, kept per browser. */
 export function useShowTimestamps() {
   return useStoredFlag(KEY);
 }
 
-/** The time of a chat item by its position (`Run.at`), or nothing while timestamps are off. */
-export const TimesContext = createContext<(at: string) => string | undefined>(() => undefined);
-
-/** An item's time, muted and small: the clock time, with the date when it isn't today. */
-export function Time({ at }: { at: string }) {
-  const iso = useContext(TimesContext)(at);
+/** When a turn began, muted and small: the clock time, with the date when it isn't today. */
+export function Time({ at: iso }: { at?: string }) {
   if (!iso) return null;
   const d = new Date(iso);
   const today = d.toDateString() === new Date().toDateString();
@@ -23,5 +18,14 @@ export function Time({ at }: { at: string }) {
         ? d.toLocaleTimeString([], { timeStyle: "short" })
         : d.toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
     </time>
+  );
+}
+
+/** The same line, empty, over a message whose turn has no time yet. */
+export function TimeSpace() {
+  return (
+    <div className="ms-time" aria-hidden>
+      &nbsp;
+    </div>
   );
 }

@@ -71,17 +71,21 @@ test("each turn is a bubble with a gap to the next, and your messages stand apar
     await expect(turns.first().locator(".ms-chat-agents")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`turns-${name}.png`) });
   }
-  // What's written to you is boxed too (task 477), and with timestamps on each time is on its message's first line.
+  // What's written to you is boxed too (task 477), and with timestamps on each turn has its time just over its
+  // bubble (task 505), none inside.
   await page.evaluate(() => localStorage.setItem("ms.showTimestamps", "1"));
   await page.reload();
-  const reply = chat(page).locator(".ms-chat-turn > .ms-chat-agent").first();
-  await expect(reply).toHaveCSS("border-top-width", "1px");
-  for (const message of [reply, chat(page).locator(".ms-chat-user").first()]) {
-    const time = await message.locator(".ms-time").boundingBox();
-    const boxed = await message.boundingBox();
-    if (!time || !boxed) throw new Error("the time isn't drawn");
-    expect(time.y - boxed.y).toBeLessThan(time.height);
-  }
+  await expect(chat(page).locator(".ms-chat-turn > .ms-chat-agent").first()).toHaveCSS("border-top-width", "1px");
+  const times = chat(page).locator(".ms-chat-column > .ms-time");
+  await expect(times).toHaveCount(5);
+  await expect(chat(page).locator(".ms-chat-turn .ms-time")).toHaveCount(0);
+  const [first, time, second] = [
+    await chat(page).locator(".ms-chat-turn").first().boundingBox(),
+    await times.nth(1).boundingBox(),
+    await chat(page).locator(".ms-chat-turn").nth(1).boundingBox(),
+  ];
+  if (!first || !time || !second) throw new Error("the time isn't drawn");
+  expect(second.y - time.y - time.height).toBeLessThan(time.y - first.y - first.height);
   // While a turn runs, its bubble ends with the wait.
   expect((await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text: "wait" } })).ok()).toBe(true);
   await expect(chat(page).locator(".ms-chat-turn").last().getByRole("status")).toHaveText("Working…");
