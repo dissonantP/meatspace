@@ -115,7 +115,7 @@
   padding: 0;
   list-style: none;
 }
-/* One line where it fits: the whole title, who's doing it, its subtasks and its menu. */
+/* One line where it fits: the whole title, who's doing it, and its subtasks. */
 .ms-compact-card {
   position: relative;
   display: flex;
@@ -133,6 +133,30 @@
   min-width: 0;
   font-weight: inherit;
 }
+/* It's the button of the card's menu, and all of the card is that button. */
+.ms-compact-card > button.ms-card-title,
+.ms-compact-card > button.ms-card-title:hover:not(:disabled) {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  white-space: normal;
+  line-height: inherit;
+  color: inherit;
+}
+.ms-compact-card > button.ms-card-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ms-compact-card > button.ms-card-title:focus-visible {
+  outline: none;
+}
+.ms-compact-card > button.ms-card-title:focus-visible::after {
+  outline: var(--bw-mark) solid var(--fg);
+  outline-offset: var(--bw);
+}
 /* The mark leads the first line, so the lines under it have the card's whole width. */
 .ms-compact-card > .ms-card-title > .ms-mark {
   display: inline-flex;
@@ -145,12 +169,12 @@
 .ms-compact-card > .ms-card-title > .ms-mark[data-status="running"] {
   padding-inline: calc((var(--spinner) - var(--dot)) / 2);
 }
-/* What's in it is above the title's link, which covers the card. */
-.ms-compact-card > :is(.ms-card-by, button) {
+/* What's in it is above the title's button, which covers the card. */
+.ms-compact-card > :is(.ms-card-by, .ms-card-more, .ms-subtasks) {
   position: relative;
   z-index: 1;
 }
-.ms-board-drop .ms-compact-card > button {
+.ms-board-drop .ms-compact-card > .ms-card-more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -261,10 +285,5 @@
   }
   .ms-compact-col[data-thin] > .ms-compact-head {
     width: calc(0.6 * var(--row-h));
-  }
-  /* The columns are too narrow for it; a long press opens the menu. */
-  .ms-board-drop .ms-compact-card > button[aria-haspopup="menu"] {
-    position: absolute;
-    visibility: hidden;
   }
 }

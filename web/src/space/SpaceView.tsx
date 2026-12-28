@@ -264,7 +264,7 @@ function SpaceView(props: Props & { space: Space }) {
           </div>
         </header>
         <EnvironmentStatus host={space.host} onDelete={() => props.onDeleteSpace(space)} />
-        {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} onHere={drop.leave} />}
+        {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} overChat={tab === "chat"} />}
         <div className="ms-space-split ms-pane" {...content}>
           <div
             className="ms-space-body"

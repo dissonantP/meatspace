@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { errorText, postJson } from "../api";
 import { Link } from "../Link";
 import { usePaneZoom } from "../paneZoom";
-import { href, type Route } from "../route";
+import type { Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { getTask } from "../tasks/tasks";
 import { IconButton } from "../ui/Icon";
@@ -76,15 +76,15 @@ export function Tracker({
 export function Board({
   spaces,
   space,
-  onHere,
   compact,
+  chatShown,
 }: {
   spaces: Spaces;
   space: string | undefined;
   /** Small cards with all columns on screen, for the board dropped down over a tab. */
   compact?: boolean;
-  /** A card was tapped that leads to what's already open, under the board. */
-  onHere?: () => void;
+  /** The space's own chat is open under it, so nothing leads there. */
+  chatShown?: boolean;
 }) {
   const [older, setOlder] = useState(false);
   const { board, isLast, error, refresh } = useBoard(space, older, POLL_MS);
@@ -145,10 +145,8 @@ export function Board({
       const asks = status === "blocked" || status === "sleeping";
       return places.chatIn((asks ? opens : (by?.[0]?.id ?? opens)) ?? space.id);
     },
-    chatIn: (to) => (spaces.space(to) ? { view: "space", space: to, tab: "chat" } : undefined),
-    onChat: (to) => {
-      if (href(to) === location.pathname) onHere?.();
-    },
+    chatIn: (to) =>
+      spaces.space(to) && !(chatShown && to === space) ? { view: "space", space: to, tab: "chat" } : undefined,
     tasksOf: ({ space: { id, gone } }) => (gone ? undefined : { view: "tracker", space: id }),
   };
 

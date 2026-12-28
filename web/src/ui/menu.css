@@ -90,8 +90,11 @@
 .ms-menu-title {
   display: flex;
   align-items: center;
-  height: var(--row-h);
+  min-height: var(--row-h);
+  /* A long one wraps rather than widening the menu. */
+  max-width: calc(20 * var(--u));
   padding: 0 var(--sp-4);
+  overflow-wrap: anywhere;
   font-size: var(--fs-s);
   color: var(--muted);
 }

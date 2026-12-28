@@ -31,12 +31,13 @@ export function BoardDrop({
   id,
   spaces,
   space,
-  onHere,
+  overChat,
 }: {
   id: string;
   spaces: Spaces;
   space: string;
-  onHere: () => void;
+  /** The tab under it is the space's chat. */
+  overChat: boolean;
 }) {
   const [saved, save] = useSavedHeight();
   const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom");
@@ -49,7 +50,7 @@ export function BoardDrop({
       data-sized={size !== undefined || undefined}
       style={size === undefined ? undefined : ({ "--board-h": `${size}px` } as CSSProperties)}
     >
-      <Board key={space} spaces={spaces} space={space} onHere={onHere} compact />
+      <Board key={space} spaces={spaces} space={space} compact chatShown={overChat} />
       <hr className="ms-grab ms-board-grab" aria-label="Resize the task board" {...grab} />
     </section>
   );

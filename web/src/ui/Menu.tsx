@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ToggleEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type ToggleEvent, useEffect, useId, useRef, useState } from "react";
 import { useAnchored } from "./anchor";
 import { Glyph, IconButton } from "./Icon";
 import type { IconName } from "./icons";
@@ -39,7 +39,7 @@ export function openMenuAt(button: HTMLButtonElement, e: { clientX: number; clie
 }
 
 /**
- * An icon button that opens a menu of actions: anchored to the button and kept inside the viewport, or a
+ * An icon button (or one showing `children`) that opens a menu of actions: anchored to the button and kept inside the viewport, or a
  * bottom sheet on a phone. It sits in the top layer, so no scrolling parent or sidebar clips it. Opening
  * focuses the first item; the arrow keys move, Enter picks, and Esc, Tab or a click outside close it,
  * giving focus back to the button.
@@ -53,6 +53,8 @@ export function Menu({
   chip,
   compact,
   heading,
+  children,
+  title = label,
 }: {
   /** The button's tooltip and the menu's accessible name. */
   label: string;
@@ -69,6 +71,10 @@ export function Menu({
   compact?: boolean;
   /** Heads the menu, when the button doesn't say what it's for (a chip's is headed by `label`). */
   heading?: string;
+  /** What the button shows in place of an icon. */
+  children?: ReactNode;
+  /** That button's tooltip, if not `label`. */
+  title?: string;
 }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -88,7 +94,20 @@ export function Menu({
 
   return (
     <>
-      {chip === undefined || compact ? (
+      {children !== undefined ? (
+        <button
+          ref={button}
+          type="button"
+          className={className}
+          title={title}
+          disabled={disabled}
+          popoverTarget={id}
+          aria-haspopup="menu"
+          aria-expanded={open}
+        >
+          {children}
+        </button>
+      ) : chip === undefined || compact ? (
         <IconButton
           ref={button}
           name={icon}

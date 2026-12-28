@@ -45,21 +45,29 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(panel.getByText("Fix the gate")).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/tracker$`));
 
-  // The same board drops down over the chat, and closes from the arrow at the Tasks tab, by Back or by tapping a card of this chat.
+  // The same board drops down over the chat, and closes from the arrow at the Tasks tab or by Back.
   await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Chat" }).click();
   const button = page.getByRole("button", { name: "Task board" });
   const board = page.getByRole("region", { name: "Task board" });
   await expect(board).toBeHidden();
-  // Dropped down, a card is its title, which opens the chat.
   const phone = (page.viewportSize()?.width ?? 0) < 700;
-  const tapCard = () => board.getByRole("link", { name: "Plant the beans" }).click();
-  for (const close of [() => button.click(), () => page.goBack(), tapCard]) {
+  for (const close of [() => button.click(), () => page.goBack()]) {
     await button.click();
     await expect(board.getByText("Plant the beans")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     await close();
     await expect(board).toBeHidden();
   }
+  // Tapping a card opens its menu and leaves the board: this chat is open already, so the menu doesn't lead to it.
+  await button.click();
+  await board.getByRole("button", { name: "Plant the beans" }).click();
+  const menu = page.getByRole("menu", { name: "Plant the beans" });
+  await expect(menu.getByRole("menuitem", { name: "Finish" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Open chat" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(board.getByText("Plant the beans")).toBeVisible();
+  await button.click();
   // Its lower edge drags, and it's as tall as it was dragged to, remembered. A tap on it leaves it as tall as its cards.
   await button.click();
   const grab = board.getByRole("separator", { name: "Resize the task board" });
