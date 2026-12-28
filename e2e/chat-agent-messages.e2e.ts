@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// Messages between agents show whole, the ones that come in and the ones sent; only the steps stay collapsed (task 509).
+// Another agent's messages show whole (task 509); what's sent to one is a step like any tool call (task 512).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
@@ -34,7 +34,7 @@ const long = (title: string) =>
     "End of the message.",
   ].join("\n\n");
 
-test("incoming and sent messages are whole, between collapsed steps too", async ({ page }, info) => {
+test("incoming messages are whole, sent ones are among the collapsed steps", async ({ page }, info) => {
   test.setTimeout(90_000);
   const parent = await newSpace(page, "Garden");
   const child = await newSpace(page, "Shed", parent.id);
@@ -71,16 +71,14 @@ test("incoming and sent messages are whole, between collapsed steps too", async 
     await page.evaluate((s) => localStorage.setItem("meatspace.look", JSON.stringify({ scheme: s })), scheme);
     await page.reload();
     const messages = chat(page).locator(".ms-agent-msg");
-    await expect(messages).toHaveCount(5);
-    const [sent, brief, report] = [messages.nth(0), messages.nth(1), messages.nth(2)];
-    await expect(sent).toContainText(`To ${child.name}`);
-    await expect(brief).toContainText("Brief to Cold frame");
-    await expect(report).toContainText(`From ${child.name}`);
-    for (const message of [sent, brief, report]) await expect(message).toContainText("End of the message.");
+    await expect(messages).toHaveCount(3);
+    await expect(messages.first()).toContainText(`From ${child.name}`);
+    await expect(messages.first()).toContainText("End of the message.");
     await expect(messages.last()).toContainText("The straw is down.");
-    // The steps around them stay collapsed, split by each message.
-    await expect(chat(page).locator(".ms-chat-turn").first().locator(".ms-tool-group")).toHaveCount(3);
-    await expect(sent).toHaveCSS("background-image", /repeating-linear-gradient/);
+    // What it sent doesn't split its steps or show.
+    const own = chat(page).locator(".ms-chat-turn").first();
+    await expect(own.locator(".ms-tool-group")).toHaveCount(1);
+    await expect(own.getByRole("heading", { name: "Before the frost" })).toHaveCount(0);
     // It opens at the bottom.
     const fromBottom = () =>
       chat(page)
@@ -88,7 +86,8 @@ test("incoming and sent messages are whole, between collapsed steps too", async 
         .evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
     await expect.poll(fromBottom).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath(`${name}-bottom.png`) });
-    await sent.scrollIntoViewIfNeeded();
+    await own.locator(".ms-tool-group > .ms-row").getByRole("button").first().click();
+    await expect(own.locator(".ms-tool-group")).toContainText("message_agent");
     await chat(page)
       .locator(".ms-chat-log")
       .evaluate((e) => {
@@ -106,16 +105,23 @@ test("incoming and sent messages are whole, between collapsed steps too", async 
 
 test("a long chat of them loads older turns in place and stays at the bottom", async ({ page }) => {
   test.setTimeout(120_000);
-  const id = (await newSpace(page, "Long")).id;
-  for (let n = 0; n < 15; n++)
-    await prompt(page, id, turn(0, { send: "report", input: { text: long(`Report ${n}`) } }, `Done ${n}.`));
+  const parent = await newSpace(page, "Long");
+  const child = await newSpace(page, "Sender", parent.id);
+  const receive = async (title: string) => {
+    await prompt(page, child.id, `mcp message_agent ${JSON.stringify({ spaceId: parent.id, text: long(title) })}`);
+    await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
+  };
+  for (let n = 0; n < 15; n++) {
+    await receive(`Report ${n}`);
+    await prompt(page, parent.id, turn(0, `Done ${n}.`));
+  }
   await page.addInitScript(() => localStorage.setItem("ms.collapseToolCalls", "1"));
-  await page.goto(`/s/${id}`);
+  await page.goto(`/s/${parent.id}`);
   const log = chat(page).locator(".ms-chat-log");
   const fromBottom = () => log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
   await expect(chat(page).locator(".ms-chat-answer").last()).toHaveText("Done 14.");
   await expect.poll(fromBottom).toBeLessThan(2);
-  await prompt(page, id, turn({ send: "report", input: { text: long("Newest") } }));
+  await receive("Newest");
   await expect(chat(page).locator(".ms-agent-msg").last()).toContainText("Newest");
   await expect.poll(fromBottom).toBeLessThan(2);
   // Up to the top of what's drawn: older runs come in and what was in view stays there.

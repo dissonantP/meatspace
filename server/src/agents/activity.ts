@@ -1,5 +1,4 @@
 import type * as acp from "@agentclientprotocol/sdk";
-import { sendingCall } from "@meatspace/shared";
 import { type ActivityInput, summarize } from "../activity/log";
 import { backgroundTaskOf } from "./async-tasks";
 import { toolNameOf } from "./toolName";
@@ -7,12 +6,12 @@ import { toolNameOf } from "./toolName";
 /**
  * The activity in a live ACP update, or undefined if it has none worth logging. `modesKnown`:
  * whether the session has its modes yet (a mode update before that is history being replayed).
- * `shown`: a tool call as shown so far, so a new title is logged.
+ * `toolTitle`: a tool call's title as shown so far, so a new one is logged.
  */
 export function activityOf(
   update: acp.SessionUpdate,
   modesKnown: boolean,
-  shown: (toolCallId: string) => acp.ToolCall | undefined,
+  toolTitle: (toolCallId: string) => string | undefined,
 ): ActivityInput | undefined {
   const background = backgroundTaskOf(update);
   if (background) return background;
@@ -36,25 +35,19 @@ export function activityOf(
         title: update.title,
         ...(update.kind ? { kind: update.kind } : {}),
         ...(update.status ? { status: update.status } : {}),
-        ...(update.rawInput !== undefined ? { input: inputOf(name, update.rawInput) } : {}),
+        ...(update.rawInput !== undefined ? { input: summarize(update.rawInput) } : {}),
       };
     }
     case "tool_call_update": {
       // Only status, title and output changes: updates also stream things like partial input.
       const output = update.rawOutput ?? update.content ?? undefined;
-      const call = shown(update.toolCallId);
-      const retitled = !!update.title && update.title !== call?.title;
+      const retitled = !!update.title && update.title !== toolTitle(update.toolCallId);
       if (!update.status && output === undefined && !retitled) return undefined;
-      // What it says to another agent streams in after the call's first report: logged once it's done.
-      const done = update.status === "completed" || update.status === "failed";
-      const input = done ? (update.rawInput ?? call?.rawInput) : undefined;
-      const sent = sendingCall(toolNameOf(update), input);
       return {
         type: "tool_call",
         toolCallId: update.toolCallId,
         ...(update.title ? { title: update.title } : {}),
         ...(update.status ? { status: update.status } : {}),
-        ...(sent ? { input: JSON.stringify(input) } : {}),
         ...(output !== undefined ? { output: summarize(output) } : {}),
       };
     }
@@ -64,7 +57,3 @@ export function activityOf(
       return undefined;
   }
 }
-
-/** A call's input as logged: whole if it's words to another agent, which the chat shows (see history.ts). */
-const inputOf = (name: string | undefined, input: unknown) =>
-  sendingCall(name, input) ? JSON.stringify(input) : summarize(input);

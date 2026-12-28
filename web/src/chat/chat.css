@@ -49,33 +49,23 @@
 .ms-chat-turn > .ms-tool-group > .ms-row {
   font-size: var(--fs-s);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
-  > .ms-row
-  > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row > .ms-icon {
   display: none;
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
-  > .ms-row
-  .ms-xrow-chev {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev {
   display: flex;
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
-  > .ms-row
-  .ms-xrow-chev
-  > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev > .ms-icon {
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
-  > .ms-row
-  .ms-row-text {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-row-text {
   padding-left: var(--sp-2);
 }
 .ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-name {
   color: var(--muted);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
-  > .ms-xrow-out {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-xrow-out {
   margin-left: var(--row-h);
 }
 /* Steps after the answer sit close under its sheet, so they read as that turn's. */
@@ -169,20 +159,7 @@
   color: color-mix(in srgb, var(--fg) 70%, var(--muted));
   overflow-wrap: anywhere;
 }
-/* In a turn of yours its block ends where the other groups do; the words inside keep the text's width. */
-.ms-chat-turn:not(.ms-chat-turn-aside) > .ms-agent-msg {
-  max-width: none;
-}
-.ms-agent-msg > .ms-xrow-out {
-  max-width: var(--chat-text-w);
-}
-/* Two sent messages with at most steps between them don't run together. */
-.ms-chat-turn > .ms-agent-msg + .ms-agent-msg,
-.ms-chat-turn > .ms-agent-msg + .ms-tool-group + .ms-agent-msg {
-  margin-top: var(--sp-2);
-}
-/* Its words start where its "From" or "To" does, which leaves a phone more room. */
-.ms-chat-column .ms-chat-turn > .ms-agent-msg > .ms-xrow-out,
+/* Its words start where its "From" does, which leaves a phone more room. */
 .ms-chat-column .ms-chat-turn > .ms-chat-rows > .ms-agent-msg > .ms-xrow-out {
   margin-left: calc(var(--icon) + var(--sp-2));
 }

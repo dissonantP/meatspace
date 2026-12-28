@@ -29,6 +29,8 @@ const KIND_ICONS: Partial<Record<acp.ToolKind, IconName>> = {
  */
 export const ToolRow = memo(function ToolRow({ item, mark }: { item: ToolCallItem; mark?: ToolMark }) {
   const output = item.toolCall.content ?? [];
+  const failed = item.toolCall.status === "failed" && !mark?.bad;
+  const marks = [mark, failed && { text: "failed", bad: true }].filter((m): m is ToolMark => !!m);
   // A read of an image can be opened.
   const links = useImageLinks();
   const image = item.toolCall.kind === "read" ? links?.pathOf(labelOf(item).argument) : undefined;
@@ -47,7 +49,11 @@ export const ToolRow = memo(function ToolRow({ item, mark }: { item: ToolCallIte
               onClick={() => links?.open(image, pictureIn(output))}
             />
           )}
-          <ToolMarks item={item} mark={mark} />
+          {marks.map((m) => (
+            <span key={m.text} className={m.bad ? "ms-tool-mark bad" : "ms-tool-mark"}>
+              {m.text}
+            </span>
+          ))}
         </>
       }
       body={output.length > 0 ? <ToolOutput content={output} /> : undefined}
@@ -65,18 +71,6 @@ function pictureIn(content: acp.ToolCallContent[]): string | undefined {
     if (c.type === "content" && c.content.type === "image" && c.content.data)
       return `data:${c.content.mimeType};base64,${c.content.data}`;
   return undefined;
-}
-
-/** The words after a call's row: `mark`, and that it failed. */
-export function ToolMarks({ item, mark }: { item: ToolCallItem; mark?: ToolMark }) {
-  const failed = item.toolCall.status === "failed" && !mark?.bad;
-  return [mark, failed && { text: "failed", bad: true }]
-    .filter((m): m is ToolMark => !!m)
-    .map((m) => (
-      <span key={m.text} className={m.bad ? "ms-tool-mark bad" : "ms-tool-mark"}>
-        {m.text}
-      </span>
-    ));
 }
 
 /** The icon for the kind of tool. */

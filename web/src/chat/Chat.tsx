@@ -51,11 +51,10 @@ import { type PendingMessage, usePendingMessages } from "./pendingMessages";
 import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
-import { type Sent, SentMessage, sentOf } from "./SentMessage";
 import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkList";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
-import { type ToolCallItem, type ToolMark, ToolRow } from "./ToolRow";
+import { type ToolCallItem, ToolRow } from "./ToolRow";
 import { Time, TimeSpace, useShowTimestamps } from "./timestamps";
 import { useAttachments } from "./useAttachments";
 import { BlockedChildren, isBlocked } from "./Waiting";
@@ -178,7 +177,6 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
               answer={answer}
               streaming={state === "running" && run === all.at(-1)}
               spaceId={space.id}
-              parent={space.parent}
               spaceOf={spaceOf}
             />
           );
@@ -350,41 +348,18 @@ type Run =
       message: Message;
       /** An answer to a question, given while the agent's turn went on. */
       midTurn?: boolean;
-      sent?: never;
       rows?: never;
       plan?: never;
       permission?: never;
       question?: never;
     }
-  | { at: string; plan: acp.Plan; sent?: never; rows?: never; message?: never; permission?: never; question?: never }
-  | { at: string; rows: Row[]; sent?: never; plan?: never; message?: never; permission?: never; question?: never }
-  | {
-      at: string;
-      question: QuestionItem;
-      sent?: never;
-      rows?: never;
-      plan?: never;
-      message?: never;
-      permission?: never;
-    }
-  | {
-      at: string;
-      /** What the agent said to another, by this tool call. */
-      sent: Sent;
-      tool: ToolCallItem;
-      /** How its permission request was answered. */
-      mark?: ToolMark;
-      permission?: never;
-      rows?: never;
-      plan?: never;
-      message?: never;
-      question?: never;
-    }
+  | { at: string; plan: acp.Plan; rows?: never; message?: never; permission?: never; question?: never }
+  | { at: string; rows: Row[]; plan?: never; message?: never; permission?: never; question?: never }
+  | { at: string; question: QuestionItem; rows?: never; plan?: never; message?: never; permission?: never }
   | {
       at: string;
       permission: PermissionItem;
       tool: ToolCallItem;
-      sent?: never;
       rows?: never;
       plan?: never;
       message?: never;
@@ -449,7 +424,7 @@ type Part = { at: string; apart: boolean; answer?: boolean } & (
  */
 export type Block = { key: string; aside: boolean; parts: Part[] };
 
-/** Not a reply and not a card waiting on you: the agents' business in a turn another agent started. */
+/** Not a reply and not a card waiting on you. */
 const isStep = (run: Run) => !run.message && !isCard(run);
 
 /** What opens a turn: the briefings on your message, then the message, or the inbox entry. */
@@ -532,7 +507,7 @@ type Folded = { head: Run[]; body: (Run | Run[])[] };
 
 /**
  * A turn with its steps folded, each stretch where it happened. Shown: everything the agent wrote that's for
- * you, and what it sent to other agents. While the turn runs, its current step (the last run's last row) stays shown and folds away once the
+ * you. While the turn runs, its current step (the last run's last row) stays shown and folds away once the
  * next step starts; a card waiting on you never folds.
  */
 function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
@@ -543,7 +518,7 @@ function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   const aside = asideIn(after, fromAgent);
   const body: Folded["body"] = [];
   for (const [i, run] of after.entries()) {
-    const shown = !aside(run) && (isAgentText(run) || !!run.sent || isCard(run) || (live && i === after.length - 1));
+    const shown = !aside(run) && (isAgentText(run) || isCard(run) || (live && i === after.length - 1));
     const last = body.at(-1);
     if (shown) body.push(run);
     else if (Array.isArray(last)) last.push(run);
@@ -586,9 +561,8 @@ function RunView({
   answer,
   streaming,
   spaceId,
-  parent,
   spaceOf,
-}: { run: Run; answer?: boolean; streaming: boolean; spaceId: string; parent?: string } & Pick<QueueProps, "spaceOf">) {
+}: { run: Run; answer?: boolean; streaming: boolean; spaceId: string } & Pick<QueueProps, "spaceOf">) {
   if (run.rows)
     return (
       <div className="ms-chat-rows">
@@ -597,8 +571,6 @@ function RunView({
         ))}
       </div>
     );
-  if (run.sent)
-    return <SentMessage sent={run.sent} tool={run.tool} mark={run.mark} parent={parent} spaceOf={spaceOf} />;
   if (run.plan) return <Plan plan={run.plan} />;
   if (run.permission) return <PermissionCard spaceId={spaceId} permission={run.permission} tool={run.tool} />;
   if (run.question) return <QuestionCard spaceId={spaceId} question={run.question} />;
@@ -631,12 +603,7 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
   };
   for (const { at, item } of shown) {
     if (item.kind === "tool_call" && asked.has(item.toolCall.toolCallId)) continue;
-    const sent = item.kind === "tool_call" ? sentOf(item) : undefined;
-    const permission = item.kind === "tool_call" ? permissions.get(item.toolCall.toolCallId) : undefined;
-    // One still waiting to be allowed is its card, like any call.
-    if (sent && !(permission && isOpen(permission)))
-      runs.push({ at, sent, tool: item as ToolCallItem, ...(permission && { mark: markOf(permission) }) });
-    else if (isRow(item)) addRow(at, item);
+    if (isRow(item)) addRow(at, item);
     // A request for a call the chat doesn't have stands in for it (with no tool name, so its title is the name).
     else if (item.kind === "permission" && !calls.has(item.toolCall.toolCallId))
       addRow(at, { kind: "tool_call", toolCall: item.toolCall as acp.ToolCall });

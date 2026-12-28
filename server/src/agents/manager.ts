@@ -2961,7 +2961,7 @@ export class AgentManager {
       if (text) void this.addContext(sessionId, text);
     }
     // Replayed history was logged when it happened.
-    const activity = live.isReplaying ? undefined : activityOf(update, !!live.session.modes, (t) => live.toolCall(t));
+    const activity = live.isReplaying ? undefined : activityOf(update, !!live.session.modes, (t) => live.toolTitle(t));
     if (activity) this.opts.record(sessionId, activity);
     if (activity?.type === "background_task") this.trackBackground(s, live, activity);
     if (!live.isReplaying) this.trackUnreported(s, live, update);
