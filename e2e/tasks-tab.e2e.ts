@@ -45,19 +45,17 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(panel.getByText("Fix the gate")).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/tracker$`));
 
-  // The same board drops down over the chat, and closes from the arrow at the Tasks tab or by Back.
+  // The same board drops down over the chat, and closes from the arrow at the Tasks tab.
   await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name: "Chat" }).click();
   const button = page.getByRole("button", { name: "Task board" });
   const board = page.getByRole("region", { name: "Task board" });
   await expect(board).toBeHidden();
   const phone = (page.viewportSize()?.width ?? 0) < 700;
-  for (const close of [() => button.click(), () => page.goBack()]) {
-    await button.click();
-    await expect(board.getByText("Plant the beans")).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
-    await close();
-    await expect(board).toBeHidden();
-  }
+  await button.click();
+  await expect(board.getByText("Plant the beans")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  await button.click();
+  await expect(board).toBeHidden();
   // Tapping a card opens its menu and leaves the board: this chat is open already, so the menu doesn't lead to it.
   await button.click();
   await board.getByRole("button", { name: "Plant the beans" }).click();
@@ -110,13 +108,29 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   expect(await height()).toBeLessThan(dragged + 120);
   await expect(grab).toBeInViewport();
   await button.click();
-  // Going to another tab leaves it behind, also when you come back.
+  // It stays open through other tabs, another space (whose own board stays closed) and a reload, until it's closed.
   await button.click();
   await expect(board).toBeVisible();
   for (const name of ["Summary", "Chat"]) {
     await page.getByRole("tablist", { name: "Space" }).getByRole("tab", { name }).click();
-    await expect(board).toBeHidden();
+    await expect(board).toBeVisible();
   }
+  const made = await page.request.post("/api/spaces", {
+    headers: { origin },
+    data: { name: `Greenhouse ${Date.now().toString(36)}-${test.info().workerIndex}` },
+  });
+  expect(made.ok()).toBe(true);
+  const other = (await made.json()) as { id: string };
+  await page.goto(`/s/${other.id}`);
+  await expect(button).toBeVisible();
+  await expect(board).toBeHidden();
+  await page.goBack();
+  await expect(board.getByText("Plant the beans")).toBeVisible();
+  await page.reload();
+  await expect(board.getByText("Plant the beans")).toBeVisible();
+  await button.click();
+  await expect(board).toBeHidden();
+  await page.request.delete(`/api/spaces/${other.id}`, { headers: { origin } });
   // In view without scrolling the tabs, on a folded phone too. The tab's name opens the page, and the board is gone there.
   if (phone) await page.setViewportSize({ width: 344, height: 882 });
   await page.goto(`/s/${id}`);
@@ -217,8 +231,11 @@ test("an empty board drags taller by touch, and a short window still shows the m
 
   // While the cards haven't come, the edge is at the dragged board's bottom too.
   await page.route("**/api/requests?**", () => {});
-  await page.evaluate(() => localStorage.clear());
-  await page.evaluate(() => localStorage.setItem("meatspace.boardHeight", "200"));
+  await page.evaluate((space) => {
+    localStorage.clear();
+    localStorage.setItem("meatspace.boardHeight", "200");
+    localStorage.setItem(`meatspace.boardOpen.${space}`, "1");
+  }, id);
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 1440, height: 900 });
   await page.reload();
   const gap = async () => {

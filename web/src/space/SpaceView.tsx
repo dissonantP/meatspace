@@ -7,7 +7,7 @@ import { DiscardChanges } from "../flows/DiscardChanges";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { usePaneZoom } from "../paneZoom";
-import { BOARD_STEP, FILES_START, type FilesPlace, navigate, type Route, useBackStep } from "../route";
+import { FILES_START, type FilesPlace, navigate, type Route } from "../route";
 import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
 import { EnvironmentStatus } from "../spaces/EnvironmentStatus";
@@ -25,6 +25,7 @@ import { usePhone } from "../ui/phone";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { useStoredFlag } from "../ui/storedFlag";
 import { Tabs, tabId } from "../ui/Tabs";
 import { useAtLeast } from "../ui/useAtLeast";
 import { useDragSize } from "../ui/useDragSize";
@@ -161,9 +162,10 @@ function SpaceView(props: Props & { space: Space }) {
       setSideFiles({ space: target, place });
     });
   };
-  const drop = useBackStep(BOARD_STEP);
+  // Each space's board stays as you left it, through other tabs, other spaces and reloads.
+  const [boardOpen, setBoardOpen] = useStoredFlag(`meatspace.boardOpen.${space.id}`);
   const dropId = useId();
-  const dropped = drop.open && tab !== "tracker";
+  const dropped = boardOpen && tab !== "tracker";
   const [dropping, setDropping] = useState(false);
   const [siteOf, setSiteOf] = useState<string>();
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
@@ -217,7 +219,7 @@ function SpaceView(props: Props & { space: Space }) {
                     className="ghost ms-board-button"
                     aria-expanded={dropped}
                     aria-controls={dropped ? dropId : undefined}
-                    onClick={dropped ? drop.leave : drop.enter}
+                    onClick={() => setBoardOpen(!dropped)}
                   />
                 )
               }

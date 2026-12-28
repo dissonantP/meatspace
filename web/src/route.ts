@@ -277,10 +277,10 @@ export function navigate(r: Route, options: { replace?: boolean } = {}) {
   const guard = blocking(r);
   if (guard) return guard.ask(() => navigate(r, options));
   // A step (see useBackStep) stays through other tabs, for the pane that keeps showing it; going to the Workflows
-  // tab's own list, or the Tasks tab, closes it. The board dropped down over a tab doesn't go along to another.
+  // tab's own list, or the Tasks tab, closes it.
   const toList = r.view === "space" && (r.tab === "tracker" || (r.tab === "tasks" && !r.workflow));
   const elsewhere = new URL(path, location.origin).pathname !== location.pathname;
-  const step = elsewhere && (toList || entry().step === BOARD_STEP) ? undefined : entry().step;
+  const step = elsewhere && toList ? undefined : entry().step;
   if (options.replace) history.replaceState({ depth: depth(), from: entry().from, step }, "", path);
   else history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", path);
   shown = here();
@@ -295,9 +295,6 @@ const subscribe = (on: () => void) => {
     window.removeEventListener("popstate", on);
   };
 };
-
-/** The step (see useBackStep) of a space's board, dropped down over its open tab. */
-export const BOARD_STEP = "board";
 
 /**
  * A view within a page that Back closes, without an address of its own: `enter` adds a history
