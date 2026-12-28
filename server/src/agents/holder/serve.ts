@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
+import { takeLock } from "../../lock";
 import type { Holder } from "./holder";
 import { SECRET, SOCKET } from "./places";
 import type { Attached, Attachment, HolderMessage, ToHolder } from "./protocol";
@@ -15,6 +16,9 @@ import type { Attached, Attachment, HolderMessage, ToHolder } from "./protocol";
  */
 export async function serveHolder(holder: Holder, folder: string): Promise<{ close(): Promise<void> }> {
   ownerOnly(folder);
+  // A second one would take the socket from the first, which would go on with its agents, reached by nobody.
+  const unlock = takeLock(folder, "holder");
+  if (!unlock) throw new Error("what runs the agents is already running here");
   const secret = randomBytes(32).toString("base64url");
   const [socketFile, secretFile] = [join(folder, SOCKET), join(folder, SECRET)];
   const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 0 });
@@ -40,7 +44,10 @@ export async function serveHolder(holder: Holder, folder: string): Promise<{ clo
   return {
     close: () =>
       new Promise((resolve) => {
-        server.close(() => resolve());
+        server.close(() => {
+          unlock();
+          resolve();
+        });
         for (const ws of sockets.clients) ws.terminate();
         server.closeAllConnections();
       }),

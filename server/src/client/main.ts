@@ -20,11 +20,12 @@ import {
   realFolders,
   saveClientConfig,
 } from "./config";
+import { agentsStarter, hasNoServiceManager, isInstalled, startClient, takeStartEnv } from "./detached";
 import { removeOldVersions, uninstall } from "./install";
 import { moveSource } from "./move-source";
 import { RELEASE } from "./release";
 import { run } from "./run";
-import { agentsFolder, agentsProgram, installService, removeService, serviceState } from "./service";
+import { agentsFolder, agentsProgram, clientProgram, installService, removeService, serviceState } from "./service";
 import { askToRemove, askToTake, keptFolder, removed, removeFile, removeShared, takeFile } from "./shared-instructions";
 import { serveSites } from "./sites-process";
 import { attach, isRunning } from "./socket";
@@ -113,6 +114,11 @@ async function main(argv: string[]) {
   if (values.help || !command) return console.log(USAGE);
   switch (command) {
     case "attach":
+      // With no service manager nothing else starts it, after the machine did, say.
+      if (hasNoServiceManager() && isInstalled(dir)) {
+        takeStartEnv(dir);
+        await startClient(dir, clientProgram());
+      }
       await attach(dir);
       // Its stdin may stay open for as long as the connection to this machine does.
       process.exit();
@@ -128,6 +134,7 @@ async function main(argv: string[]) {
       return saveClientConfig(dir, { ...old, folders, terminals, ...accounts });
     }
     case "run": {
+      takeStartEnv(dir);
       const stop = new AbortController();
       for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(s, () => stop.abort());
       let tidy = !BUILD;
@@ -148,7 +155,9 @@ async function main(argv: string[]) {
         // Ended well, so the service doesn't start it again and again.
         return console.error(`${(e as Error).message}\nOnce that's put right: meatspace-client service install`);
       }
-      const agents = values["agents-apart"] ? agentsApart(agentsFolder(dir), agentsProgram()) : undefined;
+      const folder = agentsFolder(dir);
+      const start = hasNoServiceManager() ? agentsStarter(folder, agentsProgram()) : undefined;
+      const agents = values["agents-apart"] ? agentsApart(folder, agentsProgram(), undefined, start) : undefined;
       return run(dir, { signal: stop.signal, onState, agents });
     }
     case "status": {
@@ -161,8 +170,9 @@ async function main(argv: string[]) {
       console.log(`accounts:  ${config.claudeAccounts ? "set by Meatspace" : "off"}`);
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
-      console.log(`service:   ${serviceState()}`);
-      const agents = serviceState("agents");
+      const without = hasNoServiceManager() ? " (no service manager: Meatspace starts it when it connects)" : "";
+      console.log(`service:   ${serviceState(dir)}${without}`);
+      const agents = serviceState(dir, "agents");
       console.log(`agents:    ${agents === "none" ? "end with the service" : `go on without it (${agents})`}`);
       return console.log(`release:   ${RELEASE}${BUILD ? ` (${BUILD})` : ", not an installed one"}`);
     }
@@ -238,7 +248,7 @@ async function main(argv: string[]) {
         for (let i = 0; i < 40 && !(await isRunning(dir)); i++) await sleep(250);
         return;
       }
-      if (args[0] === "remove") return removeService();
+      if (args[0] === "remove") return removeService(dir);
       throw new Error("service install, or service remove");
     default:
       throw new Error(`no command ${command}\n\n${USAGE}`);

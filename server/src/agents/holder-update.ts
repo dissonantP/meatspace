@@ -1,4 +1,4 @@
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SOCKET, UPDATE_WAITS } from "./holder/places";
 import type { LostWakeup } from "./manager";
@@ -94,6 +94,16 @@ export class HolderUpdate {
   }
 }
 
+/** Ended, but not yet taken note of by its parent: in a container whose first process never does, it stays listed. */
+function isZombie(pid: number): boolean {
+  try {
+    // After the name, which is in brackets and may hold anything.
+    return /\) Z [^)]*$/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 /** Ends a process that isn't a child of this one, and waits until it's gone. */
 export async function endProcess(pid: number, patience = END_MS): Promise<void> {
   // Others mean a group of processes, this one's own among them.
@@ -108,7 +118,7 @@ export async function endProcess(pid: number, patience = END_MS): Promise<void> 
   };
   const killAt = Date.now() + patience;
   let killed = false;
-  for (let there = signal("SIGTERM"); there; there = signal(0)) {
+  for (let there = signal("SIGTERM"); there; there = signal(0) && !isZombie(pid)) {
     if (!killed && Date.now() >= killAt) killed = signal("SIGKILL");
     await new Promise((r) => setTimeout(r, 50));
   }

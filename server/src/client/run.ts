@@ -3,6 +3,7 @@ import { chmodSync, existsSync, unwatchFile, watchFile } from "node:fs";
 import type { Socket } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import { claudeAccounts } from "../claude-accounts/here";
+import { takeLock } from "../lock";
 import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
 import { answer } from "../machines/link";
 import { type AgentsHere, AgentsInHere } from "./agents";
@@ -95,10 +96,16 @@ export async function run(
     onState(false);
   };
 
+  // Two that start at once would each take the other's socket for one that was left over.
+  const unlock = takeLock(dir, "client");
+  if (!unlock) throw new Error("the client is already running here");
   const close = await listen(dir, (socket) => {
     serve(socket)
       .catch((e) => log(`a connection was dropped: ${(e as Error).message}`))
       .finally(() => socket.destroy());
+  }).catch((e: unknown) => {
+    unlock();
+    throw e;
   });
   // However the client ends, its terminals and the agents it runs itself end with it, as the Sites' process does by itself.
   process.on("exit", stopAll);
@@ -187,6 +194,7 @@ export async function run(
     stopAll();
     sites.stop();
     process.off("exit", stopAll);
+    unlock();
     onState(false);
   }
 }

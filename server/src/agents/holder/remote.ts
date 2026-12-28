@@ -21,6 +21,8 @@ export class RemoteHolder implements HolderInterface {
   constructor(
     private readonly folder: string,
     private readonly tryForMs = TRY_FOR_MS,
+    /** Starts it, where nothing else does: called whenever it doesn't answer. */
+    private readonly start?: () => void,
   ) {}
 
   async attach(
@@ -56,6 +58,7 @@ export class RemoteHolder implements HolderInterface {
       },
       () => detached || lost(),
       this.tryForMs,
+      this.start,
     );
     connection = ws;
     const send = (message: ToHolder) => {
@@ -83,6 +86,7 @@ async function dialHolder(
   onMessage: (data: string) => void,
   onClose: () => void,
   tryForMs = TRY_FOR_MS,
+  start?: () => void,
 ): Promise<{ ws: WebSocket; head: Attached }> {
   const until = Date.now() + tryForMs;
   let ended: number | undefined;
@@ -96,6 +100,7 @@ async function dialHolder(
         console.error(`agents: ${e.message}, so it's ended`);
         await endProcess(ended);
       }
+      start?.();
       if (Date.now() >= until) throw new Error(`what runs the agents doesn't answer: ${(e as Error).message}`);
       await new Promise((resolve) => setTimeout(resolve, AGAIN_MS));
     }

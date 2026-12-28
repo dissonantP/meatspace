@@ -32,8 +32,8 @@ export interface AgentsHere extends HolderInterface {
 }
 
 /** What runs the agents is a process of its own, found in `folder`: they go on while the client is replaced. */
-export const agentsApart = (folder: string, next?: string, tryForMs?: number): AgentsHere =>
-  Object.assign(new RemoteHolder(folder, tryForMs), { end: endProcess, next });
+export const agentsApart = (folder: string, next?: string, tryForMs?: number, start?: () => void): AgentsHere =>
+  Object.assign(new RemoteHolder(folder, tryForMs, start), { end: endProcess, next });
 
 /** The client runs the agents itself, where nothing would keep another process running: they end with it. */
 export class AgentsInHere implements AgentsHere {

@@ -31,7 +31,7 @@ export function removeOldVersions(inUse?: string) {
 
 /** Takes the client off this machine: its service, its programs, and its settings in `dir`. */
 export async function uninstall(dir: string) {
-  removeService();
+  await removeService(dir);
   // One started by hand still runs.
   const config = loadClientConfig(dir);
   if (config) saveClientConfig(dir, { ...config, claudeAccounts: false });

@@ -148,7 +148,7 @@ It takes about 700 MB of disk, and about 1 GB of memory while you're using it (f
 
 ## Other machines (optional)
 
-Spaces can live on other machines too: their agents, files, terminals and Sites. Each one runs the Meatspace client as a service, and Meatspace connects to it over SSH, or any other command that runs commands there. So Meatspace has to be able to reach the machine; the machine never connects to Meatspace.
+Spaces can live on other machines too: their agents, files, terminals and Sites. Each one runs the Meatspace client in the background, and Meatspace connects to it over SSH, or any other command that runs commands there. So Meatspace has to be able to reach the machine; the machine never connects to Meatspace.
 
 You need, on Linux or a Mac:
 
@@ -174,6 +174,8 @@ You can chat with the agents on a machine at any level, and only you can change 
 
 The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
 
+A Linux without systemd, such as a container or a VM with another init, works too, with the same steps. The client then runs as processes of that account with nothing to start them at boot: Meatspace starts it when it connects, if it isn't running. So it, and its Sites, are down from a restart of the machine until Meatspace reaches it. If you have something that keeps programs running there, it can run `~/.local/bin/meatspace-client run --agents-apart`, with the same account and `HOME`; take that out before uninstalling. Whatever runs commands on the machine for Meatspace has to leave the processes they start running once they end.
+
 To update it, run the command Admin › Hosts shows when there's an update. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
 
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
@@ -187,7 +189,7 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 - `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
-Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac.
+Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac. Without systemd they're `client.log` and `agents.log` in `~/.config/meatspace-client`.
 
 ### Background work
 

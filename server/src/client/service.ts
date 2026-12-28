@@ -4,10 +4,24 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir, platform, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { writeJsonFile } from "../json-file";
+import { lockedBy } from "../lock";
 import { BUILD } from "./build";
+import {
+  clientLog,
+  forgetStartEnv,
+  hasNoServiceManager,
+  isInstalled,
+  keepStartEnv,
+  startClient,
+  stopAgents,
+  stopClient,
+  takeStartEnv,
+} from "./detached";
 import { dataDir } from "./install";
+import { isRunning } from "./socket";
 
-// The client as a service of the account it was installed by, never root: a systemd user service, or a macOS launch agent.
+// The client as a service of the account it was installed by, never root: a systemd user service, a macOS launch agent, or
+// on a Linux with no service manager processes of its own (./detached.ts).
 
 const UNIT = "meatspace-client.service";
 /** What runs the agents, on Linux: apart from the client, so that they go on while that is replaced. */
@@ -195,11 +209,12 @@ export async function installService(dir: string) {
     ...agentFolders(dir, theirs),
   };
   const settings: ServiceSettings = {
-    command: [node, join(current, "client", "main.js"), "run", ...(onMac ? [] : ["--agents-apart"])],
+    command: [node, clientProgram(), "run", ...(onMac ? [] : ["--agents-apart"])],
     // The folders as they are here, which the service may not be told.
     env: { ...folders, MEATSPACE_CLIENT_DIR: dir },
     log: join(homedir(), "Library", "Logs", "meatspace-client.log"),
   };
+  if (hasNoServiceManager()) return installDetached(dir, settings.env);
   const file = onMac ? plistFile() : unitFile();
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, onMac ? launchAgent(settings) : systemdUnit(settings));
@@ -221,12 +236,33 @@ export async function installService(dir: string) {
   must("systemctl", "--user", "restart", UNIT);
 }
 
+async function installDetached(dir: string, env: Record<string, string>) {
+  // Before the one that runs is ended: an update from a terminal in Meatspace ends with it, and Meatspace's next
+  // connection then starts the client by this.
+  keepStartEnv(dir, env);
+  // So that it still gets to starting the client itself.
+  process.on("SIGHUP", () => undefined);
+  await stopClient(dir);
+  takeStartEnv(dir);
+  await startClient(dir, clientProgram());
+  if (!(await isRunning(dir))) throw new Error(`the client didn't start: see ${clientLog(dir)}`);
+}
+
+export const clientProgram = () => join(dataDir(), "current", "client", "main.js");
+
 /** What runs the agents, in the client that starts next. */
 export const agentsProgram = () => join(dataDir(), "current", "agents", "main.js");
 /** Where it's reached. */
 export const agentsFolder = (dir: string) => join(dir, "agents");
 
-export function removeService() {
+export async function removeService(dir: string) {
+  if (hasNoServiceManager()) {
+    if (!isInstalled(dir)) return;
+    // First, so that Meatspace doesn't start it again.
+    forgetStartEnv(dir);
+    await stopClient(dir);
+    return stopAgents(agentsFolder(dir));
+  }
   if (onMac) {
     say("launchctl", ["bootout", `gui/${userInfo().uid}/${LABEL}`]);
     return rmSync(plistFile(), { force: true });
@@ -240,7 +276,12 @@ export function removeService() {
 }
 
 /** The service in a few words, for `status`; `agents`: of what runs the agents, "none" if the client does. */
-export function serviceState(of?: "agents"): string {
+export function serviceState(dir: string, of?: "agents"): string {
+  if (hasNoServiceManager()) {
+    if (!isInstalled(dir)) return "none";
+    const runs = of ? lockedBy(agentsFolder(dir), "holder") : lockedBy(dir, "client");
+    return runs === undefined ? "stopped" : "active";
+  }
   const unit = of ? AGENTS_UNIT : UNIT;
   if (onMac) {
     if (of) return "none";

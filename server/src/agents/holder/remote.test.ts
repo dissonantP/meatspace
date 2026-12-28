@@ -67,6 +67,22 @@ test("a holder that speaks another version is ended, and the one that starts in 
   expect(lost).not.toHaveBeenCalled();
 });
 
+test("one that nothing else starts is started when it doesn't answer, and only one serves a folder", async () => {
+  const dir = folder();
+  const holder = new Holder(() => spawnAgent(fakeAgentCommand(folder())));
+  let serving: ReturnType<typeof serveHolder> | undefined;
+  const start = () => {
+    serving ??= serveHolder(holder, dir);
+  };
+  const attachment = await new RemoteHolder(dir, 5000, start).attach(() => undefined, vi.fn());
+  onTestFinished(async () => {
+    holder.end();
+    await (await serving)?.close();
+  });
+  expect(attachment.pid).toBe(process.pid);
+  await expect(serveHolder(new Holder(vi.fn()), dir)).rejects.toThrow("already running");
+});
+
 test("while the listener still has much of what it was told, the rest waits, and nothing is lost", async () => {
   const dir = folder();
   const holder = new Holder(() => spawnAgent(fakeAgentCommand(folder())));
