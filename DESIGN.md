@@ -75,7 +75,7 @@ The UI is a debug interface for now, so the style is a plain base meant to be re
 
 ## Reply themes
 
-A chat reply's ready-made parts (`web/src/replies/`) are one markup; the theme picked in the bottom bar (Now, Board, Calm, Zine, Terminal, Candy, Dials) is only CSS over it, set as `data-reply-theme` on the page. Now is the App's own look, on its tokens. The others are the one place with palettes of their own, each with a dark and a light form (`light-dark()`), so `web/src/replies` is outside the token lint. A theme also gives HTML and Markdown replies its type, and their final answer a ground and an edge of its color. It says nothing to agents about writing.
+A chat reply's ready-made parts (`web/src/replies/`) are one markup; the theme (Now, Board, Calm, Zine, Terminal, Candy, Dials), picked in the bottom bar's Replies menu, which also sets the format, is only CSS over it, set as `data-reply-theme` on the page. Now is the App's own look, on its tokens. The others are the one place with palettes of their own, each with a dark and a light form (`light-dark()`), so `web/src/replies` is outside the token lint. A theme also gives HTML and Markdown replies its type, and their final answer a ground and an edge of its color. It says nothing to agents about writing.
 
 ## App-flow mockups
 

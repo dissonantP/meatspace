@@ -14,7 +14,22 @@ export type MenuItem = {
   checked?: boolean;
   /** A destructive action, such as Delete, in the danger color. */
   danger?: boolean;
+  /** Heads it and the items next to it of the same group, which then head the menu instead of its `label`. */
+  group?: string;
+  /** The menu stays open when it's picked, for another choice. */
+  stays?: boolean;
 };
+
+/** The items in runs of the same group. */
+function grouped(items: MenuItem[]) {
+  const runs: { group?: string; items: MenuItem[] }[] = [];
+  for (const item of items) {
+    const run = runs.at(-1);
+    if (run && run.group === item.group) run.items.push(item);
+    else runs.push({ group: item.group, items: [item] });
+  }
+  return runs;
+}
 
 /** Moves focus between a menu's items for the arrow keys, Home and End, wrapping at the ends. */
 function moveFocus(e: KeyboardEvent<HTMLElement>) {
@@ -82,7 +97,7 @@ export function Menu({
   }, [open]);
 
   const pick = (item: MenuItem) => {
-    menu.current?.hidePopover();
+    if (!item.stays) menu.current?.hidePopover();
     item.onSelect(button.current);
   };
 
@@ -131,28 +146,41 @@ export function Menu({
         }}
         onKeyDown={(e) => (e.key === "Tab" ? e.currentTarget.hidePopover() : moveFocus(e))}
       >
-        {(heading || chip !== undefined) && <div className="ms-menu-title">{heading ?? label}</div>}
-        {items.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            {...(item.checked === undefined
-              ? { role: "menuitem" }
-              : { role: "menuitemradio", "aria-checked": item.checked })}
-            tabIndex={-1}
-            className={item.danger ? "ms-menu-danger" : undefined}
-            onClick={() => pick(item)}
-            // The pointer moves focus, so the arrow keys go on from the item under it.
-            onPointerMove={(e) => e.currentTarget.focus()}
-          >
-            {item.checked !== undefined ? (
-              <span className="ms-menu-check">{item.checked && <Glyph name="check" />}</span>
-            ) : (
-              item.icon && <Glyph name={item.icon} />
-            )}
-            {item.label}
-          </button>
-        ))}
+        {(heading || (chip !== undefined && !items[0]?.group)) && (
+          <div className="ms-menu-title">{heading ?? label}</div>
+        )}
+        {grouped(items).map(({ group, items: run }) => {
+          const buttons = run.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              {...(item.checked === undefined
+                ? { role: "menuitem" }
+                : { role: "menuitemradio", "aria-checked": item.checked })}
+              tabIndex={-1}
+              className={item.danger ? "ms-menu-danger" : undefined}
+              onClick={() => pick(item)}
+              // The pointer moves focus, so the arrow keys go on from the item under it.
+              onPointerMove={(e) => e.currentTarget.focus()}
+            >
+              {item.checked !== undefined ? (
+                <span className="ms-menu-check">{item.checked && <Glyph name="check" />}</span>
+              ) : (
+                item.icon && <Glyph name={item.icon} />
+              )}
+              {item.label}
+            </button>
+          ));
+          return group === undefined ? (
+            buttons
+          ) : (
+            // biome-ignore lint/a11y/useSemanticElements: a menu's group, not a form's fieldset
+            <div key={group} role="group" aria-label={group}>
+              <div className="ms-menu-title">{group}</div>
+              {buttons}
+            </div>
+          );
+        })}
       </div>
     </>
   );

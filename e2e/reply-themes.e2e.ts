@@ -52,8 +52,9 @@ async function replied(page: Page, ...replies: string[]) {
 }
 const settings = async (page: Page) => (await (await page.request.get("/api/settings/replies")).json()) as object;
 async function setTheme(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Reply theme/ }).click();
-  await page.getByRole("menuitemradio", { name }).click();
+  await page.getByRole("button", { name: /^Reply style/ }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("data-reply-theme", name.toLowerCase());
 }
 
@@ -97,6 +98,18 @@ test("the bottom bar's theme restyles older replies and is kept", async ({ page 
   await expect(page.locator("html")).toHaveAttribute("data-reply-theme", "zine");
   expect(await settings(page)).toMatchObject({ theme: "zine" });
   await setTheme(page, "Now");
+});
+
+test("the bottom bar's menu sets the format and the theme in one go", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Reply style/ }).click();
+  const menu = page.getByRole("menu", { name: "Reply style" });
+  await menu.getByRole("group", { name: "Format" }).getByRole("menuitemradio", { name: "OpenUI" }).click();
+  await menu.getByRole("group", { name: "Theme" }).getByRole("menuitemradio", { name: "Board" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "OpenUI" })).toBeChecked();
+  await expect(menu.getByRole("menuitemradio", { name: "Board" })).toBeChecked();
+  await expect.poll(() => settings(page)).toMatchObject({ format: "openui", theme: "board" });
+  await page.request.put("/api/settings/replies", { data: { format: "html", theme: "now" } });
 });
 
 test("Admin sets the reply format", async ({ page }) => {

@@ -98,3 +98,9 @@
   font-size: var(--fs-s);
   color: var(--muted);
 }
+/* A group's items fill the menu's width, as the others do. */
+.ms-menu [role="group"] {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}

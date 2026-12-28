@@ -454,13 +454,24 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   .ms-statusbar-until {
     display: inline;
   }
+  /* The second row has the reply menu's chip to fit too. */
+  .ms-statusbar .ms-statusbar-used {
+    display: none;
+  }
 }
 /* The smallest phones: tighter, so both limits still read whole. */
 @media (max-width: 360px) {
   .ms-statusbar-load {
     gap: var(--sp-2);
   }
-  .ms-statusbar .ms-statusbar-used {
+  /* Just the palette, so the machine's name and load still fit beside it. */
+  .ms-statusbar .ms-statusbar-theme {
+    margin: 0;
+    min-width: var(--control-h);
+    justify-content: center;
+    padding: 0 var(--sp-2);
+  }
+  .ms-statusbar .ms-statusbar-theme :is(.ms-chip-text, .i:last-child) {
     display: none;
   }
   .ms-statusbar-limit {
@@ -503,16 +514,11 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
 .ms-embed > * {
   min-height: 0;
 }
-/* The reply theme's switch: a framed chip, so it's found among the bar's plain figures. */
+/* The reply format and theme's menu: a framed chip, so it's found among the bar's plain figures. */
 .ms-statusbar .ms-statusbar-theme {
   flex-shrink: 0;
   min-height: var(--control-h);
-  margin-left: auto;
+  margin-left: var(--sp-3);
   color: var(--fg);
   border: var(--bw) solid var(--border-strong);
-}
-@media (min-width: 801px) {
-  .ms-statusbar .ms-statusbar-theme ~ .ms-statusbar-load {
-    margin-left: 0;
-  }
 }
