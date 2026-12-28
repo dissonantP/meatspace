@@ -43,6 +43,13 @@ export const ClientStatus = z.object({
 export type ClientStatus = z.infer<typeof ClientStatus>;
 
 /**
+ * An update of a machine's client that the user started in Admin: it runs, it ran to its end (the client may still be on
+ * its way back), or it failed, and then `said` is why, in the command's own words.
+ */
+export const ClientUpdate = z.object({ state: z.enum(["running", "ran", "failed"]), said: z.string().optional() });
+export type ClientUpdate = z.infer<typeof ClientUpdate>;
+
+/**
  * Another machine that runs the Meatspace client, as Admin shows it: whether it's connected now, why not if not, and
  * what the client last said of the machine.
  */
@@ -65,6 +72,9 @@ export const MachineInfo = z.object({
   ...ClientStatus.omit({ release: true }).partial().shape,
   /** How sharing with it went, once something was sent. */
   shared: SharedState.optional(),
+  update: ClientUpdate.optional(),
+  /** How many of its agents are in a turn or have background work now. */
+  working: z.number().int().optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 

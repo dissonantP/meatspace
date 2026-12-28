@@ -448,7 +448,7 @@ test("a machine's instructions are the user's alone", async () => {
       c.set("agentSession", "an-agent");
       await next();
     })
-    .route("/", machineRoutes(s.machines, "install.sh", s.sync));
+    .route("/", machineRoutes(s.machines, "install.sh", { shared: s.sync }));
   expect((await app.request("/local/instructions")).status).toBe(403);
   const save = await app.request("/local/instructions", { method: "PUT", body: "{}" });
   expect(save.status).toBe(403);

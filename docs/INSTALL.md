@@ -178,7 +178,7 @@ The client runs as a service of that account (systemd's user services, or a laun
 
 A Linux without systemd, such as a container or a VM with another init, works too, with the same steps. The client then runs as processes of that account with nothing to start them at boot: Meatspace starts it when it connects, if it isn't running. So it, and its Sites, are down from a restart of the machine until Meatspace reaches it. If you have something that keeps programs running there, it can run `~/.local/bin/meatspace-client run --agents-apart`, with the same account and `HOME`; take that out before uninstalling. Whatever runs commands on the machine for Meatspace has to leave the processes they start running once they end.
 
-To update it, run the command Admin › Hosts shows when there's an update. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
+To update it, press Update in the machine's dialog in Admin › Hosts when there's an update. Meatspace then runs the installer there through the host's command, so it has to get in without asking for anything. If it can't, run the command under Update by hand yourself. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
 
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 

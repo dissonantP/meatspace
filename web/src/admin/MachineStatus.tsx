@@ -1,15 +1,19 @@
 import type { HostInfo, MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
+import { errorText } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
 import { modeName } from "../roles";
 import { Switch, TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { InfoCard } from "../ui/InfoCard";
 import { CodeBlock } from "../ui/Markdown";
+import { StateIndicator } from "../ui/State";
+import { ErrorState } from "../ui/StatePatterns";
+import { StatusMark } from "../ui/StatusMark";
 import { when } from "../ui/time";
 import { CheckPanel, type Status } from "./CheckPanel";
 import { clientSettings, FOLDERS, type HostDraft, lines } from "./hosts";
-import { installCommand } from "./machines";
+import { installCommand, startUpdate } from "./machines";
 import { splitWords } from "./shellWords";
 
 /** A command to copy: a label over it, and a button that copies it. */
@@ -59,12 +63,12 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
   const prefix = host.prefix ?? [];
-  const status = statusOf(machine);
+  const updating = machine.update?.state === "running";
+  // The client restarts in the middle of it, which is no failure.
+  const status: Status = updating ? { text: "Updating…", tone: "unknown" } : statusOf(machine);
   // What the status says already, and what comes next is right below it.
   const said = needs === "update" || status.tone === "unknown";
-  // One from before it could be: its owner was never asked.
-  const asks = machine.claudeAccounts === undefined;
-  const install = !connected && (needs === "install" || (!folders && !!error && needs === undefined));
+  const install = !updating && !connected && (needs === "install" || (!folders && !!error && needs === undefined));
   // As the machine last said; nothing until it has.
   const facts = [
     !connected && lastSeen && ["Last connected", when(lastSeen)],
@@ -82,19 +86,8 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
         <ToCopy label={`To use it with this Meatspace, run on ${name}`} text={`${CLIENT} forget`} />
       )}
       {install && <Install prefix={prefix} installer={installer} folders={folders ?? host.roots} />}
-      {(needs === "update" || (connected && updateAvailable)) && (
-        <div className="ms-update">
-          <h3>{needs === "update" ? "Update needed" : "Update available"}</h3>
-          <p className="ms-dialog-text">
-            {needs === "update" && "Its spaces are offline until then. "}
-            Agents on {name} stop for the update, and go on when next used.
-          </p>
-          <ToCopy
-            label={`Update command. ${runHere()}`}
-            text={installCommand(prefix, installer, { claudeAccounts: asks })}
-          />
-          {asks && <p className="ms-dialog-text">{SETS_ACCOUNT}</p>}
-        </div>
+      {(needs === "update" || (connected && updateAvailable) || machine.update) && (
+        <Update prefix={prefix} installer={installer} machine={machine} />
       )}
       {level}
       {!install && folders && (
@@ -121,6 +114,100 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
         </>
       )}
     </>
+  );
+}
+
+type UpdateProps = { prefix: readonly string[]; installer: string; machine: MachineInfo };
+
+/**
+ * A newer client for the machine: a button that has Meatspace run the installer there, how that goes, and the command to
+ * run by hand, for when Meatspace can't (SSH that asks for a passphrase or password).
+ */
+function Update({ prefix, installer, machine }: UpdateProps) {
+  const { name, connected, needs, updateAvailable, update, working } = machine;
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string>();
+  /** Whether it ran while this dialog was open: only then is its end news. */
+  const [watched, setWatched] = useState(false);
+  if (update?.state === "running" && !watched) setWatched(true);
+  // A second click before that was seen was refused, which is nothing to keep showing.
+  if (update?.state === "running" && error) setError(undefined);
+  // One from before it could be: its owner was never asked.
+  const asks = machine.claudeAccounts === undefined;
+  const offered = needs === "update" || (connected && updateAvailable);
+  const running = update?.state === "running";
+  const start = async () => {
+    setAsking(true);
+    setError(undefined);
+    try {
+      await startUpdate(name);
+      setWatched(true);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setAsking(false);
+  };
+  const ran = update?.state === "ran";
+  if (ran && connected && !offered)
+    return watched ? (
+      <div className="ms-update">
+        <p className="ms-update-done" role="status">
+          <StatusMark tone="ok" label="Updated" />
+          Updated: {name} is back on the new version.
+        </p>
+      </div>
+    ) : null;
+  // A failed one may have got far enough that there's nothing left to run.
+  if (!offered && !update) return null;
+  // Not again while it runs, or before the machine is back from it.
+  const open = offered && !running && !ran;
+  const title = needs === "update" ? "Update needed" : "Update available";
+  return (
+    <div className="ms-update">
+      <h3>{running ? "Updating" : offered ? title : "Update"}</h3>
+      {open && (
+        <p className="ms-dialog-text">
+          {needs === "update" && "Its spaces are offline until then. "}
+          Agents on {name} stop for the update, and go on when next used.
+        </p>
+      )}
+      {open && asks && <p className="ms-dialog-text">{SETS_ACCOUNT_BY_BUTTON}</p>}
+      {running && (
+        <p className="ms-update-done" role="status">
+          <StateIndicator state="working" dot label="Updating" />
+          Takes a few minutes, and goes on if you close this.
+        </p>
+      )}
+      {ran && (
+        <p className="ms-dialog-text" role="status">
+          The update ran. Waiting for {name} to connect with the new version…
+        </p>
+      )}
+      {update?.state === "failed" && (
+        <>
+          <ErrorState message="The update failed:" />
+          <pre className="ms-update-said">{update.said}</pre>
+        </>
+      )}
+      {error && <ErrorState message={error} />}
+      {open && !!working && <p>{working === 1 ? "1 agent is" : `${working} agents are`} working now.</p>}
+      {open && (
+        <button type="button" className="primary" disabled={asking} onClick={() => void start()}>
+          {update?.state === "failed" ? "Try again" : "Update"}
+        </button>
+      )}
+      {!running && (
+        // Open once the button couldn't do it.
+        <details key={update?.state} open={update?.state === "failed"}>
+          <summary>Update by hand</summary>
+          <ToCopy
+            label={`Update command. ${runHere()}`}
+            text={installCommand(prefix, installer, { claudeAccounts: asks })}
+          />
+          {asks && !open && <p className="ms-dialog-text">{SETS_ACCOUNT}</p>}
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -207,6 +294,14 @@ const SETS_ACCOUNT = (
   <>
     <code>--claude-accounts</code> puts Claude there on Meatspace's account, also in sessions you start yourself. Leave
     it out to keep its own login.
+  </>
+);
+
+/** The same for the button, which always sends it where the command would have it. */
+const SETS_ACCOUNT_BY_BUTTON = (
+  <>
+    Update also puts Claude there on Meatspace's account, also in sessions you start yourself (
+    <code>--claude-accounts</code>). To keep its own login, update by hand and leave that out.
   </>
 );
 

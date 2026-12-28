@@ -345,7 +345,12 @@ export function createApp({
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())
     .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
-    .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER, shared) : new Hono())
+    .route(
+      "/api/machines",
+      machines
+        ? machineRoutes(machines, CLIENT_INSTALLER, { shared, working: (name) => agents.workingOn(name) })
+        : new Hono(),
+    )
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

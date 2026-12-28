@@ -576,6 +576,14 @@ export class AgentManager {
     });
   }
 
+  /** How many of the host's agents are in a turn or have background work. */
+  workingOn(host: string): number {
+    return this.allLoaded().filter(
+      ({ s, loaded: { live, ...on } }) =>
+        on.host === host && (live.session.state === "running" || !!live.session.ownTurn || s.work.running.length > 0),
+    ).length;
+  }
+
   /** Puts the host's idle agents to sleep, so that none is left loaded on a machine that's let go. */
   async sleepAllOn(host: string): Promise<void> {
     const here = this.allLoaded().filter(({ s, loaded }) => loaded.host === host && this.isQuiet(s, loaded));

@@ -227,8 +227,41 @@
   gap: var(--sp-3);
 }
 .ms-update h3 {
+  /* Not the whole column's height, which a form's h3 asks for. */
+  flex-basis: auto;
   margin: 0;
   font-weight: 600;
+}
+.ms-update > button {
+  align-self: flex-start;
+}
+.ms-update > p {
+  margin: 0;
+}
+.ms-update-done {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+/* What the command said, line by line. */
+.ms-update-said {
+  margin: 0;
+  padding: var(--sp-3);
+  /* The dialog scrolls, not this. */
+  flex-shrink: 0;
+  font: var(--fs-s) var(--mono);
+  background: var(--sunk);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ms-update summary {
+  min-height: var(--row-h);
+  align-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ms-update details > * + * {
+  margin-top: var(--sp-3);
 }
 
 /* A command or code to take to another machine: all of it shows, clear of its copy button. */

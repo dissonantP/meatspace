@@ -1,4 +1,5 @@
 import { MachineList } from "@meatspace/shared";
+import { api } from "../api";
 import { usePolled } from "../usePolled";
 import { joinWords } from "./shellWords";
 
@@ -9,6 +10,10 @@ const parse = (body: unknown) => MachineList.parse(body);
 
 /** The machines that run the Meatspace client, kept up to date, and the script that installs it; undefined until they load. */
 export const useMachines = () => usePolled("/api/machines", parse, POLL_MS);
+
+/** Has Meatspace update the machine's client itself; how that goes is in the machine's `update`. */
+export const startUpdate = (name: string) =>
+  api(`/api/machines/${encodeURIComponent(name)}/update`, { method: "POST" });
 
 /**
  * What to run on Meatspace's own machine to install the client on the one that `prefix` reaches, or update it: the script

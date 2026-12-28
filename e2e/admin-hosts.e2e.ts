@@ -335,9 +335,66 @@ test("hosts: a client's update command says what it is and where to run it", asy
       .click();
     const dialog = page.getByRole("dialog", { name });
     await expect(dialog.getByRole("heading", { name: "Update available" })).toBeVisible();
+    await dialog.getByText("Update by hand", { exact: true }).click();
     await expect(dialog.getByText("Update command. Run it on local, the machine Meatspace runs on")).toBeVisible();
     await dialog.getByRole("heading", { name: "Update available" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath("update.png") });
+  } finally {
+    await page.request.delete(`/api/hosts/${name}`);
+  }
+});
+
+// Task 515, on made-up answers: the button itself, and what the dialog says while its update goes and after.
+test("hosts: Update runs it from the dialog, which says how it goes", async ({ page }, info) => {
+  const name = unique("m");
+  const settings = { client: true, prefix: ["false"], roots: ["/srv/work"] };
+  expect((await page.request.put(`/api/hosts/${name}`, { data: settings })).ok()).toBe(true);
+  const machine = { name, connected: true, folders: ["/srv/work"], terminals: true, loosestMode: "auto" };
+  let now: object = { ...machine, updateAvailable: true, working: 2 };
+  let started = 0;
+  await page.route(/\/api\/machines$/, (route) =>
+    route.fulfill({ json: { machines: [now], installer: "/srv/meatspace/install-client.sh" } }),
+  );
+  await page.route(`**/api/machines/${name}/update`, (route) => {
+    started++;
+    now = { ...now, update: { state: "running" } };
+    return route.fulfill({ status: 202 });
+  });
+  const shot = (file: string) => page.screenshot({ path: info.outputPath(`${file}.png`) });
+  try {
+    await openSection(page, "Hosts");
+    await section(page)
+      .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
+      .click();
+    const dialog = page.getByRole("dialog", { name });
+    const update = dialog.getByRole("button", { name: "Update", exact: true });
+    const command = dialog.getByText("Update command.", { exact: false });
+    await expect(dialog.getByText("2 agents are working now.")).toBeVisible();
+    await expect(dialog.getByText("--claude-accounts").first()).toBeVisible();
+    await expect(command).toBeHidden();
+    await update.scrollIntoViewIfNeeded();
+    await shot("update-offered");
+
+    await update.click();
+    await expect(dialog.getByText("Takes a few minutes, and goes on if you close this.")).toBeVisible();
+    await expect(update).toHaveCount(0);
+    expect(started).toBe(1);
+    await shot("update-running");
+
+    now = {
+      ...machine,
+      updateAvailable: true,
+      update: { state: "failed", said: "me@box: Permission denied (publickey,password)." },
+    };
+    await expect(dialog.locator(".ms-update-said")).toContainText("Permission denied (publickey,password).");
+    await expect(command).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Try again" }).scrollIntoViewIfNeeded();
+    await shot("update-failed");
+
+    now = { ...machine, update: { state: "ran" } };
+    await expect(dialog.getByText(`Updated: ${name} is back on the new version.`)).toBeVisible();
+    await shot("update-done");
   } finally {
     await page.request.delete(`/api/hosts/${name}`);
   }

@@ -236,6 +236,17 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
     return this.known[name]?.codex;
   }
 
+  /** The command that reaches it. */
+  prefixOf(name: string): CommandPrefix | undefined {
+    return this.dialed.get(name)?.prefix;
+  }
+
+  /** Keeps a machine that may sleep from being let go for a while. */
+  keepAwake(name: string) {
+    const machine = this.dialed.get(name);
+    if (machine) machine.used = Date.now();
+  }
+
   has(name: string): boolean {
     return this.dialed.has(name);
   }
