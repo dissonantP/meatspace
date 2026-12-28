@@ -131,11 +131,7 @@ export const MaySleep = ({ draft, onChange, failed }: MaySleepProps) => (
   <>
     <div className="ms-field-label">
       <Switch label="It can sleep" checked={draft.maySleep} onChange={(maySleep) => onChange({ ...draft, maySleep })} />
-      <InfoCard label="It can sleep">
-        Disconnected when there's no work there, reconnected when there is. Meanwhile timers there don't fire and
-        messages from its Sites wait. The wake command runs before connecting, only needed if connecting doesn't wake
-        it; the sleep command runs after disconnecting.
-      </InfoCard>
+      <InfoCard label="It can sleep">Lets it sleep when nothing is running there, and wakes it when needed.</InfoCard>
     </div>
     {draft.maySleep && (
       <>
