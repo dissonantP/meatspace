@@ -56,6 +56,7 @@ async function makeSite() {
     there: { key: key(), sites: sites.on("box") },
     folders: [there],
     attachments: "/nonexistent",
+    storage: join(dir, "site-storage"),
   });
   const app = siteApp(served, send);
   const put = (path: string, text: string) => {
@@ -75,7 +76,7 @@ test("the permalink leads to an address of its own, whose pages are kept apart",
   const to = res.headers.get("location") as string;
   expect(to).toMatch(/^https:\/\/sites\.example\.com\/.*\/notes\/\?a=b$/);
   const page = await app.request(to);
-  expect(await page.text()).toBe("<p>notes</p>");
+  expect(await page.text()).toBe('<script src="../.meatspace/storage.js"></script><p>notes</p>');
   const base = await address();
   expect((await app.request(`${base}notes`)).headers.get("location")).toBe(`${base.slice(THERE.length)}notes/`);
   expect((await app.request(base.slice(0, -1))).headers.get("location")).toBe(base.slice(THERE.length));
@@ -85,9 +86,9 @@ test("the permalink leads to an address of its own, whose pages are kept apart",
     const asked = `${encodeURIComponent(name)}/?q=%C3%A9`;
     const there = (await get(asked)).headers.get("location") as string;
     expect(there.endsWith(`/${asked}`)).toBe(true);
-    expect(await (await app.request(there)).text()).toBe(name);
+    expect(await (await app.request(there)).text()).toContain(name);
     const slashless = (await app.request(there.replace(/\/\?.*/, ""))).headers.get("location") as string;
-    expect(await (await app.request(THERE + slashless)).text()).toBe(name);
+    expect(await (await app.request(THERE + slashless)).text()).toContain(name);
   }
   // Whatever it answers, a failure too.
   for (const path of [to, `${base}nope`, `${base}notes`, `${base}handlers/nope`, `${THERE}/x/y/z`, `${THERE}/`]) {
@@ -181,4 +182,17 @@ test("a space whose folder its machine doesn't allow any more has no site there,
   const settings = { host: "box", folder: { kind: "existing" as const, path: "/gone/x" } };
   store.change(store.create({ name: "Gone", settings }).id, { settings: { siteFolder: "site" } });
   expect(sites.on("box").map((s) => s.space)).toEqual([space.id]);
+});
+
+test("a Site's address opens only its own storage, by a tab's name in the form a page makes", async () => {
+  const { app, address } = await makeSite();
+  const [mine, other] = [await address(), await makeSite()];
+  const theirs = await other.address();
+  const storage = ".meatspace/storage";
+  expect((await app.request(`${mine}${storage}`)).status).toBe(200);
+  expect((await app.request(`${mine}${storage}?tab=../x`)).status).toBe(403);
+  const [, , , space, token] = mine.split("/");
+  const [, , , theirSpace] = theirs.split("/");
+  expect((await app.request(`${THERE}/${theirSpace}/${token}/${storage}`)).status).toBe(403);
+  expect((await app.request(`${THERE}/${space}/${token}x/${storage}.js`)).status).toBe(403);
 });

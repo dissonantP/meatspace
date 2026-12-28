@@ -201,6 +201,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     outcome: z.enum(["ok", "failed", "skipped"]),
     prompted: z.string().optional(),
     exitCode: z.number().int().nullable().optional(),
+    /** The other machine a command's output and error came from. */
+    fromHost: z.string().optional(),
     output: Summary.optional(),
     error: z.string().optional(),
   }),

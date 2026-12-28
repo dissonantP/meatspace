@@ -137,6 +137,11 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
     return this.known[name]?.folders ?? [];
   }
 
+  /** The release of the machine's client, as it last said. */
+  releaseOf(name: string): number | undefined {
+    return this.known[name]?.release;
+  }
+
   /** The loosest permission mode the machine allows, as its client last said. */
   loosestMode(name: string): LoosestMode {
     return this.known[name]?.loosestMode ?? "bypassPermissions";

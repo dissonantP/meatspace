@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { cp, lstat, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { cp, lstat, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { PassThrough } from "node:stream";
-import { type CommandPrefix, quote, sh } from "../agents/host-exec";
+import { PassThrough, type Readable } from "node:stream";
+import { quote, sh } from "../agents/host-exec";
 import { privateMatcher } from "../claude-accounts/paths";
-import { lastLine, runThere } from "../machines/copy";
+import { lastLine } from "../machines/copy";
 import { git } from "./git";
 
-// Copies a folder of this machine to another one, with its git repo. Nothing here is changed.
+// Reads a folder of the machine this runs on, with its git repo, to copy it to another. Nothing in it is changed.
 
 /** What's in a folder: every file, link and folder, by its path from there, as they are now. */
 type Contents = {
@@ -64,18 +64,6 @@ const isIgnored = (folder: string, path: string) =>
     () => false,
   );
 
-/** The first few paths that aren't the same in both. */
-function changedBetween(before: Contents, after: Contents): string[] {
-  const paths = new Set([...before.entries.keys(), ...after.entries.keys()]);
-  return [...paths].filter((path) => {
-    // Git writes it anew when it's only asked for the status: `gitState` tells whether it says something else.
-    if (path === join(".git", "index")) return false;
-    const a = before.entries.get(path);
-    const b = after.entries.get(path);
-    return a?.kind !== b?.kind || (a?.kind !== "folder" && (a?.size !== b?.size || a?.changed !== b?.changed));
-  });
-}
-
 /** What's checked out and staged in the folder. */
 const gitState = async (folder: string) =>
   existsSync(join(folder, ".git"))
@@ -85,18 +73,17 @@ const gitState = async (folder: string) =>
       )
     : "";
 
-export type Sending = { onBytes?: (bytes: number) => void; signal?: AbortSignal };
+export type Tar = {
+  stream: Readable;
+  /** Fails if tar did. */
+  done: Promise<void>;
+  stop: () => void;
+};
 
-/** Copies what's in `from` here to the folder `to` there, which is made if need be. `list` is a file to use for its paths. */
-export async function sendFolder(
-  prefix: CommandPrefix,
-  from: string,
-  to: string,
-  { contents, list, ...sending }: Sending & { contents?: Contents; list: string },
-) {
-  const { entries } = contents ?? (await contentsOf(from));
+/** A tar of what `contents` has of the folder `from`. `list` is a file to use for its paths. */
+export async function tarOf(from: string, contents: Contents, list: string): Promise<Tar> {
   // Named one by one, so what goes is what was looked at, whatever the names have in them.
-  const paths = [...entries].flatMap(([path, { kind }]) => (kind === "other" ? [] : [`./${path}\0`]));
+  const paths = [...contents.entries].flatMap(([path, { kind }]) => (kind === "other" ? [] : [`./${path}\0`]));
   await writeFile(list, paths.join(""), { mode: 0o600 });
   const tar = spawn("nice", ["-n", "19", "tar", "--null", "--no-recursion", "-T", list, "-cf", "-"], {
     cwd: from,
@@ -108,24 +95,13 @@ export async function sendFolder(
   tar.stderr.on("data", (chunk: Buffer) => {
     said = (said + chunk).slice(-4000);
   });
-  const packed = new Promise<void>((done, fail) => {
+  const done = new Promise<void>((ok, fail) => {
     tar.once("error", fail);
-    tar.once("close", (code) => (code === 0 ? done() : fail(new Error(lastLine(said) ?? `tar ended with ${code}`))));
+    tar.once("close", (code) => (code === 0 ? ok() : fail(new Error(lastLine(said) ?? `tar ended with ${code}`))));
   });
-  packed.catch(() => undefined);
+  done.catch(() => undefined);
   // Read from the start: node drops what a program that has ended left unread, before the other machine answers.
-  const input = tar.stdout.pipe(new PassThrough());
-  try {
-    const script = `umask 077; mkdir -p -- ${quote(to)} && cd -- ${quote(to)} && tar -xpof -`;
-    await runThere(prefix, script, { ...sending, input });
-  } catch (e) {
-    // What went wrong here is what the other side then stumbled over.
-    if (tar.exitCode) await packed;
-    throw e;
-  } finally {
-    tar.kill();
-  }
-  await packed;
+  return { stream: tar.stdout.pipe(new PassThrough()), done, stop: () => void tar.kill() };
 }
 
 /** What git says of the folder: how its repo can be copied, what's in the way of that, and what to tell the user. */
@@ -203,7 +179,7 @@ function blockerOf(own: string, common: string): string | undefined {
  * Makes `target` a git folder for `folder` alone, whose repo is shared: every branch, commit and stash, with what's
  * checked out and staged in this folder. Its objects are linked, not copied, where that's possible.
  */
-async function ownGitFolder(folder: string, target: string) {
+export async function ownGitFolder(folder: string, target: string) {
   const { own, common } = await gitDirs(folder);
   // As a mirror, so all of its refs come as they are. By its path, so objects no branch has yet (staged ones) come too.
   await git([], dirname(target), "clone", "--quiet", "--mirror", "--", folder, target);
@@ -218,53 +194,22 @@ async function ownGitFolder(folder: string, target: string) {
   await git([], target, "config", "--file", config, "--unset-all", "core.worktree").catch(() => undefined);
 }
 
-/**
- * Copies the space folder `from` to the new, empty folder `to` there, with its git repo, and checks that all of it is
- * there. `staging` is a folder for what's made on the way. Returns the folders left out, and a check that fails once
- * the folder here isn't as it was copied any more.
- */
-export async function copyFolder(
-  prefix: CommandPrefix,
-  from: string,
-  to: string,
-  { staging, ...sending }: Sending & { staging: string },
-): Promise<{ skipped: string[]; mustBeAsCopied: () => Promise<void> }> {
-  await mkdir(staging, { recursive: true, mode: 0o700 });
-  const own = await mkdtemp(join(staging, "folder-"));
-  const list = join(own, "paths");
-  const shared = (await repoOf(from)).kind === "shared";
-  const without = shared ? ".git" : undefined;
-  const state = await gitState(from);
-  const before = await contentsOf(from, without);
-  let { files, bytes } = before;
-  if (shared) {
-    const repo = join(own, "repo");
-    await mkdir(repo);
-    await ownGitFolder(from, join(repo, ".git"));
-    const contents = await contentsOf(repo);
-    files += contents.files;
-    bytes += contents.bytes;
-    await sendFolder(prefix, repo, to, { contents, list, ...sending });
-  }
-  await sendFolder(prefix, from, to, { contents: before, list, ...sending });
-  const mustBeAsCopied = async () => {
-    const changed = changedBetween(before, await contentsOf(from, without));
-    if (changed.length)
-      throw new Error(`files in the folder changed during the move: ${changed.slice(0, 3).join(", ")}`);
-    if ((await gitState(from)) !== state)
-      throw new Error(`something was committed or staged in ${from} during the move`);
-  };
-  await mustBeAsCopied();
-  const there = await runThere(prefix, `cd -- ${quote(to)} && ${COUNT}`, sending.signal && { signal: sending.signal });
-  if (there.replace(/\s+/g, " ") !== `${files} ${bytes}`)
-    throw new Error(
-      `not all files arrived: ${files} files of ${bytes} bytes went, ${there.replace(/\s+/g, " files of ")} bytes are there`,
-    );
-  return { skipped: before.skipped, mustBeAsCopied };
+/** The folder's files and what's checked out and staged, to tell whether it's still what was copied. */
+export async function stateOf(folder: string) {
+  const shared = (await repoOf(folder)).kind === "shared";
+  const { entries } = await contentsOf(folder, shared ? ".git" : undefined);
+  const state: Record<string, string> = {};
+  // Git writes its index anew when it's only asked for the status: what's staged is told below.
+  for (const [path, { kind, size, changed }] of entries)
+    if (path !== join(".git", "index")) state[path] = kind === "folder" ? kind : `${kind} ${size} ${changed}`;
+  return { entries: state, git: await gitState(folder) };
 }
+export type State = Awaited<ReturnType<typeof stateOf>>;
 
-/** Prints how many files and links are in the folder, and how many bytes the files have, on Linux and a Mac. */
-const COUNT = [
-  "find . \\( -type f -o -type l \\) -print0 | tr -dc '\\0' | wc -c | tr -d ' '",
-  "find . -type f -exec ls -lnq {} + | awk '{ s += $5 } END { printf \"%.0f\\n\", s }'",
-].join("; ");
+/** Fails if the folder isn't as it was when `before` was taken. */
+export function mustBeSame(folder: string, before: State, after: State) {
+  const paths = new Set([...Object.keys(before.entries), ...Object.keys(after.entries)]);
+  const changed = [...paths].filter((path) => before.entries[path] !== after.entries[path]);
+  if (changed.length) throw new Error(`files in the folder changed during the move: ${changed.slice(0, 3).join(", ")}`);
+  if (before.git !== after.git) throw new Error(`something was committed or staged in ${folder} during the move`);
+}

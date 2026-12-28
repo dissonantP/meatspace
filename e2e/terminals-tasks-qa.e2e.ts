@@ -288,7 +288,7 @@ test("three tasks over two spaces: All tasks lists three, a Tasks tab its own; R
   const row = taskRow(page, slow.name);
   await row.getByRole("button", { name: "Run now" }).click();
   await expect(row.getByRole("button", { name: /^running/ })).toBeVisible();
-  await expect(row.getByRole("button", { name: "Running", exact: true })).toBeDisabled();
+  await expect(row.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await shot(page, "tasks-2-running");
   await expect(row.getByRole("button", { name: /^ok/ })).toBeVisible({ timeout: 15_000 });
   await shot(page, "tasks-3-ok");

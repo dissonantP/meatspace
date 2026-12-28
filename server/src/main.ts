@@ -408,6 +408,7 @@ const tasks = new Tasks({
   activity,
   dataDir,
   onHold,
+  moving: (space) => moves.isMovingSpace(space),
   workflow: runnableWorkflow(
     flows,
     roles,

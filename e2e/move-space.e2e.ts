@@ -87,7 +87,8 @@ test("Move puts a space under a cousin: the navigator and breadcrumb show it the
       new RegExp(`${n.top}.*${n.aunt}.*${n.cousin}`),
     );
   await showNavigator(page);
-  await expandRow(page, n.cousin);
+  // The tree stays as it's collapsed: the path to the space is opened by hand.
+  for (const name of [n.top, n.aunt, n.cousin]) await expandRow(page, name);
   await expect(navigator(page).getByRole("button", { name: n.moved, exact: true })).toBeVisible();
 });
 
@@ -95,7 +96,7 @@ test("from a navigator row, with the keyboard; Cancel moves nothing", async ({ p
   const { n, ids } = await cousins(page);
   await page.goto(`/s/${ids.mom}`);
   await showNavigator(page);
-  await expandRow(page, n.mom);
+  for (const name of [n.top, n.mom]) await expandRow(page, name);
   const row = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name: n.moved, exact: true }) });
   await row.hover();
   await row.getByRole("button", { name: "More" }).click();

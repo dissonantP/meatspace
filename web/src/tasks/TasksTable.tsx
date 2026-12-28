@@ -2,6 +2,7 @@ import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from 
 import { useState } from "react";
 import { errorText } from "../api";
 import { useFlows } from "../flows/api";
+import { isMeatspaceHost, machineName, meatspaceHost } from "../meatspaceHost";
 import type { Spaces } from "../spaces/spaces";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon, IconButton } from "../ui/Icon";
@@ -13,7 +14,7 @@ import { when } from "../ui/time";
 import { HeartbeatDialog, isHeartbeat } from "./HeartbeatDialog";
 import { TaskDialog } from "./TaskDialog";
 import { RunMark } from "./TaskRuns";
-import { deleteTask, runTask, saveTask, useTasks } from "./tasks";
+import { deleteTask, runTask, saveTask, stopTask, useTasks } from "./tasks";
 import "./tasks.css";
 
 /**
@@ -146,13 +147,17 @@ export function TasksTable({
           onOpen={(task) => setOpen({ task })}
           action={(t) => (
             <span className="ms-task-actions">
-              <IconButton
-                name="play"
-                label={t.running ? "Running" : "Run now"}
-                className="ghost"
-                disabled={t.running || !t.enabled || workflowGone(t, flows)}
-                onClick={() => void act(() => runTask(t.id))}
-              />
+              {t.running && t.action.kind === "process" ? (
+                <IconButton name="stop" label="Stop" className="ghost" onClick={() => void act(() => stopTask(t.id))} />
+              ) : (
+                <IconButton
+                  name="play"
+                  label={t.running ? "Running" : "Run now"}
+                  className="ghost"
+                  disabled={t.running || !t.enabled || t.held || workflowGone(t, flows)}
+                  onClick={() => void act(() => runTask(t.id))}
+                />
+              )}
               <Menu label={`More for ${t.name}`} items={menu(t)} />
             </span>
           )}
@@ -214,8 +219,9 @@ function TaskName({
     // Outside a space, these two have columns of their own when the table is wide.
     !inSpace && space && { text: space, only: "ms-task-narrow" },
     { text: <ScheduleText task={task} />, only: inSpace ? "" : "ms-task-narrow" },
-    inSpace && task.enabled && task.nextRun && { text: `next ${when(task.nextRun)}` },
+    inSpace && task.enabled && !task.held && task.nextRun && { text: `next ${when(task.nextRun)}` },
     inSpace && task.lastRun && { text: `last ${when(task.lastRun)}` },
+    commandNote(task),
     flow && { text: flow.name === task.name ? "workflow" : `runs ${flow.name}` },
     workflowGone(task, flows) && { text: "workflow deleted", bad: true },
     task.orphaned && { text: "space gone", bad: true },
@@ -236,6 +242,13 @@ function TaskName({
       )}
     </span>
   );
+}
+
+/** Where a command runs, if that's another machine than Meatspace's, or why it doesn't. */
+function commandNote({ action, machine = meatspaceHost(), held }: TaskView) {
+  if (action.kind !== "process") return undefined;
+  if (held) return { text: `doesn't run: saved for ${machineName(machine)}`, bad: true, only: "" };
+  return !isMeatspaceHost(machine) && { text: `on ${machine}`, only: "" };
 }
 
 /** How the last run went and when (just how, on a narrow table), which opens that run; nothing before the first run. */

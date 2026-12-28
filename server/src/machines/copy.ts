@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { Readable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { CommandPrefix } from "../agents/host-exec";
 import { endsWithServer, shellThere } from "./dial";
 import { CLIENT } from "./hello";
 import { plain } from "./link";
 
-// Copying to another machine, over the user's own way to it (the host's prefix, usually ssh), not through its client:
+// Copying to and from another machine, over the user's own way to it (the host's prefix, usually ssh), not through its client:
 // that one lets no server write what it likes there.
 
 /** How long a machine gets to be reached and to start the script. */
@@ -20,6 +20,11 @@ const MOST_CHARS = 64 * 1024;
 type Options = {
   /** What the script reads, once it runs. */
   input?: Readable;
+  /**
+   * Gets what the script prints, as it is, instead of it being returned. Ended only if the script ends well, and destroyed
+   * if it doesn't, so what's half is never taken for the whole.
+   */
+  output?: Writable;
   /** Told how many bytes of `input` were sent, as they are. */
   onBytes?: (bytes: number) => void;
   signal?: AbortSignal;
@@ -30,7 +35,7 @@ type Options = {
 export async function runThere(
   prefix: CommandPrefix,
   script: string,
-  { input, onBytes, signal, quietMs = QUIET_MS }: Options = {},
+  { input, output, onBytes, signal, quietMs = QUIET_MS }: Options = {},
 ): Promise<string> {
   signal?.throwIfAborted();
   const [program, ...args] = shellThere(prefix);
@@ -60,18 +65,24 @@ export async function runThere(
   // The shell may read ahead of its script, and what it takes is lost to the script: the input waits until it runs.
   // Whatever is printed before that is the machine's greeting.
   const mark = `moving-${randomUUID()}`;
-  let printed = "";
+  let printed = Buffer.alloc(0);
   const started = new Promise<void>((resolve, reject) => {
     const late = setTimeout(() => reject(new Error("the machine didn't answer in time")), START_MS);
     let runs = false;
-    stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout.on("data", (chunk: Buffer) => {
       quiet.refresh();
-      printed = (printed + chunk).slice(-MOST_CHARS);
+      if (runs && output) return;
+      printed = Buffer.concat([printed, chunk]).subarray(-MOST_CHARS);
       if (runs) return;
       const at = printed.indexOf(`${mark}\n`);
       if (at >= 0) {
         runs = true;
-        printed = printed.slice(at + mark.length + 1);
+        printed = printed.subarray(at + mark.length + 1);
+        if (output) {
+          if (printed.length) output.write(printed);
+          // Added while this chunk is handed out, so it gets the ones after.
+          stdout.pipe(output, { end: false });
+        }
         resolve();
       } else if (printed.includes(`${CLIENT}{`))
         reject(new Error("the SSH key Meatspace uses there only opens the Meatspace client"));
@@ -99,7 +110,12 @@ export async function runThere(
     signal?.throwIfAborted();
     if (wasQuiet) throw new Error("the machine stopped answering");
     if (code !== 0) throw new Error(lastLine(errors) ?? `the machine's shell ended with ${code}`);
-    return printed.trim();
+    if (!output) return printed.toString("utf8").trim();
+    output.end();
+    return "";
+  } catch (e) {
+    output?.destroy(e as Error);
+    throw e;
   } finally {
     clearTimeout(quiet);
     signal?.removeEventListener("abort", stop);

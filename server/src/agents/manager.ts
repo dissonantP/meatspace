@@ -2007,12 +2007,6 @@ export class AgentManager {
     await Promise.all(starting.map(async (s) => (await s.catch(() => undefined))?.kill()));
   }
 
-  /** Has a sleeping session on this machine go on in its space's folder now, not only when it next loads. */
-  followSpaceFolder(id: string) {
-    const record = this.opts.registry.get(id);
-    if (record) this.folderOf(record, meatspaceHost());
-  }
-
   /**
    * The folder to load `record` in. A session on this machine follows its space's folder: after the space's folder was
    * changed (the old one may be gone), its transcript is copied to the new one's and that is kept as its own.

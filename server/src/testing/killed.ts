@@ -75,7 +75,10 @@ JSON.stringify = (value, ...rest) => {
  * A server and what runs its agents, with folders of their own; `elsewhere`: on another machine, with its client, under
  * the name `box` and at `level`. `runsOn`: the id the server's own machine has, if settings.json gives it one.
  */
-export async function machine(elsewhere = false, { box: name = "box", level = "full", runsOn = "" } = {}) {
+export async function machine(
+  elsewhere = false,
+  { box: name = "box", level = "full", runsOn = "", terminals = false } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "kill-"));
   const at = (name: string) => join(dir, name);
   for (const name of ["hold", "bin", "claude", "projects"]) mkdirSync(at(name), { mode: 0o700 });
@@ -94,7 +97,7 @@ export async function machine(elsewhere = false, { box: name = "box", level = "f
   if (runsOn && !elsewhere) writeFileSync(join(config, "settings.json"), JSON.stringify({ runsOn }));
   if (elsewhere) {
     const box = fakeBox();
-    saveClientConfig(box.dir, { folders: [at("projects")], terminals: false, loosestMode: "bypassPermissions" });
+    saveClientConfig(box.dir, { folders: [at("projects")], terminals, loosestMode: "bypassPermissions" });
     const hosts = { [name]: { client: true, prefix: box.prefix, level } };
     writeFileSync(join(config, "settings.json"), JSON.stringify({ ...(runsOn && { runsOn }), hosts }));
     const rules = {
@@ -157,10 +160,10 @@ export async function machine(elsewhere = false, { box: name = "box", level = "f
       body: JSON.stringify({ password: TEST_PASSWORD }),
     });
     headers.cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
-    const call = async (path: string, body?: unknown) => {
+    const call = async (path: string, body?: unknown, method = "POST") => {
       const res = await fetch(`${base}/api${path}`, {
         headers,
-        ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
+        ...(body !== undefined && { method, body: JSON.stringify(body) }),
       });
       if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
       const text = await res.text();

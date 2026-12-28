@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
-import { cp, rm } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
   AbsolutePath,
   AGENT_CLIS,
@@ -17,20 +16,23 @@ import {
   type Space,
   SpaceFolder,
   SpaceId,
-  type Task,
+  type TaskView,
 } from "@meatspace/shared";
 import { z } from "zod";
 import { allowsMode } from "../agents/cli/loosest";
 import { type CommandPrefix, quote } from "../agents/host-exec";
 import { type AgentManager, SessionPlace } from "../agents/manager";
-import { hostOf, isMeatspaceHost, isRemote, remoteHostOf } from "../agents/off-machine";
-import { projectName, transcriptPath, writeMovedTranscript } from "../agents/transcripts";
+import { hostOf, isMeatspaceHost, meatspaceHost, storedHost } from "../agents/off-machine";
+import { projectName } from "../agents/transcripts";
 import { JobFile } from "../job-file";
 import { runThere } from "../machines/copy";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
+import { siteMoveLines } from "../site/move-lines";
+import { savedFor } from "../tasks/tasks";
 import type { SpaceAgents } from "./agent";
-import { contentsOf, copyFolder, gitDirs, repoOf, sendFolder } from "./folder-copy";
 import { foldersLeft, type SpaceFolders } from "./folders";
+import { copyFolder, copyPart, localSource, type MoveSource, mostFor, remoteSource } from "./move-copy";
+import { type FolderLook, isIn, type Look, movedCwd } from "./move-source";
 import { BadSpaceChangeError, type SpaceStore } from "./store";
 
 /** A move as it's kept on disk, so one that a stop of the server cuts off is undone, or finished, at the next start. */
@@ -46,6 +48,8 @@ const Job = z.object({
   phase: z.enum(["copying", "switching", "switched", "undone"]),
   /** What it made on the other machine. */
   made: z.array(AbsolutePath),
+  /** What the other machine had from before where the move writes: renamed with the move's id at its end, and named back if it's undone. */
+  aside: z.array(AbsolutePath).default([]),
   /** The spaces as they were. */
   spaces: z.array(
     z.object({
@@ -67,13 +71,15 @@ export type MachineMovesOptions = {
   agents: AgentManager;
   machines: {
     connected(name: string): boolean;
+    /** The release of its client, as that last said. */
+    releaseOf(name: string): number | undefined;
     loosestMode(name: string): LoosestMode;
     on(event: "change", listener: (name: string) => void): unknown;
   };
   levels: Pick<MachineLevels, "of">;
   /** The user's own way to run commands on the machine. */
   prefixOf: (host: string) => CommandPrefix | undefined;
-  schedules: () => readonly Pick<Task, "action" | "enabled" | "spaceId">[];
+  schedules: () => readonly (Pick<TaskView, "action" | "enabled" | "spaceId" | "machine"> & { running?: boolean })[];
   terminals: (spaceId: string) => Promise<readonly unknown[]>;
   /** Why no move may start now, if so. */
   notNow: () => string | undefined;
@@ -83,9 +89,12 @@ export type MachineMovesOptions = {
   ownFolders: readonly string[];
 };
 
-/** A space to move: its folder here, if it has one, and its agent, if it has one. */
+/** A space to move: its folder, if it has one, and its agent, if it has one. */
 type Member = { space: Space; folder?: string | undefined; session?: AgentSession | undefined };
-type Moved = { path: string; real: string } & Awaited<ReturnType<typeof copyFolder>>;
+type Moved = { path: string; real: string; skipped: string[] } & Awaited<ReturnType<typeof copyFolder>>;
+
+/** The first release of the client that can read what a move copies. */
+const MOVES_SINCE = 12;
 
 const MODE_NAMES: Record<string, string> = {
   default: "Ask",
@@ -100,26 +109,25 @@ const LEVEL_MEANS: Record<MachineLevel, string> = {
   "replies-only": "agents there can only answer agents that message them first.",
   "chat-only":
     "agents there can message any agent, but can't use Meatspace's API, for example to manage spaces. Other agents are told not to do that, run commands or change files for them.",
-  full: "agents there can do everything an agent on this machine can, including running commands here.",
+  full: "agents there can do everything an agent on Meatspace's machine can, including running commands there.",
 };
-
-const isHere = (space: Space) => !isRemote(space.settings);
-const isIn = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 const cliOf = (session: AgentSession) => session.cli ?? DEFAULT_AGENT_CLI;
 const saying = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The machine's Claude folder (as its client was told), the free space where new folders go, and what the Claude folder has. */
-const askThere = (root: string) => `
+const askThere = (root: string, claudeDir?: string) => `
 set=$(sed -n 's/.*"CLAUDE_CONFIG_DIR" *: *"\\([^"]*\\)".*/\\1/p' "\${XDG_DATA_HOME:-$HOME/.local/share}/meatspace-client/service.json" 2>/dev/null | head -n 1)
-claude=\${set:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}}
+claude=\${set:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}}${claudeDir ? `\nclaude=${quote(claudeDir)}` : ""}
 printf '%s\\n' "$claude"
+mkdir -p -- ${quote(root)} 2>/dev/null
 df -Pk ${quote(root)} | awk 'NR == 2 { print $(NF - 2) }'
 for name in CLAUDE.md skills; do if [ -e "$claude/$name" ]; then echo "$name"; fi; done`;
 
 /**
- * Moves spaces from this machine to another: their folders and Claude chats are copied there over the user's own SSH, and
- * their agents go on there under the same ids, so all that's kept here about them (inbox, log, tasks) still fits. Nothing
- * on this machine is removed, so a move that fails is undone by pointing the spaces back.
+ * Moves spaces from one machine to another: their folders and Claude chats are copied there, over the user's own SSH and
+ * through Meatspace's machine, and their agents go on there under the same ids, so all that's kept about them (inbox,
+ * log, tasks) still fits. Nothing on the machine they leave is changed, so a move that fails is undone by pointing the
+ * spaces back.
  */
 export class MachineMoves {
   private readonly jobs: JobFile<Job>;
@@ -138,6 +146,11 @@ export class MachineMoves {
     return !!this.running;
   }
 
+  /** Whether the space is being moved now. */
+  isMovingSpace(spaceId: string): boolean {
+    return this.statuses.some((s) => s.status.state === "moving" && s.spaces.includes(spaceId));
+  }
+
   status(spaceId: string): MachineMoveStatus {
     this.opts.spaces.get(spaceId);
     return this.statuses.find((s) => s.spaces.includes(spaceId))?.status ?? null;
@@ -153,7 +166,8 @@ export class MachineMoves {
     const why = this.running ? "another space is being moved: wait until that's done" : notNow();
     if (why) throw new BadSpaceChangeError(why);
     const members = this.members(spaceId, req);
-    if (!isHere(spaces.get(spaceId))) throw new BadSpaceChangeError("only a space on this machine can be moved");
+    if (hostOf(spaces.get(spaceId).settings) === req.host)
+      throw new BadSpaceChangeError(`the space is on ${req.host} already`);
     const stop = new AbortController();
     // `move` ends this itself, always after its first wait.
     this.running = { stop, ended: this.move(spaceId, members, req, stop.signal) };
@@ -196,7 +210,7 @@ export class MachineMoves {
     for (const release of this.releases.splice(0)) release();
   }
 
-  /** The spaces that move: the space, its subspaces here, and those that use the folder of one of them, as asked. */
+  /** The spaces that move: the space, its subspaces on the same machine, and those that use one of their folders, as asked. */
   private members(spaceId: string, { subspaces, sharing }: MachineMoveRequest): Member[] {
     const { spaces, agents } = this.opts;
     const root = spaces.get(spaceId);
@@ -211,31 +225,62 @@ export class MachineMoves {
 
   private below(spaceId: string): Space[] {
     const { spaces } = this.opts;
+    const from = hostOf(spaces.get(spaceId).settings);
     return [...spaces.subtree(spaceId)].flatMap((id) =>
-      id !== spaceId && isHere(spaces.get(id)) ? spaces.get(id) : [],
+      id !== spaceId && hostOf(spaces.get(id).settings) === from ? spaces.get(id) : [],
     );
   }
 
-  /** The other spaces here that use the folder of one of these. */
+  /** The other spaces on their machine that use the folder of one of these. */
   private sharing(these: readonly Space[]): Space[] {
     const used = new Set(these.flatMap((s) => s.settings.folder?.path ?? []));
-    return this.opts.spaces
-      .list()
-      .filter((s) => isHere(s) && s.settings.folder?.path && used.has(s.settings.folder.path) && !these.includes(s));
+    const from = hostOf(these[0]?.settings);
+    return this.opts.spaces.list().filter((s) => {
+      const path = s.settings.folder?.path;
+      return hostOf(s.settings) === from && path && used.has(path) && !these.includes(s);
+    });
   }
 
-  /** What the move would do, and what it needs to know of the other machine. */
+  /** What stands in the way of reading from the machine, if anything does. */
+  private cantRead(from: string): string | undefined {
+    const { machines, prefixOf } = this.opts;
+    if (isMeatspaceHost(from)) return undefined;
+    if (!prefixOf(from) || !machines.connected(from)) return `${from} isn't connected through Meatspace's client.`;
+    if ((machines.releaseOf(from) ?? 0) < MOVES_SINCE)
+      return `The Meatspace client on ${from} is too old to move from: update it in Admin\u00a0›\u00a0Hosts.`;
+    return undefined;
+  }
+
+  private source(from: string, staging: string, signal?: AbortSignal): MoveSource {
+    if (!isMeatspaceHost(from)) return remoteSource(this.prefix(from), signal);
+    const { claudeDir, dataDir, ownFolders, agents } = this.opts;
+    return localSource({
+      claudeDir,
+      attachments: join(dataDir, "attachments"),
+      ownFolders,
+      resolveFolder: (path) => agents.resolveFolder(path),
+      staging,
+    });
+  }
+
+  /** What the move would do, and what it needs to know of the two machines. */
   private async look(
     spaceId: string,
     members: Member[],
     { host, subspaces: withBelow }: MachineMoveRequest,
     signal?: AbortSignal,
-  ): Promise<{ check: MachineMoveCheck; claudeThere?: string | undefined }> {
-    const { spaces, agents, machines, prefixOf, schedules, claudeDir, ownFolders } = this.opts;
+  ): Promise<{ check: MachineMoveCheck; claudeThere?: string | undefined; found?: Look | undefined }> {
+    const { spaces, agents, machines, schedules } = this.opts;
     const blockers = new Points(members.length);
     const warnings = new Points(members.length);
     const moving = members.map((m) => m.space);
     const root = spaces.get(spaceId);
+    const from = hostOf(root.settings);
+    // Said before all else.
+    if (!isMeatspaceHost(from))
+      warnings.push(
+        `Only move it if you trust ${from}. What's in its folder can run programs on ${host} (agent settings, Site commands).`,
+      );
     let files = 0;
     let bytes = 0;
     const left = this.sharing(moving).map((s) => s.name);
@@ -250,24 +295,36 @@ export class MachineMoves {
       warnings: warnings.list(),
     });
 
-    if (!isHere(root)) {
-      blockers.push(`It's on ${hostOf(root.settings)}: only a space on this machine can be moved.`);
-      return { check: check() };
-    }
-    if (moving.some((s) => s.id === HOME_SPACE_ID)) blockers.push("Home stays on this machine.");
+    if (from === host) blockers.push(`It's on ${host} already.`);
+    const unreadable = this.cantRead(from);
+    if (unreadable) blockers.push(unreadable);
+    if (moving.some((s) => s.id === HOME_SPACE_ID)) blockers.push(`Home stays on ${meatspaceHost()}.`);
     if (left.length)
       blockers.push(`${left.join(", ")} ${left.length > 1 ? "use" : "uses"} the same folder: move it along too.`);
     for (const m of members) {
       const busy = this.busy(m);
       if (busy) blockers.push(busy, m);
-      if (schedules().some((t) => t.spaceId === m.space.id && t.enabled && t.action.kind === "process"))
-        blockers.push("A schedule of its runs a command, which only works on this machine. Turn it off first.", m);
-      // Switched back here in its settings without a restart: this machine doesn't have that chat.
-      const at = m.session && remoteHostOf(m.session);
-      if (at) blockers.push(`Its agent still runs on ${at}. Restart the agent first.`, m);
+      const commands = schedules().filter((t) => t.spaceId === m.space.id && t.action.kind === "process");
+      if (commands.some((t) => t.running)) blockers.push("A scheduled command of its is running.", m);
+      /** One on Meatspace's machine that names its folder goes on there wherever the space is. */
+      const stays = (t: (typeof commands)[number]) =>
+        t.action.kind === "process" && !!t.action.cwd && isMeatspaceHost(savedFor(t));
+      if (commands.some((t) => t.enabled && !stays(t) && savedFor(t) !== host))
+        warnings.push(
+          `Its scheduled commands don't run on ${host} until you open each and choose to run it there. Check the paths they name.`,
+          m,
+        );
+      if (!isMeatspaceHost(host) && commands.some((t) => t.enabled && stays(t)))
+        warnings.push(
+          `Its scheduled commands that name a folder keep running on ${meatspaceHost()}, in that folder.`,
+          m,
+        );
+      // Its host was switched in its settings without a restart: that chat is somewhere else.
+      const at = m.session && hostOf(m.session);
+      if (at && at !== from) blockers.push(`Its agent still runs on ${at}. Restart the agent first.`, m);
       try {
-        const path = this.opts.folders.pathOf(m.space.id);
-        m.folder = path && agents.resolveFolder(path);
+        m.folder = this.opts.folders.pathOf(m.space.id);
+        if (m.folder && isMeatspaceHost(from)) m.folder = agents.resolveFolder(m.folder);
         if (m.session && !(m.folder && isIn(m.session.cwd, m.folder)))
           warnings.push(
             `Its agent works in ${m.session.cwd}, which isn't its folder: what's there doesn't go along.`,
@@ -276,59 +333,68 @@ export class MachineMoves {
       } catch (e) {
         blockers.push(`Its folder can't be used: ${saying(e)}.`, m);
       }
+      if (m.session && !m.folder && !isMeatspaceHost(from))
+        blockers.push(`It has no folder on ${from} yet. Restart the agent first.`, m);
+      const had = m.space.settings.folders?.[host]?.path;
+      if (had)
+        warnings.push(
+          `The folder it had on ${host} before isn't updated or used: ${had}. The files on ${from} go into a new folder.`,
+          m,
+        );
     }
 
-    // As the folders of the spaces are.
-    const own = ownFolders.filter((f) => existsSync(f)).map((f) => realpathSync(f));
+    let found: Look | undefined;
+    if (!unreadable)
+      try {
+        found = await this.source(from, this.stagingFor("check"), signal).look({
+          folders: [...new Set(members.flatMap((m) => m.folder ?? []))],
+          sessions: members.flatMap((m) => (m.session && cliOf(m.session) === "claude" ? m.session.id : [])),
+          spaces: moving.map((s) => s.id),
+        });
+      } catch (e) {
+        blockers.push(`${from} can't be read from: ${saying(e)}.`);
+      }
     const folders = new Map(members.flatMap((m) => (m.folder ? [[m.folder, m] as const] : [])));
-    for (const [folder, m] of folders) {
-      if (own.some((f) => isIn(f, folder))) {
-        blockers.push("Its folder has Meatspace's own files or the agents' logins in it.", m);
+    for (const [folder, m] of found ? folders : []) {
+      const of = found?.folders[folder];
+      if (!of || "error" in of) {
+        blockers.push(`Its folder can't be copied: ${of ? of.error : "it can't be read"}.`, m);
         continue;
       }
-      try {
-        const [contents, repo] = [await contentsOf(folder), await repoOf(folder)];
-        files += contents.files;
-        bytes += contents.bytes + (repo.bytes ?? 0);
-        if (repo.blocker) blockers.push(repo.blocker, m);
-        if (repo.warning) warnings.push(repo.warning, m);
-        for (const name of new Set(contents.skipped.map((path) => basename(path))))
-          warnings.push(`${name} has to be installed again there.`, m);
-        const inside = contents.gitFiles.map((path) => dirname(path));
-        if (inside.length)
-          warnings.push(`These worktrees in its folder lose their git repo there: ${some(inside)}.`, m);
-      } catch (e) {
-        blockers.push(`Not everything in its folder can be read: ${saying(e)}.`, m);
-      }
-      const nested = spaces.list().filter((s) => isHere(s) && s.settings.folder?.path?.startsWith(`${folder}/`));
+      files += of.files;
+      bytes += of.bytes;
+      this.tell(of, m, warnings, blockers);
+      const nested = spaces
+        .list()
+        .filter((s) => hostOf(s.settings) === from && s.settings.folder?.path?.startsWith(`${folder}/`));
       if (nested.length)
         warnings.push(
           `The folders of ${some(nested.map((s) => s.name))} are inside its own, so they're copied too.`,
           m,
         );
     }
+    for (const { bytes: attached } of Object.values(found?.attachments ?? {})) bytes += attached;
 
-    const prefix = prefixOf(host);
+    const prefix = this.prefixTo(host);
     let claudeThere: string | undefined;
-    if (isMeatspaceHost(host)) blockers.push("It's on this machine already.");
-    else if (!prefix || !machines.connected(host)) blockers.push(`${host} isn't connected through Meatspace's client.`);
-    else
+    if (!prefix || !(isMeatspaceHost(host) || machines.connected(host)))
+      blockers.push(`${host} isn't connected through Meatspace's client.`);
+    else if (from !== host)
       try {
         const clis = new Set(members.flatMap(({ session }) => (session ? cliOf(session) : [])));
         for (const cli of clis) await agents.reach(host, cli);
-        const { work, root } = agents.remoteFolders(host);
-        const [claude = "", free = "", ...has] = (await runThere(prefix, askThere(root), signal && { signal })).split(
-          "\n",
-        );
+        const { work, root: newFolders } = this.opts.folders.maker(host);
+        const claudeHere = isMeatspaceHost(host) ? this.opts.claudeDir : undefined;
+        const [claude = "", free = "", ...has] = (
+          await runThere(prefix, askThere(newFolders(), claudeHere), signal && { signal })
+        ).split("\n");
         claudeThere = AbsolutePath.parse(claude);
         const needed = bytes * 1.05;
         if (Number(free) * 1024 < needed)
           blockers.push(
             `There isn't enough room on ${host}: ${formatBytes(Number(free) * 1024)} free, ${formatBytes(needed)} needed.`,
           );
-        const missing = ["CLAUDE.md", "skills"].filter(
-          (name) => existsSync(join(claudeDir, name)) && !has.includes(name),
-        );
+        const missing = (found?.has ?? []).filter((name) => !has.includes(name));
         if (missing.length)
           warnings.push(`Your global ${missing.join(" and ")} ${missing.length > 1 ? "aren't" : "isn't"} on ${host}.`);
         const loggedOut = (await work.clis()).filter((c) => clis.has(c.id) && c.status !== "ready");
@@ -346,49 +412,65 @@ export class MachineMoves {
         );
       if (m.session && cliOf(m.session) !== "claude")
         warnings.push("Its agent starts a new conversation there, with a summary of this one.", m);
-      if (settings.siteFolder)
-        warnings.push(
-          agents.hostInfo().find((h) => h.name === host)?.sitesAddress
-            ? "On its Site, what uses the chat or Meatspace itself stops working."
-            : `Its Site can't be opened until ${host} has an address for Sites in Admin › Hosts.`,
-          m,
-        );
+      if (settings.siteFolder) {
+        if (!isMeatspaceHost(host) && !agents.hostInfo().find((h) => h.name === host)?.sitesAddress)
+          warnings.push(
+            `Its Site can't be opened until ${host} has an address for Sites in Admin\u00a0›\u00a0Hosts.`,
+            m,
+          );
+        const files = this.opts.folders.files(m.space.id);
+        for (const line of files ? await siteMoveLines(files, settings.siteFolder, host) : []) warnings.push(line, m);
+        if (!isMeatspaceHost(from))
+          warnings.push(`What its Site's handlers on ${from} still have to send is dropped.`, m);
+      }
       const open = (await this.opts.terminals(m.space.id).catch(() => [])).length;
       if (open)
-        warnings.push(
-          `${open === 1 ? "Its open terminal stays" : `Its ${open} open terminals stay`} on this machine.`,
-          m,
-        );
+        warnings.push(`${open === 1 ? "Its open terminal stays" : `Its ${open} open terminals stay`} on ${from}.`, m);
     }
     const staying = this.below(spaceId).filter((s) => !moving.includes(s)).length;
-    if (staying)
-      warnings.push(`${staying === 1 ? "Its subspace stays" : `Its ${staying} subspaces stay`} on this machine.`);
-    const level = this.opts.levels.of(host);
-    warnings.push(
-      `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Hosts.`,
-    );
-    warnings.push("Programs, logins, MCP servers and hooks set up on this machine don't come along.");
-    return { check: check(), claudeThere };
+    if (staying) warnings.push(`${staying === 1 ? "Its subspace stays" : `Its ${staying} subspaces stay`} on ${from}.`);
+    if (isMeatspaceHost(host))
+      warnings.push(`${host} runs Meatspace, so its agent will be able to do everything there.`);
+    else {
+      const level = this.opts.levels.of(host);
+      warnings.push(
+        `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Hosts.`,
+      );
+    }
+    if (!isMeatspaceHost(from))
+      warnings.push(
+        "Left behind: git hooks, links out of the folder, and git settings other than remotes and branches.",
+      );
+    warnings.push(`Programs, logins, MCP servers and hooks set up on ${from} don't come along.`);
+    return { check: check(), claudeThere, found };
   }
 
-  /**
-   * Puts the space's agent to sleep, unless it got busy since it was looked at, and has one that works elsewhere go on
-   * in the space's folder, as a restart would.
-   */
-  private async stopForMove(member: Member) {
+  /** What's to be said of one folder that's to be copied. */
+  private tell(found: FolderLook, m: Member, warnings: Points, blockers: Points) {
+    if (found.blocker) blockers.push(found.blocker, m);
+    if (found.warning) warnings.push(found.warning, m);
+    for (const name of new Set(found.skipped.map((path) => basename(path))))
+      warnings.push(`${name} has to be installed again there.`, m);
+    const inside = found.gitFiles.map((path) => dirname(path));
+    if (inside.length) warnings.push(`These worktrees in its folder lose their git repo there: ${some(inside)}.`, m);
+  }
+
+  /** Makes the folder of a space on Meatspace's machine that has an agent but none yet. */
+  private giveFolder(member: Member) {
     const { agents, folders, spaces } = this.opts;
-    const { space, session } = member;
+    if (!member.session || member.folder) return;
+    member.folder = agents.resolveFolder(folders.ensure(member.space.id));
+    member.space = spaces.get(member.space.id);
+  }
+
+  /** Puts the space's agent to sleep, unless it got busy since it was looked at. */
+  private async stopForMove(member: Member) {
+    const { agents } = this.opts;
+    const { session } = member;
     if (!session) return;
     const busy = this.busy(member);
     if (busy) throw new Error(busy);
     await agents.sleepNow(session.id);
-    member.folder ??= agents.resolveFolder(folders.ensure(space.id));
-    member.space = spaces.get(space.id);
-    if (isIn(session.cwd, member.folder)) return;
-    agents.followSpaceFolder(session.id);
-    member.session = { ...session, cwd: agents.placeOf(session.id).cwd };
-    // The chat's new place there is worked out from where it is in the folder.
-    if (!isIn(member.session.cwd, member.folder)) throw new Error("Its agent couldn't be restarted in its folder.");
   }
 
   /** Why the space's agent can't stop now, if so. */
@@ -417,20 +499,27 @@ export class MachineMoves {
     this.statuses.splice(0, this.statuses.length, ...kept, { spaces, status });
   }
 
+  private stagingFor(id: string) {
+    return join(this.opts.dataDir, "moves", id);
+  }
+
   private async move(root: string, members: Member[], req: MachineMoveRequest, signal: AbortSignal) {
-    const { agents, dataDir } = this.opts;
+    const { agents, spaces } = this.opts;
     const { host } = req;
+    const from = hostOf(spaces.get(root).settings);
     const ids = members.map((m) => m.space.id);
     const progress = { state: "moving" as const, host, step: "checking" as const, bytes: 0, total: 0 };
     this.say(ids, progress);
     // Before it's looked at: nothing may start meanwhile.
     const release = agents.holdForMove(ids, host);
-    let job: Job = { id: randomUUID(), root, host, phase: "copying", made: [], spaces: [] };
-    const staging = join(dataDir, "moves", job.id);
+    let job: Job = { id: randomUUID(), root, host, phase: "copying", made: [], aside: [], spaces: [] };
+    const staging = this.stagingFor(job.id);
     let ending: MachineMoveStatus = null;
     try {
-      const { check, claudeThere } = await this.look(root, members, req, signal);
-      if (check.blockers.length || !claudeThere) throw new Error(check.blockers.join(" "));
+      // Before it's looked at: a space with an agent has a folder to copy from then on.
+      if (isMeatspaceHost(from)) for (const member of members) this.giveFolder(member);
+      const { check, claudeThere, found } = await this.look(root, members, req, signal);
+      if (check.blockers.length || !claudeThere || !found) throw new Error(check.blockers.join(" "));
       // What an earlier try left there is where this one copies to.
       await this.tidy(host);
       if (this.leftOn(host).length) throw new Error(`what an earlier try left on ${host} can't be removed`);
@@ -447,29 +536,27 @@ export class MachineMoves {
       const step = (step: "files" | "chat" | "starting") =>
         this.say(ids, { ...progress, step, bytes, total: Math.max(check.bytes, bytes) });
       step("files");
-      const moved = await this.copyFolders(members, host, {
-        staging,
+      const copying: Copying = {
+        source: this.source(from, staging, signal),
+        found,
+        host,
         signal,
         made: (path) => save({ made: [...job.made, path] }),
-        onBytes: (n) => {
-          bytes += n;
-          step("files");
-        },
+        setAside: (paths) => this.setAside(job, paths, save, signal),
+      };
+      const moved = await this.copyFolders(members, copying, (n) => {
+        bytes += n;
+        step("files");
       });
       step("chat");
-      const attached = await this.copyChats(members, moved, claudeThere, {
-        host,
-        staging,
-        signal,
-        made: (path) => save({ made: [...job.made, path] }),
-      });
+      const attached = await this.copyChats(members, moved, claudeThere, copying);
       // Each may have changed since it was copied.
       for (const { mustBeAsCopied } of moved.values()) await mustBeAsCopied();
       signal.throwIfAborted();
-      this.mustBeAsBefore(members);
+      this.mustBeAsBefore(members, from);
       step("starting");
       save({ phase: "switching", spaces: members.map((m) => this.snapshot(m)) });
-      await this.switchOver(members, host, moved, attached, signal);
+      await this.switchOver(members, host, moved, attached, new Set(found.chats), signal);
       save({ phase: "switched" });
       await this.finish(job);
       for (const id of asleep) if (agents.get(id)) await agents.sleepNow(id).catch(() => undefined);
@@ -487,24 +574,24 @@ export class MachineMoves {
     }
   }
 
-  /** Copies each folder to a new one there; by its path here. */
+  /** Copies each folder to a new one on the other machine; by its path on the one it leaves. */
   private async copyFolders(
     members: Member[],
-    host: string,
-    { made, ...copying }: Copying & { onBytes: (bytes: number) => void },
+    { source, found, host, signal, made }: Copying,
+    onBytes: (bytes: number) => void,
   ): Promise<Map<string, Moved>> {
     const prefix = this.prefix(host);
-    const { work, root } = this.opts.agents.remoteFolders(host);
+    const { makeFolder } = this.opts.folders.maker(host);
     const moved = new Map<string, Moved>();
     for (const { space, folder } of members) {
-      if (!folder || moved.has(folder)) continue;
-      const path = AbsolutePath.parse(await work.makeFolder(root, space.name));
+      const look = folder ? found.folders[folder] : undefined;
+      if (!folder || !look || "error" in look || moved.has(folder)) continue;
+      const path = AbsolutePath.parse(await makeFolder(space.name));
       made(path);
       // Claude Code goes by where it really is.
-      const real = AbsolutePath.parse(
-        await runThere(prefix, `cd -- ${quote(path)} && pwd -P`, { signal: copying.signal }),
-      );
-      moved.set(folder, { path, real, ...(await copyFolder(prefix, folder, path, copying)) });
+      const real = AbsolutePath.parse(await runThere(prefix, `cd -- ${quote(path)} && pwd -P`, { signal }));
+      const copied = await copyFolder(source, folder, prefix, real, { look, signal, onBytes });
+      moved.set(folder, { path, real, skipped: look.skipped, ...copied });
     }
     return moved;
   }
@@ -514,75 +601,93 @@ export class MachineMoves {
     members: Member[],
     moved: ReadonlyMap<string, Moved>,
     claudeThere: string,
-    { host, staging, signal, made }: Copying & { host: string },
+    { source, found, host, signal, made, setAside }: Copying,
   ): Promise<Map<string, string>> {
     const prefix = this.prefix(host);
-    const { work } = this.opts.agents.remoteFolders(host);
-    const list = join(staging, "paths");
     const attached = new Map<string, string>();
     for (const { space } of members) {
-      const from = this.attachments(space.id);
-      if (!existsSync(from)) continue;
-      const to = AbsolutePath.parse(await work.attachmentsDir(space.id));
-      await this.making(host, to, { made, signal });
-      await sendFolder(prefix, from, to, { list, signal });
+      const has = found.attachments[space.id];
+      if (!has) continue;
+      const to = AbsolutePath.parse(await this.attachmentsOn(host, space.id));
+      await setAside([to]);
+      made(to);
+      await copyPart(source, { kind: "attachments", space: space.id }, prefix, {
+        to,
+        most: mostFor(has),
+        links: false,
+        signal,
+      });
       attached.set(space.id, to);
     }
-    const projects = join(staging, "projects");
-    const names = new Set<string>();
-    for (const { folder, session } of members) {
-      const at = folder && moved.get(folder);
-      if (!at) continue;
-      const memory = await this.memoryOf(folder);
-      if (memory) {
-        const name = projectName(at.real);
-        await cp(memory, join(projects, name, "memory"), { recursive: true });
-        names.add(name);
+    const projects = join(claudeThere, "projects");
+    const chatted = members.filter((m) => m.session && found.chats.includes(m.session.id));
+    for (const [folder, { real }] of moved) {
+      const sessions = chatted
+        .filter((m) => m.folder === folder)
+        .flatMap(({ session }) => (session ? { id: session.id, cwd: session.cwd } : []));
+      const look = found.folders[folder];
+      const memory = look && !("error" in look) && look.memory;
+      if (!sessions.length && !memory) continue;
+      const wanted = [
+        ...(memory ? [`${projectName(real)}/memory`] : []),
+        ...sessions.flatMap(({ id, cwd }) => {
+          const at = `${projectName(movedCwd(folder, real, cwd))}/${id}`;
+          return [at, `${at}.jsonl`];
+        }),
+      ];
+      const names = [...new Set(wanted.map((path) => path.split("/")[0] as string))];
+      for (const name of names) await this.making(host, join(projects, name), { made, signal });
+      await copyPart(
+        source,
+        { kind: "chat", folder, to: real, sessions },
+        prefix,
+        // Claude Code's notes and transcripts are small beside this, whatever the folder is.
+        {
+          to: projects,
+          most: { bytes: 2 * 1024 ** 3, entries: 100_000 },
+          accept: (path) => names.includes(path) || wanted.some((w) => isIn(path, w)),
+          links: false,
+          signal,
+        },
+      );
+      // An older one of the same session, from when the space was here before, mustn't be taken for this one.
+      for (const { id, cwd } of sessions) {
+        const fresh = join(projects, projectName(movedCwd(folder, real, cwd)), `${id}.jsonl`);
+        const found = await runThere(
+          prefix,
+          `for f in ${quote(projects)}/*/${quote(`${id}.jsonl`)}; do if [ -e "$f" ]; then printf '%s\\n' "$f"; fi; done`,
+          { signal },
+        );
+        await setAside(found.split("\n").filter((f) => f && f !== fresh));
       }
-      if (!session || !this.hasChat(session)) continue;
-      const name = projectName(join(at.real, relative(folder, session.cwd)));
-      await writeMovedTranscript(this.projectsHere, session.id, {
-        from: folder,
-        to: at.real,
-        out: join(projects, name),
-      });
-      names.add(name);
     }
-    for (const name of names) await this.making(host, join(claudeThere, "projects", name), { made, signal });
-    if (names.size) await sendFolder(prefix, projects, join(claudeThere, "projects"), { list, signal });
     return attached;
   }
 
-  private get projectsHere() {
-    return join(this.opts.claudeDir, "projects");
+  /** Renames what's at `paths` on the other machine out of the way, noted first so that an undone move names it back. */
+  private async setAside(job: Job, paths: string[], save: (change: Partial<Job>) => void, signal: AbortSignal) {
+    if (!paths.length) return;
+    const wanted = paths.map((p) => AbsolutePath.parse(p));
+    save({ aside: [...job.aside, ...wanted] });
+    const script = wanted
+      .map((p) => `if [ -e ${quote(p)} ]; then mv -- ${quote(p)} ${quote(asideName(p, job.id))} || exit; fi`)
+      .join("\n");
+    await runThere(this.prefix(job.host), script, { signal });
   }
 
-  private attachments(spaceId: string) {
-    return join(this.opts.dataDir, "attachments", spaceId);
-  }
-
-  /** Whether the session's conversation can go on elsewhere: Claude Code's, once it has one. */
-  private hasChat(session: AgentSession): boolean {
-    return cliOf(session) === "claude" && !!transcriptPath(this.projectsHere, session.id);
-  }
-
-  /** Claude Code's notes for the folder, which a worktree has with its repo's own folder. */
-  private async memoryOf(folder: string): Promise<string | undefined> {
-    const common = await gitDirs(folder).then(
-      (dirs) => [dirname(dirs.common)],
-      () => [],
-    );
-    return [folder, ...common].map((f) => join(this.projectsHere, projectName(f), "memory")).find((m) => existsSync(m));
+  private async attachmentsOn(host: string, spaceId: string): Promise<string> {
+    if (isMeatspaceHost(host)) return join(this.opts.dataDir, "attachments", spaceId);
+    return this.opts.folders.maker(host).work.attachmentsDir(spaceId);
   }
 
   /** The user can change or delete a space while it's copied. */
-  private mustBeAsBefore(members: Member[]) {
+  private mustBeAsBefore(members: Member[], from: string) {
     const { spaces, agents } = this.opts;
     for (const { space, session } of members) {
       const now = spaces.has(space.id) ? spaces.get(space.id) : undefined;
       const same =
         now &&
-        isHere(now) &&
+        hostOf(now.settings) === from &&
         now.settings.folder?.path === space.settings.folder?.path &&
         agents.ofSpace(space.id)?.id === session?.id;
       if (!same) throw new Error(`${space.name} was changed during the move`);
@@ -608,6 +713,7 @@ export class MachineMoves {
     host: string,
     moved: ReadonlyMap<string, Moved>,
     attached: ReadonlyMap<string, string>,
+    chats: ReadonlySet<string>,
     signal: AbortSignal,
   ) {
     const { spaces, spaceAgents, agents } = this.opts;
@@ -627,17 +733,20 @@ export class MachineMoves {
           ...(permissionMode && { permissionMode: this.modeOn(host, permissionMode) }),
         },
       });
-      if (!session || !at || !folder) continue;
-      const note = noteFor({ host, folder, at, from: this.attachments(space.id), to: attached.get(space.id) });
-      if (!this.hasChat(session)) {
+      if (!session) continue;
+      // Else it would be left where it was, while its space says it's here.
+      if (!at || !folder) throw new Error(`${space.name}'s folder wasn't copied`);
+      const to = attached.get(space.id);
+      const note = noteFor({ host, folder, at, from: hostOf(settings), attached: to });
+      if (!chats.has(session.id)) {
         starts.push(() => spaceAgents.createForMove(space.id, note));
         continue;
       }
       const place = agents.placeOf(session.id);
       agents.setPlace(session.id, {
         ...place,
-        host,
-        cwd: join(at.path, relative(folder, session.cwd)),
+        host: storedHost(host).host,
+        cwd: movedCwd(folder, at.path, session.cwd),
         mode: place.mode && this.modeOn(host, place.mode),
         handover: [place.handover, note].filter(Boolean).join("\n\n"),
       });
@@ -686,22 +795,32 @@ export class MachineMoves {
     }
     // Tried again at the next start: until then what was made there stays, as they still run on it.
     if (stuck.length) return this.jobs.put({ ...job, spaces: stuck });
-    if (job.made.length) this.jobs.put({ ...job, phase: "undone", spaces: [] });
+    if (job.made.length || job.aside.length) this.jobs.put({ ...job, phase: "undone", spaces: [] });
     else this.jobs.remove(job.id);
     void this.tidy(job.host);
   }
 
-  /** Removes what undone moves made on the machine, now if it can be reached, else when it next can. */
+  /**
+   * Removes what undone moves made on the machine and names back what they set aside, now if it can be reached, else
+   * when it next can.
+   */
   private async tidy(host: string) {
-    const prefix = this.opts.prefixOf(host);
-    if (!prefix || !this.opts.machines.connected(host)) return;
+    const prefix = this.prefixTo(host);
+    if (!prefix || !(isMeatspaceHost(host) || this.opts.machines.connected(host))) return;
     await Promise.all(
-      this.leftOn(host).map(({ id, made: all }) => {
+      this.leftOn(host).map(({ id, made: all, aside }) => {
         // A space started there since has its attachments where the move had put them.
         const made = all.filter((path) => !this.isOn(host, basename(path)));
+        const script = [
+          ...(made.length ? [`rm -rf -- ${made.map(quote).join(" ")} || exit`] : []),
+          ...aside.map((p) => {
+            const kept = quote(asideName(p, id));
+            return `if [ -e ${kept} ] && [ ! -e ${quote(p)} ]; then mv -- ${kept} ${quote(p)} || exit; fi`;
+          }),
+        ].join("\n");
         const removing =
           this.removing.get(id) ??
-          (made.length ? runThere(prefix, `rm -rf -- ${made.map(quote).join(" ")}`) : Promise.resolve())
+          (script ? runThere(prefix, script) : Promise.resolve())
             .then(
               () => this.jobs.remove(id),
               (e) => console.error(`removing what a move left on ${host}:`, e),
@@ -727,25 +846,40 @@ export class MachineMoves {
     if (!(await runThere(this.prefix(host), `if [ -e ${quote(path)} ]; then echo there; fi`, { signal }))) made(path);
   }
 
+  /** The way to run commands on the machine the files go to; Meatspace's own is at hand. */
+  private prefixTo(host: string): CommandPrefix | undefined {
+    return isMeatspaceHost(host) ? ["env"] : this.opts.prefixOf(host);
+  }
+
   private prefix(host: string): CommandPrefix {
-    const prefix = this.opts.prefixOf(host);
+    const prefix = this.prefixTo(host);
     if (!prefix) throw new Error(`${host} isn't one of the hosts any more`);
     return prefix;
   }
 }
 
-type Copying = { staging: string; signal: AbortSignal; made: (path: string) => void };
+type Copying = {
+  source: MoveSource;
+  /** What the machine the spaces leave has. */
+  found: Look;
+  host: string;
+  signal: AbortSignal;
+  made: (path: string) => void;
+  setAside: (paths: string[]) => Promise<void>;
+};
+
+const asideName = (path: string, job: string) => `${path}.before-move-${job}`;
 
 /** What the agent is told with the first message it gets there. */
-function noteFor(o: { host: string; folder: string; at: Moved; from: string; to?: string | undefined }): string {
+function noteFor(o: { host: string; folder: string; at: Moved; from: string; attached?: string | undefined }): string {
   return [
-    `This space was moved to another machine, ${o.host}, where you run now. Its folder is ${o.at.path} here. It was ${o.folder} on the machine before: that copy is still there, but isn't used any more, so paths from before may need changing.`,
-    ...(o.to ? [`Files attached to earlier messages were in ${o.from} and are in ${o.to} now.`] : []),
+    `This space was moved from the machine ${o.from} to ${o.host}, where you run now. Its folder is ${o.at.path} here. It was ${o.folder} on ${o.from}: that copy is still there, but isn't used any more, so paths from before may need changing.`,
+    ...(o.attached ? [`Files attached to earlier messages are in ${o.attached} now.`] : []),
     ...(o.at.skipped.length ? [`Not copied, so install them again when you need them: ${some(o.at.skipped)}.`] : []),
-    "Programs, logins, MCP servers and background processes of the machine before aren't here.",
+    ...(o.at.left.length ? [`Left behind, as they could have run programs here: ${some(o.at.left)}.`] : []),
+    `Programs, logins, MCP servers and background processes of ${o.from} aren't here.`,
   ].join("\n");
 }
-
 const some = (names: string[]) =>
   [...names.slice(0, 5), ...(names.length > 5 ? [`${names.length - 5} more`] : [])].join(", ");
 
@@ -764,8 +898,11 @@ class Points {
   }
 
   list(): string[] {
-    return [...this.about].map(([text, names]) =>
-      this.spaces > 1 && names.size ? `${text.replace(/\.$/, "")} (${[...names].join(", ")}).` : text,
-    );
+    return [...this.about].map(([text, names]) => {
+      if (this.spaces === 1 || !names.size) return text;
+      const whose = [...names].join(", ");
+      // After several sentences the names would seem to belong to the last.
+      return text.includes(". ") ? `${whose}: ${text}` : `${text.replace(/\.$/, "")} (${whose}).`;
+    });
   }
 }

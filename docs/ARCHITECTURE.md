@@ -23,11 +23,18 @@ A space can live on another machine, always by a command the server runs, such a
 - The client (`server/src/client/`, bundled to one file of its own) is the server's code running on the machine: the same modules for folders, files, repos, Sites and agent CLIs. It's a service there. The server runs `meatspace-client attach` on the machine, which joins its input and output to the service's socket, and speaks HTTP/2 over that, always asking, never asked (`server/src/machines/`).
 - The rest of the server doesn't know where a space is. `Host` (`agents/hosts.ts`) gives each host's work with folders and files, its agent processes and its terminals; behind it is this machine, SSH or a client.
 - Agents there outlive a dropped connection and a restart of the server: the server attaches to what runs them again and catches up ([[docs/AGENTS|AGENTS]], "The holder"). Whether this server or this client is replaced, that's one path.
-- The client serves the Sites there itself, from a process of its own, at the address the user gave that machine; the server only tells it which there are and sends the browser there. What their handlers tell agents waits at the client until the server has taken it (`server/src/machines/sites.ts`).
+- The client serves the Sites there itself, from a process of its own, at the address the user gave that machine; the server only tells it which there are and sends the browser there. The client also keeps what their pages put in `localStorage`, which the browser refuses them there (`client/site-storage.ts`); cookies and IndexedDB stay unavailable. What their handlers tell agents waits at the client until the server has taken it (`server/src/machines/sites.ts`).
 - What a machine's agents may do to others and to Meatspace is its level (`machines/levels.ts`, the user's choice for each host in `settings.json`). `isRemote` says where something runs; `MachineLevels` says whether it's trusted. A new way for one agent's words to reach another has to ask it, as `Chain.notSend` does for inboxes and `machines/told.ts` for what's shown of an agent.
 - Every machine is assumed hacked by the server, and the server by the client: what each allows the other is in [[docs/SECURITY|SECURITY]], "The Meatspace client".
 - Versions: the first line each side says and `/status` never change; `PROTOCOL` (`machines/hello.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
 - `npm run build` packs the client and `deploy/client/install.sh` into one script, `server/dist/meatspace-client.sh`, which the user gives to a shell on the machine (`scripts/pack-client.ts`).
+
+## Scheduled commands
+
+A schedule's shell command (`server/src/tasks/`) runs on the machine its space was on when it was saved (the task's `machine`, set by the server; none, saved before there was this: Meatspace's), through `HostWork.run`: on Meatspace's machine the server runs it itself, on another its client does (`POST /commands`, `client/commands.ts`). Hosts without the client run none. Both run it with the same code (`tasks/command.ts`): `sh -c` in a process group of its own, the last 64 KB of output, an optional timeout.
+
+- A command whose space has since moved to another machine doesn't run (`held`) until the user has it run there (`POST /api/tasks/:id/here`, the user's only) or saves a new command, folder or space, which makes it the space's machine's. One on Meatspace's machine that names its folder goes on there wherever its space is.
+- A command on another machine lasts as long as the request for it: stopping it, a dropped connection, a restart of the server or of the client all end it. Nothing is made up for a machine that's offline when a command is due: the run fails.
 
 ## Which machine runs Meatspace
 

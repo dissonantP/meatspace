@@ -7,6 +7,7 @@ import { hearHost, PROTOCOL, sayClient } from "../machines/hello";
 import { answer } from "../machines/link";
 import { type AgentsHere, AgentsInHere } from "./agents";
 import { agentStarters, claudeFolder, clientApp, clientRecords } from "./app";
+import { Commands } from "./commands";
 import { configFile, keepOwner, loadClientConfig, mayHave, ownerFile, ownerOf } from "./config";
 import { HeldAgents } from "./held-agents";
 import { RELEASE } from "./release";
@@ -54,10 +55,12 @@ export async function run(
   const held = new HeldAgents(agents, { dir, config: () => current, starters: starters(() => current, dir), log });
   const endAgents = () => void held.end().catch((e: Error) => log(`the agents couldn't be ended: ${e.message}`));
   const terminals = new Terminals();
+  const commands = new Commands();
   const records = clientRecords(() => current, dir);
   const stopAll = () => {
     held.close();
     terminals.stopAll();
+    commands.stopAll();
   };
   const sites = new ClientSites(dir, () => current, log, startSites);
   /** The connection in use. */
@@ -84,7 +87,7 @@ export async function run(
     used = socket;
     log("Meatspace is connected");
     onState(true);
-    const app = clientApp(current, { held, terminals, records, sites, dir });
+    const app = clientApp(current, { held, terminals, commands, records, sites, dir });
     await answer(socket, app.fetch);
     if (used !== socket) return;
     used = undefined;
@@ -111,7 +114,10 @@ export async function run(
     try {
       const config = loadClientConfig(dir) ?? current;
       if (isDeepStrictEqual(config, current)) return;
-      if (!config.terminals) terminals.stopAll();
+      if (!config.terminals) {
+        terminals.stopAll();
+        commands.stopAll();
+      }
       // Sessions there are may be in a mode it no longer allows; they load again in one it does.
       const tightened = config.loosestMode !== current.loosestMode;
       current = config;
@@ -135,6 +141,7 @@ export async function run(
     if (owner !== undefined && now !== owner) {
       // What the one before left here isn't the next one's.
       terminals.stopAll();
+      commands.stopAll();
       endAgents();
       sites.clear();
       letGo();

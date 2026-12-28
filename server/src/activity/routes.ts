@@ -31,14 +31,16 @@ export const activityRoutes = (
   log: ActivityLog,
   spaceLogs: (spaceId: string) => Set<string> = () => new Set(),
   isHeard: (sessionId: string) => boolean = () => true,
+  isHeardFrom: (host: string) => boolean = () => true,
 ) => {
   /** Whether the caller may read a session's log: the user any, an agent those of agents that are heard. */
   const mayRead = (c: Context) => (c.get("agentSession") ? isHeard : () => true);
-  /** A page as the caller is given it: an agent, without what a scheduled run's agent said if that one isn't heard. */
+  /** A page as the caller is given it: an agent, without what a scheduled run's agent or machine said if it isn't heard. */
   const told = (c: Context, page: ActivityPage): ActivityPage => ({
     ...page,
     events: page.events.map((e) =>
-      e.type === "task_run_ended" && e.prompted && !mayRead(c)(e.prompted)
+      e.type === "task_run_ended" &&
+      ((e.prompted && !mayRead(c)(e.prompted)) || (e.fromHost && c.get("agentSession") && !isHeardFrom(e.fromHost)))
         ? { ...e, output: undefined, error: e.error && "no details" }
         : e,
     ),

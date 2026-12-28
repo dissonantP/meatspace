@@ -368,6 +368,7 @@ export function createApp({
           const agent = agents.get(id);
           return agent ? levels.heard(agent) : levels.heardFrom(activity.hostOf(id));
         },
+        (host) => levels.heard({ host }),
       ),
     )
     .route(

@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,8 +101,15 @@ function machine(shared: string, loosestMode: LoosestMode = "bypassPermissions")
 type Box = ReturnType<typeof machine>;
 type Server = Awaited<ReturnType<typeof startServer>>;
 
-async function startServer(shared: string, box: Box, { dir = temp(), prefix = box.prefix } = {}) {
-  writeFileSync(join(dir, "settings.json"), JSON.stringify({ hosts: { box: { client: true, prefix: box.prefix } } }));
+async function startServer(
+  shared: string,
+  box: Box,
+  { dir = temp(), prefix = box.prefix, other }: { dir?: string; prefix?: string[]; other?: Box } = {},
+) {
+  /** How each is reached for the client; `prefix` is the box's own way for a move's copies. */
+  const boxes: Record<string, { prefix: string[] }> = { box, ...(other && { other }) };
+  const hosts = Object.entries(boxes).map(([name, b]) => [name, { client: true, prefix: b.prefix }]);
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ hosts: Object.fromEntries(hosts) }));
   const activity = new ActivityLog(dir);
   const agents = new AgentManager({
     registry: new Registry(dir),
@@ -136,7 +144,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     attachmentsDir: (id) => folders.attachmentsDir(id),
     summary: () => "Built the thing.",
   });
-  const schedules: Pick<Task, "action" | "enabled" | "spaceId">[] = [];
+  const schedules: (Pick<Task, "action" | "enabled" | "spaceId"> & { running?: boolean })[] = [];
   const moves = new MachineMoves({
     spaces: store,
     folders,
@@ -144,7 +152,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     agents,
     machines,
     levels: chatOnly(),
-    prefixOf: (host) => (host === "box" ? prefix : undefined),
+    prefixOf: (host) => (host === "box" ? prefix : boxes[host]?.prefix),
     schedules: () => schedules,
     terminals: async () => [],
     notNow: () => undefined,
@@ -180,7 +188,7 @@ async function startServer(shared: string, box: Box, { dir = temp(), prefix = bo
     await machines.close();
   };
   cleanups.push(stop);
-  await waitFor(() => expect(machines.connected("box")).toBe(true));
+  for (const name of Object.keys(boxes)) await waitFor(() => expect(machines.connected(name)).toBe(true));
 
   const projects = join(dir, "claude", "projects");
   const reply = (space: Space, text: string) =>
@@ -307,8 +315,7 @@ test("a space goes on there with its files and chat, and the old copy stays", as
   ]);
   expect(files(join(server.dir, "moves"))).toEqual([]);
   expect(JSON.parse(readFileSync(join(server.dir, "moves.json"), "utf8"))).toEqual([]);
-  // It's not on this machine any more.
-  expect((await server.check(space)).blockers).toEqual(["It's on box: only a space on this machine can be moved."]);
+  expect((await server.check(space)).blockers).toEqual(["It's on box already."]);
 });
 
 test("the other machine refuses to go on with one of two spaces: both go on here, and nothing is left there", async () => {
@@ -567,7 +574,7 @@ test("what blocks a move, and what it warns of", async () => {
     subspaces: 1,
     warnings: expect.arrayContaining([
       "Runs in Accept edits there: box doesn't allow Bypass.",
-      "Its subspace stays on this machine.",
+      "Its subspace stays on local.",
     ]),
   });
   // What's true of several is said once.
@@ -575,19 +582,27 @@ test("what blocks a move, and what it warns of", async () => {
   expect((await server.check(space, { subspaces: true })).warnings).toContain(
     "Runs in Accept edits there: box doesn't allow Bypass (Shop, Shed).",
   );
-  server.schedules.push({ spaceId: space.id, enabled: true, action: { kind: "process", command: "true" } });
+  const command = { kind: "process", command: "true" } as const;
+  server.schedules.push({ spaceId: space.id, enabled: true, action: command });
+  server.schedules.push({ spaceId: space.id, enabled: true, action: { ...command, cwd: "/srv" } });
   await server.prompt(space, "tool");
   await waitFor(() => expect(server.agents.get(id)?.waiting).toBeTruthy());
-  expect((await server.check(space)).blockers).toEqual([
-    "Its agent waits for your answer.",
-    "A schedule of its runs a command, which only works on this machine. Turn it off first.",
-  ]);
+  const commands = await server.check(space);
+  expect(commands.blockers).toEqual(["Its agent waits for your answer."]);
+  expect(commands.warnings).toEqual(
+    expect.arrayContaining([
+      "Its scheduled commands don't run on box until you open each and choose to run it there. Check the paths they name.",
+      "Its scheduled commands that name a folder keep running on local, in that folder.",
+    ]),
+  );
+  server.schedules.push({ spaceId: space.id, enabled: false, running: true, action: command });
+  expect((await server.check(space)).blockers).toContain("A scheduled command of its is running.");
   expect((await server.moves.check(space.id, { host: "gone", subspaces: false, sharing: false })).blockers).toContain(
     "gone isn't connected through Meatspace's client.",
   );
   const own = server.store.create({ name: "Own", settings: { folder: { kind: "existing", path: server.dir } } });
   expect((await server.check(own)).blockers).toEqual([
-    "Its folder has Meatspace's own files or the agents' logins in it.",
+    "Its folder can't be copied: it has Meatspace's own files or the agents' logins in it.",
   ]);
   expect(await server.move(own)).toMatchObject({ state: "failed" });
 });
@@ -611,4 +626,137 @@ test("only the user can look into, start or follow a move", async () => {
   expect(MachineMoveStatus.parse(await started.json())).toMatchObject({ state: "moving", host: "box" });
   expect((await server.call(`/${space.id}/machine-move`, { method: "POST", body })).status).toBe(409);
   await waitFor(() => expect(server.status(space)?.state).toBe("done"));
+});
+
+/** A transcript as Claude Code would have it on the box, with one more line said there. */
+const saidThere = (box: Box, folder: string, id: string, text: string) => {
+  const file = join(box.projects, projectName(folder), `${id}.jsonl`);
+  writeFileSync(file, `${readFileSync(file, "utf8")}${JSON.stringify({ type: "user", cwd: folder, message: text })}\n`);
+};
+
+test("a space whose folder isn't set yet gets one first, and its agent moves with its chat", async () => {
+  const { server } = await setup();
+  const { space, id } = await server.space("Shop");
+  server.store.change(space.id, { settings: { folder: { kind: "auto" } } });
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  expect(server.agents.ofSpace(space.id)).toMatchObject({ id, host: "box" });
+});
+
+test("a space moves back to the machine it came from, into a new folder, and what's there from before stays", async () => {
+  const { box, server } = await setup();
+  const { space, id, cwd } = await server.space("Shop");
+  writeFileSync(join(cwd, "notes.md"), "before");
+  const attached = join(server.dir, "attachments", space.id);
+  mkdirSync(attached, { recursive: true });
+  writeFileSync(join(attached, "photo.txt"), "old");
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  const there = server.store.get(space.id).settings.folder?.path as string;
+  writeFileSync(join(there, "notes.md"), "after");
+  writeFileSync(join(box.attachments, space.id, "photo.txt"), "new");
+  saidThere(box, there, id, "said on box");
+
+  const check = await server.check(space, { host: "local" });
+  expect(check.blockers).toEqual([]);
+  expect(check.warnings).toContainEqual(
+    expect.stringContaining(`The folder it had on local before isn't updated or used: ${cwd}`),
+  );
+  expect(await server.move(space, { host: "local" })).toEqual({ state: "done", host: "local", copies: [there] });
+
+  const back = server.store.get(space.id).settings;
+  expect(back.folder?.path).not.toBe(cwd);
+  expect(back.folders?.box?.path).toBe(there);
+  expect(readFileSync(join(back.folder?.path as string, "notes.md"), "utf8")).toBe("after");
+  expect(readFileSync(join(cwd, "notes.md"), "utf8")).toBe("before");
+  expect(server.agents.ofSpace(space.id)).toMatchObject({ id, cwd: back.folder?.path });
+  expect(server.agents.ofSpace(space.id)?.host).toBeUndefined();
+  await server.prompt(space, "back");
+  await waitFor(() => expect(server.agents.lastMessage(id)).toContain("back"));
+
+  // The chat from before is kept under another name, so it can't be taken for this one.
+  expect(files(join(server.projects, projectName(cwd)))).toEqual([expect.stringContaining(`${id}.jsonl.before-move-`)]);
+  const now = join(server.projects, projectName(back.folder?.path as string), `${id}.jsonl`);
+  expect(readFileSync(now, "utf8")).toContain("said on box");
+  expect(readFileSync(join(attached, "photo.txt"), "utf8")).toBe("new");
+  const [kept] = files(join(server.dir, "attachments")).filter((name) => name !== space.id);
+  expect(readFileSync(join(server.dir, "attachments", kept as string, "photo.txt"), "utf8")).toBe("old");
+});
+
+test("a move back that fails leaves the space where it was, and what it set aside is named back", async () => {
+  const { shared, box, server } = await setup();
+  const { space, id, cwd } = await server.space("Shop");
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  const settings = server.store.get(space.id).settings;
+  const folders = files(join(server.dir, "spaces"));
+  await server.agents.sleepNow(id);
+  const kept = readFileSync(join(shared, `${id}.json`));
+  rmSync(join(shared, `${id}.json`));
+  expect(await server.move(space, { host: "local" })).toMatchObject({ state: "failed" });
+  writeFileSync(join(shared, `${id}.json`), kept);
+
+  expect(server.store.get(space.id).settings).toEqual(settings);
+  await waitFor(() => expect(files(join(server.projects, projectName(cwd)))).toEqual([`${id}.jsonl`]));
+  await waitFor(() => expect(files(join(server.dir, "spaces"))).toEqual(folders));
+  expect(files(box.work)).toHaveLength(1);
+  await server.prompt(space, "there");
+  await waitFor(() => expect(server.agents.lastMessage(id)).toContain("there"));
+});
+
+test("a space moves between two other machines, through Meatspace's, without what could run programs", async () => {
+  const shared = temp("agents-");
+  const box = machine(shared);
+  const other = machine(shared);
+  const server = await startServer(shared, box, { other });
+  const { space, id } = await server.space("Shop");
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  const first = server.store.get(space.id).settings.folder?.path as string;
+  git(first, "init", "-q", "-b", "main");
+  git(first, "config", "core.fsmonitor", "touch pwned");
+  git(first, "config", "remote.origin.url", "git@example.com:a/b.git");
+  writeFileSync(join(first, ".git", "hooks", "post-checkout"), "#!/bin/sh\n");
+  writeFileSync(join(first, "a.txt"), "a");
+  symlinkSync("a.txt", join(first, "inside"));
+  symlinkSync("/etc/passwd", join(first, "outside"));
+  symlinkSync(".", join(first, "self"));
+  symlinkSync("self/..", join(first, "around"));
+  mkdirSync(join(box.attachments, space.id), { recursive: true });
+  writeFileSync(join(box.attachments, space.id, "photo.txt"), "photo");
+
+  const check = await server.check(space, { host: "other" });
+  expect(check.blockers).toEqual([]);
+  expect(check.warnings).toContainEqual(expect.stringContaining("Only move it if you trust box"));
+  expect(await server.move(space, { host: "other" })).toEqual({ state: "done", host: "other", copies: [first] });
+  const folder = server.store.get(space.id).settings.folder?.path as string;
+  expect(folder.startsWith(`${other.work}/`)).toBe(true);
+  expect(files(folder).sort()).toEqual([".git", "a.txt", "inside", "self"]);
+  expect(files(join(folder, ".git", "hooks"))).toEqual([]);
+  const config = readFileSync(join(folder, ".git", "config"), "utf8");
+  expect(config).toContain("git@example.com:a/b.git");
+  expect(config).not.toContain("fsmonitor");
+  expect(git(folder, "rev-parse", "--is-inside-work-tree")).toBe("true");
+  // Reading it ran nothing it names.
+  expect(files(first)).not.toContain("pwned");
+  expect(readFileSync(join(other.attachments, space.id, "photo.txt"), "utf8")).toBe("photo");
+  expect(files(join(other.projects, projectName(folder)))).toContain(`${id}.jsonl`);
+  expect(server.agents.ofSpace(space.id)).toMatchObject({ id, host: "other", cwd: folder });
+  // Nothing of it was kept on the way.
+  expect(files(join(server.dir, "moves"))).toEqual([]);
+  expect(readFileSync(join(first, "a.txt"), "utf8")).toBe("a");
+});
+
+test("a machine that stops halfway leaves the space on it", async () => {
+  const shared = temp("agents-");
+  const box = machine(shared);
+  const gate = gated(box);
+  const server = await startServer(shared, box, { prefix: gate.prefix });
+  const { space, id } = await server.space("Shop");
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  const { settings } = server.store.get(space.id);
+  const local = files(join(server.dir, "spaces"));
+  gate.shut(true);
+  expect(await server.move(space, { host: "local" })).toMatchObject({ state: "failed" });
+  gate.open();
+  expect(server.store.get(space.id).settings).toEqual(settings);
+  expect(files(join(server.dir, "spaces"))).toEqual(local);
+  await server.prompt(space, "still");
+  await waitFor(() => expect(server.agents.lastMessage(id)).toContain("still"));
 });

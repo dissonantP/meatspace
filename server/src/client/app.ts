@@ -16,6 +16,7 @@ import { type AgentStarters, agentRoutes } from "./agents";
 import { attachmentRoutes, attachmentsFolder } from "./attachments";
 import { readCapped } from "./capped";
 import { claudeLoginRoutes } from "./claude-login";
+import { type Commands, commandRoutes } from "./commands";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { type HeldAgents, heldRoutes } from "./held-agents";
 import { recordsHere } from "./records";
@@ -58,12 +59,14 @@ export const clientApp = (
   {
     held,
     terminals,
+    commands,
     records,
     sites,
     dir,
   }: {
     held: HeldAgents;
     terminals: Terminals;
+    commands: Commands;
     records: MachineRecords & { accountChanged?(): void };
     sites: ClientSites;
     dir: string;
@@ -101,6 +104,7 @@ export const clientApp = (
     .route("/agents", agentRoutes(held))
     .route(HOLDER, heldRoutes(held))
     .route("/terminals", terminalRoutes(terminals, config))
+    .route("/commands", commandRoutes(commands, config, dir))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
     .route("/sites", sitesRoutes(sites))
     .route("/work", workRoutes(config.folders, attachmentsFolder(), records, config.claudeAccounts));

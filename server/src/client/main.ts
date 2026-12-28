@@ -21,6 +21,7 @@ import {
   saveClientConfig,
 } from "./config";
 import { removeOldVersions, uninstall } from "./install";
+import { moveSource } from "./move-source";
 import { RELEASE } from "./release";
 import { run } from "./run";
 import { agentsFolder, agentsProgram, installService, removeService, serviceState } from "./service";
@@ -35,7 +36,7 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
   status              whether Meatspace is connected, and what's allowed here
   folders [<folder>]...
                       the folders spaces here may use, or a new list of them
-  terminals on|off    allow terminals here, or not
+  terminals on|off    allow terminals and scheduled commands here, or not
   claude-accounts on|off
                       let Meatspace set which Claude account this machine is on: the one Meatspace's own
                       machine is on, or one logged in to here (off at first). Your own login here is kept, and
@@ -69,7 +70,8 @@ Used by the installer, the service and Meatspace itself:
   run [--agents-apart]
                       what the service runs; the agents are then a service of their own
   sites               what serves the Sites, started by the above
-  attach              what Meatspace starts here, over SSH say, to reach it`;
+  attach              what Meatspace starts here, over SSH say, to reach it
+  move-source         reads what a space's move copies from here, over your own SSH`;
 
 /** Permission modes as Meatspace names them to the user. */
 const MODES: Record<string, LoosestMode> = {
@@ -115,6 +117,8 @@ async function main(argv: string[]) {
       // Its stdin may stay open for as long as the connection to this machine does.
       process.exit();
       break;
+    case "move-source":
+      return moveSource(dir, settings(dir).folders);
     case "setup": {
       const old = loadClientConfig(dir);
       if (!values.folder && !old) mkdirSync(join(homedir(), "meatspace"), { recursive: true });

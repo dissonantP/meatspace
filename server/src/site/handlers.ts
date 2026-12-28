@@ -33,9 +33,10 @@ export const SITE_HOWTO =
 
 /** What's different for a site on another machine, whose pages have an origin of their own (see address.ts). */
 export const ISOLATED_SITE_HOWTO =
-  " This machine isn't Meatspace's own, so the site's pages are kept apart: they have no cookies or localStorage (using it throws), can't " +
+  " This machine isn't Meatspace's own, so the site's pages are kept apart: localStorage and sessionStorage work (that machine keeps them, shared by every " +
+  "browser that opens the site, and they don't move with the space), but they have no cookies or IndexedDB, can't " +
   "call Meatspace's API or embed its chat, and the permalink leads to a longer address, on another host, that changes. So link and fetch within the site by " +
-  "relative paths, never the permalink's, and keep what a page must remember in a file, through a handler. A link to anything else needs " +
+  "relative paths, never the permalink's. A link to anything else needs " +
   'target="_blank". A handler sees only the request\'s content type, accept headers and user agent, and can send 20 messages at most, ' +
   "which reach you as the site's, not the user's; " +
   "of its answer's headers only the usual ones get through (content type and disposition, caching, location), not your own.";

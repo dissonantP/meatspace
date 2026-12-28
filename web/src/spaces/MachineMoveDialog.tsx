@@ -9,6 +9,8 @@ import { checkMove, startMove } from "./machineMove";
 
 type OfferProps = {
   space: { id: string; name: string };
+  /** The machine it's on. */
+  from: string;
   host: string;
   /** The folder the space had on that host, if it had one. */
   folderThere?: string | undefined;
@@ -22,7 +24,7 @@ type OfferProps = {
  * Another host for a space: moves its files and chat there, or starts empty. Says first what stands in the way and what
  * won't be the same.
  */
-export function MachineMoveDialog({ space, host, folderThere, onStartEmpty, onStarted, onClose }: OfferProps) {
+export function MachineMoveDialog({ space, from, host, folderThere, onStartEmpty, onStarted, onClose }: OfferProps) {
   // Subspaces go along unless they're left out; those that share the folder only when asked.
   const [subspaces, setSubspaces] = useState(true);
   const [sharing, setSharing] = useState(false);
@@ -75,7 +77,9 @@ export function MachineMoveDialog({ space, host, folderThere, onStartEmpty, onSt
           <p className="ms-move-text">
             {checking
               ? "Checking…"
-              : `Copies ${check.files.toLocaleString()} ${check.files === 1 ? "file" : "files"} (${formatBytes(check.bytes)}) and the chat. The old copy stays where it is.`}
+              : check.blockers.length > 0 && !check.files
+                ? `Nothing changes on ${from}.`
+                : `Copies ${check.files.toLocaleString()} ${check.files === 1 ? "file" : "files"} (${formatBytes(check.bytes)}) and the chat from ${from} to ${host}. ${from} keeps its files.`}
           </p>
           {check.subspaces > 0 && (
             <Switch
@@ -98,34 +102,16 @@ export function MachineMoveDialog({ space, host, folderThere, onStartEmpty, onSt
             </button>
           )}
           <Points title="What will be different" points={check.warnings} />
-          <p className="ms-move-text">
-            {folderThere
-              ? `Switch without copying: it gets the folder it had there, ${folderThere}. The files and chat here stay behind.`
-              : "Start empty there: in a new folder. The files and chat stay behind."}
-          </p>
+          <div className="ms-move-points">
+            <h3>{folderThere ? "Or switch without copying" : "Or start empty"}</h3>
+            <p>
+              {folderThere
+                ? `It uses the old folder on ${host}, ${folderThere}. Changes made on ${from} since it left aren't in it, and the chat doesn't come along.`
+                : `It uses a new, empty folder on ${host}. The files and chat stay on ${from}.`}
+            </p>
+          </div>
         </>
       )}
-    </Dialog>
-  );
-}
-
-type SwitchProps = {
-  name: string;
-  from: string;
-  host: string;
-  folderThere?: string | undefined;
-  onSwitch: () => void;
-  onClose: () => void;
-};
-
-/** Another host for a space that isn't on this machine, where nothing can be copied from. */
-export function SwitchHostDialog({ name, from, host, folderThere, onSwitch, onClose }: SwitchProps) {
-  return (
-    <Dialog title={`Switch ${name} to ${host}`} narrow primary="Switch" onPrimary={onSwitch} onClose={onClose}>
-      <p className="ms-move-text ms-move-leaves">{`Nothing is copied: its files and chat on ${from} stay behind.`}</p>
-      <p className="ms-move-text">
-        {folderThere ? `It gets the folder it had there: ${folderThere}.` : "It starts in a new folder there."}
-      </p>
     </Dialog>
   );
 }

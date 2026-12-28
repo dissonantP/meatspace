@@ -22,10 +22,16 @@ import { versionOf } from "../version";
  */
 const GIT_SETTINGS = { "safe.bareRepository": "explicit", "core.hooksPath": "/dev/null", "core.fsmonitor": "false" };
 const settings = Object.entries(GIT_SETTINGS);
-const gitEnv = [
-  `GIT_CONFIG_COUNT=${settings.length}`,
-  ...settings.flatMap(([key, value], i) => [`GIT_CONFIG_KEY_${i}=${key}`, `GIT_CONFIG_VALUE_${i}=${value}`]),
-];
+export const GIT_ENV = {
+  GIT_CONFIG_COUNT: String(settings.length),
+  ...Object.fromEntries(
+    settings.flatMap(([key, value], i) => [
+      [`GIT_CONFIG_KEY_${i}`, key],
+      [`GIT_CONFIG_VALUE_${i}`, value],
+    ]),
+  ),
+};
+const gitEnv = Object.entries(GIT_ENV).map(([name, value]) => `${name}=${value}`);
 
 /** What git, the agent CLIs, a Site's pages and this client have programs run from. A worktree Claude made is a folder like any other. */
 const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json", "meatspace-client"];

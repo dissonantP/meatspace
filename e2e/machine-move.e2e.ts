@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FAKE_HOST, projectsFixture as projects } from "../playwright.config";
 import { saveClientConfig } from "../server/src/client/config";
 import { run } from "../server/src/client/run";
@@ -38,8 +38,18 @@ async function chooseHost(page: Page, host: string) {
   await page.getByRole("option", { name: host, exact: true }).click();
 }
 
-test("a space's files go to another machine, and its settings then name that one", async ({ page }) => {
-  test.setTimeout(90_000);
+/** Starts it, once no other test's move is under way: the server runs one at a time. */
+async function startMove(dialog: Locator) {
+  await expect(async () => {
+    const retry = dialog.getByRole("button", { name: "Retry" });
+    if (await retry.isVisible()) await retry.click();
+    await dialog.getByRole("button", { name: "Move files and chat" }).click({ timeout: 2_000 });
+    await expect(dialog).toBeHidden({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
+test("a space's files go to another machine and back, and its settings name where it is", async ({ page }, info) => {
+  test.setTimeout(150_000);
   const box = fakeBox();
   const host = unique("box");
   const work = join(box.home, "work");
@@ -59,7 +69,7 @@ test("a space's files go to another machine, and its settings then name that one
     await chooseHost(page, host);
     const dialog = page.getByRole("dialog", { name: `Move ${space.name} to ${host}` });
     await expect(dialog.getByText("1 file (2 B)")).toBeVisible();
-    await dialog.getByRole("button", { name: "Move files and chat" }).click();
+    await startMove(dialog);
     const moved = page.getByRole("dialog", { name: `Moved ${space.name} to ${host}` });
     await expect(moved.getByText(space.folder)).toBeVisible({ timeout: 30_000 });
     await moved.getByRole("button", { name: "Close" }).click();
@@ -70,6 +80,25 @@ test("a space's files go to another machine, and its settings then name that one
     const [there = ""] = readdirSync(work);
     expect(readFileSync(join(work, there, "notes.md"), "utf8")).toBe("hi");
     expect(existsSync(join(space.folder, "notes.md"))).toBe(true);
+
+    writeFileSync(join(work, there, "notes.md"), "back");
+    await chooseHost(page, "local");
+    const back = page.getByRole("dialog", { name: `Move ${space.name} to local` });
+    await expect(
+      back.getByText(`The folder it had on local before isn't updated or used: ${space.folder}`),
+    ).toBeVisible();
+    await page.screenshot({ path: info.outputPath("move-back.png") });
+    await back.getByText(`Left behind: git hooks`).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("move-back-end.png") });
+    await startMove(back);
+    const returned = page.getByRole("dialog", { name: `Moved ${space.name} to local` });
+    await expect(returned.getByText(join(work, there))).toBeVisible({ timeout: 30_000 });
+    await returned.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => hostOf(page, space.id)).toBe("local");
+    const folder = await settings.getByRole("textbox", { name: "Folder" }).inputValue();
+    expect(folder).not.toBe(space.folder);
+    expect(readFileSync(join(folder, "notes.md"), "utf8")).toBe("back");
+    expect(readFileSync(join(space.folder, "notes.md"), "utf8")).toBe("hi");
     await page.request.delete(`/api/spaces/${space.id}`);
   } finally {
     await page.request.delete(`/api/hosts/${host}`);
@@ -109,10 +138,10 @@ test("starting empty there leaves the files, closing changes nothing, and switch
   });
   await openSettings(page, space);
   await chooseHost(page, "local");
-  const back = page.getByRole("dialog", { name: `Switch ${space.name} to local` });
-  await expect(back.getByText(`It gets the folder it had there: ${space.folder}.`)).toBeVisible();
+  const back = page.getByRole("dialog", { name: `Move ${space.name} to local` });
+  await expect(back.getByText(`It uses the old folder on local, ${space.folder}`)).toBeVisible();
   await page.screenshot({ path: info.outputPath("switch-back.png") });
-  await back.getByRole("button", { name: "Switch" }).click();
+  await back.getByRole("button", { name: "Switch without copying" }).click();
   await expect(back).toBeHidden();
   await expect.poll(() => hostOf(page, space.id)).toBe("local");
 });
@@ -126,7 +155,7 @@ test("says what blocks it and what will differ, then how it goes, and how it end
     `Runs in Auto there: ${host} doesn't allow Bypass (${space.name}, Orders, Returns).`,
     "node_modules has to be installed again there (Orders, Returns).",
     `${host} is set to Replies only: agents there can only answer agents that message them first. You can change it in Admin\u00a0›\u00a0Hosts.`,
-    "Programs, logins, MCP servers and hooks set up on this machine don't come along.",
+    "Programs, logins, MCP servers and hooks set up on local don't come along.",
   ];
   let check = { ...plain, files: 1284, bytes: 734_003_200, blockers: [] as string[], warnings };
   let status: unknown = null;

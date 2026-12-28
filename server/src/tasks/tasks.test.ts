@@ -9,6 +9,7 @@ import {
   TaskViewList,
 } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
+import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
 
 // Tasks run on the test servers' fast clock: a minute takes 100ms, so `* * * * *` runs every 100ms.
@@ -60,7 +61,18 @@ const agentOf = async (s: Server, space: Space) => {
   return id;
 };
 /** The fields a task was made from, to PUT back changed. */
-const fieldsOf = ({ id, createdAt, lastRun, lastOutcome, nextRun, running, orphaned, ...fields }: TaskView) => fields;
+const fieldsOf = ({
+  id,
+  createdAt,
+  lastRun,
+  lastOutcome,
+  nextRun,
+  running,
+  held,
+  machine,
+  orphaned,
+  ...fields
+}: TaskView) => fields;
 
 test("a process task runs now in its folder; its run is in its log and its result reaches a space's queue", async () => {
   const s = makeServer();
@@ -368,4 +380,53 @@ test("a command task's result gives its Result to space new updates only with â€
   }
   const listed = (await (await s.call("/spaces/whats-new")).json()) as Space[];
   expect(listed.map((e) => e.id)).toEqual([shown.id]);
+});
+
+test("a command stays the machine's it was saved for, but one saved before that goes on where it ran", async () => {
+  const s = makeServer();
+  const space = await createSpace(s, "Shop");
+  const inFolder = await create(
+    s,
+    proc(s, "true", { spaceId: space.id, action: { kind: "process", command: "true" } }),
+  );
+  const named = await create(s, proc(s, "true", { spaceId: space.id }));
+  expect([inFolder.machine, named.machine]).toEqual(["local", "local"]);
+  const command = fakeAgentCommand(tmp());
+  const far = { command: [command.command, ...command.args], prefix: ["env"], roots: [tmp()] };
+  expect((await s.call("/hosts/far", { method: "PUT", body: far })).status).toBe(200);
+  const moved = await s.call(`/spaces/${space.id}`, { method: "PATCH", body: { settings: { host: "far" } } });
+  expect(moved.status, await moved.clone().text()).toBe(200);
+  const held = async (id: string) => TaskView.parse(await (await s.call(`/tasks/${id}`)).json()).held;
+  // One that names its folder here goes on there.
+  expect([await held(inFolder.id), await held(named.id)]).toEqual([true, false]);
+  await s.call(`/tasks/${inFolder.id}/run`, { method: "POST" });
+  const [end] = await untilEnded(s, inFolder.id);
+  expect(end).toMatchObject({ outcome: "failed", error: expect.stringContaining("its space is on far now") });
+  // Saving something else of it moves no command; a new command is for the space's machine, which needs the client.
+  const fields = fieldsOf(inFolder);
+  const renamed = await s.call(`/tasks/${inFolder.id}`, { method: "PUT", body: { ...fields, name: "renamed" } });
+  expect(TaskView.parse(await renamed.json()).machine).toBe("local");
+  const changed = { ...fields, action: { kind: "process", command: "false" } };
+  const saved = await s.call(`/tasks/${inFolder.id}`, { method: "PUT", body: changed });
+  expect(TaskView.parse(await saved.json())).toMatchObject({ machine: "far", held: false });
+  await s.call(`/tasks/${inFolder.id}/run`, { method: "POST" });
+  const [, noClient] = await untilEnded(s, inFolder.id, 2);
+  expect(noClient).toMatchObject({ outcome: "failed", error: "commands on far need Meatspace's client there" });
+  // Where it runs is the user's to say.
+  const agent = await agentOf(s, await createSpace(s, "Other"));
+  const res = await s.app.request(`/api/tasks/${named.id}/here`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${s.agentTokens.of(agent)}` },
+  });
+  expect(res.status).toBe(403);
+});
+
+test("a command is stopped at its timeout, or when it's stopped", async () => {
+  const s = makeServer();
+  const task = await create(s, proc(s, "sleep 60"));
+  expect((await s.call(`/tasks/${task.id}/stop`, { method: "POST" })).status).toBe(409);
+  await s.call(`/tasks/${task.id}/run`, { method: "POST" });
+  expect((await s.call(`/tasks/${task.id}/stop`, { method: "POST" })).status).toBe(202);
+  const [end] = await untilEnded(s, task.id);
+  expect(end).toMatchObject({ outcome: "failed", error: "stopped by SIGTERM" });
 });

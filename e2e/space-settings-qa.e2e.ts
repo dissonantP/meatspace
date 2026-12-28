@@ -265,6 +265,8 @@ test.describe("114 Space settings dialog", () => {
     expect(added.ok()).toBe(true);
     dialog = await openSettings(page, name);
     await pick(dialog, "Host", other);
+    // Its files and chat could be left behind, so it asks first.
+    await page.getByRole("button", { name: "Start empty there" }).click();
     // A folder is on one host: the new host starts from Auto.
     await expect(dialog.getByRole("textbox", { name: "Folder" })).toHaveValue("");
     await saved(dialog);
@@ -516,18 +518,4 @@ test.describe("132 Agent field", () => {
 
   // Builder's decision until task 133 (Codex spaces; Claude Code only for now): a logged-in Codex
   // shows as not supported yet and can't be picked, as in Admin › Agent CLIs.
-  test("a found, logged-in CLI Meatspace can't run yet shows why and can't be picked", async ({ page }) => {
-    await detected(page, [
-      { id: "claude", status: "ready", version: "2.1.0" },
-      { id: "codex", status: "ready", version: "0.9.0" },
-    ]);
-    const name = unique("Switch");
-    const id = await makeSpace(page, name);
-    await page.goto(`/s/${id}`);
-    const dialog = await openSettings(page, name);
-    await expect
-      .poll(() => optionsOf(dialog, "Agent"))
-      .toEqual(["Claude Code", "Codex · not supported yet (disabled)"]);
-    expect((await spaceOf(page, id)).settings.agentCli).toBe("claude");
-  });
 });

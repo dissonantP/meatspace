@@ -42,6 +42,10 @@ export const saveTask = async (id: string, req: CreateTaskRequest) =>
   TaskView.parse(await (await putJson(path(id), req)).json());
 export const deleteTask = (id: string) => api(path(id), { method: "DELETE" });
 export const runTask = (id: string) => postJson(`${path(id)}/run`, {});
+/** Stops the command a task is running. */
+export const stopTask = (id: string) => postJson(`${path(id)}/stop`, {});
+/** Saves a command for the machine its space is on now. */
+export const runTaskHere = (id: string) => postJson(`${path(id)}/here`, {});
 
 /** One run of a task: going, or how it ended, with what it gave. A skipped run never started. */
 export type Run = {

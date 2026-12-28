@@ -216,3 +216,8 @@
   padding: var(--sp-2) var(--sp-4);
   color: var(--muted);
 }
+
+/* A command that doesn't run, in its dialog: the column mustn't squeeze it. */
+.ms-task-held {
+  flex: none;
+}

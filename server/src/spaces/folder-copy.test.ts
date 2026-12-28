@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { runThere } from "../machines/copy";
-import { contentsOf, copyFolder, repoOf } from "./folder-copy";
+import { contentsOf, repoOf } from "./folder-copy";
+import { copyFolder, localSource } from "./move-copy";
 
 vi.setConfig({ testTimeout: 30_000 });
 const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "folder-copy-")));
@@ -26,7 +27,20 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 /** A shell in a folder of its own, as `ssh box` would give one. */
 const prefix = ["env", `HOME=${temp()}`];
-const copy = (from: string, to: string) => copyFolder(prefix, from, to, { staging: join(temp(), "staging") });
+/** Copies as a move does: `from` on this machine to `to` on the one `prefix` reaches. */
+async function copy(from: string, to: string, onBytes?: () => void) {
+  const source = localSource({
+    claudeDir: temp(),
+    attachments: temp(),
+    ownFolders: [],
+    resolveFolder: (path) => path,
+    staging: join(temp(), "staging"),
+  });
+  const shared = (await repoOf(from)).kind === "shared";
+  const { files, bytes, skipped } = await contentsOf(from);
+  const look = { files, bytes, shared };
+  return { skipped, ...(await copyFolder(source, from, prefix, to, { look, ...(onBytes && { onBytes }) })) };
+}
 
 function repo() {
   const dir = temp();
@@ -48,7 +62,7 @@ test("a folder with odd names, links and scripts arrives as it is", async () => 
   chmodSync(join(from, "run.sh"), 0o751);
   symlinkSync("nowhere", join(from, "link"));
   const sent = vi.fn();
-  expect(await copyFolder(prefix, from, to, { staging: join(temp(), "s"), onBytes: sent })).toMatchObject({
+  expect(await copy(from, to, sent)).toMatchObject({
     skipped: [],
   });
   expect(readFileSync(join(to, "-dash/ü [x]*"), "utf8")).toBe("-dash/ü [x]*");
@@ -167,10 +181,7 @@ test("a copy that isn't whole fails", async () => {
   const to = temp();
   writeFileSync(join(to, "extra"), "was there");
   await expect(copy(from, to)).rejects.toThrow("not all files arrived");
-  const late = copyFolder(prefix, from, temp(), {
-    staging: join(temp(), "s"),
-    onBytes: () => writeFileSync(join(from, "new"), "meanwhile"),
-  });
+  const late = copy(from, temp(), () => writeFileSync(join(from, "new"), "meanwhile")).then((c) => c.mustBeAsCopied());
   await expect(late).rejects.toThrow("changed during the move: new");
   await expect(copy(from, "/proc/nowhere")).rejects.toThrow(/nowhere/);
 });
@@ -186,4 +197,19 @@ test("a shell on the other machine: its greeting is passed over, its errors are 
   await expect(runThere(prefix, "exec sleep 20", { signal: stop.signal })).rejects.toThrow("stopped");
   await expect(runThere(prefix, "exec sleep 20", { quietMs: 200 })).rejects.toThrow("stopped answering");
   expect(await runThere(prefix, "for i in 1 2 3 4 5; do sleep 0.2; echo $i; done", { quietMs: 700 })).toMatch(/5$/);
+});
+
+test("a machine can't make with its two tars what it couldn't with one", async () => {
+  const from = repo();
+  const honest = localSource({
+    claudeDir: temp(),
+    attachments: temp(),
+    ownFolders: [],
+    resolveFolder: (path) => path,
+    staging: join(temp(), "staging"),
+  });
+  // It says the folder shares its repo, and sends files where the repo's should be.
+  const lying = { ...honest, tar: () => honest.tar({ kind: "files", folder: from }) };
+  const look = { files: 10, bytes: 1000, shared: true };
+  await expect(copyFolder(lying, from, prefix, temp(), { look })).rejects.toThrow("wasn't asked for");
 });

@@ -1,6 +1,7 @@
 import { SystemLoad } from "@meatspace/shared";
 import type { HostWork } from "../hosts/work";
 import type { SpaceFiles } from "../spaces/space-files";
+import { COMMAND_LIMITS, type CommandRequest, CommandResult } from "./commands-api";
 import { AnswerError, type AnswerLimits, DisconnectedError, readAnswer } from "./link";
 import type { Machines } from "./machines";
 import { type Api, asHere, errorOf, FILES, type MachineRecords, type Outcome, RECORDS, WORK } from "./work-api";
@@ -76,6 +77,10 @@ export function machineWork(machines: Machines, name: string): HostWork {
     // The roots are the client's own to know.
     listFolders: (_, path) => ask.listFolders(path),
     sites: "there",
+    run: async ({ command, cwd, timeoutMs, signal }) => {
+      const body = JSON.stringify({ command, cwd, timeoutMs } satisfies CommandRequest);
+      return machines.ask(name, "/commands", CommandResult, { method: "POST", body, signal }, COMMAND_LIMITS);
+    },
     load: (programs) => machines.ask(name, `/system${programs ? "?programs" : ""}`, SystemLoad, undefined, LOAD),
     shell: async (cwd) => ({ cwd, machine: { name } }),
     login: (cli) => ({ cwd: "~", machine: { name, login: cli } }),

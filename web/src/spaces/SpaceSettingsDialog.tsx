@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
-import { hostOf, isMeatspaceHost } from "../meatspaceHost";
+import { hostOf } from "../meatspaceHost";
 import { MODELS, onSwitch, optionsWith, startModes } from "../roles";
 import { SiteFolderBrowser } from "../site/SiteFolderBrowser";
 import { siteFolderError } from "../site/site";
@@ -15,7 +15,7 @@ import { SaveStatus } from "../ui/SaveStatus";
 import { SpaceColorField } from "../ui/SpaceColorField";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { HearField } from "./HearField";
-import { MachineMoveDialog, MachineMoveProgress, SwitchHostDialog } from "./MachineMoveDialog";
+import { MachineMoveDialog, MachineMoveProgress } from "./MachineMoveDialog";
 import { moveStatus } from "./machineMove";
 import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
 import {
@@ -86,7 +86,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
   }, [moving]);
   // A folder is on one host: another host starts from Auto.
   const startEmpty = (host: string) => draft && setDraft({ ...draft, host, folder: { kind: "auto" } });
-  /** A space that has something says what becomes of it; from this machine it can take it along. */
+  /** A space that has something says what becomes of it, and can take it along. */
   const chooseHost = (host: string) => {
     if (!file?.settings.folder?.path && !file?.agentId) return startEmpty(host);
     void flush().finally(() => setOffer({ host }));
@@ -136,19 +136,10 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
           onClose={() => setBrowsing(undefined)}
         />
       )}
-      {offer && offer !== "last" && file && !isMeatspaceHost(from) && (
-        <SwitchHostDialog
-          name={file.name}
-          from={from}
-          host={offer.host}
-          folderThere={file.settings.folders?.[offer.host]?.path}
-          onSwitch={() => switchTo(offer.host)}
-          onClose={() => setOffer(undefined)}
-        />
-      )}
-      {offer && offer !== "last" && file && isMeatspaceHost(from) && (
+      {offer && offer !== "last" && file && (
         <MachineMoveDialog
           space={{ id: spaceId, name: file.name }}
+          from={from}
           host={offer.host}
           folderThere={file.settings.folders?.[offer.host]?.path}
           onStartEmpty={() => switchTo(offer.host)}

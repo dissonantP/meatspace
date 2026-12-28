@@ -39,7 +39,7 @@ export type SpaceFoldersOptions = {
 };
 
 /** Where a New git repo or New worktree is made: its host, and how to make its folder. */
-type Maker = { work: HostWork; makeFolder: (name: string) => Promise<string> };
+type Maker = { work: HostWork; root: () => string; makeFolder: (name: string) => Promise<string> };
 
 const HERE = commandWork([]);
 
@@ -99,10 +99,11 @@ export class SpaceFolders {
   }
 
   /** How a New git repo or New worktree is made on `host`: in a flat folder here, or in the host's first root there. */
-  private maker(host: string): Maker {
-    if (isMeatspaceHost(host)) return { work: HERE, makeFolder: async (name) => this.makeFlatFolder(name) };
+  maker(host: string): Maker {
+    if (isMeatspaceHost(host))
+      return { work: HERE, root: () => this.opts.root(), makeFolder: async (name) => this.makeFlatFolder(name) };
     const { work, root } = this.opts.remote(host);
-    return { work, makeFolder: (name) => work.makeFolder(root, name) };
+    return { work, root: () => root, makeFolder: (name) => work.makeFolder(root, name) };
   }
 
   /**

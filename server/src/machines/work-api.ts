@@ -28,8 +28,8 @@ import { AnswerError } from "./link";
 //   /work/files/<call>     what's in FILES, about the folder that is the first argument
 //   /work/records/<call>   what's in RECORDS
 //
-// and `GET` or `HEAD /work/file?root=…&path=…&follow=…` for a file's bytes. There's no call that runs a command the
-// server names. The client checks every path against its own folders, whatever the server has checked.
+// and `GET` or `HEAD /work/file?root=…&path=…&follow=…` for a file's bytes. The only command the server names is a scheduled
+// one (./commands-api.ts). The client checks every path against its own folders, whatever the server has checked.
 
 type Call<A extends unknown[] = unknown[], R = unknown> = { args: z.ZodType<A>; result: z.ZodType<R> };
 const call = <A extends unknown[], R>(args: z.ZodType<A>, result: z.ZodType<R>): Call<A, R> => ({ args, result });

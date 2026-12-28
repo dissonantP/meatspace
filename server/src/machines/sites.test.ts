@@ -134,7 +134,7 @@ test("a Site is served by its machine, also while Meatspace is away, and its mes
   const end = start();
   const first = connect();
   const url = await opened(first.sites);
-  expect(await (await fetch(url)).text()).toBe("<p>hello</p>");
+  expect(await (await fetch(url)).text()).toContain("<p>hello</p>");
   const say = (body: string) => fetch(`${url}handlers/say`, { method: "POST", body });
   expect((await say("one")).status).toBe(204);
   await waitFor(() => expect(got).toEqual(["one"]));

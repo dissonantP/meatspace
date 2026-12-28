@@ -1,4 +1,3 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,16 +13,19 @@ import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { summarize } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { hostOf, isRemote } from "../agents/off-machine";
+import { hostOf, isMeatspaceHost, isRemote, meatspaceHost } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import type { RunnableWorkflow } from "../flows/run";
+import type { HostWork } from "../hosts/work";
 import { writeJsonFile } from "../json-file";
+import { AnswerError, DisconnectedError, plain } from "../machines/link";
 import { cronEvery } from "../schedule/cron";
 import type { Scheduler } from "../schedule/scheduler";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceFolders } from "../spaces/folders";
 import type { SpaceStore } from "../spaces/store";
+import type { CommandRun } from "./command";
 
 /** A task that can't be made or run as asked; the message says why. */
 export class TaskError extends Error {}
@@ -46,12 +48,14 @@ export type TasksOptions = {
   usedWorkflow: (spaceId: string, flowId: string) => void;
   /** The server started on hold (see startHold): only the user runs a task. */
   onHold?: boolean;
+  /** Whether a space is being moved to another machine, when its commands wait. */
+  moving?: (spaceId: string) => boolean;
 };
 
-const jobId = (id: string) => `task:${id}`;
+/** Why a command is stopped as the server exits, which its run says as any run cut off does. */
+const EXITING = "exiting";
 
-/** The most of a process's output kept for its run: the end of it, so a chatty one can't fill memory. */
-const MAX_OUTPUT = 64 * 1024;
+const jobId = (id: string) => `task:${id}`;
 
 type Outcome = {
   outcome: "ok" | "failed";
@@ -60,7 +64,11 @@ type Outcome = {
   output?: string;
   exitCode?: number | null;
   error?: string;
+  /** The other machine a command ran on, if it answered from one. */
+  fromHost?: string;
 };
+type CommandAction = Extract<Task["action"], { kind: "process" }>;
+type Fields = Omit<Task, "id" | "createdAt" | "request" | "machine">;
 /** A run that the server's end cut off. */
 const CUT_OFF: Outcome = { outcome: "failed", error: "Meatspace restarted during the run" };
 
@@ -86,8 +94,21 @@ function endInLog(log: readonly ActivityEvent[], session: string, entry: string)
   return turnOutcome(session, end.stopReason, said?.type === "message" ? said.text : undefined);
 }
 
-/** A run going: its process, or how to end a prompt run's wait. */
-type Running = { child?: ChildProcess; cancel?: (why: string) => void };
+/** A run going: what stops its command, or how to end a prompt run's wait. */
+type Running = { stop?: AbortController; cancel?: (why: string) => void };
+
+/** The machine a command was saved for. */
+export const savedFor = (task: Pick<Task, "machine">) => task.machine ?? meatspaceHost();
+
+const machineName = (host: string) => (isMeatspaceHost(host) ? "Meatspace's machine" : host);
+
+/** Whether the request's command, its folder or its space differ from the task's, which saves it anew. */
+const newlySet = (fields: Fields, old: Task) =>
+  fields.action.kind === "process" &&
+  (old.action.kind !== "process" ||
+    fields.action.command !== old.action.command ||
+    fields.action.cwd !== old.action.cwd ||
+    fields.spaceId !== old.spaceId);
 
 /**
  * Scheduled tasks: each belongs to a space and has a cron schedule and an action (a prompt or a
@@ -160,9 +181,15 @@ export class Tasks {
     return this.view(this.find(id));
   }
 
-  create(req: CreateTaskRequest, request?: string): TaskView {
-    const task = {
-      ...this.checked(CreateTaskRequest.parse(req)),
+  /**
+   * `approvedFor`: the machine the user was asked about, for an agent's command. It's refused if the space has moved
+   * meanwhile.
+   */
+  create(req: CreateTaskRequest, request?: string, approvedFor?: string): TaskView {
+    const fields = this.checked(CreateTaskRequest.parse(req));
+    const task: Task = {
+      ...fields,
+      ...(fields.action.kind === "process" && { machine: this.newMachine(fields, approvedFor) }),
       id: randomUUID(),
       createdAt: new Date().toISOString(),
       ...(request && { request }),
@@ -175,16 +202,68 @@ export class Tasks {
 
   /**
    * Replaces the task's fields; a run going carries on. Only what changed is checked, so an
-   * orphaned task can still be disabled or edited.
+   * orphaned task can still be disabled or edited. A command stays the machine's it was saved for unless it, its
+   * folder or its space change.
    */
-  replace(id: string, req: CreateTaskRequest): TaskView {
+  replace(id: string, req: CreateTaskRequest, approvedFor?: string): TaskView {
     const old = this.find(id);
     const { createdAt, request } = old;
-    const task = { ...this.checked(CreateTaskRequest.parse(req), old), id, createdAt, ...(request && { request }) };
-    this.tasks = this.tasks.map((t) => (t.id === id ? task : t));
+    const fields = this.checked(CreateTaskRequest.parse(req), old);
+    const machine = newlySet(fields, old) ? this.newMachine(fields, approvedFor) : old.machine;
+    return this.put({
+      ...fields,
+      id,
+      createdAt,
+      ...(request && { request }),
+      ...(fields.action.kind === "process" && machine && { machine }),
+    });
+  }
+
+  /** Saves a command for the machine its space is on now. Only the user's to ask for. */
+  runHere(id: string): TaskView {
+    const task = this.find(id);
+    if (task.action.kind !== "process") throw new TaskError("only a command is saved for a machine");
+    if (!this.opts.spaces.has(task.spaceId)) throw new TaskError(`no space ${task.spaceId}`);
+    this.commandsOn(this.machineOf(task.spaceId));
+    this.resolved(task.action, this.machineOf(task.spaceId));
+    return this.put({ ...task, machine: this.machineOf(task.spaceId) });
+  }
+
+  private put(task: Task): TaskView {
+    this.tasks = this.tasks.map((t) => (t.id === task.id ? task : t));
     this.save();
     this.schedule(task);
     return this.view(task);
+  }
+
+  /** The machine the space is on, which is where a command saved now runs. */
+  machineOf(spaceId: string): string {
+    return hostOf(this.opts.spaces.has(spaceId) ? this.opts.spaces.get(spaceId).settings : undefined);
+  }
+
+  private newMachine({ spaceId }: Fields, approvedFor?: string): string {
+    const machine = this.machineOf(spaceId);
+    if (approvedFor !== undefined && approvedFor !== machine)
+      throw new TaskConflictError("the space moved to another machine meanwhile: try again");
+    return machine;
+  }
+
+  /**
+   * Whether the task's command doesn't run where its space is now. One that names its folder on Meatspace's machine
+   * goes on there wherever its space is: every agent that can set one up can run commands there.
+   */
+  private held(task: Task): boolean {
+    if (task.action.kind !== "process" || !this.opts.spaces.has(task.spaceId)) return false;
+    const machine = savedFor(task);
+    return machine !== this.machineOf(task.spaceId) && !(isMeatspaceHost(machine) && task.action.cwd);
+  }
+
+  /** Stops the command that's running for the task. */
+  stop(id: string) {
+    this.find(id);
+    const running = this.running.get(id);
+    if (!running?.stop) throw new TaskConflictError("no command of the task is running");
+    running.stop.abort();
   }
 
   /**
@@ -199,17 +278,17 @@ export class Tasks {
     this.opts.inbox.withdraw((e) => e.kind === "task" && e.task === id);
     const running = this.running.get(id);
     running?.cancel?.("the task was removed");
-    stopProcess(running);
+    running?.stop?.abort();
   }
 
-  /** Stops every task process running, e.g. as the server exits: they run in their own groups, so nothing else would. */
+  /** Stops every command running, e.g. as the server exits: they run in their own groups, so nothing else would. */
   stopAll() {
-    for (const running of this.running.values()) stopProcess(running);
+    for (const running of this.running.values()) running.stop?.abort(EXITING);
   }
 
   /** The spaces of the shell commands running now, which end with this server. */
   commandsRunning(): string[] {
-    return this.tasks.filter((t) => this.running.get(t.id)?.child).map((t) => t.spaceId);
+    return this.tasks.filter((t) => this.running.get(t.id)?.stop).map((t) => t.spaceId);
   }
 
   /** Runs the task now, in the background. */
@@ -221,10 +300,15 @@ export class Tasks {
     void this.run(task, "now", byUser);
   }
 
-  /** Where a process task in space `spaceId` runs: `cwd`, checked, else the space's folder. */
-  folderOf(spaceId: string, cwd?: string): string {
+  /**
+   * Where a command of space `spaceId` runs on `machine`, as far as Meatspace knows: `cwd`, checked, else the space's
+   * folder, which it may not know yet of another machine.
+   */
+  folderOf(spaceId: string, cwd?: string, machine = this.machineOf(spaceId)): string | undefined {
     try {
-      return cwd ? this.opts.agents.resolveFolder(cwd) : this.opts.folders.ensure(spaceId);
+      if (cwd) return this.opts.agents.resolveFolder(cwd, machine);
+      if (isMeatspaceHost(machine)) return this.opts.folders.ensure(spaceId);
+      return this.opts.spaces.get(spaceId).settings.folder?.path;
     } catch (e) {
       throw new TaskError((e as Error).message);
     }
@@ -240,18 +324,13 @@ export class Tasks {
    * The fields, if they can be a task: the things they name exist. Against
    * the task's `old` fields, only an action or output that changed is checked.
    */
-  private checked(fields: Omit<Task, "id" | "createdAt" | "request">, old?: Task) {
+  private checked(fields: Fields, old?: Task) {
     const same = (a: unknown, b: unknown) => old !== undefined && JSON.stringify(a) === JSON.stringify(b);
     const { spaceId, action, output } = fields;
     if (!same(spaceId, old?.spaceId) && !this.opts.spaces.has(spaceId)) throw new TaskError(`no space ${spaceId}`);
     // An unchanged folder is already a real one under the roots, checked again at each run.
-    if (action.kind === "process" && action.cwd && !same(action, old?.action)) {
-      try {
-        action.cwd = this.opts.agents.resolveFolder(action.cwd);
-      } catch (e) {
-        throw new TaskError((e as Error).message);
-      }
-    }
+    if (action.kind === "process" && (!old || newlySet(fields, old)))
+      action.cwd = this.resolved(action, this.machineOf(spaceId));
     if (action.kind === "workflow" && !same(action, old?.action)) {
       try {
         this.opts.workflow(action.workflow, spaceId);
@@ -262,6 +341,22 @@ export class Tasks {
     if (output && !same(output, old?.output) && !this.opts.spaces.has(output.spaceId))
       throw new TaskError(`no space ${output.spaceId}`);
     return fields;
+  }
+
+  /** The command's folder as `machine` can have it, if it names one. */
+  private resolved({ cwd }: CommandAction, machine: string): string | undefined {
+    try {
+      return cwd && this.opts.agents.resolveFolder(cwd, machine);
+    } catch (e) {
+      throw new TaskError((e as Error).message);
+    }
+  }
+
+  /** What runs a command on `machine`. */
+  private commandsOn(machine: string): NonNullable<HostWork["run"]> {
+    const run = this.opts.agents.workOn(machine)?.run;
+    if (!run) throw new TaskError(`commands on ${machine} need Meatspace's client there`);
+    return run;
   }
 
   private view(task: Task): TaskView {
@@ -277,6 +372,7 @@ export class Tasks {
       ...(outcome ? { lastOutcome: outcome } : {}),
       ...(next === undefined ? {} : { nextRun: new Date(next).toISOString() }),
       running: this.running.has(task.id),
+      held: this.held(task),
       orphaned,
     };
   }
@@ -331,36 +427,33 @@ export class Tasks {
     if (this.tasks.some((t) => t.id === task.id)) await this.sendOutput(task, result);
   }
 
-  private runProcess(
-    task: Task,
-    action: Extract<Task["action"], { kind: "process" }>,
-    running: Running,
-  ): Promise<Outcome> {
-    // Checked again: the folder may have changed (say, into a symlink out of the roots) since.
-    const cwd = this.folderOf(task.spaceId, action.cwd);
-    return new Promise((resolve) => {
-      const child = spawn("sh", ["-c", action.command], {
-        cwd,
-        stdio: ["ignore", "pipe", "pipe"],
-        // Its own process group, which removing the task stops.
-        detached: true,
-      });
-      running.child = child;
-      let output = "";
-      const take = (chunk: string) => {
-        output = (output + chunk).slice(-MAX_OUTPUT);
-      };
-      for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", take);
-      child.on("error", (e) => resolve({ outcome: "failed", output, error: e.message }));
-      child.on("close", (code, signal) =>
-        resolve({
-          outcome: code === 0 ? "ok" : "failed",
-          output,
-          exitCode: code,
-          ...(signal ? { error: `stopped by ${signal}` } : {}),
-        }),
+  private async runProcess(task: Task, action: CommandAction, running: Running): Promise<Outcome> {
+    const machine = savedFor(task);
+    if (this.held(task))
+      throw new TaskError(
+        `it was saved for ${machineName(machine)}, and its space is on ${machineName(this.machineOf(task.spaceId))} now: open the schedule to run it there`,
       );
-    });
+    // What it did to the folder after it was copied would stay behind.
+    if (this.opts.moving?.(task.spaceId)) throw new TaskError("its space is being moved to another machine");
+    const run = this.commandsOn(machine);
+    running.stop = new AbortController();
+    const { signal } = running.stop;
+    const here = isMeatspaceHost(machine);
+    try {
+      // Checked again: the folder may have changed (say, into a symlink out of the roots) since. Another machine checks
+      // its own.
+      let cwd = action.cwd;
+      if (here) cwd = cwd ? this.opts.agents.resolveFolder(cwd, machine) : this.opts.folders.ensure(task.spaceId);
+      const at = cwd ?? (await this.opts.folders.agentFolder(task.spaceId));
+      const timeoutMs = action.timeoutMinutes && action.timeoutMinutes * 60_000;
+      const ran = await run({ command: action.command, cwd: at, signal, ...(timeoutMs && { timeoutMs }) });
+      return { ...commandOutcome(ran, action), ...(!here && { fromHost: machine }) };
+    } catch (e) {
+      if (signal.aborted) return signal.reason === EXITING ? CUT_OFF : { outcome: "failed", error: "it was stopped" };
+      // Meatspace's own words, unlike what a machine answers.
+      const ours = here || e instanceof DisconnectedError || (e instanceof AnswerError && e.status === 404);
+      return { outcome: "failed", error: whyNotRun(e, machine), ...(!ours && { fromHost: machine }) };
+    }
   }
 
   /**
@@ -450,6 +543,7 @@ export class Tasks {
         request: task.request,
         // What another machine says, sent or refused as that machine's.
         ...(ran && isRemote(ran) && { fromHost: hostOf(ran), fromSpace: ran.spaceId }),
+        ...(result.fromHost && { fromHost: result.fromHost, fromSpace: task.spaceId }),
         // The turn it starts there counts as the task's, as a prompt's own turn does.
         showInWhatsNew: task.showInWhatsNew,
         text: `Task "${task.name}" (${task.id}) ${how}.${result.output ? `\n\n${result.output}` : ""}`,
@@ -468,13 +562,23 @@ export class Tasks {
   }
 }
 
-/** Stops a run's process, if it has one: its whole process group, so what `sh` started stops too. */
-function stopProcess(running: Running | undefined) {
-  const pid = running?.child?.pid;
-  try {
-    if (pid) process.kill(-pid, "SIGTERM");
-  } catch (e) {
-    // It may have exited just now.
-    if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
-  }
+function commandOutcome(ran: CommandRun, { timeoutMinutes }: CommandAction): Outcome {
+  const why = ran.timedOut
+    ? `stopped after ${timeoutMinutes} ${timeoutMinutes === 1 ? "minute" : "minutes"}`
+    : ran.signal && `stopped by ${ran.signal}`;
+  return {
+    outcome: ran.code === 0 && !ran.timedOut ? "ok" : "failed",
+    output: ran.output,
+    exitCode: ran.code,
+    ...(why && { error: why }),
+  };
+}
+
+/** Why a command didn't run to its end, as the run says it. */
+function whyNotRun(e: unknown, machine: string): string {
+  if (e instanceof AnswerError && e.status === 404)
+    return `update Meatspace's client on ${machine} to run commands there`;
+  if (e instanceof DisconnectedError)
+    return `${machine} is offline or the connection to it was lost, which stops a command there`;
+  return plain((e as Error).message);
 }

@@ -8,6 +8,7 @@ import * as git from "../spaces/git";
 import { docTreesOn, readDocsOn, remoteFiles } from "../spaces/remote-files";
 import { localFiles, type SpaceFiles } from "../spaces/space-files";
 import type { ReadLoad } from "../system/read";
+import { type CommandRun, type CommandStart, runCommand } from "../tasks/command";
 import { type SpawnOptions, TerminalRequestError } from "../terminals/backend";
 import { loginProgram, remoteShell } from "../terminals/remote";
 
@@ -67,6 +68,11 @@ export interface HostWork {
   /** How a terminal running the agent CLI's own login is started. */
   login(cli: AgentCliId): TerminalStart;
   accounts: AccountsWork;
+  /**
+   * Runs a scheduled command there, in `cwd`; left out where only Meatspace's client can. Aborting `signal` stops it,
+   * and a command on another machine also stops with the connection to it.
+   */
+  run?(start: CommandStart): Promise<CommandRun>;
   /** The machine's CPU, memory and programs; left out where only Meatspace's client can say. */
   load?: ReadLoad;
 }
@@ -98,7 +104,7 @@ export function commandWork(prefix: CommandPrefix): HostWork {
     unsafeWorktree: ({ repo, path, branch }) => git.unsafeWorktree(prefix, repo, path, branch),
     removeWorktree: ({ repo, path }) => git.removeWorktree(prefix, repo, path),
     deleteBranch: ({ repo, branch }) => git.deleteBranch(prefix, repo, branch),
-    ...(!prefix.length && { sites: "here" as const }),
+    ...(!prefix.length && { sites: "here" as const, run: runCommand }),
     clis: () => detectClis(prefix),
     async shell(cwd) {
       if ((await runOnHost(prefix, `test -d ${quote(cwd)}`)).code !== 0)

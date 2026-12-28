@@ -6,6 +6,10 @@
 .ms-move-leaves {
   color: var(--fg);
 }
+.ms-move-points p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .ms-move-points h3 {
   margin: 0 0 var(--sp-2);
   font-weight: 600;

@@ -31,7 +31,8 @@ export function validToken(key: string, spaceId: string, token: string): boolean
 
 /**
  * What every answer at such an address says. Sandboxed without `allow-same-origin`, a page has an origin of its own
- * that nothing else has: it can't read or act on Meatspace or another Site, and has no cookies or storage. What it
+ * that nothing else has: it can't read or act on Meatspace or another Site, and the browser gives it no cookies or storage
+ * (the client stands in for the latter, ../client/page-storage.ts). What it
  * opens in a new tab is an ordinary page.
  */
 export const ISOLATED = {

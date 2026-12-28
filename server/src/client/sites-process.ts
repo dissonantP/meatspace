@@ -28,7 +28,7 @@ const AGAIN_MS = 10_000;
 export function serveSites() {
   const say = (message: FromSites) => process.connected && process.send?.(message);
   const log = (line: string) => say({ type: "log", line });
-  let served: Served = { folders: [], attachments: "" };
+  let served: Served = { folders: [], attachments: "", storage: "" };
 
   watchProcesses((target, running) => say({ type: "process", target, running }));
 

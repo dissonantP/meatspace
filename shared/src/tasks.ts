@@ -3,10 +3,14 @@ import { FlowId } from "./flows";
 import { CronSchedule } from "./schedule";
 import { AbsolutePath, SpaceId } from "./spaces";
 
+/** The longest a command's timeout can be. */
+export const MOST_TIMEOUT_MINUTES = 30_000;
+
 /**
  * What a task does when it runs: send a prompt to its space's agent, through its queue (a run
  * lasts until the turn it's delivered in ends), or run a shell command (`sh -c`) in `cwd`, a
- * folder under the allowed roots, or else in its space's folder (a run lasts until it exits), or
+ * folder under the allowed roots, or else in its space's folder, on the machine it was saved for (see Task.machine;
+ * a run lasts until it exits), or
  * send the space's agent a workflow's instructions, read at each run (lasting as a prompt's does).
  */
 export const TaskAction = z.discriminatedUnion("kind", [
@@ -15,6 +19,8 @@ export const TaskAction = z.discriminatedUnion("kind", [
     kind: z.literal("process"),
     command: z.string().min(1),
     cwd: AbsolutePath.optional(),
+    /** The command is stopped if it's still running after this long; never without it. */
+    timeoutMinutes: z.number().int().positive().max(MOST_TIMEOUT_MINUTES).optional(),
   }),
   z.object({ kind: z.literal("workflow"), workflow: FlowId }),
 ]);
@@ -51,6 +57,11 @@ export const Task = CreateTaskRequest.extend({
   createdAt: z.iso.datetime(),
   /** The request on the tracker it was made for, if an agent made it; set by the server. */
   request: z.string().optional(),
+  /**
+   * The machine a command was saved for, the only one it runs on; set by the server. None: it was saved before there
+   * was this, and is Meatspace's machine's.
+   */
+  machine: z.string().optional(),
 });
 export type Task = z.infer<typeof Task>;
 
@@ -65,6 +76,8 @@ export const TaskView = Task.extend({
   lastOutcome: z.enum(["ok", "failed"]).optional(),
   nextRun: z.iso.datetime().optional(),
   running: z.boolean(),
+  /** A command that doesn't run, as its space is on another machine than the one it was saved for. */
+  held: z.boolean(),
   orphaned: z.boolean(),
 });
 export type TaskView = z.infer<typeof TaskView>;

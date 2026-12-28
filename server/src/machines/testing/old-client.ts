@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type AgentCommand, type AgentProcess, spawnAgent } from "../../agents/holder/process";
 import { AgentsInHere } from "../../client/agents";
 import { clientApp, clientRecords } from "../../client/app";
+import { Commands } from "../../client/commands";
 import { keepOwner, loadClientConfig, ownerOf } from "../../client/config";
 import { HeldAgents } from "../../client/held-agents";
 import { ClientSites } from "../../client/sites";
@@ -213,7 +214,14 @@ export async function runOldClient(dir: string, { signal, starters }: { signal: 
     () => config,
     () => undefined,
   );
-  const today = clientApp(config, { held, terminals, records: clientRecords(() => config, dir), sites, dir });
+  const today = clientApp(config, {
+    held,
+    terminals,
+    commands: new Commands(),
+    records: clientRecords(() => config, dir),
+    sites,
+    dir,
+  });
   const app = new Hono()
     .get("/status", async (c) => {
       const { holdsAgents: _, ...status } = (await (await today.request("/status")).json()) as object & {

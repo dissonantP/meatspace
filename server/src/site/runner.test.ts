@@ -32,7 +32,8 @@ async function linesOf(output: ReadableStream<Uint8Array>): Promise<Line[]> {
 const said = (lines: Line[], from: "stdout" | "stderr" = "stdout") => lines.map((l) => l[from] ?? "").join("");
 
 // The same runner serves a space here and, in the client, one on another machine.
-const there = (root: string) => siteHere({ folders: [root], attachments: "/nonexistent" }, root, "site").runner;
+const there = (root: string) =>
+  siteHere({ folders: [root], attachments: "/nonexistent", storage: "/nonexistent" }, root, "site").runner;
 const kinds: [string, (root: string) => SiteRunner][] = [
   ["here", (root) => siteRunner(localFiles(root), root, "site")],
   ["on a machine with a client", there],
@@ -168,7 +169,8 @@ describe("on a machine with a client", () => {
     await expect(site.handler("h", new Request("http://m/x"), async () => {})).rejects.toThrow(
       "only be changed on the machine",
     );
-    const outside = () => siteHere({ folders: [root], attachments: "/nonexistent" }, tmpdir(), "x");
+    const outside = () =>
+      siteHere({ folders: [root], attachments: "/nonexistent", storage: "/nonexistent" }, tmpdir(), "x");
     expect(outside).toThrow(FolderError);
   });
 });

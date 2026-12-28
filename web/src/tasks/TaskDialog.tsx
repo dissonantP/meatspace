@@ -3,6 +3,7 @@ import {
   CronSchedule,
   type FlowSummary,
   HOME_SPACE_ID,
+  MOST_TIMEOUT_MINUTES,
   type TaskView,
 } from "@meatspace/shared";
 import { type ReactNode, useState } from "react";
@@ -10,8 +11,8 @@ import { errorText } from "../api";
 import { useFlows } from "../flows/api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
-import { hostOf, isMeatspaceHost, meatspaceHost } from "../meatspaceHost";
-import { type Space, type Spaces, spaceOptions } from "../spaces/spaces";
+import { hostOf, isMeatspaceHost, machineName, meatspaceHost } from "../meatspaceHost";
+import { type Spaces, spaceOptions } from "../spaces/spaces";
 import { useAutosavedFile } from "../ui/autosave";
 import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
@@ -20,7 +21,7 @@ import { InfoCard } from "../ui/InfoCard";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { TaskRuns } from "./TaskRuns";
-import { createTask, deleteTask, getTask, saveTask } from "./tasks";
+import { createTask, deleteTask, getTask, runTaskHere, saveTask } from "./tasks";
 
 type Does = "prompt" | "process" | "workflow";
 const DOES = [
@@ -41,6 +42,8 @@ type Draft = {
   workflow: string;
   /** The command's folder, if it's not the space's. */
   cwd?: string;
+  /** After how many minutes the command is stopped, as typed; "" for never. */
+  minutes: string;
   /** The Result to space's id, or "" for none. */
   output: string;
   enabled: boolean;
@@ -58,6 +61,7 @@ const newDraft = (spaceId: string): Draft => ({
   does: "prompt",
   prompt: "",
   command: "",
+  minutes: "",
   workflow: "",
   output: NO_OUTPUT,
   enabled: true,
@@ -72,7 +76,11 @@ function toDraft(t: TaskView): Draft {
     schedule: t.schedule,
     does: action.kind,
     ...(action.kind === "prompt" && { prompt: action.text }),
-    ...(action.kind === "process" && { command: action.command, ...(action.cwd && { cwd: action.cwd }) }),
+    ...(action.kind === "process" && {
+      command: action.command,
+      ...(action.cwd && { cwd: action.cwd }),
+      minutes: action.timeoutMinutes?.toString() ?? "",
+    }),
     ...(action.kind === "workflow" && { workflow: action.workflow }),
     output: t.output?.spaceId ?? NO_OUTPUT,
     enabled: t.enabled,
@@ -80,17 +88,22 @@ function toDraft(t: TaskView): Draft {
   };
 }
 
+/** Whether "Stop after" is left empty, or a number of minutes a command can have. */
+const validMinutes = (typed: string) =>
+  !typed || (Number.isInteger(Number(typed)) && Number(typed) > 0 && Number(typed) <= MOST_TIMEOUT_MINUTES);
+
 /** The task the draft makes, if it's a valid one. */
 function toRequest(d: Draft): CreateTaskRequest | undefined {
   if (!d.name.trim() || !CronSchedule.safeParse(d.schedule).success) return undefined;
   const text = { prompt: d.prompt, process: d.command, workflow: d.workflow }[d.does].trim();
-  if (!text) return undefined;
+  if (!text || (d.does === "process" && !validMinutes(d.minutes))) return undefined;
+  const minutes = d.does === "process" ? Number(d.minutes) : 0;
   const action: CreateTaskRequest["action"] =
     d.does === "prompt"
       ? { kind: "prompt", text }
       : d.does === "workflow"
         ? { kind: "workflow", workflow: text }
-        : { kind: "process", command: text, ...(d.cwd && { cwd: d.cwd }) };
+        : { kind: "process", command: text, ...(d.cwd && { cwd: d.cwd }), ...(minutes && { timeoutMinutes: minutes }) };
   return {
     name: d.name.trim(),
     spaceId: d.spaceId,
@@ -102,7 +115,8 @@ function toRequest(d: Draft): CreateTaskRequest | undefined {
   };
 }
 
-const local = (space?: Space) => isMeatspaceHost(hostOf(space));
+/** The command field's label, which says where it runs if that's not Meatspace's machine. */
+const commandLabel = (machine: string) => (isMeatspaceHost(machine) ? "Command" : `Command, run on ${machine}`);
 
 type Props = {
   spaces: Spaces;
@@ -191,6 +205,9 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
       {draft && <SaveStatus state={state} />}
     </>
   );
+  const notice = task.held && draft && (
+    <HeldNotice task={task} now={hostOf(spaces.space(draft.spaceId))} flush={flush} />
+  );
   if (loadError || !draft || !file)
     return (
       <TaskFields title={task.name} spaces={spaces} dialog={{ onClose: close, footer }}>
@@ -198,9 +215,44 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
       </TaskFields>
     );
   return (
-    <TaskFields title={task.name} spaces={spaces} draft={draft} onChange={setDraft} dialog={{ onClose: close, footer }}>
+    <TaskFields
+      title={task.name}
+      spaces={spaces}
+      draft={draft}
+      machine={task.action.kind === "process" ? (task.machine ?? meatspaceHost()) : undefined}
+      held={task.held}
+      notice={notice}
+      onChange={setDraft}
+      dialog={{ onClose: close, footer }}
+    >
       <TaskRuns id={task.id} version={`${task.lastRun}${task.running}`} openNewest={openRun} />
     </TaskFields>
+  );
+}
+
+/** A command that doesn't run since its space moved, and the way to have it run where the space is. */
+function HeldNotice({ task, now, flush }: { task: TaskView; now: string; flush: () => Promise<unknown> }) {
+  const [error, setError] = useState<string>();
+  const here = async () => {
+    setError(undefined);
+    try {
+      await flush();
+      await runTaskHere(task.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <div className="ms-state ms-state-error ms-task-held" role="alert">
+      <span className="ms-state-message">
+        Doesn't run: this command was saved for {machineName(task.machine ?? meatspaceHost())}, and its space is now on{" "}
+        {machineName(now)}. Check the paths it names.
+      </span>
+      <button type="button" onClick={() => void here()}>
+        Use {machineName(now)}
+      </button>
+      {error && <ErrorState message={error} />}
+    </div>
   );
 }
 
@@ -209,6 +261,9 @@ function TaskFields({
   title,
   spaces,
   draft,
+  machine,
+  held,
+  notice,
   onChange,
   dialog,
   children,
@@ -216,6 +271,11 @@ function TaskFields({
   title: string;
   spaces: Spaces;
   draft?: Draft;
+  /** The machine a command is saved for, if that isn't its space's. */
+  machine?: string;
+  /** The command doesn't run there, as its space has moved. */
+  held?: boolean;
+  notice?: ReactNode;
   onChange?: (d: Draft) => void;
   dialog: { onClose: () => void; footer?: ReactNode } & (
     | { primary: string; primaryDisabled: boolean; onPrimary: () => void }
@@ -231,6 +291,7 @@ function TaskFields({
   return (
     <>
       <Dialog title={title} {...dialog}>
+        {notice}
         {draft && (
           <>
             <TextField label="Name" required value={draft.name} onChange={(e) => set({ name: e.target.value })} />
@@ -254,22 +315,33 @@ function TaskFields({
             ) : (
               <>
                 <TextArea
-                  label="Command"
+                  label={held ? "Command" : commandLabel(machine ?? hostOf(space))}
                   mono
                   required
                   rows={2}
                   value={draft.command}
                   onChange={(e) => set({ command: e.target.value })}
                 />
-                {/* A command runs on this machine: in the space's folder when that's here, else in the one picked. */}
+                {/* In the space's folder, unless another is picked. */}
                 <FolderField
                   label="Folder"
-                  path={draft.cwd ?? (local(space) ? space?.folder : undefined)}
+                  path={draft.cwd ?? (held ? undefined : space?.folder)}
+                  {...(held && { placeholder: "The space's folder" })}
                   // A task being edited saves as you go: its folder only once it's typed and left.
                   {...(dialog.primary === undefined
                     ? { onCommit: (cwd: string) => set({ cwd }) }
                     : { onEdit: (cwd: string) => set({ cwd }) })}
                   onBrowse={() => setBrowsing(true)}
+                />
+                <TextField
+                  label="Stop after (minutes)"
+                  type="number"
+                  min={1}
+                  max={MOST_TIMEOUT_MINUTES}
+                  placeholder="Never"
+                  invalid={!validMinutes(draft.minutes)}
+                  value={draft.minutes}
+                  onChange={(e) => set({ minutes: e.target.value })}
                 />
               </>
             )}
@@ -300,7 +372,7 @@ function TaskFields({
       </Dialog>
       {browsing && (
         <HostFolderBrowser
-          host={meatspaceHost()}
+          host={hostOf(space)}
           onChoose={(cwd) => {
             set({ cwd });
             setBrowsing(false);

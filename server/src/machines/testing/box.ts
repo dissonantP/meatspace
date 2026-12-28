@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const SOCKET = resolve(import.meta.dirname, "../../client/socket.ts");
+const MAIN = resolve(import.meta.dirname, "../../client/main.ts");
 
 /**
  * Another machine, for tests: a home folder whose `meatspace-client attach` is the real one, joined to the client that
@@ -19,7 +20,7 @@ export function fakeBox(dir = mkdtempSync(join(realpathSync(tmpdir()), "box-")))
   writeFileSync(join(home, "attach.mjs"), script);
   writeFileSync(
     join(bin, "meatspace-client"),
-    `#!/bin/sh\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
+    `#!/bin/sh\nif [ "$1" = move-source ]; then MEATSPACE_CLIENT_DIR='${dir}' exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${MAIN}' move-source; fi\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
   );
   chmodSync(join(bin, "meatspace-client"), 0o755);
   return {

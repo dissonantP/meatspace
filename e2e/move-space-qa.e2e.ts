@@ -129,7 +129,8 @@ test("moving a space under a cousin from its title: every space listed, its subt
   };
   await check();
   await showNavigator(page);
-  await expandRow(page, n.cousin);
+  // The tree stays as it's collapsed: the path to the space is opened by hand.
+  for (const name of [n.top, n.aunt, n.cousin]) await expandRow(page, name);
   await expect(navRow(page, n.moved)).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`after-${info.project.name}.png`) });
 
@@ -163,7 +164,7 @@ test("moving a space that isn't the open one, from its row: the open space stays
   const { n, ids } = await family(page);
   await page.goto(`/s/${ids.mom}`);
   await showNavigator(page);
-  await expandRow(page, n.mom);
+  for (const name of [n.top, n.mom]) await expandRow(page, name);
   const row = navRow(page, n.moved);
   await row.hover();
   await row.getByRole("button", { name: "More" }).click();
@@ -179,7 +180,7 @@ test("moving a space that isn't the open one, from its row: the open space stays
   // The open space is still Mom (on a phone the navigator is showing instead of it).
   await expect(page).toHaveURL(new RegExp(`/s/${ids.mom}(\\?|$)`));
   await showNavigator(page);
-  await expandRow(page, n.cousin);
+  for (const name of [n.aunt, n.cousin]) await expandRow(page, name);
   await expect(navRow(page, n.moved)).toBeVisible();
 });
 

@@ -167,7 +167,7 @@ To update it, run the command Admin › Hosts shows when there's an update. Upda
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 - `meatspace-client status`: whether it's connected, and what it allows.
-- `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals.
+- `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals, and no scheduled commands.
 - `meatspace-client claude-accounts on|off`: whether Meatspace chooses the Claude account here ([below](#claude-accounts)). The command that Admin › Hosts shows for a new machine turns it on. `off` puts the machine's own login back.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
@@ -190,11 +190,11 @@ What it lets Meatspace do there is in [Security](SECURITY.md#claude-accounts).
 
 ### Move a space there
 
-In a space's settings, choose the machine as its Host, then "Move files and chat". It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the folder here stays as it was, for you to delete. If a move fails, the space goes on here.
+In a space's settings, choose the machine as its Host, then "Move files and chat". It works from any machine to any other. It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the files go into a new folder there: the old copy stays as it was, for you to delete. If a move fails, the space goes on where it was. A machine other than Meatspace's needs an up-to-date client to be moved from, and both ends an SSH key that isn't limited to the client.
 
 Programs, logins, MCP servers and hooks you set up outside the folder don't come along. A Codex space starts a new conversation there, with a summary of the old one.
 
-Moves go from Meatspace's own machine to one with the client. They're copied over the same SSH command, so the key has to be allowed to run commands there, not just the client ([below](#limit-the-ssh-key-optional)).
+The files are copied over the same SSH command, so the key has to be allowed to run commands there, not just the client ([below](#limit-the-ssh-key-optional)).
 
 ### Shared instructions
 
@@ -252,7 +252,7 @@ Give Meatspace a key of its own for the machine, and put this in front of it in 
 command="~/.local/bin/meatspace-client attach",restrict ssh-ed25519 AAAA…
 ```
 
-The key then opens the client and nothing else, so what the machine allows holds for everything done with that key. That's only worth something with `meatspace-client terminals off`, as a terminal can run anything. Install the client first, and use another key to update it. Spaces can't be moved to the machine with a key like this.
+The key then opens the client and nothing else, so what the machine allows holds for everything done with that key. That's only worth something with `meatspace-client terminals off`, as a terminal (or a scheduled command, which that refuses too) can run anything. Install the client first, and use another key to update it. Spaces can't be moved to the machine with a key like this.
 
 ### Over SSH instead
 

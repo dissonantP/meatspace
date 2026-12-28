@@ -37,6 +37,7 @@ function end(target: number) {
  */
 export class ClientSites {
   private readonly file: string;
+  private readonly storage: string;
   private there: SitesThere | undefined;
   readonly messages: SiteMessages;
   private child: ChildProcess | undefined;
@@ -51,6 +52,7 @@ export class ClientSites {
     private readonly start: () => ChildProcess = startProcess,
   ) {
     this.file = join(dir, "sites.json");
+    this.storage = join(dir, "site-storage");
     this.messages = new SiteMessages(dir, log);
     this.there = readKept(this.file, SitesThere, log);
   }
@@ -77,9 +79,10 @@ export class ClientSites {
     this.end();
   }
 
-  /** Forgets the server's Sites and messages, which this machine isn't any more. */
+  /** Forgets the server's Sites, what their pages kept and their messages, which this machine isn't any more. */
   clear() {
     this.remove();
+    rmSync(this.storage, { recursive: true, force: true });
     this.messages.clear();
   }
 
@@ -101,7 +104,7 @@ export class ClientSites {
     this.send(child, {
       type: "serve",
       listen,
-      served: { there: this.there, folders, attachments: attachmentsFolder() },
+      served: { there: this.there, folders, attachments: attachmentsFolder(), storage: this.storage },
     });
   }
 
