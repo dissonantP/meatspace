@@ -6,7 +6,7 @@ test("? opens the keyboard shortcuts, Esc and ? close them", async ({ page }) =>
   await page.getByRole("button", { name: "Toggle spaces sidebar" }).waitFor();
   await page.keyboard.press("Shift+Slash");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Reset text size")).toBeVisible();
+  await expect(dialog.getByText("Reset its text size")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.keyboard.press("Shift+Slash");

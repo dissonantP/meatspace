@@ -1,3 +1,6 @@
+import { keyLabel } from "../shortcuts/keys";
+import { keysFor } from "../shortcuts/shortcuts";
+import { useChangedShortcuts } from "../shortcuts/store";
 import type { Spaces } from "../spaces/spaces";
 import { Count } from "../ui/Count";
 import { IconButton } from "../ui/Icon";
@@ -34,6 +37,7 @@ export function TopBar({
   review: { waiting: number; open: () => void };
 }) {
   const waiting = spaces.whatsNew.length;
+  const [sidebarKeys] = keysFor("toggleSidebar", useChangedShortcuts());
   const pinned = usePins().shown(spaces);
   const pins = pinned.length > 0 && <PinRow pinned={pinned} spaces={spaces} open={openPin} onOpen={onOpenPin} />;
   return (
@@ -47,7 +51,7 @@ export function TopBar({
       />
       <IconButton
         name="spaces"
-        label={`Toggle spaces sidebar (Ctrl+B)${waiting ? ` (${waiting} in What's new)` : ""}`}
+        label={`Toggle spaces sidebar${sidebarKeys ? ` (${keyLabel(sidebarKeys)})` : ""}${waiting ? ` (${waiting} in What's new)` : ""}`}
         className="ghost ms-nav-toggle"
         aria-pressed={nav.open}
         onClick={nav.toggle}

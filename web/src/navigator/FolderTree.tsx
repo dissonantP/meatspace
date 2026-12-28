@@ -47,6 +47,12 @@ function visible(
   return [{ space: s, depth, hasChildren: children.length > 0, lines }, ...below];
 }
 
+/** The tree's rows from Home: all of it that's expanded, or with a filter on, what the filter keeps. */
+export function treeRows(data: Spaces, home: Space, expanded: ReadonlySet<string>, filter: NavFilter): Shown[] {
+  const keep = isFiltering(filter) ? shownBy(data, filter) : undefined;
+  return keep?.size === 0 ? [] : visible(data, expanded, home, keep);
+}
+
 /**
  * Folders mode: the whole tree from Home as an outline with connector lines, a caret after the name expanding a space's subspaces in place. A filter
  * narrows it to the spaces it keeps and their ancestors, which show expanded.
@@ -176,8 +182,7 @@ export function FolderTree({
   });
 
   const filtering = isFiltering(filter);
-  const keep = filtering ? shownBy(data, filter) : undefined;
-  const rows = keep?.size === 0 ? [] : visible(data, expanded, home, keep);
+  const rows = treeRows(data, home, expanded, filter);
   // An open space inside a collapsed folder isn't revealed; its nearest shown ancestor is selected instead.
   const shownIds = new Set(rows.map((r) => r.space.id));
   const openSpace_ = data.space(open);

@@ -12,6 +12,7 @@ import {
   PromptId,
   ReplySettings,
   RoleId,
+  Shortcuts,
   SkillOverrides,
   SpaceDefaults,
   SpaceId,
@@ -44,6 +45,8 @@ export const Settings = z
     dayEndsAt: DayEnd.shape.hour.default(0),
     /** The spaces' tabs pinned to the row at the top, in its order (see spaces/pins.ts). */
     pins: z.array(Pin).default([]),
+    /** The keyboard shortcuts the user changed (see shortcuts.ts). */
+    shortcuts: Shortcuts.default({}),
     /** How often the sleep check runs (it also tries inbox deliveries to unreachable hosts again, and the hosts spaces are on); at most what setInterval can take (2^31 - 1 ms, about 24 days). */
     checkEveryMinutes: z
       .number()

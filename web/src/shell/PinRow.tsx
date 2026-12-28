@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { keysFor, matches } from "../shortcuts/shortcuts";
 import { tabInfo } from "../space/tabs";
 import { OfflineMark } from "../spaces/HostOffline";
 import type { Spaces } from "../spaces/spaces";
@@ -58,9 +59,6 @@ function useStrip(open: string | undefined, count: number) {
   return { ref: bar, "data-hidden": hidden, onScroll: measure, onWheel: wheelSideways };
 }
 
-/** Arrow keys that, with Alt and Shift, move the focused pin along. */
-const STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };
-
 /** The pins' order, changed by dragging or from the keyboard. */
 function useReorder(pinned: ShownPin[], bar: RefObject<HTMLElement | null>) {
   const pins = usePins();
@@ -78,7 +76,7 @@ function useReorder(pinned: ShownPin[], bar: RefObject<HTMLElement | null>) {
     focus.current = undefined;
   });
   const onKey = (e: KeyboardEvent, i: number) => {
-    const step = e.altKey && e.shiftKey ? STEPS[e.key] : undefined;
+    const step = matches(e.nativeEvent, "pinLeft") ? -1 : matches(e.nativeEvent, "pinRight") ? 1 : 0;
     if (!step) return;
     e.preventDefault();
     const [key, over] = [keys[i], keys[i + step]];
@@ -91,7 +89,7 @@ function useReorder(pinned: ShownPin[], bar: RefObject<HTMLElement | null>) {
 
 /**
  * The pinned tabs: a click opens the space on that tab; a right click or long press opens its menu. Dragged along
- * the strip (by touch, held first) they reorder, as Alt+Shift+arrows do; dragged with a mouse onto the pane beside
+ * the strip (by touch, held first) they reorder, as their shortcuts do; dragged with a mouse onto the pane beside
  * the chat, its space shows there. Each shows its space's state when it isn't idle.
  */
 export function PinRow({
@@ -205,7 +203,7 @@ function PinItem({
         className="ms-pin-open"
         title={name}
         aria-label={[name, state, offline].filter(Boolean).join(", ")}
-        aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+        aria-keyshortcuts={[...keysFor("pinLeft"), ...keysFor("pinRight")].join(" ")}
         onClick={() => onOpen(shown)}
         onKeyDown={onKeyDown}
         draggable

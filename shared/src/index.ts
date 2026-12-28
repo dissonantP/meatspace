@@ -28,6 +28,7 @@ export * from "./requests";
 export * from "./roles";
 export * from "./schedule";
 export * from "./shared-instructions";
+export * from "./shortcuts";
 export * from "./space-state";
 export * from "./spaces";
 export * from "./styling";

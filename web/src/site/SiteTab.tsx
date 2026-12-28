@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { usePaneZoom, zoomPane } from "../paneZoom";
 import { sitePageOf } from "../route";
+import { isGlobal } from "../shortcuts/shortcuts";
 import type { Space } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
 import { NoSite } from "./CreateSite";
@@ -165,11 +166,21 @@ function OwnSite({ space, hidden, page, onLeftPage }: SiteProps) {
   );
 }
 
-/** Ctrl/Cmd + − 0 pressed in the site's page zoom it as the space's content: the App never sees those keys. */
+/**
+ * The App never sees keys pressed in the site's page, so from there Ctrl/Cmd + − 0 zoom it as the space's content,
+ * and the App's shortcuts are passed on.
+ */
 function zoomFrom(win: Window | null | undefined) {
   try {
     win?.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented && zoomPane("content", e.key))
+        e.preventDefault();
+      else if (
+        e.isTrusted &&
+        !e.defaultPrevented &&
+        isGlobal(e) &&
+        !window.dispatchEvent(new KeyboardEvent("keydown", e))
+      )
         e.preventDefault();
     });
   } catch {

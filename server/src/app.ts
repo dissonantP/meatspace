@@ -59,6 +59,7 @@ import { requestRoutes } from "./requests/routes";
 import type { Tracker } from "./requests/tracker";
 import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
+import { type ShortcutsSetting, shortcutsRoutes } from "./shortcuts";
 import { siteApiRoutes, siteRoutes } from "./site/routes";
 import { Sites } from "./site/sites";
 import { AcrossMachines, type AgentsAcrossSetting, agentsAcrossRoutes } from "./spaces/across-machines";
@@ -123,6 +124,7 @@ export function createApp({
   across,
   pins,
   replies,
+  shortcuts,
   machines,
   shared,
   machineSites,
@@ -191,6 +193,7 @@ export function createApp({
   /** Left out by tests that don't use it. */
   pins?: PinsSetting;
   replies?: RepliesSetting;
+  shortcuts?: ShortcutsSetting;
   /** Left out by tests that don't use them. */
   machines?: Machines;
   /** Keeps their instructions in step; without it, there are none of their own to edit. */
@@ -346,6 +349,7 @@ export function createApp({
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
     .route("/api/settings/replies", replies ? repliesRoutes(replies) : new Hono())
+    .route("/api/settings/shortcuts", shortcuts ? shortcutsRoutes(shortcuts) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())

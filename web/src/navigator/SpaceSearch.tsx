@@ -1,4 +1,7 @@
 import { type KeyboardEvent, type RefObject, useMemo, useState } from "react";
+import { keyLabel } from "../shortcuts/keys";
+import { keysFor } from "../shortcuts/shortcuts";
+import { useChangedShortcuts } from "../shortcuts/store";
 import { MachineMark } from "../spaces/MachineMark";
 import type { Space } from "../spaces/spaces";
 import { Glyph } from "../ui/Icon";
@@ -47,7 +50,7 @@ export function useSpaceSearch(all: readonly Space[], onOpen: (s: Space) => void
 
 export type SpaceSearchState = ReturnType<typeof useSpaceSearch>;
 
-/** The search field, with the Ctrl-K hint while it's empty. Its matches show in SearchResults. */
+/** The search field, with its shortcut as a hint while it's empty. Its matches show in SearchResults. */
 export function SearchField({
   search,
   inputRef,
@@ -58,6 +61,7 @@ export function SearchField({
   listId: string;
 }) {
   const { query, setQuery, matches, active, onKeyDown, searching } = search;
+  const [hint] = keysFor("jumpToSearch", useChangedShortcuts());
   return (
     <div className="ms-search">
       <Glyph name="search" />
@@ -66,7 +70,7 @@ export function SearchField({
         type="text"
         role="combobox"
         aria-label="Jump to space"
-        aria-keyshortcuts="Control+K Meta+K"
+        aria-keyshortcuts={keysFor("jumpToSearch").join(" ").replace("Mod", "Control")}
         aria-expanded={searching}
         aria-controls={listId}
         aria-activedescendant={searching && matches.length ? `${listId}-${active}` : undefined}
@@ -77,7 +81,7 @@ export function SearchField({
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      <kbd>Ctrl K</kbd>
+      {hint && <kbd>{keyLabel(hint)}</kbd>}
     </div>
   );
 }

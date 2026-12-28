@@ -1,30 +1,55 @@
-/** One row of the shortcuts list: what it does and the keys, each key combination a list of key names. */
-export type Shortcut = { label: string; keys: string[][] };
+import type { ShortcutId, Shortcuts } from "@meatspace/shared";
+import { comboOf, isPlain, type Press } from "./keys";
 
-/** The App's keyboard shortcuts, as the overlay lists them. A feature that adds one adds its row here. */
+/**
+ * One of the App's shortcuts: what it does and its default keys. One with an `id` can be changed; the rest are
+ * fixed. A feature that adds a shortcut adds it here (a changeable one's id goes in shared/src/shortcuts.ts).
+ */
+export type Shortcut = { id?: ShortcutId; label: string; keys: string[] };
+
 export const SHORTCUTS: Shortcut[] = [
-  { label: "Keyboard shortcuts", keys: [["?"]] },
-  { label: "Jump to space", keys: [["Ctrl", "K"]] },
+  { id: "prevSpace", label: "Previous space", keys: ["Alt+ArrowUp"] },
+  { id: "nextSpace", label: "Next space", keys: ["Alt+ArrowDown"] },
+  { id: "toggleChildren", label: "Show or hide subspaces", keys: ["Alt+Enter"] },
+  { id: "focusSidebar", label: "Focus the sidebar", keys: ["Alt+\\"] },
+  { id: "toggleSidebar", label: "Show or hide the sidebar", keys: ["Mod+B", "Mod+\\"] },
+  { id: "jumpToSearch", label: "Jump to space", keys: ["Mod+K"] },
+  { id: "overlay", label: "Keyboard shortcuts", keys: ["?", "Mod+?"] },
+  { id: "pinLeft", label: "Move pin left", keys: ["Alt+Shift+ArrowLeft"] },
+  { id: "pinRight", label: "Move pin right", keys: ["Alt+Shift+ArrowRight"] },
+  { label: "Close dialog or menu", keys: ["Escape"] },
   {
-    label: "Toggle spaces sidebar",
-    keys: [
-      ["Ctrl", "B"],
-      ["Ctrl", "\\"],
-    ],
+    label: "Text size (last clicked area)",
+    keys: ["Mod++", "Mod+-"],
   },
-  { label: "Close dialog or menu", keys: [["Esc"]] },
-  {
-    label: "Text size of the content, or of the menus and tabs, whichever you last clicked",
-    keys: [
-      ["Ctrl", "+"],
-      ["Ctrl", "−"],
-    ],
-  },
-  { label: "Reset its text size", keys: [["Ctrl", "0"]] },
-  { label: "Send", keys: [["Enter"]] },
-  { label: "New line", keys: [["Shift", "Enter"]] },
-  { label: "Commands and skills", keys: [["/"]] },
+  { label: "Reset its text size", keys: ["Mod+0"] },
+  { label: "Send", keys: ["Enter"] },
+  { label: "New line", keys: ["Shift+Enter"] },
+  { label: "Commands and skills", keys: ["/"] },
 ];
+
+/** The user's own keys, for the ones they changed (see store.ts). */
+let changed: Shortcuts = {};
+/** Set while the editor waits for new keys, when pressing them must do nothing else. */
+let recording = false;
+
+export const setChangedShortcuts = (next: Shortcuts) => {
+  changed = next;
+};
+export const setRecording = (on: boolean) => {
+  recording = on;
+};
+
+/** A shortcut's keys now. */
+export const keysOf = (shortcut: Shortcut, overrides: Shortcuts = changed): string[] =>
+  (shortcut.id && overrides[shortcut.id]) || shortcut.keys;
+
+export const keysFor = (id: ShortcutId, overrides: Shortcuts = changed): string[] =>
+  overrides[id] ?? SHORTCUTS.find((s) => s.id === id)?.keys ?? [];
+
+/** The other shortcuts that use `combo` too. */
+export const clashes = (shortcut: Shortcut, combo: string, overrides: Shortcuts): Shortcut[] =>
+  SHORTCUTS.filter((s) => s !== shortcut && keysOf(s, overrides).includes(combo));
 
 /** Whether keys pressed in `target` are typing, such as a field, the composer or the terminal. */
 function isTyping(target: EventTarget | null): boolean {
@@ -34,33 +59,22 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** Whether a key press toggles the shortcuts overlay: a plain ? outside a text field. */
-export function togglesShortcuts(e: KeyboardEvent): boolean {
-  return e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target);
-}
-
 /** Whether an event is in the terminal, which keeps its own keys. */
 export const inTerminal = (e: Event) => e.target instanceof Element && e.target.closest(".terminal-host") !== null;
 
-/** Whether a key press jumps to the navigator's search: Ctrl-K (Cmd-K) anywhere but the terminal or a dialog. */
-export function jumpsToSearch(e: KeyboardEvent): boolean {
-  return (
-    (e.ctrlKey || e.metaKey) &&
-    e.key.toLowerCase() === "k" &&
-    !e.altKey &&
-    !e.shiftKey &&
-    !e.defaultPrevented &&
-    !inTerminal(e) &&
-    !document.querySelector("dialog[open]")
-  );
+/**
+ * Whether a key press is a shortcut's. Never in the terminal; keys that are typed text not in a field; and Ctrl-B
+ * (Cmd-B) not in rich text editors, where it means bold.
+ */
+export function matches(e: KeyboardEvent & Press, id: ShortcutId): boolean {
+  const combo = comboOf(e);
+  if (!combo || recording || e.defaultPrevented || inTerminal(e) || !keysFor(id).includes(combo)) return false;
+  if (combo === "Mod+B" && e.target instanceof HTMLElement && e.target.isContentEditable) return false;
+  return !(isPlain(combo) && isTyping(e.target));
 }
 
-/**
- * Whether a key press toggles the spaces sidebar: Ctrl-\\ (Cmd-\\) anywhere but the terminal, and Ctrl-B (Cmd-B) too except
- * also in rich text editors, where it means bold.
- */
-export function togglesSidebar(e: KeyboardEvent): boolean {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented || inTerminal(e)) return false;
-  if (e.key === "\\") return true;
-  return e.key.toLowerCase() === "b" && !(e.target instanceof HTMLElement && e.target.isContentEditable);
+/** Whether a press holds Ctrl, Cmd or Alt and is some shortcut's: one to pass on from a page inside the App. */
+export function isGlobal(e: Press): boolean {
+  const combo = comboOf(e);
+  return !!combo && !isPlain(combo) && SHORTCUTS.some((s) => s.id && keysOf(s).includes(combo));
 }

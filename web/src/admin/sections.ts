@@ -13,6 +13,7 @@ import { NotificationsSection } from "./NotificationsSection";
 import { ReportingSection } from "./ReportingSection";
 import { RolesSection } from "./RolesSection";
 import { SharingSection } from "./SharingSection";
+import { ShortcutsSection } from "./ShortcutsSection";
 import { SpacesFolderSection } from "./SpacesFolderSection";
 
 /** One of Admin's sections: its id (in the URL), its name and icon in the list, and what it shows. */
@@ -31,6 +32,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: "agent-clis", label: "Agent CLIs", icon: "term", Body: AgentClisSection },
   { id: "spaces-folder", label: "Spaces folder", icon: "dir", Body: SpacesFolderSection },
   { id: "allowed-folders", label: "Allowed folders", icon: "dir", Body: AllowedFoldersSection },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", Body: ShortcutsSection },
   { id: "account", label: "Account", icon: "lock", Body: AccountSection },
   { id: "app", label: "App settings", icon: "sliders", Body: AppSettingsSection },
 ];

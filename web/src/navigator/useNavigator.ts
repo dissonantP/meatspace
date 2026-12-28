@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isShellRoute, type NavMode, navigate, type Route, type ShellRoute, withNav } from "../route";
-import { jumpsToSearch, togglesSidebar } from "../shortcuts/shortcuts";
+import { matches } from "../shortcuts/shortcuts";
 import type { Space } from "../spaces/spaces";
 import { isPhone } from "../ui/phone";
 import { useExpanded } from "./expansion";
@@ -46,7 +46,7 @@ function useJumpToSearch(setOpen: (open: boolean) => void) {
   }, [setOpen]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!jumpsToSearch(e)) return;
+      if (!matches(e, "jumpToSearch") || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       jump();
     };
@@ -111,13 +111,15 @@ export function useNavigator(route: Route) {
   const toggle = useCallback(() => setOpen((o) => !o), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!togglesSidebar(e)) return;
+      if (!matches(e, "toggleSidebar")) return;
       e.preventDefault();
       toggle();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [toggle]);
+  /** Shows the navigator, at once, so its rows are there to focus. */
+  const show = useCallback(() => flushSync(() => setOpen(true)), []);
   const setWidth = useCallback((w: number) => {
     setWidthState(w);
     try {
@@ -142,6 +144,7 @@ export function useNavigator(route: Route) {
     open,
     coversSpace,
     toggle,
+    show,
     mode,
     setMode,
     openSpace,

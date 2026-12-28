@@ -1,14 +1,14 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog } from "../ui/Dialog";
-import { SHORTCUTS, togglesShortcuts } from "./shortcuts";
-import "./shortcuts.css";
+import { ShortcutsEditor } from "./ShortcutsEditor";
+import { matches } from "./shortcuts";
 
-/** The keyboard shortcuts dialog, which ? opens and closes; Esc closes it too. */
+/** The keyboard shortcuts dialog, which ? and Ctrl ? open and close; Esc closes it too. */
 export function ShortcutsOverlay() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!togglesShortcuts(e)) return;
+      if (!matches(e, "overlay")) return;
       e.preventDefault();
       setOpen((o) => !o);
     };
@@ -17,19 +17,8 @@ export function ShortcutsOverlay() {
   }, []);
   if (!open) return null;
   return (
-    <Dialog title="Keyboard shortcuts" narrow onClose={() => setOpen(false)}>
-      <dl className="ms-shortcuts">
-        {SHORTCUTS.map((s) => (
-          <Fragment key={s.label}>
-            <dt>{s.label}</dt>
-            <dd>
-              {s.keys.map((combo) => (
-                <kbd key={combo.join(" ")}>{combo.join(" ")}</kbd>
-              ))}
-            </dd>
-          </Fragment>
-        ))}
-      </dl>
+    <Dialog title="Keyboard shortcuts" onClose={() => setOpen(false)}>
+      <ShortcutsEditor />
     </Dialog>
   );
 }

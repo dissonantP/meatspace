@@ -1,14 +1,20 @@
-/* The keyboard shortcuts list (ShortcutsOverlay.tsx): what each does, then its keys. Only tokens. */
+/* The keyboard shortcuts editor (ShortcutsEditor.tsx): what each does, then its keys. Only tokens. */
 .ms-shortcuts {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: var(--sp-3) var(--sp-5);
-  align-items: center;
   margin: 0;
 }
+/* A hairline between rows, unbroken across the two columns. */
+.ms-shortcuts :is(dt, dd) {
+  padding: var(--sp-3) 0;
+  border-top: var(--bw) solid var(--border);
+}
 .ms-shortcuts dd {
+  padding-left: var(--sp-5);
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-4);
+  align-items: center;
   justify-content: flex-end;
   margin: 0;
 }
@@ -23,4 +29,36 @@
   border-radius: var(--radius);
   background: var(--raised);
   white-space: nowrap;
+}
+/* A changeable keycap is a button that looks like only its keycap. */
+.ms-shortcuts .ms-shortcuts-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* The ring is drawn on the keycap, inside it, so the dialog's edge can't cut it off. */
+.ms-shortcuts .ms-shortcuts-key:focus-visible {
+  outline: none;
+}
+.ms-shortcuts-key:focus-visible kbd {
+  outline: var(--bw-mark) solid var(--accent);
+  outline-offset: calc(-1 * var(--bw-mark));
+}
+.ms-shortcuts-key[aria-pressed="true"] kbd {
+  border-color: var(--accent);
+}
+.ms-shortcuts-clash {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--danger);
+}
+.ms-shortcuts-help,
+.ms-shortcuts-fixed {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-shortcuts-fixed {
+  margin-top: var(--sp-5);
 }

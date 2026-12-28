@@ -82,6 +82,7 @@ import { migrateRoles } from "./roles/migrate";
 import { RoleStore } from "./roles/store";
 import { Scheduler } from "./schedule/scheduler";
 import { loadSettings } from "./settings";
+import { ShortcutsSetting } from "./shortcuts";
 import { Sites } from "./site/sites";
 import { AgentsAcrossSetting } from "./spaces/across-machines";
 import { AllowedFolders } from "./spaces/allowed-folders";
@@ -193,6 +194,7 @@ const spaceFolders = new SpaceFolders(spaces, {
 });
 const summarizer = new SummarizerSetting(config.configDir, (chosen) => backgroundWork.cli(chosen));
 const replies = new RepliesSetting(config.configDir);
+const shortcuts = new ShortcutsSetting(config.configDir);
 const codexInstructions = () => toolInstructions(settings.supportSpaceId, undefined, false, replies.settings());
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
@@ -727,6 +729,7 @@ const app = createApp({
   levels,
   pins,
   replies,
+  shortcuts,
   activity,
   instructions,
   terminals,

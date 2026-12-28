@@ -8,9 +8,11 @@ import { Daily } from "../daily/Daily";
 import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
 import { useNavigator } from "../navigator/useNavigator";
+import { useNavShortcuts } from "../navigator/useNavShortcuts";
 import { clearActivePane, usePaneZoom, useZoom } from "../paneZoom";
 import { backTo, goBack, navigate, type Route } from "../route";
 import { ShortcutsOverlay } from "../shortcuts/ShortcutsOverlay";
+import { useShortcutSettings } from "../shortcuts/store";
 import { OpenSpace } from "../space/SpaceView";
 import { tabOf } from "../space/tabs";
 import { useLookingAt, useReview, useSpaces, useWatching, withSeen } from "../spaces/spaces";
@@ -50,6 +52,8 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const admin = route.view === "admin";
   /** The space and tab showing, which a pin of them marks. */
   const openPin = route.view === "space" ? { space: route.space, tab: tabOf(route.tab) } : undefined;
+  useShortcutSettings();
+  useNavShortcuts(spaces, nav, pins, openPin);
   // The frame is all of it but a space's content, whose own zoom SpaceView sets; the split's widths need both.
   const { style, ...frame } = usePaneZoom("frame");
   const sizes = { ...style, "--content-zoom": useZoom("content") } as CSSProperties;

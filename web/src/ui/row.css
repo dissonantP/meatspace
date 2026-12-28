@@ -86,8 +86,10 @@
 .ms-row.selected > .ms-row-mark {
   color: inherit;
 }
+/* On the selection fill the ring sits further in, so the fill shows on both sides of it. */
 .ms-row.selected .ms-row-open:focus-visible::after {
   outline-color: var(--hl-fg);
+  outline-offset: calc(-2 * var(--bw-mark));
 }
 /* Every glyph on the selection fill is the selection's own text color, so it reads: the chevron, icons, the ⋯ and an idle or
    new state dot (also on hover); a working or blocked mark keeps its color, which is its meaning. While a row's menu is
