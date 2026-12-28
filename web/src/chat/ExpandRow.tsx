@@ -16,11 +16,15 @@ type ExpandRowProps = {
   /** What opens under the row; without it, the row opens nothing and its chevron slot stays empty. */
   body?: ReactNode;
   className?: string;
+  /** Open until closed by hand. */
+  defaultOpen?: boolean;
 };
 
 /** A chat row that a chevron opens, e.g. a tool call or the agent's thinking. Its body shows under the label. */
-export function ExpandRow({ icon, label, title, actions, body, className }: ExpandRowProps) {
-  const [open, setOpen] = useState(false);
+export function ExpandRow({ icon, label, title, actions, body, className, defaultOpen = false }: ExpandRowProps) {
+  // What you did to it, if anything: `defaultOpen` can change once who sent a message is known.
+  const [toggled, setOpen] = useState<boolean>();
+  const open = toggled ?? defaultOpen;
   return (
     <div className={className ? `ms-xrow ${className}` : "ms-xrow"}>
       <Row

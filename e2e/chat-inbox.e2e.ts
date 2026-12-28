@@ -52,11 +52,12 @@ test("a child's report and a scheduled task's turn are compact rows in the paren
   await page.goto(`/s/${parent.id}`);
 
   const report = chat(page).locator(".ms-inbox-row", { hasText: child.name });
-  await expect(report).toContainText(`${child.name} Dock bar renders.`);
-  await expect(report).not.toContainText("Tests pass");
-  await expect(chat(page).locator(".ms-chat-user", { hasText: "[Meatspace inbox" })).toHaveCount(0);
-  await report.getByRole("button").click();
+  // Another agent's message is whole (task 509), and can be closed to its first line.
   await expect(report).toContainText("Tests pass (42).");
+  await expect(chat(page).locator(".ms-chat-user", { hasText: "[Meatspace inbox" })).toHaveCount(0);
+  await report.getByRole("button").first().click();
+  await expect(report).not.toContainText("Tests pass");
+  await expect(report).toContainText(`From ${child.name} Dock bar renders.`);
 
   expect((await page.request.post(`/api/tasks/${((await task.json()) as { id: string }).id}/run`)).ok()).toBe(true);
   const run = chat(page).locator(".ms-inbox-row", { hasText: "Nightly check" });
@@ -66,7 +67,7 @@ test("a child's report and a scheduled task's turn are compact rows in the paren
   // A reload shows them the same, from the agent's history.
   await page.reload();
   await expect(chat(page).locator(".ms-inbox-row")).toHaveText([
-    `${child.name} Dock bar renders.`,
+    /^From [\s\S]*Dock bar renders\.\s*Tests pass \(42\)\./,
     "Nightly check check the build",
   ]);
 });

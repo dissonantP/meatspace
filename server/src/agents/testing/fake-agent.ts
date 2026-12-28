@@ -28,6 +28,8 @@
  * - `killed`: is killed, as by the kernel when memory runs out.
  * - `cli killed`: only this session's own process is, during the turn (as the Claude adapter reports it), or with
  *   `cli killed after` once it's over.
+ * - `turn <json>`: a turn of replies (strings), tool calls (0), calls sending words to another agent
+ *   (`{ send: <tool>, input }`) and a wait (null).
  * - `quiet`: replies with a message flagged `<nothing-new/>`.
  * - `read image <path>`: a completed Read call on the path, as the Claude adapter reports an image it read: with the
  *   picture, if the path is absolute and the file is there.
@@ -125,6 +127,20 @@ const listTools = async (client: acp.AgentContext, sessionId: string) => {
   const outcome = await mcp.request(client, server.serverId, "tools/list", {});
   if ("error" in outcome) throw new Error(`tools/list failed: ${outcome.error.message}`);
 };
+/** A `turn` step calling Meatspace's sending tool `send` with `input`. */
+type Send = { send: string; input: Record<string, unknown> };
+/** Reports the call as the Claude adapter does: its input, empty at first, comes once it has streamed in. */
+async function sends(
+  send: (u: acp.SessionUpdate) => Promise<unknown>,
+  toolCallId: string,
+  { send: tool, input }: Send,
+) {
+  const name = `mcp__meatspace__${tool}`;
+  const _meta = { claudeCode: { toolName: name } };
+  await send({ sessionUpdate: "tool_call", toolCallId, title: name, status: "pending", rawInput: {}, _meta });
+  await send({ sessionUpdate: "tool_call_update", toolCallId, rawInput: input, _meta });
+  await send({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", _meta });
+}
 const models = ["default", "opus", "sonnet", "haiku"];
 /** `models`, plus those in `<dir>/models.json`, as if an upgrade of the agent had added them. */
 const offeredModels = (): string[] => {
@@ -487,13 +503,17 @@ acp
     // A turn as told, in JSON: each text a message of its own, 0 a tool call, null a wait until cancelled.
     const turn = /^turn (.*)$/s.exec(text);
     if (turn) {
-      for (const step of JSON.parse(turn[1] ?? "[]") as (string | 0 | null)[]) {
+      for (const step of JSON.parse(turn[1] ?? "[]") as (string | 0 | null | Send)[]) {
         if (step === null) {
           await new Promise<void>((resolve) => cancels.set(sessionId, resolve));
           cancels.delete(sessionId);
           return { stopReason: "cancelled" };
         }
         const toolCallId = randomUUID();
+        if (typeof step === "object") {
+          await sends(send, toolCallId, step);
+          continue;
+        }
         await send(
           step === 0
             ? { sessionUpdate: "tool_call", toolCallId, title: "git status", kind: "execute", status: "completed" }

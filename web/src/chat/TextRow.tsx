@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { IconName } from "../ui/icons";
 import { Markdown } from "../ui/Markdown";
 import { ExpandRow } from "./ExpandRow";
@@ -11,11 +12,18 @@ export function TextRow({
   name,
   text,
   className,
+  defaultOpen,
+  actions,
+  after,
 }: {
   icon: IconName;
   name: string;
   text: string;
   className?: string;
+  defaultOpen?: boolean;
+  actions?: ReactNode;
+  /** Under the text, once open. */
+  after?: ReactNode;
 }) {
   // Without Markdown's marks, as texts often open with a bold heading.
   const plain = (line: string) => line.replace(/[*_#`]/g, "").trim();
@@ -24,6 +32,8 @@ export function TextRow({
   return (
     <ExpandRow
       className={className}
+      defaultOpen={defaultOpen}
+      actions={actions}
       icon={icon}
       title={first}
       label={(open) => (
@@ -32,7 +42,14 @@ export function TextRow({
           {!open && first && ` ${first}`}
         </>
       )}
-      body={text.trim() ? <Markdown text={text} /> : undefined}
+      body={
+        text.trim() ? (
+          <>
+            <Markdown text={text} />
+            {after}
+          </>
+        ) : undefined
+      }
     />
   );
 }

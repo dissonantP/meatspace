@@ -86,6 +86,6 @@ test("what waits for a busy agent is one Queued row with its count; it opens to 
   await expect(queued(page)).toHaveCount(0);
   const sent = chat(page).locator(".ms-chat-user");
   await expect(sent).toHaveText(["wait", "first, edited"]);
-  await expect(chat(page).locator(".ms-inbox-row")).toHaveText(`${child.name} tests pass`);
+  await expect(chat(page).locator(".ms-inbox-row")).toHaveText(`From ${child.name}tests pass`);
   await expect(chat(page).getByText("second")).toHaveCount(0);
 });

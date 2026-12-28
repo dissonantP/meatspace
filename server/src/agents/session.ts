@@ -200,11 +200,11 @@ export class LiveSession {
     return undefined;
   }
 
-  /** The title a tool call shows, if it's in the chat. */
-  toolTitle(toolCallId: string): string | undefined {
+  /** A tool call as shown, if it's in the chat. */
+  toolCall(toolCallId: string): acp.ToolCall | undefined {
     const index = this.toolCalls.get(toolCallId);
     const item = index === undefined ? undefined : this.entries[index]?.item;
-    return item?.kind === "tool_call" ? item.toolCall.title : undefined;
+    return item?.kind === "tool_call" ? (item.toolCall as acp.ToolCall) : undefined;
   }
 
   /** Applies one ACP session update. Ones the chat doesn't show (modes, usage) are ignored here; the manager handles usage. */
@@ -425,7 +425,7 @@ export class LiveSession {
     if (request.kind === "permission") {
       const { toolCall, options } = request.params;
       // Codex names no title for some (our own tools'): the call's, as the chat shows it.
-      const title = toolCall.title ?? this.toolTitle(toolCall.toolCallId);
+      const title = toolCall.title ?? this.toolCall(toolCall.toolCallId)?.title;
       return this.wait({ kind: "permission", requestId, toolCall: { ...toolCall, title }, options }, answer);
     }
     const { params } = request;

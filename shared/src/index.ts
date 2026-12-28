@@ -25,6 +25,7 @@ export * from "./reporting";
 export * from "./requests";
 export * from "./roles";
 export * from "./schedule";
+export * from "./sent";
 export * from "./shared-instructions";
 export * from "./space-state";
 export * from "./spaces";

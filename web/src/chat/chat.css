@@ -49,23 +49,33 @@
 .ms-chat-turn > .ms-tool-group > .ms-row {
   font-size: var(--fs-s);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
+  > .ms-row
+  > .ms-icon {
   display: none;
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
+  > .ms-row
+  .ms-xrow-chev {
   display: flex;
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
+  > .ms-row
+  .ms-xrow-chev
+  > .ms-icon {
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-row-text {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
+  > .ms-row
+  .ms-row-text {
   padding-left: var(--sp-2);
 }
 .ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-name {
   color: var(--muted);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-xrow-out {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-msg)
+  > .ms-xrow-out {
   margin-left: var(--row-h);
 }
 /* Steps after the answer sit close under its sheet, so they read as that turn's. */
@@ -127,8 +137,10 @@
   }
 }
 /* A turn something other than you started (another agent, a script, a schedule) is a group of its own: a dark flat
-   background with a striped band down the left side (tasks 465, 506). */
-.ms-chat-turn-aside {
+   background with a striped band down the left side (tasks 465, 506). A message between agents in a turn of yours
+   has the same look (task 509). */
+.ms-chat-turn-aside,
+.ms-chat-turn:not(.ms-chat-turn-aside) .ms-agent-msg {
   --band: calc(var(--sp-3) + var(--sp-2));
   --flat: light-dark(
     color-mix(in srgb, var(--sc-slate) 8%, var(--bg)),
@@ -147,6 +159,32 @@
 }
 .ms-chat-turn-aside > .ms-say:not(.ms-chat-answer) {
   --say-back: var(--flat);
+}
+/* A message between agents is read whole: its words in gray at the chat's size, apart from what's written to you. */
+.ms-chat-column .ms-agent-msg {
+  max-width: var(--chat-text-w);
+}
+.ms-agent-msg > .ms-xrow-out {
+  max-height: none;
+  color: color-mix(in srgb, var(--fg) 70%, var(--muted));
+  overflow-wrap: anywhere;
+}
+/* In a turn of yours its block ends where the other groups do; the words inside keep the text's width. */
+.ms-chat-turn:not(.ms-chat-turn-aside) > .ms-agent-msg {
+  max-width: none;
+}
+.ms-agent-msg > .ms-xrow-out {
+  max-width: var(--chat-text-w);
+}
+/* Two sent messages with at most steps between them don't run together. */
+.ms-chat-turn > .ms-agent-msg + .ms-agent-msg,
+.ms-chat-turn > .ms-agent-msg + .ms-tool-group + .ms-agent-msg {
+  margin-top: var(--sp-2);
+}
+/* Its words start where its "From" or "To" does, which leaves a phone more room. */
+.ms-chat-column .ms-chat-turn > .ms-agent-msg > .ms-xrow-out,
+.ms-chat-column .ms-chat-turn > .ms-chat-rows > .ms-agent-msg > .ms-xrow-out {
+  margin-left: calc(var(--icon) + var(--sp-2));
 }
 /* Two such groups in a row sit closer than your turns do. */
 .ms-chat-turn-aside + .ms-chat-turn-aside {
