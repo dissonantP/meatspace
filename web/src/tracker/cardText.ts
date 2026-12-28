@@ -27,13 +27,15 @@ function dayTime(iso: string, now: number): string {
   return `${day(iso)}, ${time}`;
 }
 
-/** An agent's text as one plain line: without its styling, Markdown marks and links' addresses. */
-const plain = (text: string) =>
+/** An agent's text without its styling, Markdown marks and links' addresses; its lines stay. */
+const unmarked = (text: string) =>
   plainReply(text)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*|__|`+|^\s*(?:#+|>|[-*])\s+/gm, "")
-    .replace(/\s+/g, " ")
+    .replace(/\*\*|__|`+|^[ \t]*(?:#+|>|[-*])(?:[ \t]+|$)/gm, "")
     .trim();
+
+/** The same as one line. */
+const plain = (text: string) => unmarked(text).replace(/\s+/g, " ").trim();
 
 /** How long an ask can be on a card's line. */
 const SHORT = 200;
@@ -50,9 +52,17 @@ function short(text: string): string {
 type Ask = NonNullable<TrackerCard["ask"]>;
 
 /** What the user has to do for a card that waits for them. */
-function askOf({ kind, text: said }: Ask): string {
+function askOf({ kind, text: said }: Ask, whole: boolean): string {
   // What a permission is for can be a command, which has to be shown as it is.
-  const text = said && (kind === "permission" ? said.replace(/\s+/g, " ").trim() : short(plain(said)));
+  const text =
+    said &&
+    (kind === "permission"
+      ? whole
+        ? said.trim()
+        : said.replace(/\s+/g, " ").trim()
+      : whole
+        ? unmarked(said)
+        : short(plain(said)));
   switch (kind) {
     case "asked":
       return text || "Needs you, but didn't say what for";
@@ -121,11 +131,12 @@ export const nameOf = (card: TrackerCard) => card.title ?? lineOf(card);
 export const feedbackOn = (card: TrackerCard, text: string) =>
   `About "${nameOf(card)}" on the tracker${card.id ? ` (card ${card.id})` : ""}:\n\n${text}`;
 
-/** The line under a card's title: how it stands. */
-export function lineOf(card: TrackerCard, now = Date.now()): string {
+/** The line under a card's title: how it stands. With `whole`, what's asked isn't cut, and keeps its lines. */
+export function lineOf(card: TrackerCard, now = Date.now(), whole = false): string {
   if (card.ask) {
     const asker = askerOf(card, card.ask);
-    return asker?.title ? `${asker.title}: ${askOf(card.ask)}` : askOf(card.ask);
+    const asks = askOf(card.ask, whole);
+    return asker?.title ? `${asker.title}: ${asks}` : asks;
   }
   if (card.starts) return startOf(card.starts, now);
   if (card.doneAt) {

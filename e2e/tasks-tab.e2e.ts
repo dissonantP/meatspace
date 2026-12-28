@@ -56,14 +56,14 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   await button.click();
   await expect(board).toBeHidden();
-  // Tapping a card opens its menu and leaves the board: this chat is open already, so the menu doesn't lead to it.
+  // Tapping a card opens its details over the board: this chat is open already, so they don't lead to it.
   await button.click();
   await board.getByRole("button", { name: "Plant the beans" }).click();
-  const menu = page.getByRole("menu", { name: "Plant the beans" });
-  await expect(menu.getByRole("menuitem", { name: "Finish" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Open chat" })).toBeHidden();
+  const details = page.getByRole("dialog", { name: "Plant the beans" });
+  await expect(details.getByRole("button", { name: "Finish" })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Open chat" })).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
+  await expect(details).toBeHidden();
   await expect(board.getByText("Plant the beans")).toBeVisible();
   await button.click();
   // Its lower edge drags, and it's as tall as it was dragged to, remembered. A tap on it leaves it as tall as its cards.
@@ -175,13 +175,15 @@ test("a board opened again shows as it was last, until the server answers", asyn
   await page.reload();
   await expect(page.getByText("Plant the beans")).toBeInViewport();
   // An edit starts from what the card says now. What's first in the new board is in view.
-  await page.getByRole("region", { name: "Done" }).getByRole("listitem").getByRole("button").last().click();
-  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByRole("region", { name: "Done" }).getByRole("button", { name: "Plant the beans" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Edit" }).click();
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
   board = { ...empty, blocked: [card("Water the beans", "blocked")] };
   answer();
   const dialog = page.getByRole("dialog", { name: "Edit card" });
   await expect(dialog.getByRole("textbox")).toHaveValue("Water the beans");
+  await page.keyboard.press("Escape");
+  // The card under it left the board's Done column for Blocked, and its details are still its own.
   await page.keyboard.press("Escape");
   await expect(page.getByText("Water the beans")).toBeInViewport();
   await expect(page.getByText("Plant the beans")).toBeHidden();

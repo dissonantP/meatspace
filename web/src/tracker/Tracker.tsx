@@ -17,6 +17,7 @@ import { CompactBoard } from "./CompactBoard";
 import { cardMenu } from "./cardMenu";
 import { COLUMNS } from "./columns";
 import { cardIn, useBoard } from "./lastBoard";
+import { TaskDetails } from "./TaskDetails";
 import "./tracker.css";
 
 const POLL_MS = 5_000;
@@ -91,6 +92,8 @@ export function Board({
   const [failed, setFailed] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<Changing>();
+  /** The key of the card whose details are open. */
+  const [opened, setOpened] = useState<string>();
   const content = usePaneZoom("content");
 
   // Where the columns don't all fit, it starts at the first one with cards: again once the server answers, if that's another.
@@ -129,7 +132,7 @@ export function Board({
     });
   /** A crashed agent takes no messages until it's restarted, in its chat. */
   const canTell = ({ space, ask }: TrackerCard) => !space.gone && ask?.kind !== "crash";
-  const menuOf = (card: TrackerCard): MenuItem[] => [
+  const actionsOf = (card: TrackerCard): MenuItem[] => [
     ...(canTell(card)
       ? [{ label: "Feedback", icon: "chat" as const, onSelect: () => setChanging({ card, what: "feedback" }) }]
       : []),
@@ -151,15 +154,33 @@ export function Board({
   };
 
   if (!board) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
+  const details = opened ? cardIn(board, opened) : undefined;
+  // One that left the board doesn't open again by itself if it comes back.
+  if (opened && !details) setOpened(undefined);
+  const close = () => {
+    setOpened(undefined);
+    setFailed(undefined);
+  };
   const cardOf = (card: TrackerCard) => {
     const Shown = compact ? CompactCard : Card;
-    return <Shown key={card.key} card={card} places={places} here={card.space.id === space} menu={menuOf(card)} />;
+    return (
+      <Shown
+        key={card.key}
+        card={card}
+        places={places}
+        here={card.space.id === space}
+        onOpen={() => {
+          setFailed(undefined);
+          setOpened(card.key);
+        }}
+      />
+    );
   };
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
       {isLast && error && <ErrorState message={error} onRetry={() => void refresh()} />}
-      {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
+      {failed && !details && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
       {compact ? (
         <CompactBoard
           board={board}
@@ -205,6 +226,16 @@ export function Board({
             await refresh();
           }}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {details && (
+        <TaskDetails
+          card={details}
+          places={places}
+          actions={actionsOf(details)}
+          error={failed}
+          onDismiss={() => setFailed(undefined)}
+          onClose={close}
         />
       )}
       {changing && <CardDialog {...changing} spaces={spaces} onDone={refresh} onClose={() => setChanging(undefined)} />}

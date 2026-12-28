@@ -138,20 +138,31 @@
 }
 .ms-card-title {
   font-weight: var(--fw-bold);
-  color: inherit;
-  text-decoration: none;
   overflow-wrap: anywhere;
 }
-/* The title's link covers the whole card; its other controls sit above it. */
-a.ms-card-title::after {
+/* The title is the button that shows the card's details, and all of the card is that button. */
+:is(.ms-card, .ms-compact-card) > button.ms-card-title,
+:is(.ms-card, .ms-compact-card) > button.ms-card-title:hover:not(:disabled) {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  font-size: var(--fs);
+  line-height: inherit;
+  text-align: start;
+  white-space: normal;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+:is(.ms-card, .ms-compact-card) > button.ms-card-title::after {
   content: "";
   position: absolute;
   inset: 0;
 }
-a.ms-card-title:focus-visible {
+:is(.ms-card, .ms-compact-card) > button.ms-card-title:focus-visible {
   outline: none;
 }
-a.ms-card-title:focus-visible::after {
+:is(.ms-card, .ms-compact-card) > button.ms-card-title:focus-visible::after {
   outline: var(--bw-mark) solid var(--fg);
   outline-offset: var(--bw);
 }
@@ -165,33 +176,19 @@ a.ms-card-title:focus-visible::after {
 .ms-card .ms-mark {
   height: calc(var(--lh-tight) * var(--fs));
 }
-/* What's asked is cut here; its chat has all of it, so one with no chat to open isn't cut. */
+/* What's asked is cut here; its details have all of it. */
 .ms-card > .ms-card-says,
-.ms-card > a.ms-card-asks {
+.ms-card > button.ms-card-asks {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.ms-card:not(:has(> a.ms-card-title)) > .ms-card-says {
-  display: block;
-}
 /* Blocked is where it's read and answered, so more of it shows. */
-[data-list="blocked"] .ms-card > :is(.ms-card-says, a.ms-card-asks) {
+[data-list="blocked"] .ms-card > :is(.ms-card-says, button.ms-card-asks) {
   -webkit-line-clamp: 6;
 }
-/* With only its menu under it, that goes beside the title's last line. */
-.ms-card:not(:has(> .ms-card-says)):has(> .ms-card-foot > .ms-card-actions:only-child) {
-  flex-direction: row;
-  align-items: flex-end;
-  gap: var(--sp-3);
-}
-.ms-card:has(> .ms-card-foot > .ms-card-actions:only-child) > .ms-card-title {
-  flex: 1;
-  min-width: 0;
-}
-.ms-card-foot,
 .ms-card-facts {
   display: flex;
   flex-wrap: wrap;
@@ -199,86 +196,22 @@ a.ms-card-title:focus-visible::after {
   gap: var(--sp-1) var(--sp-3);
   min-width: 0;
 }
-/* The menu stays at the end of the last line, whatever wraps beside it. */
-.ms-card-foot:has(> .ms-card-actions) {
-  flex-wrap: nowrap;
-  align-items: flex-end;
-}
-.ms-card-facts {
-  flex: 1;
-}
-/* What's in it is above the title's link, which covers the card. */
-:is(.ms-card-foot, .ms-card-facts, .ms-card-by) > :is(a, button),
-.ms-card-actions > button {
+/* A space's name is above the title's button, which covers the card. */
+:is(.ms-card-facts, .ms-card-by) > a {
   position: relative;
   z-index: 1;
 }
 /* A finger's worth around what's small, since what's around it opens something else. */
-:is(.ms-card-foot, .ms-card-facts, .ms-card-by) > :is(a, button)::after,
-.ms-card-actions > button::after {
+:is(.ms-card-facts, .ms-card-by) > a::after {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--sp-3)) 0;
 }
-.ms-card-foot button.ghost {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: calc(var(--lh-tight) * var(--fs));
-  min-height: 0;
-  padding: 0;
-  font-size: var(--fs);
-  color: inherit;
-}
-.ms-card-actions {
-  display: flex;
-  margin-left: auto;
-}
-/* As narrow as its icon, so it stays on the foot's line. */
-.ms-card-actions > button.icon {
-  justify-content: center;
-  width: var(--icon);
-  min-width: 0;
-}
-.ms-card-actions > button::after {
-  inset: calc(-1 * var(--sp-3)) calc(-0.5 * var(--sp-3));
-}
-/* A thumb needs more than the icon. */
-@media (pointer: coarse) {
-  .ms-card-actions > button.icon {
-    width: calc(1.5 * var(--icon));
-  }
-}
-.ms-subtasks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  margin: var(--sp-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.ms-subtasks .ms-subtasks {
-  margin: var(--sp-3) 0 0 var(--sp-4);
-}
-/* A subtask's own title link covers it, as its card's does the card. */
-.ms-subtask {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  justify-items: start;
-  gap: var(--sp-1) var(--sp-3);
-}
-.ms-subtask > :not(.ms-mark) {
-  grid-column: 2;
-}
-.ms-subtask .ms-card-says {
-  color: var(--muted);
-}
-:is(.ms-card-line, .ms-subtask .ms-card-says)[data-status="running"] {
+.ms-card-line[data-status="running"] {
   color: var(--st-working);
 }
 @media (hover: hover) {
-  .ms-card:has(a.ms-card-title):hover {
+  .ms-card:hover {
     border-color: var(--border-strong);
   }
 }
@@ -328,24 +261,7 @@ a.ms-card-title:focus-visible::after {
 [data-list="blocked"] :is(.ms-card, .ms-compact-card) .ms-st::before {
   background: none;
 }
-[data-list="blocked"] .ms-card-foot button.ghost:is(*, :hover),
-[data-list="blocked"] .ms-compact-card > button:is(*, :hover) {
-  color: inherit;
-  background: none;
-  border-color: transparent;
-}
-@media (hover: hover) {
-  .ms-card-more:hover {
-    text-decoration: underline;
-  }
-}
-[data-list="blocked"] .ms-card-actions button.icon:is(:hover, [aria-expanded="true"]) {
-  color: var(--fg);
-  background: var(--bg);
-}
-/* An outline within the filled card is in its ink. */
-[data-list="blocked"] .ms-subtask > a.ms-card-title:focus-visible::after,
-[data-list="blocked"] .ms-card-foot button:focus-visible {
+[data-list="blocked"] :is(.ms-card, .ms-compact-card) > button.ms-card-title:focus-visible::after {
   outline-color: currentColor;
 }
 [data-list="blocked"] .ms-tag {

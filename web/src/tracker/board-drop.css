@@ -54,7 +54,7 @@
   }
 }
 
-/* All the columns on screen at once (CompactBoard.tsx): they share the width, evenly where it's enough for that. */
+/* All the columns on screen at once (CompactBoard.tsx): those with cards share the width, evenly where it's enough for that. */
 .ms-compact {
   position: relative;
   display: flex;
@@ -73,6 +73,10 @@
 .ms-compact-col {
   flex: 1 1 0;
   min-width: 0;
+}
+/* An empty one is as wide as its heading, so what there is has the room. */
+.ms-compact[data-even] > .ms-compact-col:not(:has(li)) {
+  flex: none;
 }
 /* A heading that folds its column: the whole of it is the button. */
 .ms-board-drop .ms-compact-head > button.ms-compact-fold {
@@ -133,30 +137,6 @@
   min-width: 0;
   font-weight: inherit;
 }
-/* It's the button of the card's menu, and all of the card is that button. */
-.ms-compact-card > button.ms-card-title,
-.ms-compact-card > button.ms-card-title:hover:not(:disabled) {
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  text-align: start;
-  white-space: normal;
-  line-height: inherit;
-  color: inherit;
-}
-.ms-compact-card > button.ms-card-title::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-.ms-compact-card > button.ms-card-title:focus-visible {
-  outline: none;
-}
-.ms-compact-card > button.ms-card-title:focus-visible::after {
-  outline: var(--bw-mark) solid var(--fg);
-  outline-offset: var(--bw);
-}
 /* The mark leads the first line, so the lines under it have the card's whole width. */
 .ms-compact-card > .ms-card-title > .ms-mark {
   display: inline-flex;
@@ -169,22 +149,10 @@
 .ms-compact-card > .ms-card-title > .ms-mark[data-status="running"] {
   padding-inline: calc((var(--spinner) - var(--dot)) / 2);
 }
-/* What's in it is above the title's button, which covers the card. */
-.ms-compact-card > :is(.ms-card-by, .ms-card-more, .ms-subtasks) {
+/* Who's doing it is above the title's button, which covers the card. */
+.ms-compact-card > .ms-card-by {
   position: relative;
   z-index: 1;
-}
-.ms-board-drop .ms-compact-card > .ms-card-more {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  min-width: var(--icon);
-  height: calc(var(--lh-tight) * var(--fs));
-  min-height: 0;
-  padding: 0;
-  font-size: var(--fs);
-  color: inherit;
 }
 /* "in" stays beside the name where that leaves the name room for its words. */
 .ms-compact-card > .ms-card-by > * {
@@ -193,9 +161,6 @@
 .ms-compact-card > .ms-card-by > .ms-tag {
   flex: 1 1 calc(6 * var(--u));
   max-width: max-content;
-}
-.ms-compact-card > .ms-subtasks {
-  flex-basis: 100%;
 }
 .ms-board-drop [data-list="blocked"] .ms-compact-card {
   color: var(--bg);
@@ -277,8 +242,12 @@
   .ms-compact-head {
     gap: var(--sp-1);
   }
-  .ms-compact:not([data-even]) > .ms-compact-col:is([data-list="blocked"], [data-list="running"]):not([data-thin]) {
-    flex-grow: 1.35;
+  .ms-compact:not([data-even]) > .ms-compact-col[data-list="running"]:not([data-thin]) {
+    flex-grow: 1.2;
+  }
+  /* What needs the user is read first. */
+  .ms-compact:not([data-even]) > .ms-compact-col[data-list="blocked"]:not([data-thin]) {
+    flex-grow: 2;
   }
   .ms-compact:not([data-even]) > .ms-compact-col:is([data-list="sleeping"], [data-list="done"]):not([data-thin]) {
     flex-grow: 0.8;

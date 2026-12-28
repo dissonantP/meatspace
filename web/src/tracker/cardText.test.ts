@@ -115,3 +115,9 @@ test("it says how many subtasks are done, and that more than one thing waits for
   expect(countOf(card({ status: "blocked", asks: ["a", "b"] }), [done])).toBe("1/1, 2 blocked");
   expect(subtasksOf(card({ status: "sleeping", asks: ["a", "b"] }), [done])).toBe("1 of 1 subtask done");
 });
+
+test("what's asked loses its marks, and whole it keeps its lines", () => {
+  const asked = card({ ask: { kind: "asked", text: "> Which one?\n>\n- **this**\n- that" } });
+  expect(lineOf(asked)).toBe("Which one? this that");
+  expect(lineOf(asked, now, true)).toBe("Which one?\n\nthis\nthat");
+});
