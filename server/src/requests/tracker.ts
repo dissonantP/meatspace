@@ -1,9 +1,10 @@
 import { type ChangeRequest, RequestTitle, type TrackerAsk, withoutQuietToken } from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
-import { remoteHostOf } from "../agents/off-machine";
+import { originOf } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
 import { askedIn, replyEnd, withoutCode } from "../chain/question";
+import type { MachineLevels } from "../machines/levels";
 import type { NeedsYou } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
 import { clip, oneLine, RequestStore, type SpaceWork, type StoredRequest } from "./store";
@@ -26,6 +27,7 @@ type TrackerOptions = {
   inbox: InboxStore;
   /** What a marked space asked the user. */
   needsYou: Pick<NeedsYou, "askOf" | "isJudging">;
+  levels: Pick<MachineLevels, "sameSide">;
 };
 
 /** How a space stands: the request its agent is on, its last turn, and what it needs the user for, if it's marked. */
@@ -212,7 +214,7 @@ export class Tracker {
         (r) => r.home === space && !r.doneAt && r.parent === parent && r.title === oneLine(title.data),
       );
       if (there) return there.id;
-      const made = this.store.add(this.homeOf(space), title.data, { parent, host: session && remoteHostOf(session) });
+      const made = this.store.add(this.homeOf(space), title.data, { parent, host: originOf(session) });
       this.store.save();
       return made.id;
     };
@@ -407,7 +409,7 @@ export class Tracker {
     }
     if ((e.type === "turn_start" || e.type === "steered") && e.about) {
       const { request, title, fromHost } = e.about;
-      const isForeign = !!fromHost && fromHost !== remoteHostOf(session);
+      const isForeign = !!fromHost && !this.opts.levels.sameSide(originOf(session), fromHost);
       const to = this.landing(spaceId, request);
       // Another machine only puts a space here on an open request that belongs to it: one under that can be its own.
       // One about nothing leaves the turn it goes into on what that's about.

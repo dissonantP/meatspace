@@ -1,9 +1,9 @@
 import type { MachineMoveStatus } from "@meatspace/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
-import { hostOf } from "../meatspaceHost";
+import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { MODELS, onSwitch, optionsWith, startModes } from "../roles";
 import { SiteFolderBrowser } from "../site/SiteFolderBrowser";
 import { siteFolderError } from "../site/site";
@@ -18,6 +18,7 @@ import { HearField } from "./HearField";
 import { MachineMoveDialog, MachineMoveProgress } from "./MachineMoveDialog";
 import { moveStatus } from "./machineMove";
 import { loadChoices, type NewSpaceChoices, useAgentOptions } from "./newSpace";
+import { useSpaceLevel } from "./SpaceLevelField";
 import {
   changesFrom,
   getSpace,
@@ -96,6 +97,12 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
     setOffer(undefined);
   };
   const from = hostOf(file?.settings);
+  // Only a space on another machine can have a level of its own, and only there once it's saved as on it.
+  const level = useSpaceLevel({
+    spaceId,
+    name: file?.name ?? "",
+    host: file && draft?.host === from && !isMeatspaceHost(from) ? from : undefined,
+  });
   const close = () => void flush().finally(onClose);
   const error = loadError ?? (choices && "error" in choices ? choices.error : undefined);
 
@@ -115,6 +122,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
         ) : (
           <Fields
             draft={draft}
+            level={level.field}
             // What the server made of a change of host: the folder the space had there.
             folderPath={draft.folder?.path ?? (draft.host === from ? file?.settings.folder?.path : undefined)}
             onChange={setDraft}
@@ -126,6 +134,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
           />
         )}
       </Dialog>
+      {level.confirm}
       {browsing === "folder" && draft && (
         <HostFolderBrowser
           host={draft.host}
@@ -184,6 +193,7 @@ const moveLabel = ({ state, host }: NonNullable<MachineMoveStatus>) =>
 
 function Fields({
   draft,
+  level,
   folderPath,
   onChange,
   onHost,
@@ -193,6 +203,8 @@ function Fields({
   onBrowse,
 }: {
   draft: SettingsDraft;
+  /** What its agent may do there, for a space on another machine. */
+  level: ReactNode;
   folderPath: string | undefined;
   onChange: (d: SettingsDraft) => void;
   onHost: (host: string) => void;
@@ -235,6 +247,7 @@ function Fields({
           {moveLabel(move)}
         </button>
       )}
+      {level}
       <FolderField
         label="Folder"
         path={folderPath}

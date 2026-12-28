@@ -65,9 +65,7 @@ const PLAIN_NAME = /^[\w.:[\]-]{1,64}$/;
 /** A model or thinking level picked for the running agent, which its space keeps as its setting. */
 const picked: Check = async ({ c, own, deps }) => {
   const value = (await bodyOf(c, SetModelRequest))?.value;
-  return !value || PLAIN_NAME.test(value) || deps.levels.heard({ host: own.host })
-    ? undefined
-    : "that's no model or thinking level";
+  return !value || PLAIN_NAME.test(value) || deps.levels.heard(own) ? undefined : "that's no model or thinking level";
 };
 
 /** The settings an agent may change on its own space. A new one is refused until it's listed here. */
@@ -75,7 +73,7 @@ const SETTINGS = new Set(
   "folder host role agentCli model effort hearAboutSubspaces description color needsYou tags siteFolder".split(" "),
 );
 
-const heard = ({ own, deps }: Call) => deps.levels.heard({ host: own.host });
+const heard = ({ own, deps }: Call) => deps.levels.heard(own);
 
 const roleOf = ({ deps }: Call, id: string | undefined) => {
   const found = deps.roles?.list().find((r) => r.id === id);
@@ -142,14 +140,14 @@ const spaceChange: Check = async (call) => {
   if (free) return "that's no model or thinking level";
   return (
     read &&
-    `other agents read a space's ${read}, and the user's setting for your machine is "${LEVEL_NAMES[deps.levels.of(own.host)]}": only the user can change it`
+    `other agents read a space's ${read}, and the user's setting for ${deps.levels.whose(own)} is "${LEVEL_NAMES[deps.levels.of(own)]}": only the user can change it`
   );
 };
 
 /** A new Site's folder name, which other agents read with the space's settings. */
 const siteFolder: Check = async ({ c, own, deps }) => {
   const body = await bodyOf(c, CreateSiteRequest);
-  return !body || body.folder === "site" || deps.levels.heard({ host: own.host })
+  return !body || body.folder === "site" || deps.levels.heard(own)
     ? undefined
     : 'from your machine a Site goes in the folder "site": other agents read its name';
 };
@@ -226,7 +224,9 @@ const newSpace: Check = async (call) => {
   const { c, own, deps } = call;
   // A name is read by others.
   if (!heard(call))
-    return `other agents read a space's name, and the user's setting for your machine is "${LEVEL_NAMES[deps.levels.of(own.host)]}": only the user can make one`;
+    return `other agents read a space's name, and the user's setting for ${deps.levels.whose(own)} is "${LEVEL_NAMES[deps.levels.of(own)]}": only the user can make one`;
+  // A new one has its machine's level.
+  if (deps.levels.belowMachine(own)) return "a new space could do more than yours may: only the user can make one";
   const body = await bodyOf(c, CreateSpaceRequest);
   if (!body) return undefined;
   if (!own.has(body.parentId ?? HOME_SPACE_ID)) return "you can only make spaces under your own or one you administer";
@@ -242,7 +242,7 @@ const newSpace: Check = async (call) => {
 const wholeSubtree: Check = ({ own, deps, space }) =>
   [...(deps.spaces?.subtree(space) ?? [])].every((s) => own.has(s))
     ? undefined
-    : "a space under it is on another machine: only the user can do this";
+    : "a space under it is on another machine, or may do more than yours: only the user can do this";
 
 const move: Check = async (call) => {
   const to = (await bodyOf(call.c, MoveSpaceRequest))?.parentId;
@@ -362,7 +362,7 @@ export function withinLimit(levels: MachineLevels, host: string, path = "") {
 
 /** What it administers, if it's its space's agent and on the machine the space is set to. */
 export function ownSpaceOf(
-  { agents, spaces }: Pick<OwnSpaceDeps, "agents" | "spaces">,
+  { agents, spaces, levels }: Pick<OwnSpaceDeps, "agents" | "spaces" | "levels">,
   session = "",
 ): OwnOnly | undefined {
   const caller = agents.get(session);
@@ -375,7 +375,9 @@ export function ownSpaceOf(
     return hostOf(spaces.get(id).settings) === host && (!agent || hostOf(agent) === host);
   };
   if (!onHost(spaceId)) return undefined;
-  return { spaceId, host, has: (id) => spaces.has(id) && spaces.subtree(spaceId).has(id) && onHost(id) };
+  // One below it that may do more than it isn't its to administer: that would be a way to do more.
+  const within = (id: string) => levels.within({ host, spaceId: id }, { host, spaceId });
+  return { spaceId, host, has: (id) => spaces.has(id) && spaces.subtree(spaceId).has(id) && onHost(id) && within(id) };
 }
 
 /** Whether the path's params name only what the pattern lets it: see OWN. */
@@ -388,6 +390,19 @@ function names(params: Record<string, string>, own: OwnOnly, tasks: Tasks | unde
   if (task && !mine().some((t) => t.id === task)) return false;
   // The only logs it reads: its schedules' runs.
   return !log || mine().some((t) => taskLog(t.id) === log);
+}
+
+/** What's read of a space below that's only Meatspace's record of it, not its agent's words. */
+const RECORD = new Set(["spaces/:any", "spaces/:any/deletion", "spaces/:any/usage"]);
+
+/** Why the read would give an agent that is heard the words of one below it that isn't (see MachineLevels). */
+function kept({ own, deps, space }: Call, pattern: string, log: string | undefined) {
+  const of = log ? deps.tasks?.list().find((t) => taskLog(t.id) === log)?.spaceId : space;
+  if (!of || of === own.spaceId || RECORD.has(pattern)) return undefined;
+  const below = { host: own.host, spaceId: of };
+  return deps.levels.heard(own) && !deps.levels.heard(below)
+    ? `the user's setting for that space is "${LEVEL_NAMES[deps.levels.of(below)]}", so what's said there isn't given to other agents`
+    : undefined;
 }
 
 /** Why the call of an agent without full access is refused, if it is; let through, `ownOnly` is set on it. */
@@ -408,7 +423,8 @@ export async function notOwnSpace(
     const params = m === method ? fit(pattern, c.req.path) : undefined;
     if (!params || !names(params, own, deps.tasks)) continue;
     const space = params.any ?? params.below ?? own.spaceId;
-    const why = await check?.({ c, own, deps, params, space });
+    const call = { c, own, deps, params, space };
+    const why = (read ? kept(call, pattern, params.log) : undefined) ?? (await check?.(call));
     if (why) return refused(why);
     if (!read && !withinLimit(deps.levels, own.host, c.req.path))
       return { status: 429, error: "too much from this machine just now: wait a few minutes" };

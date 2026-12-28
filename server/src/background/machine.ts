@@ -83,7 +83,7 @@ export class BackgroundWork {
     if (isMeatspaceHost(name)) return undefined;
     if (!this.opts.machines.list().some((m) => m.name === name)) return `${name} has no Meatspace client`;
     // What it writes reaches every agent, and it's given every chat: what only a trusted machine may.
-    if (this.opts.levels.of(name) !== "full") return `${name} needs ${LEVEL_NAMES.full}`;
+    if (this.opts.levels.ofMachine(name) !== "full") return `${name} needs ${LEVEL_NAMES.full}`;
     return undefined;
   }
 

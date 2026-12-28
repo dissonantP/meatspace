@@ -154,7 +154,7 @@ export type AgentManagerOptions = {
   /** Whether a turn the usage limit cuts off is marked, to be resumed after the reset (see ./limit.ts). */
   resumeAfterLimit?: () => boolean;
   /** The MCP tools each session on `host` gets, acting as the session `sessionId()` names (see ../chain/tools.ts). None if left out. */
-  tools?: (sessionId: () => string, host: string) => ToolsHandler;
+  tools?: (sessionId: () => string, host: string, spaceId?: string) => ToolsHandler;
   /** What goes on top of a prompt to the session (see ../chain/briefings.ts). None if left out. */
   brief?: (sessionId: string, opts?: { plain?: boolean }) => Promise<Briefing | undefined>;
   /** Whether briefings are written ahead on their own, as changes land (default: yes). Tests that count summaries turn it off. */
@@ -751,7 +751,7 @@ export class AgentManager {
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const mode = asked ?? role?.permissionMode ?? DEFAULT_MODE;
     const recordRole = role && roleRecord(role);
-    const setup = await this.setupOf({ cwd: folder, cli, role: recordRole }, host);
+    const setup = await this.setupOf({ cwd: folder, cli, role: recordRole, spaceId }, host);
     // Nothing is awaited between this and asking it for the session: until then it doesn't show that it's needed.
     const runtime = await this.ensureRuntime(host, cli);
     // The tools are served before the session exists, so they learn its id once it does.
@@ -764,7 +764,7 @@ export class AgentManager {
     } = await runtime.newSession({
       cwd: folder,
       role: recordRole && sessionRole(recordRole),
-      tools: this.toolsFor(host, () => started),
+      tools: this.toolsFor(host, () => started, spaceId),
       skillOverrides: this.opts.skillOverrides?.(),
       readable: this.readableOn(host),
     });
@@ -793,6 +793,7 @@ export class AgentManager {
       cwd: folder,
       ...(recordRole ? { role: { id: recordRole.id, version: recordRole.version } } : {}),
       ...storedHost(host),
+      ...(spaceId ? { spaceId } : {}),
     });
     const live = this.liveSession({
       ...toSession(record, "idle"),
@@ -2005,7 +2006,11 @@ export class AgentManager {
     s.unload();
     this.sessions.delete(id);
     this.opts.registry.remove(id);
-    this.opts.record(id, { type: "session_ended", ...storedHost(hostOf(was)) });
+    this.opts.record(id, {
+      type: "session_ended",
+      ...storedHost(hostOf(was)),
+      ...(was.spaceId ? { spaceId: was.spaceId } : {}),
+    });
     if (shown) {
       shown.dropPending();
       shown.setSession({ ...shown.session, state: "dead", error: "ended", modes: undefined, model: undefined });
@@ -2125,7 +2130,7 @@ export class AgentManager {
           const { modes, model, effort } = await runtime.loadSession(id, {
             cwd,
             role: record.role && sessionRole(record.role),
-            tools: this.toolsFor(host, () => id),
+            tools: this.toolsFor(host, () => id, record.spaceId),
             skillOverrides: this.opts.skillOverrides?.(),
             windowSize: record.context?.size,
             readable: this.readableOn(host),
@@ -2204,7 +2209,7 @@ export class AgentManager {
 
   /** Which tools, hooks and instructions the session gets if it's loaded now, where it may be taken over later. */
   private async setupOf(
-    { role, cwd, cli }: Pick<AgentSession, "cli"> & { cwd: string; role?: SessionRecord["role"] },
+    { role, cwd, cli, spaceId }: Pick<AgentSession, "cli" | "spaceId"> & { cwd: string; role?: SessionRecord["role"] },
     host: string,
   ): Promise<string | undefined> {
     if (!this.isOwnProcess(host)) return undefined;
@@ -2215,7 +2220,7 @@ export class AgentManager {
       skillOverrides: this.opts.skillOverrides?.(),
       readable: this.readableOn(host),
     });
-    const tools = await this.toolsFor(host, () => undefined)?.described?.();
+    const tools = await this.toolsFor(host, () => undefined, spaceId)?.described?.();
     return createHash("sha256")
       .update(JSON.stringify([params, tools]))
       .digest("hex")
@@ -2244,15 +2249,22 @@ export class AgentManager {
     return live;
   }
 
-  /** The tools of the session `id()` names once it's known. */
-  private toolsFor(host: string, id: () => string | undefined): ToolsHandler | undefined {
+  /**
+   * The tools of the session `id()` names once it's known. `spaceId`: its space, which its level can come from before
+   * the session exists.
+   */
+  private toolsFor(host: string, id: () => string | undefined, spaceId?: string): ToolsHandler | undefined {
     // Claude lists the tools while the session is being created, before it has an id; a tool
     // call can only come after (in a turn), when it has one.
-    return this.opts.tools?.(() => {
-      const sessionId = id();
-      if (!sessionId) throw new Error("the session hasn't started yet");
-      return sessionId;
-    }, host);
+    return this.opts.tools?.(
+      () => {
+        const sessionId = id();
+        if (!sessionId) throw new Error("the session hasn't started yet");
+        return sessionId;
+      },
+      host,
+      spaceId,
+    );
   }
 
   private emit(e: AgentEvent) {
@@ -2865,7 +2877,7 @@ export class AgentManager {
     runtime.adopt(
       id,
       session.tools,
-      this.toolsFor(host, () => id),
+      this.toolsFor(host, () => id, this.opts.registry.get(id)?.spaceId),
     );
     const handlers = this.handlersFor(agents, cli, holder, () => Promise.resolve(runtime));
     const showRequest = (request: string, ask: AgentRequest) =>

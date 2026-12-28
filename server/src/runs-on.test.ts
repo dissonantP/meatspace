@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { HOME_SPACE_ID, type HostInfo, Space } from "@meatspace/shared";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { ActivityLog } from "./activity/log";
-import { agentName, otherHosts, remoteHostOf, setMeatspaceHost } from "./agents/off-machine";
+import { agentName, originsOf, remoteHostOf, setMeatspaceHost } from "./agents/off-machine";
 import { MachineLevels } from "./machines/levels";
 import { buildServer, machine, said } from "./testing/killed";
 
@@ -20,7 +20,7 @@ test("a machine called `local` is another machine once Meatspace runs on one wit
   // A record that names no host is on `local`, so its words are kept as that machine's.
   const there = { title: "what its peer chose", host: undefined };
   expect(remoteHostOf(there)).toBe("local");
-  expect(otherHosts([there, { host: "hub" }])).toEqual(["local"]);
+  expect(originsOf([there, { host: "hub" }])).toEqual(["local"]);
   expect(agentName(there)).toBe('an agent on the machine "local"');
   expect(levels.trusted(there)).toBe(false);
   expect(levels.trustedFrom("local")).toBe(false);
@@ -29,7 +29,7 @@ test("a machine called `local` is another machine once Meatspace runs on one wit
   expect(levels.trusted(undefined)).toBe(true);
   expect(levels.trustedFrom(undefined)).toBe(true);
   expect(levels.heardFrom(undefined)).toBe(true);
-  expect(levels.of("hub")).toBe("full");
+  expect(levels.ofMachine("hub")).toBe("full");
 });
 
 test("a log says which other machine its session was on, and a task's log says none", () => {
@@ -41,7 +41,7 @@ test("a log says which other machine its session was on, and a task's log says n
   log.record("there", { type: "session_ended" });
   log.record("here", { type: "session_ended", host: "hub" });
   log.record("task-1", { type: "error", message: "it failed" });
-  expect(["there", "here", "task-1"].map((id) => log.hostOf(id))).toEqual(["local", undefined, undefined]);
+  expect(["there", "here", "task-1"].map((id) => log.originOf(id))).toEqual(["local", undefined, undefined]);
 });
 
 test("its own agents run and go on over a restart under another id", { timeout: 60_000 }, async () => {

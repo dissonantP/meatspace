@@ -1,6 +1,6 @@
 import type { AgentCliId, Usage } from "@meatspace/shared";
 import { exhaustedUntil } from "../agents/limit";
-import { hostOf, isMeatspaceHost, isRemote } from "../agents/off-machine";
+import { hostOf, isRemote, originOf } from "../agents/off-machine";
 import { quoted } from "../flows/context";
 import type { MachineLevels } from "../machines/levels";
 import { isOld, type StandingOptions, standingsNow, touchedAt } from "./standing";
@@ -71,7 +71,7 @@ export class TaskStarter {
     tracker.started(request.id);
     try {
       const { host } = this.planOf(request.home);
-      const title = titleFor(this.opts.levels, isMeatspaceHost(host) ? undefined : host, request);
+      const title = titleFor(this.opts.levels, originOf({ host, spaceId: request.home }), request);
       await spaceAgents.post(request.home, {
         from: null,
         kind: "tracker",

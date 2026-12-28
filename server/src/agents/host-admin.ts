@@ -52,7 +52,9 @@ export class HostAdmin {
   }
 
   list(): HostInfo[] {
-    return this.agents.hostInfo().map((h) => (isMeatspaceHost(h.name) ? h : { ...h, level: this.levels.of(h.name) }));
+    return this.agents
+      .hostInfo()
+      .map((h) => (isMeatspaceHost(h.name) ? h : { ...h, level: this.levels.ofMachine(h.name) }));
   }
 
   /** Sets what the host's agents may do. It's no part of how the host is reached, so that goes on as it was. */

@@ -183,7 +183,7 @@ function notHeard(c: Context, { agents, spaces, levels }: Deps): string | undefi
   const [area, id = "", ...rest] = c.req.path.slice("/api/".length).split("/");
   const why = (s?: AgentSession) =>
     s && !levels.heard(s)
-      ? `${agentName(s)} said this, and the user's setting for that machine is "${LEVEL_NAMES[levels.of(hostOf(s))]}", so other agents aren't given it`
+      ? `${agentName(s)} said this, and the user's setting for ${levels.isOwn(s) ? "that space" : "that machine"} is "${LEVEL_NAMES[levels.of(s)]}", so other agents aren't given it`
       : undefined;
   if (area === "agents") return rest[0] && rest[1] ? why(agents.get(rest[0])) : undefined;
   if (area !== "spaces" || !spaces?.has(id)) return undefined;

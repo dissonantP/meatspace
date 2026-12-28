@@ -23,7 +23,7 @@ function setup() {
     return "You planned the garden.";
   });
   const briefings = {
-    hostOf: () => undefined,
+    originOf: () => undefined,
     // Moved during the day, so found under both places.
     changes: () => ({
       changes: ["Shed", "Garden"].map((space) => ({ session: { id: "s1" }, place: ["Home", space], news: [] })),

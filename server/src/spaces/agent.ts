@@ -17,7 +17,7 @@ import {
 import { z } from "zod";
 import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
 import { callerMode } from "../agents/modes";
-import { hostOf, isRemote, meatspaceHost, RateLimit, remoteHostOf } from "../agents/off-machine";
+import { hostOf, isRemote, meatspaceHost, originOf, RateLimit } from "../agents/off-machine";
 import { type Chain, ChainError } from "../chain/chain";
 import { JobFile } from "../job-file";
 import type { Delivered } from "../machines/sites";
@@ -323,7 +323,7 @@ export class SpaceAgents {
     const preamble = this.takePreamble(spaceId, (preamble) => {
       if (!id || !from) return;
       const sender = this.opts.agents.get(from);
-      const fromHost = sender && remoteHostOf(sender);
+      const fromHost = originOf(sender);
       firstMessages?.put({ id, spaceId, from, fromHost, text, request, preamble, at: new Date().toISOString() });
     });
     try {

@@ -28,6 +28,7 @@ import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
 import { FlowStore } from "../../flows/store";
 import { levelsIn, MachineLevels } from "../../machines/levels";
+import { spaceLevelsOf } from "../../machines/space-levels";
 import { notificationsFor } from "../../notify";
 import { sendAlerts } from "../../notify/alerts";
 import { PushoverError } from "../../notify/pushover";
@@ -137,7 +138,7 @@ export function makeServer(
   const prompts = new ReportingPrompts(dirs.config);
   const summarizer = new SummarizerSetting(dirs.config);
   const agentsAcross = new AgentsAcrossSetting(dirs.config);
-  const levels = new MachineLevels(() => levelsIn(dirs.config));
+  const levels = new MachineLevels(() => levelsIn(dirs.config), spaceLevelsOf(dirs.config, spaces));
   // No other machine to write on.
   const background = new BackgroundWork({
     chosen: () => summarizer.all().host,
@@ -370,6 +371,8 @@ export function makeServer(
     dirs,
     notifications,
     spaces,
+    levels,
+    activity,
     folders,
     spaceAgents,
     workers,

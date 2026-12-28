@@ -20,6 +20,7 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     role: z.object({ id: z.string(), version: z.string() }).optional(),
     /** The machine it runs on, if it isn't Meatspace's own. */
     host: z.string().optional(),
+    spaceId: z.string().optional(),
   }),
   /** Opened from its transcript (after a restart or a crash). */
   z.object({ type: z.literal("session_loaded") }),
@@ -41,6 +42,7 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     type: z.literal("session_ended"),
     /** The machine it ran on then, if it isn't Meatspace's own: it may have moved since it was created. */
     host: z.string().optional(),
+    spaceId: z.string().optional(),
   }),
   /** Its agent process died. */
   z.object({ type: z.literal("session_crashed"), reason: z.string() }),

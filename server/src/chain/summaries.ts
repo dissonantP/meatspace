@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { agentName, otherHosts } from "../agents/off-machine";
+import { agentName, originsOf, readOrigin } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
@@ -127,7 +127,7 @@ export class BranchSummaries {
   heardHosts(spaceId: string): string[] {
     const { spaces, agents, levels } = this.opts;
     const under = spaces.subtree(spaceId);
-    return otherHosts(agents.list().filter((s) => s.spaceId && under.has(s.spaceId) && levels.heard(s)));
+    return originsOf(agents.list().filter((s) => s.spaceId && under.has(s.spaceId) && levels.heard(s)));
   }
 
   /**
@@ -396,9 +396,9 @@ const joined = (inputs: Input[]): string => {
 
 /** The other machines with an agent in the branch. */
 const hostsUnder = (branch: Branch, sessions: Map<string, AgentSession[]>): string[] =>
-  otherHosts([
+  originsOf([
     ...(sessions.get(branch.id) ?? []),
-    ...branch.children.flatMap((c) => hostsUnder(c, sessions).map((host) => ({ host }))),
+    ...branch.children.flatMap((c) => hostsUnder(c, sessions).map(readOrigin)),
   ]);
 
 /** Bump when the prompts change, so summaries written with the old ones are written again. */

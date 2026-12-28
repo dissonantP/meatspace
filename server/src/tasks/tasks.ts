@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { summarize } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { hostOf, isMeatspaceHost, isRemote, meatspaceHost } from "../agents/off-machine";
+import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, originOf, readOrigin } from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import type { RunnableWorkflow } from "../flows/run";
@@ -117,7 +117,8 @@ const sameTarget = (fields: Fields, old: Task) =>
   fields.spaceId === old.spaceId && fields.output?.spaceId === old.output?.spaceId;
 
 /** An inbox entry's origin, for what another machine's agent wrote into the task. */
-const writtenOn = ({ fromHost, spaceId }: Task) => fromHost && { fromHost, fromSpace: spaceId };
+const writtenOn = ({ fromHost, spaceId }: Task) =>
+  fromHost && { fromHost, fromSpace: readOrigin(fromHost).spaceId ?? spaceId };
 
 /** Whether the request's command, its folder or its space differ from the task's, which saves it anew. */
 const newlySet = (fields: Fields, old: Task) =>
@@ -200,7 +201,7 @@ export class Tasks {
 
   /**
    * `approvedFor`: the machine the user was asked about, for an agent's command. It's refused if the space has moved
-   * meanwhile. `writer`: the machine of an agent without full access that asks.
+   * meanwhile. `writer`: the agent on another machine that asks (see originOf).
    */
   create(req: CreateTaskRequest, request?: string, approvedFor?: string, writer?: string): TaskView {
     const fields = this.checked(CreateTaskRequest.parse(req));
@@ -221,15 +222,15 @@ export class Tasks {
   /**
    * Replaces the task's fields; a run going carries on. Only what changed is checked, so an
    * orphaned task can still be disabled or edited. A command stays the machine's it was saved for unless it, its
-   * folder or its space change.
+   * folder or its space change. `limited`: the writer is an agent without full access.
    */
-  replace(id: string, req: CreateTaskRequest, approvedFor?: string, writer?: string): TaskView {
+  replace(id: string, req: CreateTaskRequest, approvedFor?: string, writer?: string, limited = !!writer): TaskView {
     const old = this.find(id);
     const { createdAt, request } = old;
     const fields = this.checked(CreateTaskRequest.parse(req), old);
     const machine = newlySet(fields, old) ? this.newMachine(fields, approvedFor) : old.machine;
-    // Its words stay their writer's until someone else changes them; a machine that sends them elsewhere makes them its own.
-    const kept = sameWords(fields, old) && (!writer || sameTarget(fields, old));
+    // Its words stay their writer's until someone else changes them; a limited one that sends them elsewhere makes them its own.
+    const kept = sameWords(fields, old) && (!limited || sameTarget(fields, old));
     const fromHost = kept ? old.fromHost : writer;
     return this.put({
       ...(fromHost && { fromHost }),
@@ -470,13 +471,22 @@ export class Tasks {
       const at = cwd ?? (await this.opts.folders.agentFolder(task.spaceId));
       const timeoutMs = action.timeoutMinutes && action.timeoutMinutes * 60_000;
       const ran = await run({ command: action.command, cwd: at, signal, ...(timeoutMs && { timeoutMs }) });
-      return { ...commandOutcome(ran, action), ...(!here && { fromHost: machine }) };
+      return { ...commandOutcome(ran, action), ...(!here && { fromHost: this.saidOn(machine, task) }) };
     } catch (e) {
       if (signal.aborted) return signal.reason === EXITING ? CUT_OFF : { outcome: "failed", error: "it was stopped" };
       // Meatspace's own words, unlike what a machine answers.
       const ours = here || e instanceof DisconnectedError || (e instanceof AnswerError && e.status === 404);
-      return { outcome: "failed", error: whyNotRun(e, machine), ...(!ours && { fromHost: machine }) };
+      return {
+        outcome: "failed",
+        error: whyNotRun(e, machine),
+        ...(!ours && { fromHost: this.saidOn(machine, task) }),
+      };
     }
+  }
+
+  /** Who a command's words are kept as: the machine, or its space where that may do less. */
+  private saidOn(machine: string, { spaceId }: Task) {
+    return this.opts.chain.originIn(machine, spaceId);
   }
 
   /**
@@ -567,7 +577,7 @@ export class Tasks {
         request: task.request,
         ...writtenOn(task),
         // What another machine says, sent or refused as that machine's.
-        ...(ran && isRemote(ran) && { fromHost: hostOf(ran), fromSpace: ran.spaceId }),
+        ...(ran && isRemote(ran) && { fromHost: originOf(ran), fromSpace: ran.spaceId }),
         ...(result.fromHost && { fromHost: result.fromHost, fromSpace: task.spaceId }),
         // The turn it starts there counts as the task's, as a prompt's own turn does.
         showInWhatsNew: task.showInWhatsNew,

@@ -1,5 +1,5 @@
 import type { AgentSession, TrackerBoard, TrackerCard } from "@meatspace/shared";
-import { remoteHostOf } from "../agents/off-machine";
+import { originOf } from "../agents/off-machine";
 import type { MachineLevels } from "../machines/levels";
 import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
@@ -7,16 +7,22 @@ import type { StoredRequest } from "./store";
 /** A task's title, for an agent that isn't given it. */
 export const WITHHELD = "(written on another machine; the user can see it)";
 
-/** Neither machine trusts the other, unless it has full access: an agent isn't given what one on another machine wrote. */
+/**
+ * Neither machine trusts the other, unless it has full access: an agent isn't given what one on another machine wrote,
+ * or one on its own that may do less than it. `host` is who reads, as originOf names it, and so is the request's.
+ */
 export const titleFor = (
   levels: MachineLevels,
   host: string | undefined,
   r: Pick<StoredRequest, "byUser" | "host" | "title">,
-) => (r.byUser || r.host === host || (levels.trustedFrom(host) && levels.trustedFrom(r.host)) ? r.title : undefined);
+) =>
+  r.byUser || levels.sameSide(host, r.host) || (levels.trustedFrom(host) && levels.trustedFrom(r.host))
+    ? r.title
+    : undefined;
 
-/** Whether the words are those of another machine than the reader's (`host`) whose agents aren't heard. */
+/** Whether the words are those of one whose agents aren't heard, and not as good as the reader's (`host`) own. */
 export const unheardElsewhere = (levels: MachineLevels, host: string | undefined, from: string | undefined) =>
-  from !== undefined && from !== host && !levels.heardFrom(from);
+  from !== undefined && !levels.sameSide(host, from) && !levels.heardFrom(from);
 
 /** The board as an agent is told it: without the titles it isn't given, and what agents that aren't heard ask or call their work. */
 export function toldBoard(
@@ -25,7 +31,7 @@ export function toldBoard(
   caller: AgentSession | undefined,
   { older, ...lists }: TrackerBoard,
 ): TrackerBoard {
-  const host = caller && remoteHostOf(caller);
+  const host = originOf(caller);
   const heard = (space: string) => levels.heard(agents.ofSpace(space));
   const titles = new Map(tracker.requests.map((r) => [r.id, titleFor(levels, host, r)]));
   const given = new Set(titles.values());

@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import { InboxStore } from "../chain/inbox";
 import { makeServer, stopServers, until } from "../chain/testing/server";
+import { chatOnly } from "../machines/levels";
 import type { NeedsYou } from "../spaces/needs-you";
 import { SpaceStore } from "../spaces/store";
 import { askKey, RequestNotFoundError, RequestRefusedError, Tracker } from "./tracker";
@@ -34,7 +35,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-tracker-"))) {
   /** What each space's agent asked in its last reply. */
   const said: Record<string, ReturnType<NeedsYou["askOf"]>> = {};
   const needsYou = { askOf: (id: string) => said[id] ?? {}, isJudging: () => false };
-  const tracker = new Tracker({ dataDir: dir, spaces, agents, inbox, needsYou });
+  const tracker = new Tracker({ dataDir: dir, spaces, agents, inbox, needsYou, levels: chatOnly() });
   const start = (id: string, request?: string, fromHost?: string) =>
     emit({ type: "turn_start", id, about: { request, title: "theirs", fromHost } });
   return {

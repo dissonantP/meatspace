@@ -238,6 +238,10 @@ export type HostSettings = z.infer<typeof HostSettings>;
 export const MachineLevel = z.enum(["isolated", "replies-only", "chat-only", "full"]);
 export type MachineLevel = z.infer<typeof MachineLevel>;
 
+/** A space with a level of its own on the machine it's on, as GET /api/space-levels lists them. */
+export const SpaceOwnLevel = z.object({ spaceId: z.string(), name: z.string(), host: z.string(), level: MachineLevel });
+export type SpaceOwnLevel = z.infer<typeof SpaceOwnLevel>;
+
 /**
  * A host as Admin shows it: its allowed folders, its settings (other hosts only), whether its agent
  * process is up now (it starts when an agent there is first needed), and why it last failed to

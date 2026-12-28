@@ -84,7 +84,7 @@ test("an agent on another machine has the message tools, and the API for its own
   await s.result(peer, "message_agent", { spaceId: task.id, text: "please do X", steer: true });
   expect(s.state(worker)).toBe("running");
   const [entry] = (await s.inboxOf(worker)).filter((e) => e.text === "please do X");
-  expect(entry).toMatchObject({ from: peer, fromHost: "box" });
+  expect(entry).toMatchObject({ from: peer, fromHost: expect.stringMatching(/^box\//) });
   expect(entry?.deliveredAt).toBeUndefined();
   await s.call(`/agents/sessions/${worker}/cancel`, { method: "POST" });
   const delivered = await until(() => {

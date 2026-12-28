@@ -421,3 +421,30 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Under a machine's level: the spaces there with their own. */
+.ms-own-levels h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-s);
+  font-weight: normal;
+}
+
+.ms-own-levels ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ms-own-levels li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  min-height: var(--row-h);
+  overflow-wrap: anywhere;
+}
+
+.ms-own-levels span {
+  color: var(--muted);
+}

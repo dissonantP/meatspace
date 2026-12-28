@@ -1,4 +1,5 @@
 import type { MachineLevel } from "@meatspace/shared";
+import { Dialog } from "../ui/Dialog";
 import { RadioOptions } from "../ui/Field";
 
 const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
@@ -18,6 +19,8 @@ const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
   },
 ];
 
+export const levelName = (level: MachineLevel) => LEVELS.find((l) => l.value === level)?.label ?? level;
+
 type LevelPickerProps = { level: MachineLevel | undefined; onPick: (level: MachineLevel) => void };
 
 export const LevelPicker = ({ level, onPick }: LevelPickerProps) => (
@@ -28,4 +31,44 @@ export const LevelPicker = ({ level, onPick }: LevelPickerProps) => (
     onChange={(v) => onPick(v as MachineLevel)}
     stacked
   />
+);
+
+type SpaceLevelPickerProps = {
+  /** The space's own; without one it has its machine's. */
+  level: MachineLevel | undefined;
+  host: string;
+  machineLevel: MachineLevel;
+  onPick: (level: MachineLevel | undefined) => void;
+};
+
+/** LevelPicker for one space: its machine's level or one of its own, explained only for the one picked. */
+export const SpaceLevelPicker = ({ level, host, machineLevel, onPick }: SpaceLevelPickerProps) => (
+  <RadioOptions
+    label="What its agent can do"
+    options={[
+      { value: "", label: `Same as ${host} (${levelName(machineLevel)})` },
+      ...LEVELS.map(({ about, ...l }) => (l.value === level ? { ...l, about } : l)),
+    ]}
+    value={level ?? ""}
+    onChange={(v) => onPick((v || undefined) as MachineLevel | undefined)}
+    stacked
+  />
+);
+
+type ConfirmFullAccessProps = {
+  /** What gets it: a machine or a space. */
+  name: string;
+  /** The machine that has to be trusted. */
+  host: string;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+export const ConfirmFullAccess = ({ name, host, onConfirm, onClose }: ConfirmFullAccessProps) => (
+  <Dialog title={`Give ${name} full access?`} narrow primary="Give full access" onPrimary={onConfirm} onClose={onClose}>
+    <p className="ms-dialog-text">
+      {name === host ? "Its agents" : "Its agent"} will be able to run commands on Meatspace's host. Only do this if you
+      trust {host} completely.
+    </p>
+  </Dialog>
 );

@@ -18,7 +18,7 @@ import {
 } from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
-import { otherHosts } from "../agents/off-machine";
+import { originsOf } from "../agents/off-machine";
 import { type Briefings, type Found, USER } from "../chain/briefings";
 import { toReader } from "../chain/summaries";
 import type { Summarizer } from "../chain/summarizer";
@@ -240,7 +240,7 @@ export class DailyGoals {
         }));
         // Nor what closed: the user did that.
         const text = await this.opts.briefings.summarizeLog(agentsHead, { ...found, changes, closed: [] });
-        return { text: text ?? "", hosts: otherHosts(changes.map((c) => c.session)) };
+        return { text: text ?? "", hosts: originsOf(changes.map((c) => c.session)) };
       });
     }
   }
@@ -283,7 +283,7 @@ export class DailyGoals {
       .sort((a, b) => a.at.localeCompare(b.at))
       .map(({ session, at, ...m }): Message => {
         const space = places.get(session);
-        const host = this.opts.briefings.hostOf(session);
+        const host = this.opts.briefings.originOf(session);
         return { at, ...(space && { space }), ...m, ...(host && { host }) };
       });
     writeJsonFile(this.messagesFile(day), messages);

@@ -67,6 +67,7 @@ import { DisconnectedError } from "./machines/link";
 import { Machines } from "./machines/machines";
 import { SharedSync } from "./machines/shared-sync";
 import { MachineSites } from "./machines/sites";
+import { spaceLevelsOf } from "./machines/space-levels";
 import { systemReading } from "./machines/system";
 import { TerminalsEverywhere } from "./machines/terminals";
 import { listenScriptSocket } from "./net/script-socket";
@@ -172,7 +173,7 @@ const inbox = new InboxStore(dataDir);
 const flows = new FlowStore(dataDir);
 const resumeAfterLimit = new ResumeAfterLimitSetting(config.configDir);
 const agentsAcross = new AgentsAcrossSetting(config.configDir);
-const levels = new MachineLevels(() => levelsIn(config.configDir));
+const levels = new MachineLevels(() => levelsIn(config.configDir), spaceLevelsOf(dataDir, spaces));
 const pins = new PinsSetting(config.configDir);
 // The summarizer's own empty folder, owner-only, so nothing in it can be planted.
 const summarizerDir = join(config.configDir, "summarizer");

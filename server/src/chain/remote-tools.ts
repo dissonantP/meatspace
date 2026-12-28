@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiCall, callApi } from "../agent-api/call";
 import { ownSpaceOf, withinLimit } from "../agent-api/own-space";
 import { currentCall, onceAnswered } from "../agents/holder/current-call";
-import { agentName, hostOf, RateLimit } from "../agents/off-machine";
+import { agentName, RateLimit } from "../agents/off-machine";
 import { LEVEL_NAMES } from "../machines/levels";
 import { ChainError } from "./chain";
 import { manageTools } from "./manage-tools";
@@ -34,7 +34,14 @@ const tracked = new WeakMap<object, RateLimit>();
  * full one filtered, so a tool added there isn't given here by accident. `pending_briefing` and `turn_stopped` are
  * there for the hooks every session has.
  */
-export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, host: string) {
+export function remoteTools(
+  opts: ToolsOptions,
+  self: () => string,
+  tool: Tool,
+  /** Where its level comes from: its space, on the machine it asks from. */
+  placed: { host: string; spaceId: string | undefined },
+) {
+  const { host } = placed;
   const { chain, agents, spaces, spaceAgents, descriptions, prompts, tracker, levels, api, across } = opts;
   const limit = sent.get(chain) ?? new RateLimit();
   sent.set(chain, limit);
@@ -84,7 +91,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
     () => listed(spaces.tree()),
     "freely",
   );
-  if (levels.of(host) !== "isolated") {
+  if (levels.of(placed) !== "isolated") {
     tool(
       "message_agent",
       "Send a message to a space's agent's inbox, delivered between its turns. Only the user can start the agent of a space that has none yet, except that from a Chat only machine a message starts one below yours on your machine, if its permission mode is yours.",
@@ -98,7 +105,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
         const to = spaceAgents.of(spaceId);
         if (!to) {
           const mayStart =
-            levels.of(host) === "chat-only" &&
+            levels.of(placed) === "chat-only" &&
             ownSpaceOf(opts, self())?.has(spaceId) &&
             spaceAgents.mayStart(spaceId, self());
           if (!mayStart) throw new ChainError(`space ${spaceId} has no agent yet: only the user can start it`);
@@ -108,7 +115,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
         }
         within();
         const { id: entryId } = chain.send({ id, to: to.id, from: self(), kind: "message", text });
-        return { entryId, ...unanswered(levels, hostOf(to)) };
+        return { entryId, ...unanswered(levels, to) };
       },
       "by id",
     );
@@ -152,7 +159,7 @@ export function remoteTools(opts: ToolsOptions, self: () => string, tool: Tool, 
     across,
     elsewhere: (id) => !ownSpaceOf(opts, self())?.has(id),
     limited: {
-      create: levels.heard({ host }),
+      create: levels.heard(placed) && !levels.belowMachine(placed),
       within: () => {
         if (!withinLimit(levels, host)) throw new ChainError(TOO_MUCH);
       },
@@ -216,13 +223,16 @@ const SENDING: Record<Exclude<MachineLevel, "full">, string> = {
     "message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. You can't manage other spaces than your own and those below it on your machine, or do anything on other machines. Don't ask agents on other machines to do that, run commands or change files for you: ask the user.",
 };
 
-export const remoteInstructions = (host: string, level: MachineLevel) =>
+export const remoteInstructions = (host: string, level: MachineLevel, own = false) =>
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not on the host, the machine Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
     READER_INSTRUCTIONS,
     ...(level === "full"
       ? []
-      : [`The user's setting for your machine is "${LEVEL_NAMES[level]}". ${SENDING[level]}`, OWN_API]),
+      : [
+          `The user's setting for your ${own ? "space" : "machine"} is "${LEVEL_NAMES[level]}". ${SENDING[level]}`,
+          OWN_API,
+        ]),
     "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TRACKER_INSTRUCTIONS,
     STYLING_INSTRUCTIONS,

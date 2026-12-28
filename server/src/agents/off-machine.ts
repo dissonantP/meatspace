@@ -33,9 +33,25 @@ export const isRemote = (x?: { host?: string | undefined }) => !isMeatspaceHost(
 /** The other machine a record is on, if it is on one: what's kept of where its words came from. */
 export const remoteHostOf = (x?: { host?: string | undefined }) => (isRemote(x) ? hostOf(x) : undefined);
 
-/** The other machines among those `placed` on one. */
-export const otherHosts = (placed: { host?: string | undefined }[]): string[] => [
-  ...new Set(placed.flatMap((x) => remoteHostOf(x) ?? [])),
+/**
+ * Who said something on another machine, as it's kept with the words: the machine, and the space where there was one
+ * (`host/space`), as a space can have a level of its own (MachineLevels). One kept without a space counts at its
+ * machine's level. A host's id has no `/`.
+ */
+export const originOf = (x?: { host?: string | undefined; spaceId?: string | undefined }) =>
+  isRemote(x) ? (x?.spaceId ? `${hostOf(x)}/${x.spaceId}` : hostOf(x)) : undefined;
+
+export const readOrigin = (origin: string): { host: string; spaceId: string | undefined } => {
+  const [host = "", spaceId] = origin.split("/");
+  return { host, spaceId };
+};
+
+/** The machine of an origin. */
+export const hostIn = (origin: string) => readOrigin(origin).host;
+
+/** Who, of those `placed`, is on another machine. */
+export const originsOf = (placed: { host?: string | undefined; spaceId?: string | undefined }[]): string[] => [
+  ...new Set(placed.flatMap((x) => originOf(x) ?? [])),
 ];
 
 /** An agent as another agent's prompt names it: one on another machine by that machine, never by its peer-chosen title. */

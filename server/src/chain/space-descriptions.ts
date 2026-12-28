@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
-import { otherHosts } from "../agents/off-machine";
+import { originsOf } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
@@ -136,7 +136,7 @@ export class SpaceDescriptions {
     const { spaces, agents } = this.opts;
     if (!spaces.has(spaceId)) return [];
     const under = spaces.subtree(spaceId);
-    return otherHosts(agents.list().filter((s) => s.spaceId && under.has(s.spaceId)));
+    return originsOf(agents.list().filter((s) => s.spaceId && under.has(s.spaceId)));
   }
 
   /** The description that counts: the one set in its settings, or else the automatic one. */

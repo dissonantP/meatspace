@@ -77,7 +77,7 @@ export type MachineMovesOptions = {
     loosestMode(name: string): LoosestMode;
     on(event: "change", listener: (name: string) => void): unknown;
   };
-  levels: Pick<MachineLevels, "of">;
+  levels: Pick<MachineLevels, "ofMachine" | "isOwn">;
   /** The user's own way to run commands on the machine. */
   prefixOf: (host: string) => CommandPrefix | undefined;
   schedules: () => readonly (Pick<TaskView, "action" | "enabled" | "spaceId" | "machine"> & { running?: boolean })[];
@@ -511,11 +511,14 @@ export class MachineMoves {
     if (isMeatspaceHost(host))
       warnings.push(`${host} runs Meatspace, so its agent will be able to do everything there.`);
     else {
-      const level = this.opts.levels.of(host);
+      const level = this.opts.levels.ofMachine(host);
       warnings.push(
         `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Hosts.`,
       );
     }
+    for (const m of members)
+      if (this.opts.levels.isOwn({ host: from, spaceId: m.space.id }))
+        warnings.push(`Its own permission level doesn't go along: it has ${host}'s.`, m);
     if (!isMeatspaceHost(from))
       warnings.push(
         "Left behind: git hooks, links out of the folder, and git settings other than remotes and branches.",

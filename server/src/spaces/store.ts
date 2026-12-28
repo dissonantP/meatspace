@@ -48,6 +48,7 @@ export class SpaceStore {
   private readonly needsYouListeners = new Set<(space: Space, needsYou: boolean, by: string) => void>();
   private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
   private readonly moveListeners = new Set<(id: string, to: string) => void>();
+  private readonly placedListeners = new Set<() => void>();
 
   constructor(
     dataDir: string,
@@ -222,10 +223,17 @@ export class SpaceStore {
     return ids;
   }
 
+  /** Calls `listener` after a space was set to another machine. */
+  onPlaced(listener: () => void) {
+    this.placedListeners.add(listener);
+  }
+
   /** Replaces the space with the same id, in place, and saves. */
   private update(space: Space): Space {
+    const placed = hostOf(this.get(space.id).settings) !== hostOf(space.settings);
     this.spaces = this.spaces.map((s) => (s.id === space.id ? space : s));
     this.save();
+    if (placed) for (const listener of this.placedListeners) listener();
     return space;
   }
 

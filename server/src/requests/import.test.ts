@@ -5,6 +5,7 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import type { AgentManager } from "../agents/manager";
 import { InboxStore } from "../chain/inbox";
+import { chatOnly } from "../machines/levels";
 import { NeedsYou } from "../spaces/needs-you";
 import { SpaceStore } from "../spaces/store";
 import { importOldTracker } from "./import";
@@ -84,7 +85,14 @@ test("what a space was blocked on before still says what, for the card it was", 
   importOldTracker(dir, spaces);
   const agents = { on: () => () => {}, get: () => undefined } as unknown as AgentManager;
   const needsYou = new NeedsYou(dir, spaces, agents, undefined, () => "Working on the rest.");
-  const tracker = new Tracker({ dataDir: dir, spaces, agents, inbox: new InboxStore(dir), needsYou });
+  const tracker = new Tracker({
+    dataDir: dir,
+    spaces,
+    agents,
+    inbox: new InboxStore(dir),
+    needsYou,
+    levels: chatOnly(),
+  });
   expect(tracker.workOf(work).needs).toMatchObject({ request: "page", ask: { text: "Pick a color" }, at });
 });
 

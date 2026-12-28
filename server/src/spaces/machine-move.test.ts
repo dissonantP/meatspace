@@ -146,13 +146,14 @@ async function startServer(
     summary: () => "Built the thing.",
   });
   const schedules: (Pick<Task, "action" | "enabled" | "spaceId"> & { running?: boolean })[] = [];
+  const levels = chatOnly();
   const moves = new MachineMoves({
     spaces: store,
     folders,
     spaceAgents,
     agents,
     machines,
-    levels: chatOnly(),
+    levels,
     prefixOf: (host) => (host === "box" ? prefix : boxes[host]?.prefix),
     schedules: () => schedules,
     terminals: async () => [],
@@ -213,7 +214,11 @@ async function startServer(
       { type: "summary", text: "a\u2028b" },
     ];
     writeFileSync(join(project, `${session.id}.jsonl`), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
-    return { space: made, id: session.id, cwd: session.cwd };
+    return {
+      space: made,
+      id: session.id,
+      cwd: session.cwd,
+    };
   };
   const status = (of: Space) => moves.status(of.id);
   const move = async (of: Space, req: Partial<MachineMoveRequest> = {}) => {
@@ -229,6 +234,7 @@ async function startServer(
       headers: { cookie, "content-type": "application/json", ...init.headers },
     });
   return {
+    levels,
     dir,
     agents,
     agentTokens,
@@ -564,6 +570,15 @@ test("an agent that still works in another folder is restarted by the move, with
   expect(server.agents.ofSpace(space.id)).toMatchObject({ id, host: "box", cwd: folder });
   expect(readFileSync(join(folder, "notes.md"), "utf8")).toBe("hi");
   expect(files(join(box.projects, projectName(folder)))).toContain(`${id}.jsonl`);
+});
+
+test("a move says that a space's own level doesn't go along", async () => {
+  const { server } = await setup();
+  const { space } = await server.space("Shop");
+  const said = async () => (await server.check(space)).warnings.join();
+  expect(await said()).not.toContain("permission level");
+  server.levels.isOwn = () => true;
+  expect(await said()).toContain("Its own permission level doesn't go along");
 });
 
 test("what blocks a move, and what it warns of", async () => {

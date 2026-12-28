@@ -174,7 +174,7 @@ test("what an unheard machine's agent wrote into a schedule isn't given to other
   expect(await as(peer)).toContain("look at the money");
   // A change of when, not of what, leaves it that machine's.
   await s.call(`/tasks/${id}`, { method: "PUT", body: schedule({ enabled: false }) });
-  expect(s.tasks.get(id).fromHost).toBe("box");
+  expect(s.tasks.get(id).fromHost).toMatch(/^box\//);
   await s.call(`/tasks/${id}`, {
     method: "PUT",
     body: schedule({ name: "mine", action: { kind: "prompt", text: "new" } }),
@@ -330,7 +330,7 @@ test("chat-only: a user's schedule it moves to another space is told as its mach
   const { s, far, bills, api, schedule } = await children("chat-only");
   const { id } = s.tasks.create(schedule({ spaceId: bills.id }) as never);
   expect((await api("PUT", `/tasks/${id}`, schedule({ spaceId: far.id }))).status).toBe(200);
-  expect(s.tasks.get(id).fromHost).toBe("box");
+  expect(s.tasks.get(id).fromHost).toMatch(/^box\//);
 });
 
 test.each(BELOW_FULL)("%s: sleep, wake and cancel reach only below it", async (level) => {

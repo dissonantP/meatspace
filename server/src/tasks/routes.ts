@@ -5,7 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError, z } from "zod";
 import { type Approve, commandsApproved } from "../agent-api/approval";
 import { quote } from "../agents/host-exec";
-import { isMeatspaceHost } from "../agents/off-machine";
+import { isMeatspaceHost, originOf } from "../agents/off-machine";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
 import type { MachineLevels } from "../machines/levels";
@@ -27,7 +27,7 @@ const errors: ErrorHandler = (e, c) => {
 /** The task as the caller is told it: without the words of a machine whose agents aren't heard, unless it's its own. */
 function toldTask(c: Context, levels: MachineLevels | undefined, task: TaskView): TaskView {
   const { fromHost, action } = task;
-  if (!c.get("agentSession") || !levels || !unheardElsewhere(levels, c.get("ownOnly")?.host, fromHost)) return task;
+  if (!c.get("agentSession") || !levels || !unheardElsewhere(levels, originOf(c.get("ownOnly")), fromHost)) return task;
   const hidden =
     action.kind === "prompt"
       ? { ...action, text: WITHHELD }
@@ -138,6 +138,8 @@ export const taskRoutes = (
   approve: Approve,
   requestOf: (sessionId: string) => string | undefined = () => undefined,
   levels?: MachineLevels,
+  /** Who on another machine an agent's session is, which what it writes into a task is kept with. */
+  writerOf: (sessionId: string) => string | undefined = () => undefined,
 ) => {
   const told = (c: Context, task: TaskView) => toldTask(c, levels, task);
   return new Hono()
@@ -156,7 +158,7 @@ export const taskRoutes = (
       commandsApproved<TaskBody, "/">(approve, (c) => asked(c, newCommand(tasks, c.var.body))),
       async (c) => {
         const by = c.get("agentSession");
-        const made = tasks.create(c.var.body, by && requestOf(by), approvedFor(c), c.get("ownOnly")?.host);
+        const made = tasks.create(c.var.body, by && requestOf(by), approvedFor(c), by && writerOf(by));
         return c.json(told(c, made), 201);
       },
     )
@@ -169,8 +171,10 @@ export const taskRoutes = (
         asked(c, newCommand(tasks, c.var.body, tasks.get(c.req.param("id")))),
       ),
       async (c) => {
-        const writer = c.get("ownOnly")?.host;
-        return c.json(told(c, tasks.replace(c.req.param("id"), c.var.body, approvedFor(c), writer)));
+        const by = c.get("agentSession");
+        const writer = by && writerOf(by);
+        const limited = c.get("ownOnly") !== undefined;
+        return c.json(told(c, tasks.replace(c.req.param("id"), c.var.body, approvedFor(c), writer, limited)));
       },
     )
     .delete("/:id", (c) => {

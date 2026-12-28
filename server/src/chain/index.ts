@@ -119,7 +119,7 @@ export function agentsWithChain(
     handling: activity.handling,
     messageOpen: activity.messageOpen,
     history: (id) => activity.events(id),
-    tools: (id, host) =>
+    tools: (id, host, spaceId) =>
       makeTools(
         {
           chain,
@@ -144,6 +144,7 @@ export function agentsWithChain(
         },
         id,
         host,
+        spaceId,
       ),
     holderAttached: (host, openCalls) => calls.attached(host, openCalls),
     brief: (id, o) => subscriptions.prepare(id, onHold ? { plain: true } : o),
@@ -216,7 +217,7 @@ export function agentsWithChain(
     return said && said.type === "message" ? plainReply(said.text) : undefined;
   };
   const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
-  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou });
+  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
   const context = sessionContext({ agents, roles: opts.roles, flows, tracker, levels });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,

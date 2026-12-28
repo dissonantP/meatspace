@@ -93,7 +93,13 @@ export type ToolsOptions = {
  * it can read what's kept here and send it a message. Making spaces on another machine, starting their agents and
  * deleting them is the exception, while the user's setting allows it (AcrossMachines).
  */
-export function makeTools(opts: ToolsOptions, self: () => string, host = meatspaceHost()): ToolsHandler {
+export function makeTools(
+  opts: ToolsOptions,
+  self: () => string,
+  host = meatspaceHost(),
+  /** The session's space, which never changes: needed before the session exists. */
+  spaceId?: string,
+): ToolsHandler {
   const {
     chain,
     agents,
@@ -176,13 +182,15 @@ export function makeTools(opts: ToolsOptions, self: () => string, host = meatspa
   });
   /** Made anew for each request, so by the level the machine has then. `calling`: it's for a tool call. */
   const server = (calling = false) => {
-    const trusted = levels.trusted({ host });
+    // Its space's level on the machine it asks from, if the space has one of its own.
+    const placed = { host, spaceId };
+    const trusted = levels.trusted(placed);
     const s = new McpServer(
       { name: "meatspace", version: "1" },
       {
         instructions: trusted
-          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined)
-          : remoteInstructions(host, levels.of(host)),
+          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined, levels.isOwn(placed))
+          : remoteInstructions(host, levels.of(placed), levels.isOwn(placed)),
       },
     );
     const answer = async (run: () => unknown) => {
@@ -211,13 +219,13 @@ export function makeTools(opts: ToolsOptions, self: () => string, host = meatspa
     if (trusted) fullTools(tool);
     else {
       const given = new Set<string>();
-      remoteTools(opts, self, (name, ...rest) => tool(given.add(name) && name, ...rest), host);
+      remoteTools(opts, self, (name, ...rest) => tool(given.add(name) && name, ...rest), placed);
       // An agent that got the full list before its machine's level was lowered is told why the rest is refused.
       const refuse: Tool = (name, description) =>
         given.has(name) ||
         s.registerTool(name, { description, inputSchema: z.looseObject({}) }, () =>
           answer(() => {
-            throw new ChainError(levels.notApi({ host }) as string);
+            throw new ChainError(levels.notApi(placed) as string);
           }),
         );
       if (calling) fullTools(refuse);
@@ -351,10 +359,10 @@ export function makeTools(opts: ToolsOptions, self: () => string, host = meatspa
           const sent = await spaceAgents.post(spaceId, entry).catch((e) => {
             throw new ChainError(`space ${spaceId}'s agent didn't start: ${(e as Error).message}`);
           });
-          return { entryId: sent.id, ...unanswered(levels, hostOf(settings)) };
+          return { entryId: sent.id, ...unanswered(levels, { host: hostOf(settings), spaceId }) };
         }
         const entry = { id, from: self(), kind: "message" as const, text, steer, request: request(spaceId) };
-        return { entryId: chain.send({ ...entry, to: to.id }).id, ...unanswered(levels, hostOf(to)) };
+        return { entryId: chain.send({ ...entry, to: to.id }).id, ...unanswered(levels, to) };
       },
       "by id",
     );
@@ -462,22 +470,23 @@ export const STYLING_INSTRUCTIONS =
 export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents: what they must read or do goes in your reply, written to make sense without that talk. A reply with nothing for them starts with ${QUIET_TOKEN}, and Meatspace won't show it to them.`;
 
 /** What the sender is told with a message to an agent on `host` that can't send anything back. */
-export const unanswered = (levels: MachineLevels, host: string) =>
-  levels.of(host) === "isolated"
-    ? {
-        note: `No answer can come: the user's setting for the machine "${host}" is "Isolated", so its agents can't send other agents anything. The user can read what it replies in its chat.`,
-      }
-    : {};
+export const unanswered = (levels: MachineLevels, to: { host?: string | undefined; spaceId?: string | undefined }) => {
+  if (levels.of(to) !== "isolated") return {};
+  const [whose, who] = levels.isOwn(to) ? ["that space", "its agent"] : [`the machine "${hostOf(to)}"`, "its agents"];
+  return {
+    note: `No answer can come: the user's setting for ${whose} is "Isolated", so ${who} can't send other agents anything. The user can read what it replies in its chat.`,
+  };
+};
 
 /**
  * What every agent's system prompt says about Meatspace; the details stay in each tool's description. `host`: the
  * machine it's on, if that's another than Meatspace's.
  */
-export const instructions = (supportSpaceId?: string, host?: string) =>
+export const instructions = (supportSpaceId?: string, host?: string, own = false) =>
   [
     ...(host
       ? [
-          `You're on the machine "${host}", not on the host, the one Meatspace runs on. The user gave this machine full access: Meatspace's tools and its API act on the host as they do for an agent there, so folders and commands you give them are the host's unless you name a machine. Your own files and shell are this machine's.`,
+          `You're on the machine "${host}", not on the host, the one Meatspace runs on. The user gave ${own ? "your space" : "this machine"} full access: Meatspace's tools and its API act on the host as they do for an agent there, so folders and commands you give them are the host's unless you name a machine. Your own files and shell are this machine's.`,
         ]
       : []),
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",

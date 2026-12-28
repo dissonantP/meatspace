@@ -15,7 +15,7 @@ import { agentCliRoutes, hostRoutes } from "./agents/host-routes";
 import { type ResumeAfterLimitSetting, resumeAfterLimitRoutes } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
-import { spaceIsRemote } from "./agents/off-machine";
+import { originOf, spaceIsRemote } from "./agents/off-machine";
 import { agentRoutes } from "./agents/routes";
 import { framedOnlyBy, type MayEmbed, mayEmbedRoutes } from "./auth/embedding";
 import { requireSession, usersOnly } from "./auth/middleware";
@@ -50,6 +50,7 @@ import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
 import type { SharedSync } from "./machines/shared-sync";
 import type { MachineSites } from "./machines/sites";
+import { spaceLevelRoutes } from "./machines/space-level-routes";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
 import { requestRoutes } from "./requests/routes";
@@ -342,6 +343,7 @@ export function createApp({
     .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
+    .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())
     .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
     .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER, shared) : new Hono())
     .route(
@@ -372,7 +374,18 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())
-    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.requestOf(id), levels) : new Hono())
+    .route(
+      "/api/tasks",
+      tasks
+        ? taskRoutes(
+            tasks,
+            approve,
+            (id) => tracker?.requestOf(id),
+            levels,
+            (id) => originOf(agents.get(id)),
+          )
+        : new Hono(),
+    )
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
     .route("/api/speech", speech ? speechRoutes(speech, speechTimings) : new Hono())
@@ -387,9 +400,9 @@ export function createApp({
         (id) => (spaces ? spaceLogs(id, spaces.store, agents) : new Set()),
         (id) => {
           const agent = agents.get(id);
-          return agent ? levels.heard(agent) : levels.heardFrom(activity.hostOf(id));
+          return agent ? levels.heard(agent) : levels.heardFrom(activity.originOf(id));
         },
-        (host) => levels.heard({ host }),
+        (origin) => levels.heardFrom(origin),
       ),
     )
     .route(

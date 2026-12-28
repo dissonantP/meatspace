@@ -12,7 +12,7 @@ import {
 } from "@meatspace/shared";
 import type { ActivityLog, RecordActivity } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { agentName, otherHosts, remoteHostOf } from "../agents/off-machine";
+import { agentName, originOf, originsOf, readOrigin } from "../agents/off-machine";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
 import { type Closed, Closures, type Place } from "./closures";
@@ -378,10 +378,10 @@ export class Briefings {
     return this.opts.levels.heard(change.session) ? change : wordless(change);
   }
 
-  /** The machine a session is or was on, if it isn't this one. */
-  hostOf(sessionId: string): string | undefined {
+  /** Who on another machine a session is or was, if it's on one. */
+  originOf(sessionId: string): string | undefined {
     const session = this.opts.agents.get(sessionId) ?? this.closures.session(sessionId);
-    return session && remoteHostOf(session);
+    return originOf(session);
   }
 
   /** Whether agents may be told all the words `found` has. */
@@ -391,9 +391,9 @@ export class Briefings {
 
   /** The other machines whose agents' words `found` has. */
   private hostsIn({ changes, rolls = [] }: Found): string[] {
-    return otherHosts([
+    return originsOf([
       ...changes.filter((c) => !c.wordless).map((c) => c.session),
-      ...rolls.flatMap((r) => (r.hosts ?? []).map((host) => ({ host }))),
+      ...rolls.flatMap((r) => (r.hosts ?? []).map(readOrigin)),
     ]);
   }
 
@@ -407,7 +407,7 @@ export class Briefings {
     return chunks
       .filter((c) => c.to > after && c.to <= upTo && c.to > moved)
       .map((c) => {
-        const hosts = c.hosts ?? c.changes.flatMap((x) => this.hostOf(x.sessionId) ?? []);
+        const hosts = c.hosts ?? c.changes.flatMap((x) => this.originOf(x.sessionId) ?? []);
         const { text: _, ...bare } = c;
         const chunk: Chunk = this.opts.levels.allHeard(hosts)
           ? { ...c, hosts }

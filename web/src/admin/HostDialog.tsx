@@ -24,9 +24,10 @@ import {
   wayOf,
   withPrefix,
 } from "./hosts";
-import { LevelPicker } from "./LevelPicker";
+import { ConfirmFullAccess, LevelPicker } from "./LevelPicker";
 import { CLIENT, MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
+import { OwnLevels } from "./OwnLevels";
 import { splitWords } from "./shellWords";
 
 type Props = {
@@ -175,7 +176,12 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
   /** Whether full access is picked but not confirmed yet. */
   const [confirming, setConfirming] = useState(false);
   const pickLevel = (next: MachineLevel) => (next === "full" ? setConfirming(true) : void level.pick(next));
-  const picker = <LevelPicker level={levelNow} onPick={pickLevel} />;
+  const picker = (
+    <>
+      <LevelPicker level={levelNow} onPick={pickLevel} />
+      <OwnLevels host={host.name} />
+    </>
+  );
   /** A switch is saved by hand. */
   const button: DialogAction = other
     ? {
@@ -248,21 +254,15 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
         )}
       </Dialog>
       {confirming && (
-        <Dialog
-          title={`Give ${host.name} full access?`}
-          narrow
-          primary="Give full access"
-          onPrimary={() => {
+        <ConfirmFullAccess
+          name={host.name}
+          host={host.name}
+          onConfirm={() => {
             setConfirming(false);
             void level.pick("full");
           }}
           onClose={() => setConfirming(false)}
-        >
-          <p className="ms-dialog-text">
-            Its agents will be able to run commands on Meatspace's host. Only do this if you trust {host.name}{" "}
-            completely.
-          </p>
-        </Dialog>
+        />
       )}
     </>
   );
