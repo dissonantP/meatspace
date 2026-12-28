@@ -115,7 +115,7 @@
   padding: 0;
   list-style: none;
 }
-/* One line where it fits: the title, who's doing it, its subtasks and its menu. */
+/* One line where it fits: the whole title, who's doing it, its subtasks and its menu. */
 .ms-compact-card {
   position: relative;
   display: flex;
@@ -129,10 +129,6 @@
   border: var(--bw) solid var(--border);
 }
 .ms-compact-card > .ms-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   flex: 1 1 calc(10 * var(--u));
   min-width: 0;
   font-weight: inherit;
@@ -145,7 +141,7 @@
   vertical-align: middle;
   margin-right: var(--sp-3);
 }
-/* The ring is wider than the dot it turns around, and the title clips. */
+/* The ring is wider than the dot it turns around. */
 .ms-compact-card > .ms-card-title > .ms-mark[data-status="running"] {
   padding-inline: calc((var(--spinner) - var(--dot)) / 2);
 }
@@ -241,9 +237,11 @@
   .ms-board-drop .ms-grab.ms-board-grab {
     height: calc(1.5 * var(--sp-5));
   }
+  /* With every column opened they can be wider than the screen: then it scrolls sideways. */
   .ms-compact {
     gap: var(--sp-1);
     padding: 0 var(--sp-1);
+    overflow-x: auto;
   }
   /* A column is never narrower than its whole name. */
   .ms-compact:not([data-even]) > .ms-compact-col:not([data-thin]) {
@@ -263,9 +261,6 @@
   }
   .ms-compact-col[data-thin] > .ms-compact-head {
     width: calc(0.6 * var(--row-h));
-  }
-  .ms-compact-card > .ms-card-title {
-    -webkit-line-clamp: 3;
   }
   /* The columns are too narrow for it; a long press opens the menu. */
   .ms-board-drop .ms-compact-card > button[aria-haspopup="menu"] {
