@@ -47,10 +47,12 @@
 .ms-md-code {
   position: relative;
 }
-/* Room for the button, so it never sits on the code, however narrow the block. */
+/* Room for the button, so it never sits on the code, however narrow the block: a see-through border, which a long
+   line scrolls short of (it would run through padding). The shadow draws the right edge it takes. */
 .ms-md-code pre {
   margin: 0;
-  padding-right: calc(var(--row-h) + var(--sp-2));
+  border-right: calc(var(--row-h) + var(--sp-2)) solid transparent;
+  box-shadow: var(--bw) 0 var(--border);
 }
 .ms-md-code > button {
   position: absolute;
