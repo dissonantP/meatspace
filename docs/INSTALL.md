@@ -199,6 +199,32 @@ Some machines suspend while nothing is connected to them. For one of those, turn
 - A timer inside a suspended machine doesn't fire, and what a Site there sends to agents waits until Meatspace next connects. A Site there can only be opened if your machine wakes for that, or while Meatspace is connected.
 - It takes an up-to-date client that runs the agents apart from itself, as every current one does.
 
+### Ephemeral environments
+
+Machines that Meatspace makes and deletes itself, from any vendor with commands for that. In Admin › Hosts, Add kind, with a name of your own and three commands. They run on Meatspace's machine, without a shell, and `{name}` is the name Meatspace picks for each environment:
+
+- **Create:** makes the machine, and returns once commands can run on it.
+- **Command to reach it:** as for any machine above. Meatspace adds `sh` to it.
+- **Delete:** removes the machine, without asking anything.
+
+Also set what each one gets: its folders (made there), what its agents can do, whether it's lent the Claude login of Meatspace's machine (off at first), and whether it can sleep. Then, in New space, choose New *your kind* as the Host. The space shows each step: create, installing the client, connecting. If one fails it shows what the command said, with Try again and Delete.
+
+The machine needs what any machine above needs, and an account that isn't root. A command that fails is run again only when you say so.
+
+For example, with [Sprites](https://sprites.dev), once its `sprite` command is logged in on Meatspace's machine (use its full path if Meatspace doesn't find it):
+
+```
+Create:            sprite create --skip-console {name}
+Command to reach:  sprite exec -s {name} --no-port-forward --
+Delete:            sprite destroy --force -s {name}
+```
+
+with It can sleep on.
+
+With SSH as the command to reach it, a new machine's host key is unknown, and Meatspace won't connect to it (it keeps `StrictHostKeyChecking=yes`). So your create command has to add the key to `known_hosts`, from the vendor's API, say. If the address doesn't follow from the name, make the command to reach it a script of your own that looks it up: `my-connect {name}`.
+
+A vendor bills for what exists. Admin › Hosts lists every environment Meatspace made, also one whose space is gone. Deleting a space offers to delete its environment too, and lists git repos there with work that isn't pushed; an agent that deletes a space leaves the environment. If you removed one at the vendor yourself, its Delete fails, and "forget it" takes it off the list.
+
 ### Background work
 
 Summaries, briefings, space descriptions, daily goals and telling whether a space needs you are written by an agent CLI on Meatspace's machine. Admin › Reporting › Background work moves that to a machine with the client and Full access, on that machine's login and plan.

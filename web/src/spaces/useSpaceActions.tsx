@@ -15,6 +15,12 @@ import { updateSpace } from "./spaceSettings";
 import type { Space, Spaces } from "./spaces";
 import { TagsDialog } from "./TagsDialog";
 
+/** A space's id and those of everything under it. */
+const idsUnder = (spaces: Spaces, space: Space): string[] => [
+  space.id,
+  ...spaces.childrenOf(space.id).flatMap((child) => idsUnder(spaces, child)),
+];
+
 /**
  * What can be done to a space, wherever it shows: the ⋯ menu that navigator rows and the space
  * title share, and the dialogs those actions open (render `dialogs` once).
@@ -32,6 +38,8 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
   const [restartFor, setRestartFor] = useState<Space>();
   /** The space the delete confirmation is open for. */
   const [deleting, setDeleting] = useState<Space>();
+  /** Whether it was asked for together with its environment. */
+  const [withEnvironment, setWithEnvironment] = useState(false);
   /** The space the rename dialog is open for. */
   const [renaming, setRenaming] = useState<Space>();
   /** The space whose tags are being edited. */
@@ -40,6 +48,11 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
   const [settingsOf, setSettingsOf] = useState<string>();
   /** The space whose color popover is open, and the button it opens beside. */
   const [coloring, setColoring] = useState<{ space: Space; anchor: HTMLElement | null }>();
+
+  const askDelete = (space: Space, environmentToo = false) => {
+    setWithEnvironment(environmentToo);
+    setDeleting(space);
+  };
 
   const menuFor = (s: Space) => {
     const items: MenuItem[] = [
@@ -69,7 +82,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
     if (s.parent)
       items.push(
         { label: "Move to…", icon: "move", onSelect: () => setMoving(s) },
-        { label: "Delete", icon: "trash", danger: true, onSelect: () => setDeleting(s) },
+        { label: "Delete", icon: "trash", danger: true, onSelect: () => askDelete(s) },
       );
     return items;
   };
@@ -105,6 +118,8 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
     <DeleteSpaceDialog
       key={deleting.id}
       space={deleting}
+      within={idsUnder(spaces, deleting)}
+      withEnvironment={withEnvironment}
       onClose={() => setDeleting(undefined)}
       onDeleted={() => {
         setDeleting(undefined);
@@ -207,7 +222,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
     </>
   );
 
-  return { newSpace: setNewSpaceIn, menuFor, dialogs };
+  return { newSpace: setNewSpaceIn, deleteSpace: (space: Space) => askDelete(space, true), menuFor, dialogs };
 }
 
 export type SpaceActions = ReturnType<typeof useSpaceActions>;

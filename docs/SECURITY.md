@@ -74,6 +74,14 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 - This doesn't make a hacked server harmless: whoever controls it can prompt an agent there and answer its permission requests, so it can do what an agent there can. Turning terminals off closes that way in, not this one. To stop it, uninstall the client there and take Meatspace's key out of `~/.ssh/authorized_keys`.
 - With `claude-accounts on`, Meatspace chooses the Claude account the machine is on ([below](#claude-accounts)). Without it the client refuses, and the server can't turn it on: the machine's owner does, there or by running the setup command Admin shows, which has it in it.
 
+### Ephemeral environments
+
+- Kinds, and making, retrying and deleting environments, are the user's alone: an agent's token is refused, `app_api` included. An agent's `delete_space` leaves the environment.
+- A kind's commands run on Meatspace's machine as its account, as words with no shell. The only thing put into them is the name Meatspace picks: lowercase letters, digits and dashes. A shell in them (`sh -c …`) reads that name and nothing from anywhere else.
+- Delete only takes a name Meatspace recorded when it made it.
+- SSH keeps `StrictHostKeyChecking=yes`, also for the installer and the look for unpushed work.
+- An environment is another machine, with all that goes for one: what it says is shown, never run. It's lent the Claude login only if its kind says so.
+
 ### Claude accounts
 
 Saved logins are in `~/.meatspace-logins` (0700, a 0600 file per account), outside what Meatspace's backups cover. No Meatspace API answer carries a token, and the files API, docs, Sites and space folders refuse that folder and the live login files. An agent with a shell runs as the same user and can read them, as it can the live login.

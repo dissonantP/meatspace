@@ -164,6 +164,8 @@
   --blocked-max-h: 50dvh;
   /* A tool call's output grows to about 20 lines, then scrolls. */
   --tool-out-max-h: 20lh;
+  /* What an environment's commands said: the last lines of it, then it scrolls. */
+  --env-said-max-h: 8lh;
 
   /* The most of a breadcrumb its last ancestor takes, so the ones before it keep some room. */
   --crumb-last-max-w: 50%;

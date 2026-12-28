@@ -55,6 +55,10 @@ Meatspace's own work with an agent CLI (summaries, briefings, descriptions, dail
 - Nothing queues for a machine that's away. Branch summaries, roll-ups and daily goals are written from the log when next asked, descriptions back off, and the judge keeps each space's newest turn. A briefing that goes with a message meanwhile has its facts only, and what it covered isn't briefed again, as with any failed summary.
 - `summaries.command` and `usage.command` in settings.json apply to Meatspace's machine only.
 
+## Ephemeral environments
+
+`server/src/environments/`: the user's kinds (commands to make, reach and delete a machine; `environmentKinds` in `settings.json`) and the environments made of them, recorded in `<config>/data/environments.json` before anything runs. Each is also an ordinary client host of the same name, so levels, sleep, accounts and spaces need nothing of their own. Meatspace knows no vendor.
+
 ## Instructions
 
 `/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.

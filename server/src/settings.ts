@@ -4,8 +4,10 @@ import {
   AgentsAcross,
   DayEnd,
   DEFAULT_HOST,
+  EnvironmentKind,
   HostId,
   HttpsOrigin,
+  KindName,
   Pin,
   PromptId,
   RoleId,
@@ -53,6 +55,8 @@ export const Settings = z
     runsOn: HostId.default(DEFAULT_HOST),
     /** Other machines agents can run on, by name (see agents/hosts.ts). */
     hosts: z.record(HostId, AnyHostSettings).default({}),
+    /** Kinds of ephemeral environment, by the name the user gave each (see environments/). */
+    environmentKinds: z.record(KindName, EnvironmentKind).default({}),
     /** The space whose agent agents are told to message about problems with the Meatspace tools. Left out, they aren't told to. */
     supportSpaceId: SpaceId.optional(),
     /** The default role's id; roles themselves are the user's Claude agents. */

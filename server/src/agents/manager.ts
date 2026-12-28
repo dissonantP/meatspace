@@ -352,12 +352,17 @@ export class AgentManager {
     if (!host.machine) void this.cutOffHeld(known);
   }
 
+  /** Fails if a session is on the host. */
+  checkUnused(name: string) {
+    if (this.opts.registry.list().some((r) => hostOf(r) === name))
+      throw new ConflictError(`agent sessions are on ${name}`);
+  }
+
   /** Removes another host, stopping its agent process; refused while a session is on it. */
   removeHost(name: string) {
     if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     const agents = this.agentsOn(name);
-    if (this.opts.registry.list().some((r) => hostOf(r) === name))
-      throw new ConflictError(`agent sessions are on ${name}`);
+    this.checkUnused(name);
     this.stopRuntime(agents);
     agents.letGo();
     this.hosts.delete(name);
@@ -528,6 +533,9 @@ export class AgentManager {
   offline(host: string): boolean {
     return this.hosts.get(host)?.error !== undefined;
   }
+
+  /** A host that's still being made, which isn't offline to the user: set by what makes them (see environments/). */
+  settingUp: (host: string) => boolean = () => false;
 
   /** Whether the CLI can be started on the host at all. */
   private runsOn(host: string, cli: AgentCliId): boolean {

@@ -33,7 +33,7 @@ import { Registry } from "./agents/registry";
 import { type LostWork, RESUME_GAP_MS, resumeAfterTurn, resumePrompt } from "./agents/resume";
 import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
 import { readTranscript } from "./agents/transcripts";
-import { createApp } from "./app";
+import { CLIENT_INSTALLER, createApp } from "./app";
 import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
@@ -50,6 +50,7 @@ import { claudePaths, useClaudeDir } from "./claude-accounts/paths";
 import { AccountWatch } from "./claude-accounts/watch";
 import { dropOwnSettings, loadConfig } from "./config";
 import { DayEndSetting } from "./daily/day-end";
+import { Environments } from "./environments/admin";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
 import { FlowStore } from "./flows/store";
@@ -466,6 +467,7 @@ const restartWait = new RestartWait({
     // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
     ...(isResuming() ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
     ...(moves.isMoving ? [{ name: "a space", doing: "moving to another machine" }] : []),
+    ...environments.atWork().map((name) => ({ name, doing: "being made or deleted" })),
     ...([...holderUpdates.values()].some((update) => update.isSwitching)
       ? [{ name: "the agents", doing: "moving to a new version of what runs them" }]
       : []),
@@ -560,6 +562,7 @@ async function stop() {
   chain.hold();
   agents.takeNoMore();
   await moves.stop();
+  await environments.close();
   await calls.finished(FINISH_CALLS_MS);
   await agents.answersTaken(ANSWERS_TAKEN_MS);
   await agents.close();
@@ -667,8 +670,31 @@ const localLoad = loadReader(new LoadMonitor(), async () => ({
   terminals: await terminals.list(undefined, { others: [] }).catch(() => []),
   sessionIds: agents.list().map((s) => s.id),
 }));
+const hostAdmin = new HostAdmin(
+  config.configDir,
+  agents,
+  levels,
+  (host) => spaces.hosts().has(host),
+  detect,
+  applyHost,
+  (host) => machines.tryNow(host),
+);
+const environments = new Environments({
+  configDir: config.configDir,
+  dataDir,
+  hosts: hostAdmin,
+  machines,
+  wake: (host) => agents.wakeHost(host),
+  spaces,
+  createSpace: (req) => spaceFolders.create(spaces.withDefaults(req)),
+  installer: CLIENT_INSTALLER,
+  onHold,
+});
+environments.resume();
+agents.settingUp = (host) => environments.making(host);
 const app = createApp({
   ...config,
+  environments,
   prewarmDocs: true,
   auth,
   agentTokens,
@@ -681,15 +707,7 @@ const app = createApp({
   spaces: { store: spaces, folders: spaceFolders },
   spaceAgents,
   spaceDefaults,
-  hosts: new HostAdmin(
-    config.configDir,
-    agents,
-    levels,
-    (host) => spaces.hosts().has(host),
-    detect,
-    applyHost,
-    (host) => machines.tryNow(host),
-  ),
+  hosts: hostAdmin,
   spacesRoot,
   allowedFolders,
   mayEmbed: new MayEmbed(config.configDir),

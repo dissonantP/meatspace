@@ -33,6 +33,8 @@ import { claudeAccountRoutes } from "./claude-accounts/routes";
 import type { AccountWatch } from "./claude-accounts/watch";
 import type { DailyGoals } from "./daily/daily";
 import { dailyRoutes } from "./daily/routes";
+import type { Environments } from "./environments/admin";
+import { environmentRoutes } from "./environments/routes";
 import { flowEditorRoutes } from "./flows/editor";
 import { flowRoutes } from "./flows/routes";
 import { runnableWorkflow, spaceSession, spaceWorkflowRoutes } from "./flows/run";
@@ -90,7 +92,7 @@ const fromBrowser =
     c.req.header("origin") || c.req.header("sec-fetch-site") ? check(c, next) : next();
 
 /** Beside the built server: scripts/pack-client.ts makes it. */
-const CLIENT_INSTALLER = join(import.meta.dirname, "meatspace-client.sh");
+export const CLIENT_INSTALLER = join(import.meta.dirname, "meatspace-client.sh");
 
 /** Builds the HTTP app. Each feature module mounts its routes under /api. */
 export function createApp({
@@ -106,6 +108,7 @@ export function createApp({
   spaceAgents,
   spaceDefaults,
   hosts,
+  environments,
   spacesRoot,
   allowedFolders,
   mayEmbed,
@@ -164,6 +167,8 @@ export function createApp({
   spaceDefaults?: SpaceDefaultsSetting;
   /** Left out by tests that don't use them. */
   hosts?: HostAdmin;
+  /** Left out by tests that don't use them. */
+  environments?: Environments;
   spacesRoot?: SpacesRoot;
   allowedFolders?: AllowedFolders;
   /** Left out by tests that don't use it: then nothing else may embed Meatspace. */
@@ -321,7 +326,8 @@ export function createApp({
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
-    .route("/api/hosts", hosts ? hostRoutes(hosts) : new Hono())
+    .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
+    .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
     .route("/api/machines", machines ? machineRoutes(machines, CLIENT_INSTALLER, shared) : new Hono())
     .route(
       "/api/agent-clis",

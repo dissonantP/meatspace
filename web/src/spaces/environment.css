@@ -1,0 +1,40 @@
+/* An ephemeral environment being made or deleted, or one that failed (EnvironmentStatus.tsx). Only tokens. */
+.ms-env {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+}
+.ms-env-step {
+  overflow-wrap: anywhere;
+}
+.ms-env-failed {
+  color: var(--st-blocked);
+}
+.ms-env-said {
+  display: flex;
+  flex-direction: column-reverse;
+  flex-shrink: 0;
+  max-height: var(--env-said-max-h);
+  margin: 0;
+  overflow: auto;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Why it failed is what's there to read. */
+.ms-env-failed ~ .ms-env-said {
+  color: var(--fg);
+}
+.ms-env-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+/* In a dialog, which has its own margins. */
+.ms-dialog .ms-env {
+  margin: 0;
+}

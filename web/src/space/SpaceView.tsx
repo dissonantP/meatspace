@@ -10,6 +10,7 @@ import { usePaneZoom } from "../paneZoom";
 import { BOARD_STEP, FILES_START, type FilesPlace, navigate, type Route, useBackStep } from "../route";
 import { isPinDrag, PIN_DRAG } from "../shell/pinDrag";
 import { SiteTab } from "../site/SiteTab";
+import { EnvironmentStatus } from "../spaces/EnvironmentStatus";
 import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
 import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
@@ -71,6 +72,8 @@ type Props = {
   onWorkflowList: () => void;
   /** Opens the new-space form with this parent. */
   onNewSpace: (parent: string) => void;
+  /** Asks before deleting the space. */
+  onDeleteSpace: (space: Space) => void;
   /** The space's ⋯ menu, next to its title. */
   menuFor: (space: Space) => MenuItem[];
 };
@@ -260,6 +263,7 @@ function SpaceView(props: Props & { space: Space }) {
             )}
           </div>
         </header>
+        <EnvironmentStatus host={space.host} onDelete={() => props.onDeleteSpace(space)} />
         {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} onHere={drop.leave} />}
         <div className="ms-space-split ms-pane" {...content}>
           <div

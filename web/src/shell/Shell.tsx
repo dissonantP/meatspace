@@ -126,6 +126,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })
                   }
                   onNewSpace={actions.newSpace}
+                  onDeleteSpace={actions.deleteSpace}
                 />
               )}
             </NavigatorLayout>

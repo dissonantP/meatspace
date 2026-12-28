@@ -24,6 +24,7 @@ import {
   wayOf,
   withPrefix,
 } from "./hosts";
+import { LevelPicker } from "./LevelPicker";
 import { CLIENT, MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
 import { splitWords } from "./shellWords";
@@ -283,23 +284,6 @@ function SwitchNote({ name, way }: { name: string; way: Way }) {
   );
 }
 
-const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
-  { value: "isolated", label: "Isolated", about: "Can't send other agents anything, not even replies." },
-  { value: "replies-only", label: "Replies only", about: "Can only answer agents that message them first." },
-  {
-    value: "chat-only",
-    label: "Chat only",
-    about:
-      "Can message any agent, but can't use Meatspace's API. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.",
-  },
-  {
-    value: "full",
-    label: "Full access",
-    about:
-      "Can do everything agents on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.",
-  },
-];
-
 /** What the host's agents may do, once it's picked here: saved right away, and back to what it was if that fails. */
 function useLevel(name: string) {
   const [picked, setPicked] = useState<MachineLevel>();
@@ -329,18 +313,6 @@ function useLevel(name: string) {
   });
   return { picked, pick, withState };
 }
-
-type LevelPickerProps = { level: MachineLevel | undefined; onPick: (level: MachineLevel) => void };
-
-const LevelPicker = ({ level, onPick }: LevelPickerProps) => (
-  <RadioOptions
-    label="What its agents can do"
-    options={LEVELS}
-    value={level ?? ""}
-    onChange={(v) => onPick(v as MachineLevel)}
-    stacked
-  />
-);
 
 const WAYS = [
   { value: "client", label: "Meatspace client" },

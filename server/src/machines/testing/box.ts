@@ -9,8 +9,10 @@ const MAIN = resolve(import.meta.dirname, "../../client/main.ts");
  * Another machine, for tests: a home folder whose `meatspace-client attach` is the real one, joined to the client that
  * runs with the folder `dir` (in the test itself). `prefix` reaches it, as `ssh box` would.
  */
-export function fakeBox(dir = mkdtempSync(join(realpathSync(tmpdir()), "box-"))) {
-  const home = mkdtempSync(join(realpathSync(tmpdir()), "box-home-"));
+export function fakeBox(
+  dir = mkdtempSync(join(realpathSync(tmpdir()), "box-")),
+  home = mkdtempSync(join(realpathSync(tmpdir()), "box-home-")),
+) {
   const bin = join(home, ".local", "bin");
   mkdirSync(bin, { recursive: true });
   const script = `import(${JSON.stringify(SOCKET)}).then(async ({ attach }) => {

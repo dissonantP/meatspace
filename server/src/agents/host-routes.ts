@@ -22,7 +22,7 @@ const hostParam = (name: string) => {
  * Admin › Hosts under /api/hosts: list, add or change one (PUT), set what its agents may do (PUT level), remove one,
  * and Check one. Their commands run on this machine, so changing and checking hosts is the user's alone.
  */
-export const hostRoutes = (hosts: HostAdmin) =>
+export const hostRoutes = (hosts: HostAdmin, environments?: { has(name: string): boolean }) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
@@ -40,6 +40,8 @@ export const hostRoutes = (hosts: HostAdmin) =>
     // `If-None-Match: *` only adds: a host of that name already there is a 409.
     .put("/:name", usersOnly, withBody(HostSettings), async (c) => {
       const name = hostParam(c.req.param("name"));
+      if (environments?.has(name) && !c.var.body.client)
+        throw new ConflictError(`${name} is an ephemeral environment: it's reached with the client`);
       await hosts.wake(name, c.var.body);
       return c.json(hosts.save(name, c.var.body, { onlyNew: c.req.header("if-none-match") === "*" }));
     })
@@ -48,6 +50,8 @@ export const hostRoutes = (hosts: HostAdmin) =>
     )
     .delete("/:name", usersOnly, async (c) => {
       const name = hostParam(c.req.param("name"));
+      if (environments?.has(name))
+        throw new ConflictError(`${name} is an ephemeral environment: delete the environment instead`);
       await hosts.wake(name);
       hosts.remove(name);
       return c.body(null, 204);

@@ -18,25 +18,39 @@ export type CommandStart = {
   signal: AbortSignal;
 };
 
-/** Runs `sh -c command` in `cwd` in its own process group, all of which a stop or the timeout ends. */
-export function runCommand({ command, cwd, timeoutMs, signal }: CommandStart): Promise<CommandRun> {
+export type ProcessStart = Omit<CommandStart, "command"> & {
+  /** A shell command line, or words to run as they are. */
+  command: string | readonly [string, ...string[]];
+  /** What it reads on stdin. */
+  input?: string;
+  /** Told what's kept of the output each time there's more. */
+  onOutput?: (output: string) => void;
+};
+
+/** Runs the command in `cwd` in its own process group, all of which a stop or the timeout ends. */
+export function runCommand({ command, cwd, input, onOutput, timeoutMs, signal }: ProcessStart): Promise<CommandRun> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn("sh", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const [program, ...args] = typeof command === "string" ? (["sh", "-c", command] as const) : command;
+    const stdin = input === undefined ? "ignore" : "pipe";
+    const child = spawn(program, args, { cwd, stdio: [stdin, "pipe", "pipe"], detached: true });
+    // One that ends without reading all of it is told apart by its exit code.
+    child.stdin?.on("error", () => undefined).end(input);
     let output = "";
     let timedOut = false;
     let kill: NodeJS.Timeout | undefined;
     const take = (chunk: string) => {
       output = (output + chunk).slice(-MAX_OUTPUT);
+      onOutput?.(output);
     };
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", take);
+    for (const stream of [child.stdout, child.stderr]) stream?.setEncoding("utf8").on("data", take);
     const stop = () => {
       signalGroup(child.pid, "SIGTERM");
       kill ??= setTimeout(() => {
         signalGroup(child.pid, "SIGKILL");
         // What left the group may still hold the pipes, which the run doesn't wait for.
-        child.stdout.destroy();
-        child.stderr.destroy();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
       }, KILL_AFTER_MS);
     };
     const late =

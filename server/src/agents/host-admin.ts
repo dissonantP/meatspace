@@ -72,7 +72,14 @@ export class HostAdmin {
    * kept. A new one's agents can only reply. With `onlyNew`, a host of that name already there is refused rather than
    * changed.
    */
-  save(name: string, settings: HostSettings, { onlyNew = false } = {}): HostInfo {
+  save(
+    name: string,
+    settings: HostSettings,
+    {
+      onlyNew = false,
+      with: more,
+    }: { onlyNew?: boolean; with?: { level: MachineLevel; ownClaudeAccount: boolean } } = {},
+  ): HostInfo {
     if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
     if (onlyNew && this.agents.hostNames().includes(name)) throw new ConflictError(`there's already a host ${name}`);
     editSettings(this.configDir, (raw) => {
@@ -80,19 +87,25 @@ export class HostAdmin {
       // All of the old way it's reached goes, whichever that was.
       const kept = Object.entries(hosts[name] ?? {}).filter(([key]) => !SETTINGS.has(key));
       const first = !hosts[name] && { level: "replies-only" };
-      raw.hosts = { ...hosts, [name]: { ...first, ...Object.fromEntries(kept), ...settings } };
+      raw.hosts = { ...hosts, [name]: { ...first, ...Object.fromEntries(kept), ...settings, ...more } };
     });
     this.levels.changed(name);
     this.apply(name);
     return this.info(name);
   }
 
-  /** Removes the host; refused while a space or an agent session is on it. */
-  remove(name: string) {
+  /** Fails if the host can't be removed now: a space or an agent session is on it, or it does the background work. */
+  removable(name: string) {
     this.info(name);
     if (this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
     if (loadSettings(this.configDir).summaries.host === name)
       throw new ConflictError(`${name} does the background work: pick another machine for it in Reporting first`);
+    this.agents.checkUnused(name);
+  }
+
+  /** Removes the host; refused while it isn't `removable`. */
+  remove(name: string) {
+    this.removable(name);
     this.agents.removeHost(name);
     editSettings(this.configDir, (raw) => {
       const { [name]: _, ...rest } = (raw.hosts ?? {}) as Record<string, unknown>;

@@ -11,6 +11,7 @@ export * from "./claude-accounts";
 export * from "./conversation";
 export * from "./daily";
 export * from "./docs";
+export * from "./environments";
 export * from "./flows";
 export * from "./health";
 export * from "./heartbeat";

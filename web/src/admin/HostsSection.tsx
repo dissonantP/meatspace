@@ -5,6 +5,7 @@ import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { EnvironmentsPanels } from "./EnvironmentsPanels";
 import { HostDialog } from "./HostDialog";
 import { HostStatus } from "./HostStatus";
 import { deleteHost, useHosts } from "./hosts";
@@ -50,7 +51,12 @@ type Props = {
 
 /** Admin › Hosts. */
 export function HostsSection() {
-  return <HostsList />;
+  return (
+    <>
+      <HostsList />
+      <EnvironmentsPanels />
+    </>
+  );
 }
 
 /** This machine, then the other hosts agents can run on, with Add host. */
