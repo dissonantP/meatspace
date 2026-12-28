@@ -8,7 +8,7 @@ const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
     value: "chat-only",
     label: "Chat only",
     about:
-      "Can message any agent, but can't use Meatspace's API. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.",
+      "Can message any agent, and use Meatspace's API only for their own space. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.",
   },
   {
     value: "full",

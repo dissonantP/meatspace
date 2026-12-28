@@ -50,10 +50,9 @@ async function setup() {
   return { s, top, task, lead, worker, far, bare, peer, root, boxDir, api, refused, onBox };
 }
 
-test("an agent on another machine has only the message tools, and no API", async () => {
+test("an agent on another machine has the message tools, and the API for its own space only", async () => {
   const { s, top, task, worker, far, bare, peer, refused } = await setup();
   for (const name of [
-    "app_api",
     "start_worker",
     "create_space",
     "delete_space",
@@ -66,6 +65,7 @@ test("an agent on another machine has only the message tools, and no API", async
     "list_roles",
   ])
     await refused(peer, name, { spaceId: task.id, method: "GET", path: "/api/spaces" });
+  expect((await s.result(peer, "app_api", { method: "GET", path: "/api/spaces" })).status).toBe(403);
 
   const me = await s.result(peer, "whoami");
   expect(me.space).toEqual({ id: far.id, name: "Far" });
@@ -208,7 +208,7 @@ test("the user's own calls on another machine work as before", async () => {
 });
 
 test("an agent elsewhere manages nothing here and hears nothing of it; moving its space doesn't free it", async () => {
-  const { s, top, far, peer, refused } = await setup();
+  const { s, top, far, peer } = await setup();
   // A space here under one there reports past it, to the agent above.
   const res = await s.call("/spaces", {
     method: "POST",
@@ -226,7 +226,8 @@ test("an agent elsewhere manages nothing here and hears nothing of it; moving it
   const settings = { host: "local", folder: { kind: "existing", path: join(s.dirs.projects, "moved") } };
   expect((await s.call(`/spaces/${far.id}`, { method: "PATCH", body: { settings } })).status).toBe(200);
   expect(s.agents.get(peer)?.host).toBe("box");
-  await refused(peer, "app_api", { method: "GET", path: "/api/spaces" });
+  // Its space is set to another machine than it runs on: not even its own any more.
+  expect((await s.result(peer, "app_api", { method: "GET", path: `/api/spaces/${far.id}` })).status).toBe(403);
 });
 
 test("a Site's message goes to an agent on the Site's own machine only, and so do attachments", async () => {

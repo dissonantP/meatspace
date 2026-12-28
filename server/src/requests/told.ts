@@ -14,9 +14,13 @@ export const titleFor = (
   r: Pick<StoredRequest, "byUser" | "host" | "title">,
 ) => (r.byUser || r.host === host || (levels.trustedFrom(host) && levels.trustedFrom(r.host)) ? r.title : undefined);
 
+/** Whether the words are those of another machine than the reader's (`host`) whose agents aren't heard. */
+export const unheardElsewhere = (levels: MachineLevels, host: string | undefined, from: string | undefined) =>
+  from !== undefined && from !== host && !levels.heardFrom(from);
+
 /** The board as an agent is told it: without the titles it isn't given, and what agents that aren't heard ask or call their work. */
 export function toldBoard(
-  { tracker, agents }: Pick<StandingOptions, "tracker" | "agents">,
+  { tracker, agents, schedules, inbox }: Pick<StandingOptions, "tracker" | "agents" | "schedules" | "inbox">,
   levels: MachineLevels,
   caller: AgentSession | undefined,
   { older, ...lists }: TrackerBoard,
@@ -25,10 +29,20 @@ export function toldBoard(
   const heard = (space: string) => levels.heard(agents.ofSpace(space));
   const titles = new Map(tracker.requests.map((r) => [r.id, titleFor(levels, host, r)]));
   const given = new Set(titles.values());
+  // What a schedule or a waiting message of a machine that isn't heard says, e.g. in its own space's queue.
+  const unheard = (from?: string) => unheardElsewhere(levels, host, from);
+  const schedulesHidden = new Set(schedules?.list().flatMap((t) => (unheard(t.fromHost) ? [t.id] : [])));
+  const withheld = ({ schedule, message }: TrackerCard) =>
+    (schedule !== undefined && schedulesHidden.has(schedule)) ||
+    (message !== undefined && unheard(inbox.get(message.id)?.fromHost));
   const told = ({ title, ask, starts, subtasks, ...card }: TrackerCard): TrackerCard => {
-    const said = card.id ? (titles.get(card.id) ?? WITHHELD) : card.message || heard(card.space.id) ? title : undefined;
+    const hide = withheld(card);
+    const own = card.id ? (titles.get(card.id) ?? WITHHELD) : card.message || heard(card.space.id) ? title : undefined;
+    const said = hide ? WITHHELD : own;
+    const { message, ...rest } = card;
     return {
-      ...card,
+      ...rest,
+      ...(message && !hide && { message }),
       ...(said !== undefined && { title: said }),
       ...(ask && { ask: heard(card.opens ?? card.space.id) ? ask : { ...ask, text: undefined } }),
       ...(starts && { starts: { ...starts, ...(starts.task && !given.has(starts.task) && { task: WITHHELD }) } }),

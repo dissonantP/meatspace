@@ -86,8 +86,8 @@ export class MachineLevels {
   notApi(x: Placed): string | undefined {
     if (this.trusted(x)) return undefined;
     const level = this.of(hostOf(x));
-    const not = level === "isolated" ? "send other agents anything, use Meatspace's API" : "use Meatspace's API";
-    return `the user's setting for your machine is "${LEVEL_NAMES[level]}", so its agents can't ${not} or manage spaces`;
+    const not = level === "isolated" ? "send other agents anything, or " : "";
+    return `the user's setting for your machine is "${LEVEL_NAMES[level]}", so its agents can't ${not}use Meatspace's API beyond their own space`;
   }
 }
 

@@ -19,6 +19,8 @@ import type { SpaceFolders } from "./folders";
 import type { SpaceFiles } from "./space-files";
 import type { SpaceStore } from "./store";
 
+type RewriteOptions = { namingSpaces?: boolean; localOnly?: boolean; within?: string | undefined };
+
 /** A wiki link in a doc's Markdown: where its target is written (`start` to `end`), and the target. */
 type Link = { start: number; end: number; target: string };
 
@@ -95,11 +97,13 @@ export class Wiki {
     moved: (space: string, doc: string) => string | undefined,
     /** Rewrites only docs on this machine: for an agent's change, which mustn't write on another. */
     localOnly = false,
+    /** The only space whose docs are rewritten, for an agent that has only its own. */
+    within?: string,
   ): Promise<T> {
     const before = await this.snapshot();
     const result = await change();
     const names = this.layout();
-    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved), { localOnly });
+    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved), { localOnly, within });
     return result;
   }
 
@@ -108,7 +112,7 @@ export class Wiki {
    * that named a space by its old path. Returns once `change` is applied; the docs are read after,
    * and only from what was last read of them where nothing changed.
    */
-  async keepLinksToSpaces<T>(change: () => T | Promise<T>, localOnly = false): Promise<T> {
+  async keepLinksToSpaces<T>(change: () => T | Promise<T>, localOnly = false, within?: string): Promise<T> {
     const was = this.layout();
     const result = await change();
     const now = this.layout();
@@ -120,7 +124,7 @@ export class Wiki {
           before,
           () => undefined,
           () => after.index.map((s) => ({ ...s, ...now.get(s.id) })),
-          { localOnly },
+          { localOnly, within },
         );
       }),
     );
@@ -152,15 +156,16 @@ export class Wiki {
     indexAfter: () => DocIndex,
     /**
      * `namingSpaces`: only links that name a space (`Space:doc`) can lead elsewhere now, so for a change that moves no
-     * docs the others are skipped unresolved. `localOnly`: docs on other machines are left as they are.
+     * docs the others are skipped unresolved. `localOnly`: docs on other machines are left as they are. `within`: and
+     * those of every other space.
      */
-    { namingSpaces = false, localOnly = false } = {},
+    { namingSpaces = false, localOnly = false, within }: RewriteOptions = {},
   ): Promise<void> {
     const { index, docs } = await before;
     const after = indexAfter();
     for (const [i, d] of docs.entries()) {
       if (i % CHUNK === CHUNK - 1) await yieldToLoop();
-      if (localOnly && d.files.remote) continue;
+      if ((localOnly && d.files.remote) || (within && d.space !== within)) continue;
       const edits = d.links.flatMap((l) => {
         if (namingSpaces && !l.target.includes(":")) return [];
         const was = resolveLink(l.target, d.space, index);

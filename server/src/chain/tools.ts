@@ -143,13 +143,6 @@ export function makeTools(opts: ToolsOptions, self: () => string, host = meatspa
       return { docsError: (e as Error).message };
     }
   };
-  /** The space's site, for its agent to build. */
-  const siteOf = ({ id, settings: { siteFolder, folder } }: Space) => {
-    const howItWorks = isRemote({ host }) ? SITE_HOWTO + ISOLATED_SITE_HOWTO : SITE_HOWTO;
-    return siteFolder && folder?.path
-      ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks } }
-      : {};
-  };
   /** What inspecting shows of a space: its state, description, agent, docs and summary as last written (see branch_summary). */
   const describe = async ({ id, name, settings }: Space) => {
     const session = spaceAgents.of(id);
@@ -242,7 +235,7 @@ export function makeTools(opts: ToolsOptions, self: () => string, host = meatspa
         const own = session.spaceId && spaces.has(session.spaceId) ? spaces.get(session.spaceId) : undefined;
         return {
           session: agent(session),
-          space: own ? { id: own.id, name: own.name, ...siteOf(own) } : null,
+          space: own ? { id: own.id, name: own.name, ...siteOf(own, host) } : null,
           manager: manager ? agent(agents.get(manager) as AgentSession) : null,
         };
       },
@@ -448,6 +441,14 @@ async function described(server: McpServer): Promise<string> {
   await listed;
   await server.close();
   return JSON.stringify(answers);
+}
+
+/** The space's site, for its agent on `host` to build. */
+export function siteOf({ id, settings: { siteFolder, folder } }: Space, host: string) {
+  const howItWorks = isRemote({ host }) ? SITE_HOWTO + ISOLATED_SITE_HOWTO : SITE_HOWTO;
+  return siteFolder && folder?.path
+    ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks } }
+    : {};
 }
 
 /** How long branch_summary waits for a refresh before answering with the last summary, so the agent isn't kept waiting. */

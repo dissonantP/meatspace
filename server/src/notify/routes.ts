@@ -1,7 +1,8 @@
 import { AgentNotification, NotificationSettingsChange, PushEndpoint, PushSubscription } from "@meatspace/shared";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { ZodError } from "zod";
+import { ZodError, type z } from "zod";
+import type { OwnOnly } from "../agent-api/own-space";
 import { withBody } from "../http";
 import type { Notifications } from ".";
 import { deviceName } from "./device-name";
@@ -48,7 +49,10 @@ export const notificationRoutes = (
       const { sendMode, senders } = store.settings();
       if (agent && !(sendMode === "all" || (sendMode === "some" && space && senders.includes(space))))
         return c.json({ error: "this space may not send notifications" }, 403);
-      await notifier.notify(c.var.body);
+      const own = c.get("ownOnly");
+      const sent = own ? fromThere(c.var.body, own) : c.var.body;
+      if (!sent) return c.json({ error: "the url has to be a page of your own space" }, 403);
+      await notifier.notify(sent);
       return c.body(null, 204);
     })
     .post("/pushover/test", async (c) => {
@@ -66,6 +70,20 @@ export const notificationRoutes = (
         clearInterval(keepalive);
       });
     });
+
+type Notification = z.infer<typeof AgentNotification>;
+
+/**
+ * A notification of an agent with only its own space: marked with its machine, and opening that space or its Site
+ * (the space without a url); undefined if it would open anything else.
+ */
+function fromThere({ title, body, url }: Notification, { spaceId, host }: OwnOnly): Notification | undefined {
+  const at = new URL(url === "/" ? `/s/${spaceId}` : url, "http://meatspace");
+  // As the browser would read it: no `..` left, and no other address.
+  const within = [`/s/${spaceId}`, `/site/${spaceId}`].some((own) => `${at.pathname}/`.startsWith(`${own}/`));
+  if (at.origin !== "http://meatspace" || !within) return undefined;
+  return { title: `${host}: ${title}`, body, url: at.pathname + at.search + at.hash };
+}
 
 const KEEPALIVE_MS = 30_000;
 

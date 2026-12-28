@@ -34,13 +34,15 @@ export const activityRoutes = (
   isHeardFrom: (host: string) => boolean = () => true,
 ) => {
   /** Whether the caller may read a session's log: the user any, an agent those of agents that are heard. */
-  const mayRead = (c: Context) => (c.get("agentSession") ? isHeard : () => true);
+  const mayRead = (c: Context) => (limited(c) ? isHeard : () => true);
+  /** Whether it's an agent that reads others' work: one with only its own space reads only its own schedules' runs. */
+  const limited = (c: Context) => !!c.get("agentSession") && !c.get("ownOnly");
   /** A page as the caller is given it: an agent, without what a scheduled run's agent or machine said if it isn't heard. */
   const told = (c: Context, page: ActivityPage): ActivityPage => ({
     ...page,
     events: page.events.map((e) =>
       e.type === "task_run_ended" &&
-      ((e.prompted && !mayRead(c)(e.prompted)) || (e.fromHost && c.get("agentSession") && !isHeardFrom(e.fromHost)))
+      ((e.prompted && !mayRead(c)(e.prompted)) || (e.fromHost && limited(c) && !isHeardFrom(e.fromHost)))
         ? { ...e, output: undefined, error: e.error && "no details" }
         : e,
     ),

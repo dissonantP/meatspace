@@ -7,6 +7,7 @@ import type { ActivityLog } from "./activity/log";
 import { activityRoutes } from "./activity/routes";
 import { askOnPermissionCard } from "./agent-api/approval";
 import { ownMachineOnly } from "./agent-api/own-machine";
+import { isOwnRoute } from "./agent-api/own-space";
 import { routeList } from "./agent-api/routes";
 import type { AgentTokens } from "./agent-api/tokens";
 import type { HostAdmin } from "./agents/host-admin";
@@ -255,12 +256,25 @@ export function createApp({
     // An agent's calls act only on its own machine, but for what `across` allows.
     .use(
       "/api/*",
-      ownMachineOnly({ agents, spaces: spaces?.store, terminals, tasks, subscriptions, across: decides, levels }),
+      ownMachineOnly({
+        agents,
+        spaces: spaces?.store,
+        terminals,
+        tasks,
+        subscriptions,
+        across: decides,
+        levels,
+        flows,
+      }),
     )
     .route("/api", authApi.session)
     // What agents can use: every route behind a session, but the user's own.
     .get("/api/routes", (c): Response => {
-      const routes = routeList(app, (r) => open.has(`${r.method} ${r.path}`) || r.handlers.includes(usersOnly));
+      const own = !!c.get("ownOnly");
+      const routes = routeList(
+        app,
+        (r) => open.has(`${r.method} ${r.path}`) || r.handlers.includes(usersOnly) || (own && !isOwnRoute(r)),
+      );
       // `?path=` keeps the routes whose path contains it; `?compact=true` lists just "METHOD /path" lines.
       const { path, compact } = c.req.query();
       const found = path ? routes.filter((r) => r.path.includes(path)) : routes;
@@ -357,7 +371,7 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/daily", daily ? dailyRoutes(daily) : new Hono())
-    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.requestOf(id)) : new Hono())
+    .route("/api/tasks", tasks ? taskRoutes(tasks, approve, (id) => tracker?.requestOf(id), levels) : new Hono())
     .route("/api/usage", usage ? usageRoutes(usage) : new Hono())
     .route("/api/system", system ? systemRoutes(system) : new Hono())
     .route("/api/speech", speech ? speechRoutes(speech, speechTimings) : new Hono())

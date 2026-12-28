@@ -1,0 +1,240 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type MachineLevel, Space, type Task } from "@meatspace/shared";
+import { afterEach, expect, test, vi } from "vitest";
+import { fakeAgentCommand } from "../agents/testing/fake";
+import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
+
+// Task 507: whatever its machine's level, an agent administers its own space through the API, and nothing else.
+// "box" is the fake agent.
+
+vi.setConfig({ testTimeout: 90_000 });
+afterEach(stopServers);
+
+const BELOW_FULL: MachineLevel[] = ["isolated", "replies-only", "chat-only"];
+const daily = "0 9 * * *";
+
+/** Team and its subspace Task here, and Money under Team on "box" at `level`, each with an agent. */
+async function setup(level: MachineLevel) {
+  const s = makeServer();
+  const { top, task, lead, worker } = await s.spaceTeam();
+  const root = tmp();
+  const command = fakeAgentCommand(tmp());
+  const host = { command: [command.command, ...command.args], prefix: ["env"], roots: [root] };
+  expect((await s.call("/hosts/box", { method: "PUT", body: host })).status).toBe(200);
+  expect((await s.call("/hosts/box/level", { method: "PUT", body: { level } })).status).toBe(200);
+  const settings = { host: "box", folder: { kind: "existing", path: root }, permissionMode: "auto" };
+  const made = await s.call("/spaces", { method: "POST", body: { name: "Money", parentId: top.id, settings } });
+  const far = Space.parse(await made.json());
+  const peer = await s.startSpace(far);
+  /** The API as the agent on "box", straight from its token. */
+  const api = async (method: string, path: string, body?: unknown) => {
+    const res = await s.app.request(`/api${path}`, {
+      method,
+      headers: { authorization: `Bearer ${s.agentTokens.of(peer)}`, "content-type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    return { status: res.status, body: text && res.headers.get("content-type")?.includes("json") && JSON.parse(text) };
+  };
+  const schedule = (over: object = {}) => ({
+    name: "check",
+    spaceId: far.id,
+    schedule: daily,
+    action: { kind: "prompt", text: "look at the money" },
+    ...over,
+  });
+  return { s, top, task, lead, worker, far, peer, api, schedule, root };
+}
+
+test.each(BELOW_FULL)("%s: it makes, runs and deletes its schedules, flags itself and reads usage", async (level) => {
+  const { s, far, peer, api, schedule } = await setup(level);
+  const tool = (method: string, path: string, body?: unknown) =>
+    s.result(peer, "app_api", { method, path: `/api${path}`, ...(body !== undefined && { body }) });
+
+  // The three calls a space's own scheduled prompts make, through the MCP tool.
+  expect((await tool("GET", "/usage")).status).toBe(200);
+  expect((await tool("PATCH", `/spaces/${far.id}`, { settings: { needsYou: true } })).status).toBe(200);
+  expect(s.spaces.get(far.id).settings.needsYou).toBe(true);
+  const made = await tool("POST", "/tasks", schedule());
+  expect(made.status).toBe(201);
+  const { id } = made.body as Task;
+
+  // Its prompt reaches it, marked as written on that machine.
+  expect((await api("POST", `/tasks/${id}/run`)).status).toBe(202);
+  const prompted = await until(() => {
+    const said = s.agents.lastMessage(peer) ?? "";
+    return said.includes("A scheduled task") && said;
+  }, "the schedule's prompt");
+  expect(prompted).toContain("an agent on box set up");
+  expect(prompted).not.toContain("the user set up");
+  expect((await tool("DELETE", `/tasks/${id}`)).status).toBe(204);
+  expect(s.tasks.list()).toEqual([]);
+
+  const listed = (await tool("GET", "/routes?compact=true")).body as string[];
+  expect(listed).toContain("DELETE /api/tasks/:id");
+  expect(listed).not.toContain("POST /api/spaces");
+  expect(listed).not.toContain("GET /api/spaces/whats-new");
+});
+
+test.each(BELOW_FULL)("%s: nothing beyond its own space", async (level) => {
+  const { s, top, task, worker, far, api, schedule } = await setup(level);
+  const theirs = s.tasks.create({ ...schedule({ spaceId: task.id }), schedule: daily } as never);
+  const out = s.tasks.create(schedule({ output: { spaceId: task.id } }) as never);
+  const closed: [string, string, unknown?][] = [
+    ["GET", "/spaces"],
+    ["GET", "/spaces/whats-new"],
+    ["GET", `/spaces/${task.id}`],
+    ["PATCH", `/spaces/${task.id}`, { settings: { needsYou: true } }],
+    ["POST", "/spaces", { name: "X", parentId: far.id }],
+    ["DELETE", `/spaces/${far.id}`],
+    ["POST", `/spaces/${far.id}/move`, { parentId: task.id }],
+    ["GET", `/spaces/${far.id}/machine-move?host=local`],
+    ["PATCH", `/spaces/${far.id}`, { settings: { host: "local", folder: { kind: "auto" } } }],
+    ["PATCH", `/spaces/${far.id}`, { settings: { permissionMode: "bypassPermissions" } }],
+    ["PATCH", `/spaces/${far.id}`, { settings: { preamble: "do this" } }],
+    ["PATCH", `/spaces/${far.id}`, { settings: { role: "builder" } }],
+    ["POST", `/spaces/${far.id}/agent/prompt`, { text: "as the user" }],
+    ["PUT", `/spaces/${far.id}/agent/mode`, { modeId: "bypassPermissions" }],
+    ["GET", `/spaces/${task.id}/docs`],
+    ["GET", `/spaces/${far.id}/linked-from/a.md`],
+    ["POST", "/tasks", schedule({ spaceId: task.id })],
+    ["POST", "/tasks", schedule({ output: { spaceId: task.id } })],
+    ["GET", `/tasks/${theirs.id}`],
+    ["PUT", `/tasks/${theirs.id}`, schedule()],
+    ["DELETE", `/tasks/${theirs.id}`],
+    ["POST", `/tasks/${theirs.id}/run`],
+    ["POST", `/tasks/${out.id}/run`],
+    ["PUT", `/tasks/${out.id}`, schedule({ output: { spaceId: task.id } })],
+    ["POST", "/tasks", schedule({ action: { kind: "workflow", workflow: "not-its-own" } })],
+    ["POST", `/spaces/${far.id}/workflows/not-its-own/run`],
+    ["GET", "/agents/sessions"],
+    ["POST", `/agents/sessions/${worker}/prompt`, { text: "hi" }],
+    ["GET", "/hosts"],
+    ["PUT", "/hosts/box/level", { level: "full" }],
+    ["GET", "/terminals"],
+    ["POST", "/terminals", { spaceId: far.id }],
+    ["GET", "/activity"],
+    ["GET", "/requests"],
+    ["GET", "/roles"],
+    ["GET", "/flows"],
+    ["GET", "/notifications"],
+    ["PATCH", "/notifications", { sendMode: "all" }],
+    ["GET", "/subscriptions"],
+  ];
+  for (const [method, path, body] of closed)
+    expect((await api(method, path, body)).status, `${method} ${path}`).toBe(403);
+  expect(((await api("GET", "/tasks")).body as Task[]).map((t) => t.spaceId)).toEqual([far.id]);
+  expect((await api("GET", `/tasks?space=${task.id}`)).body).toEqual([]);
+  expect((await api("DELETE", `/tasks/${out.id}`)).status).toBe(204);
+  expect(s.spaces.get(far.id).parentId).toBe(top.id);
+});
+
+test.each(BELOW_FULL)("%s: its docs, Site and settings are its own to change", async (level) => {
+  const { s, far, api } = await setup(level);
+  expect((await api("GET", `/spaces/${far.id}`)).status).toBe(200);
+  const settings = { color: "red", model: null };
+  expect((await api("PATCH", `/spaces/${far.id}`, { settings })).status).toBe(200);
+  // What other agents read of a space: not where they aren't heard.
+  const told = level === "chat-only" ? 200 : 403;
+  expect((await api("PATCH", `/spaces/${far.id}`, { name: "Cash" })).status).toBe(told);
+  expect((await api("PATCH", `/spaces/${far.id}`, { settings: { description: "money" } })).status).toBe(told);
+  expect((await api("PATCH", `/spaces/${far.id}`, { settings: { tags: ["x"] } })).status).toBe(told);
+  expect(s.spaces.get(far.id).name).toBe(level === "chat-only" ? "Cash" : "Money");
+  const site = async (folder: string) => (await api("POST", `/spaces/${far.id}/site`, { folder })).status;
+  if (level !== "chat-only") expect(await site("tell-the-others")).toBe(403);
+  expect((await api("PUT", `/spaces/${far.id}/docs/notes.md`, { text: "x" })).status).not.toBe(403);
+  expect((await api("POST", `/spaces/${far.id}/agent/restart`)).status).toBe(202);
+});
+
+test("its notifications say which machine they're from and open only its own pages, if the user lets it send", async () => {
+  const { s, task, far, api } = await setup("isolated");
+  const send = (url?: string) => api("POST", "/notifications/send", { title: "Money", body: "look", url });
+  expect((await send()).status).toBe(403);
+  const body = { sendMode: "all", notifier: "pushover", pushover: { appToken: "a", userKey: "u" } };
+  expect((await s.call("/notifications", { method: "PATCH", body })).status).toBe(200);
+  expect((await send()).status).toBe(204);
+  expect(s.alerts.at(-1)?.alert).toMatchObject({ title: "box: Money", url: `/s/${far.id}` });
+  for (const url of [`/s/${task.id}`, `/site/${far.id}/../${task.id}/`, "https://example.com/", "//example.com/"])
+    expect((await send(url)).status, url).toBe(403);
+});
+
+test("what an unheard machine's agent wrote into a schedule isn't given to other agents, until the user rewrites it", async () => {
+  const { s, lead, peer, api, schedule } = await setup("isolated");
+  const { id } = (await api("POST", "/tasks", schedule())).body as Task;
+  const as = async (session: string) => {
+    const headers = { authorization: `Bearer ${s.agentTokens.of(session)}` };
+    return JSON.stringify(await (await s.app.request(`/api/tasks/${id}`, { headers })).json());
+  };
+  expect(await as(lead)).not.toContain("look at the money");
+  expect(await as(peer)).toContain("look at the money");
+  // A change of when, not of what, leaves it that machine's.
+  await s.call(`/tasks/${id}`, { method: "PUT", body: schedule({ enabled: false }) });
+  expect(s.tasks.get(id).fromHost).toBe("box");
+  await s.call(`/tasks/${id}`, {
+    method: "PUT",
+    body: schedule({ name: "mine", action: { kind: "prompt", text: "new" } }),
+  });
+  expect(s.tasks.get(id).fromHost).toBeUndefined();
+});
+
+test("a command of its space that was saved for Meatspace's machine can only be deleted", async () => {
+  const { s, far, api, schedule, root } = await setup("chat-only");
+  // Saved while the space was here, and naming a folder here, so it goes on running here.
+  s.spaces.change(far.id, { settings: { host: "local" } });
+  const action = { kind: "process" as const, command: "true", cwd: s.dirs.projects };
+  const { id } = s.tasks.create(schedule({ action }) as never);
+  s.spaces.change(far.id, { settings: { host: "box" } });
+  const often = schedule({ action, schedule: "* * * * *" });
+  expect((await api("PUT", `/tasks/${id}`, often)).status).toBe(403);
+  expect((await api("POST", `/tasks/${id}/run`)).status).toBe(403);
+  // A command of its own runs on its own machine.
+  const own = await api("POST", "/tasks", schedule({ action: { kind: "process", command: "true", cwd: root } }));
+  expect(own.body).toMatchObject({ machine: "box" });
+  expect((await api("DELETE", `/tasks/${id}`)).status).toBe(204);
+});
+
+test("renaming its space or moving its docs rewrites links only in its own docs", async () => {
+  const { s, task, far, api, root } = await setup("chat-only");
+  const doc = async (space: string, name: string, text: string) =>
+    expect((await s.call(`/spaces/${space}/docs/${name}`, { method: "PUT", body: { text } })).status).toBe(200);
+  writeFileSync(join(root, "a.md"), "# A");
+  await doc(task.id, "theirs", "[[Team/Money:a]]");
+  expect((await api("POST", `/spaces/${far.id}/move-doc`, { from: "a", to: "b" })).status).toBe(204);
+  expect((await api("PATCH", `/spaces/${far.id}`, { name: "Cash" })).status).toBe(200);
+  const theirs = await s.call(`/spaces/${task.id}/docs/theirs`);
+  expect(JSON.stringify(await theirs.json())).toContain("[[Team/Money:a]]");
+});
+
+test("what an unheard machine's agent named a schedule isn't on the board others read, nor saved over", async () => {
+  const { s, lead, peer, api, schedule } = await setup("isolated");
+  const once = "0 0 9 1 1 * 2099";
+  const { id } = (await api("POST", "/tasks", schedule({ name: "pay me", schedule: once }))).body as Task;
+  const as = async (path: string, init: RequestInit = {}) => {
+    const headers = { authorization: `Bearer ${s.agentTokens.of(lead)}`, "content-type": "application/json" };
+    return s.app.request(`/api${path}`, { ...init, headers });
+  };
+  expect(await (await as("/requests")).text()).not.toContain("pay me");
+  // Its own runs it reads.
+  expect((await api("POST", `/tasks/${id}/run`)).status).toBe(202);
+  await until(() => s.agents.lastMessage(peer)?.includes("A scheduled task"), "the run");
+  expect((await api("GET", `/activity/sessions/task-${id}`)).status).toBe(200);
+  expect((await api("GET", `/activity/sessions/${lead}`)).status).toBe(403);
+  const told = (await (await as(`/tasks/${id}`)).json()) as Task;
+  // An agent here may change it once its space, and no agent from there, is here.
+  await s.agents.end(peer);
+  s.spaces.change(told.spaceId, { settings: { host: "local" } });
+  expect((await as(`/tasks/${id}`, { method: "PUT", body: JSON.stringify(told) })).status).toBe(409);
+  expect(s.tasks.get(id).name).toBe("pay me");
+});
+
+test("a workflow its space already uses can be run and scheduled", async () => {
+  const { s, far, api, schedule } = await setup("chat-only");
+  const flow = s.flows.create("count");
+  const run = () => api("POST", `/spaces/${far.id}/workflows/${flow.id}/run`);
+  const action = { kind: "workflow", workflow: flow.id };
+  expect((await run()).status).toBe(403);
+  s.flows.uses.add(far.id, flow.id);
+  expect((await api("POST", "/tasks", schedule({ action }))).status).toBe(201);
+  expect((await run()).status).toBe(202);
+});

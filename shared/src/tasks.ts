@@ -62,6 +62,11 @@ export const Task = CreateTaskRequest.extend({
    * was this, and is Meatspace's machine's.
    */
   machine: z.string().optional(),
+  /**
+   * The other machine whose agent without full access wrote its name or what it does; set by the server. What it sends
+   * is marked as that machine's.
+   */
+  fromHost: z.string().optional(),
 });
 export type Task = z.infer<typeof Task>;
 

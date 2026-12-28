@@ -68,7 +68,7 @@ type Outcome = {
   fromHost?: string;
 };
 type CommandAction = Extract<Task["action"], { kind: "process" }>;
-type Fields = Omit<Task, "id" | "createdAt" | "request" | "machine">;
+type Fields = Omit<Task, "id" | "createdAt" | "request" | "machine" | "fromHost">;
 /** A run that the server's end cut off. */
 const CUT_OFF: Outcome = { outcome: "failed", error: "Meatspace restarted during the run" };
 
@@ -101,6 +101,20 @@ type Running = { stop?: AbortController; cancel?: (why: string) => void };
 export const savedFor = (task: Pick<Task, "machine">) => task.machine ?? meatspaceHost();
 
 const machineName = (host: string) => (isMeatspaceHost(host) ? "Meatspace's machine" : host);
+
+/** Whether the task still says what it did: its name and its prompt, command or workflow. */
+const sameWords = (fields: Fields, old: Task) => {
+  const words = ({ name, action }: Fields) =>
+    JSON.stringify([
+      name,
+      action.kind,
+      action.kind === "prompt" ? action.text : action.kind === "process" ? action.command : action.workflow,
+    ]);
+  return words(fields) === words(old);
+};
+
+/** An inbox entry's origin, for what another machine's agent wrote into the task. */
+const writtenOn = ({ fromHost, spaceId }: Task) => fromHost && { fromHost, fromSpace: spaceId };
 
 /** Whether the request's command, its folder or its space differ from the task's, which saves it anew. */
 const newlySet = (fields: Fields, old: Task) =>
@@ -183,9 +197,9 @@ export class Tasks {
 
   /**
    * `approvedFor`: the machine the user was asked about, for an agent's command. It's refused if the space has moved
-   * meanwhile.
+   * meanwhile. `writer`: the machine of an agent without full access that asks.
    */
-  create(req: CreateTaskRequest, request?: string, approvedFor?: string): TaskView {
+  create(req: CreateTaskRequest, request?: string, approvedFor?: string, writer?: string): TaskView {
     const fields = this.checked(CreateTaskRequest.parse(req));
     const task: Task = {
       ...fields,
@@ -193,6 +207,7 @@ export class Tasks {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
       ...(request && { request }),
+      ...(writer && { fromHost: writer }),
     };
     this.tasks = [...this.tasks, task];
     this.save();
@@ -205,12 +220,15 @@ export class Tasks {
    * orphaned task can still be disabled or edited. A command stays the machine's it was saved for unless it, its
    * folder or its space change.
    */
-  replace(id: string, req: CreateTaskRequest, approvedFor?: string): TaskView {
+  replace(id: string, req: CreateTaskRequest, approvedFor?: string, writer?: string): TaskView {
     const old = this.find(id);
     const { createdAt, request } = old;
     const fields = this.checked(CreateTaskRequest.parse(req), old);
     const machine = newlySet(fields, old) ? this.newMachine(fields, approvedFor) : old.machine;
+    // Its words stay their writer's until someone else changes them.
+    const fromHost = sameWords(fields, old) ? old.fromHost : writer;
     return this.put({
+      ...(fromHost && { fromHost }),
       ...fields,
       id,
       createdAt,
@@ -479,6 +497,7 @@ export class Tasks {
           kind: "task",
           task: task.id,
           taskName: task.name,
+          ...writtenOn(task),
           showInWhatsNew: task.showInWhatsNew,
           ...(byUser && { byUser }),
           request: task.request,
@@ -542,6 +561,7 @@ export class Tasks {
         task: task.id,
         taskName: task.name,
         request: task.request,
+        ...writtenOn(task),
         // What another machine says, sent or refused as that machine's.
         ...(ran && isRemote(ran) && { fromHost: hostOf(ran), fromSpace: ran.spaceId }),
         ...(result.fromHost && { fromHost: result.fromHost, fromSpace: task.spaceId }),

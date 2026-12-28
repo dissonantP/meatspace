@@ -1,5 +1,6 @@
 import { CreateTaskRequest, type TaskView, UpdateSpaceRequest } from "@meatspace/shared";
 import { type Context, type ErrorHandler, Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { ZodError, z } from "zod";
 import { type Approve, commandsApproved } from "../agent-api/approval";
@@ -7,6 +8,8 @@ import { quote } from "../agents/host-exec";
 import { isMeatspaceHost } from "../agents/off-machine";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
+import type { MachineLevels } from "../machines/levels";
+import { unheardElsewhere, WITHHELD } from "../requests/told";
 import { savedFor, TaskConflictError, TaskError, TaskNotFoundError, type Tasks } from "./tasks";
 
 type TaskBody = z.infer<typeof CreateTaskRequest>;
@@ -20,6 +23,28 @@ const errors: ErrorHandler = (e, c) => {
   if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
   throw e;
 };
+
+/** The task as the caller is told it: without the words of a machine whose agents aren't heard, unless it's its own. */
+function toldTask(c: Context, levels: MachineLevels | undefined, task: TaskView): TaskView {
+  const { fromHost, action } = task;
+  if (!c.get("agentSession") || !levels || !unheardElsewhere(levels, c.get("ownOnly")?.host, fromHost)) return task;
+  const hidden =
+    action.kind === "prompt"
+      ? { ...action, text: WITHHELD }
+      : action.kind === "process"
+        ? { ...action, command: WITHHELD, cwd: undefined }
+        : action;
+  return { ...task, name: WITHHELD, action: hidden };
+}
+
+/** Refuses a schedule saved back as it was told with its words withheld, which would replace them. */
+const keepsWords = createMiddleware<{ Variables: { body: TaskBody } }>(async (c, next) => {
+  const { name, action } = c.var.body;
+  const words = action.kind === "prompt" ? action.text : action.kind === "process" ? action.command : undefined;
+  if (name === WITHHELD || words === WITHHELD)
+    return c.json({ error: "its words are kept from you: only the user can change it, or delete it" }, 409);
+  await next();
+});
 
 /** Where a command runs, or undefined if Meatspace can't tell (its space is gone, the folder isn't allowed or isn't known). */
 function folderOrGone(tasks: Tasks, spaceId: string, cwd: string | undefined, machine: string) {
@@ -106,17 +131,24 @@ const approvedFor = (c: Context) => (c as Context<Approved>).get("commandMachine
  * Scheduled tasks under /api/tasks: list (`?space=<id>` for one space's), create,
  * get, replace, remove, and run now. A task's runs are its activity log, /api/activity/sessions/task-<id>. A shell
  * command an agent sets waits for the user's `approve`. `requestOf`: the request an agent is on, which its task is for.
+ * An agent with only its own space (`ownOnly`) is listed only that space's.
  */
 export const taskRoutes = (
   tasks: Tasks,
   approve: Approve,
   requestOf: (sessionId: string) => string | undefined = () => undefined,
-) =>
-  new Hono()
+  levels?: MachineLevels,
+) => {
+  const told = (c: Context, task: TaskView) => toldTask(c, levels, task);
+  return new Hono()
     .onError(errors)
     .get("/", withQuery(z.object({ space: z.string().optional() })), (c) => {
       const { space } = c.var.query;
-      return c.json(tasks.list().filter((t) => space === undefined || t.spaceId === space));
+      const own = c.get("ownOnly")?.spaceId;
+      const listed = tasks
+        .list()
+        .filter((t) => (space === undefined || t.spaceId === space) && (!own || t.spaceId === own));
+      return c.json(listed.map((t) => told(c, t)));
     })
     .post(
       "/",
@@ -124,17 +156,22 @@ export const taskRoutes = (
       commandsApproved<TaskBody, "/">(approve, (c) => asked(c, newCommand(tasks, c.var.body))),
       async (c) => {
         const by = c.get("agentSession");
-        return c.json(tasks.create(c.var.body, by && requestOf(by), approvedFor(c)), 201);
+        const made = tasks.create(c.var.body, by && requestOf(by), approvedFor(c), c.get("ownOnly")?.host);
+        return c.json(told(c, made), 201);
       },
     )
-    .get("/:id", (c) => c.json(tasks.get(c.req.param("id"))))
+    .get("/:id", (c) => c.json(told(c, tasks.get(c.req.param("id")))))
     .put(
       "/:id",
       withBody(CreateTaskRequest),
+      keepsWords,
       commandsApproved<TaskBody, "/:id">(approve, (c) =>
         asked(c, newCommand(tasks, c.var.body, tasks.get(c.req.param("id")))),
       ),
-      async (c) => c.json(tasks.replace(c.req.param("id"), c.var.body, approvedFor(c))),
+      async (c) => {
+        const writer = c.get("ownOnly")?.host;
+        return c.json(told(c, tasks.replace(c.req.param("id"), c.var.body, approvedFor(c), writer)));
+      },
     )
     .delete("/:id", (c) => {
       tasks.remove(c.req.param("id"));
@@ -149,3 +186,4 @@ export const taskRoutes = (
       tasks.runNow(c.req.param("id"), { byUser: !c.get("agentSession") });
       return c.body(null, 202);
     });
+};

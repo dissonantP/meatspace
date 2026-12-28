@@ -280,6 +280,7 @@ export function makeServer(
     tasks,
     notifications,
     terminals: new FakeTerminalBackend(),
+    usage: async () => ({}) as never,
   });
   const call = (path: string, init: Omit<RequestInit, "body"> & { body?: unknown } = {}) =>
     app.request(`/api${path}`, {

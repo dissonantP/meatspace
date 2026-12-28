@@ -4,12 +4,14 @@ import { createMiddleware } from "hono/factory";
 import type { AgentManager } from "../agents/manager";
 import { agentName, hostOf, isMeatspaceHost } from "../agents/off-machine";
 import type { Subscriptions } from "../chain/subscriptions";
+import type { FlowStore } from "../flows/store";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import { heldBy } from "../machines/terminals";
 import type { AcrossMachines } from "../spaces/across-machines";
 import type { SpaceStore } from "../spaces/store";
 import type { Tasks } from "../tasks/tasks";
 import type { TerminalBackend } from "../terminals/backend";
+import { notOwnSpace } from "./own-space";
 
 type Deps = {
   agents: AgentManager;
@@ -18,6 +20,7 @@ type Deps = {
   tasks?: Tasks | undefined;
   subscriptions?: Subscriptions | undefined;
   levels: MachineLevels;
+  flows?: FlowStore | undefined;
   /** Decides who makes and deletes spaces; there whenever `spaces` is. */
   across?: AcrossMachines | undefined;
 };
@@ -42,8 +45,8 @@ const READ_HERE = new Set(["", "agent", "agent/events", "agent/briefing", "summa
 
 /**
  * Keeps agents' API calls on their own machine (the user's cookie isn't limited), but for making and deleting spaces
- * as AcrossMachines allows. Agents on other hosts have none of the API unless theirs has full access (see
- * MachineLevels); then they have Meatspace's machine and their own. Agents here are refused whatever acts on another
+ * as AcrossMachines allows. Agents on other hosts have only what acts on their own space (own-space.ts) unless theirs
+ * has full access (see MachineLevels); then they have Meatspace's machine and their own. Agents here are refused whatever acts on another
  * host. It refuses by default: under spaces and sessions anything on a remote one that isn't a listed read.
  */
 export const ownMachineOnly = (deps: Deps) =>
@@ -51,12 +54,14 @@ export const ownMachineOnly = (deps: Deps) =>
     const caller = c.get("agentSession");
     if (!caller) return next();
     const session = deps.agents.get(caller);
+    if (deps.levels.notApi(session)) {
+      const no = await notOwnSpace(c, deps);
+      return no ? c.json({ error: no.error }, no.status) : next();
+    }
     if (makesOrDeletes(c, deps)) {
       const no = await refusal(c, deps, session);
       return no ? c.json({ error: no }, 403) : next();
     }
-    const no = deps.levels.notApi(session);
-    if (no) return c.json({ error: no }, 403);
     const [area = ""] = c.req.path.slice("/api/".length).split("/");
     // A part of the API not listed here is closed to agents until it is, and reads as not there.
     if (!HOST_AREAS.has(area) && !NOT_ON_A_HOST.has(area)) return c.json({ error: "not found" }, 404);

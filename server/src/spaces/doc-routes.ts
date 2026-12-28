@@ -81,6 +81,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
           async () => (await readIn(c)).moveDoc(from, to),
           (s, doc) => (s === id && doc === from ? to : undefined),
           !!c.get("agentSession"),
+          c.get("ownOnly")?.spaceId,
         );
         return done(c);
       })
@@ -102,6 +103,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
           async () => (await readIn(c)).moveDocFolder(from, to),
           (s, doc) => (s === id && doc.startsWith(`${from}/`) ? to + doc.slice(from.length) : undefined),
           !!c.get("agentSession"),
+          c.get("ownOnly")?.spaceId,
         );
         return done(c);
       })

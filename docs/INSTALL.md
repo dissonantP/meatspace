@@ -167,8 +167,10 @@ The choices are:
 
 - **Isolated:** its agents can't send other agents anything, not even replies.
 - **Replies only:** its agents can only answer agents that message them first.
-- **Chat only:** its agents can message any agent, but can't use Meatspace's API. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.
+- **Chat only:** its agents can message any agent, and use Meatspace's API only for their own space. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.
 - **Full access:** its agents can do everything an agent on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.
+
+At every level, a space's agent can manage its own space: its schedules, settings, docs and Site ([Security](SECURITY.md#an-agents-own-space)).
 
 You can chat with the agents on a machine at any level, and only you can change it. Agents on Meatspace's host can create agents on your other machines, unless you turn that off in Admin › App settings. [Security](SECURITY.md#across-machines) has the details.
 

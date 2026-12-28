@@ -189,8 +189,8 @@ test("lowered while its agent runs, all of it ends at once; raised, it can write
   expect(s.inbox.waiting(worker)).toEqual([]);
   await s.call(`/agents/sessions/${worker}/cancel`, { method: "POST" });
   await s.idle(worker);
+  expect((await s.result(peer, "app_api", { method: "GET", path: "/api/spaces" })).body.error).toContain("Isolated");
   for (const [name, args] of [
-    ["app_api", { method: "GET", path: "/api/spaces" }],
     ["create_space", { name: "X" }],
     ["message_agent", { spaceId: task.id, text: "secret words" }],
     ["report", { text: "secret words" }],
@@ -201,7 +201,7 @@ test("lowered while its agent runs, all of it ends at once; raised, it can write
   await set("chat-only");
   await message(peer, task, "back again");
   await until(() => s.agents.lastMessage(worker)?.includes("back again"), "delivered");
-  expect(await refused(peer, "app_api", { method: "GET", path: "/api/spaces" })).toContain("Chat only");
+  expect((await s.result(peer, "app_api", { method: "GET", path: "/api/spaces" })).body.error).toContain("Chat only");
 });
 
 test("lowered to Chat only, what it sent as the user would is taken back: it has no label", async () => {
