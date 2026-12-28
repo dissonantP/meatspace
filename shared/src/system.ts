@@ -33,7 +33,7 @@ export type SystemLoad = z.infer<typeof SystemLoad>;
  * Why another machine's load can't be shown: it has no Meatspace client, can't be reached, runs a client too old to
  * say, or didn't give an answer that can be used.
  */
-export const Unavailable = z.enum(["no-client", "offline", "old-client", "failed"]);
+export const Unavailable = z.enum(["no-client", "offline", "asleep", "old-client", "failed"]);
 export type Unavailable = z.infer<typeof Unavailable>;
 
 /** What GET /api/system answers: the machine's load, or why there's none. */

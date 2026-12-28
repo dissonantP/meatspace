@@ -36,6 +36,10 @@ export type SpaceFoldersOptions = {
    * allowed folder); FolderError if it can't do anything there.
    */
   remote: (host: string) => { work: HostWork; root: string };
+  /** Wakes a host that was let go (see AgentManager.wakeHost), before something is done there. */
+  wake?: (host: string) => Promise<void> | undefined;
+  /** Whether it was let go. */
+  asleep?: (host: string) => boolean;
 };
 
 /** Where a New git repo or New worktree is made: its host, and how to make its folder. */
@@ -73,6 +77,7 @@ export class SpaceFolders {
       return this.allocated(this.spaces.create({ ...req, settings: { ...settings, folder } }));
     if (folder?.kind !== "new-repo" && folder?.kind !== "new-worktree") return this.spaces.create({ ...req, settings });
     // Everything that can be refused is checked before anything is made.
+    await this.opts.wake?.(hostOf(settings));
     const { work, makeFolder } = this.maker(hostOf(settings));
     this.spaces.checkName(req.parentId ?? HOME_SPACE_ID, req.name.trim());
     const repo = folder.kind === "new-worktree" ? this.opts.resolveFolder(folder.repo, hostOf(settings)) : undefined;
@@ -166,6 +171,7 @@ export class SpaceFolders {
     const host = hostOf(space.settings);
     if (folder?.path && (folder.kind === "existing" || !isMeatspaceHost(host))) return folder.path;
     if (isMeatspaceHost(host)) return this.ensure(id);
+    await this.opts.wake?.(host);
     const path = await this.maker(host).makeFolder(space.name);
     this.spaces.setFolder(id, { kind: "auto", path });
     return path;
@@ -177,6 +183,7 @@ export class SpaceFolders {
 
   /** The space's docs by name, in name order; an Auto space with no folder yet has none. */
   async docs(id: string): Promise<string[]> {
+    await this.wake(id);
     return (await this.files(id)?.docTree())?.docs ?? [];
   }
 
@@ -190,6 +197,16 @@ export class SpaceFolders {
     const path = this.existing(space);
     if (path === undefined) return undefined;
     return this.workOn(host).files(path);
+  }
+
+  /** Has the space's machine up, if it was let go so that it can sleep: for what the user or an agent does there. */
+  async wake(id: string): Promise<void> {
+    await this.opts.wake?.(hostOf(this.spaces.get(id).settings));
+  }
+
+  /** Whether the space's machine was let go: what's only a look at it can wait. */
+  asleep(id: string): boolean {
+    return this.opts.asleep?.(hostOf(this.spaces.get(id).settings)) === true;
   }
 
   /** Who serves the space's site (see HostWork.sites); undefined if nobody on its host can. */
@@ -209,6 +226,7 @@ export class SpaceFolders {
   async attachmentsDir(id: string): Promise<string> {
     const host = hostOf(this.spaces.get(id).settings);
     if (isMeatspaceHost(host)) return join(this.opts.attachments, id);
+    await this.opts.wake?.(host);
     return this.workOn(host).attachmentsDir(id);
   }
 
@@ -300,6 +318,7 @@ export class SpaceFolders {
 
   /** Does something on the folder's host; a rejection, never a throw, if it can't be reached. */
   private async onHost<T>({ host }: MadeFolder, run: (work: HostWork) => Promise<T>): Promise<T> {
+    await this.opts.wake?.(host);
     return run(this.workOn(host));
   }
 

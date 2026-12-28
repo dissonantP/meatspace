@@ -45,6 +45,11 @@ export class SharedSync {
     return this.machines.shares(name) ? this.sent.get(name)?.state : undefined;
   }
 
+  /** Resolves once what's being sent to the machine is. */
+  async settled(name: string): Promise<void> {
+    await this.sent.get(name)?.sending;
+  }
+
   /** Sends what's changed to each. */
   async all(): Promise<void> {
     const names = [...this.sent.keys()].filter((name) => this.machines.shares(name));

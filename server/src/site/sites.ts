@@ -58,6 +58,7 @@ export class Sites {
   /** Makes `folder` the space's site: made in the space's folder if it isn't there, with an index.html if it has none; what's there is kept. */
   async create(id: string, folder: string): Promise<Space> {
     const space = this.spaces.get(id);
+    await this.folders.wake(id);
     const files = this.folders.ensureFiles(id);
     if (!this.canHave(id)) throw new BadSpaceChangeError("sites need the Meatspace client on the space's machine");
     const kind = await files.kind(folder);
@@ -71,7 +72,8 @@ export class Sites {
   /** Makes the default site folder the space's site if it's already there with an index.html; the space, or undefined if not. */
   async adopt(id: string): Promise<Space | undefined> {
     const space = this.spaces.get(id);
-    if (space.settings.siteFolder || !this.canHave(id)) return undefined;
+    // Only a look at the machine, which doesn't wake it.
+    if (space.settings.siteFolder || !this.canHave(id) || this.folders.asleep(id)) return undefined;
     const kind = await this.folders.files(id)?.kind(`${DEFAULT_SITE_FOLDER}/index.html`);
     return kind === "file" ? this.spaces.change(id, { settings: { siteFolder: DEFAULT_SITE_FOLDER } }) : undefined;
   }

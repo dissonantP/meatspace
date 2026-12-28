@@ -43,6 +43,7 @@ export class TerminalsEverywhere implements TerminalBackend {
   async spawn(opts: SpawnOptions): Promise<Terminal> {
     const { machine, spaceId, name, cwd } = opts;
     if (!machine) return this.here.spawn(opts);
+    await this.machines.wake(machine.name);
     const run = machine.addAccount
       ? { addAccount: machine.addAccount }
       : machine.login
@@ -69,6 +70,13 @@ export class TerminalsEverywhere implements TerminalBackend {
       throw e;
     });
     return [...here, ...others.filter((t) => spaceId === undefined || t.spaceId === spaceId)];
+  }
+
+  /** Whether the machine has a terminal, shown or not, whose shell would freeze with it. */
+  async anyOn(machine: string): Promise<boolean> {
+    if (!this.machines.list().some((m) => m.name === machine && m.terminals)) return false;
+    // It's asked only to decide whether to let the machine go, which the asking mustn't hold up.
+    return (await this.on(machine, true)).length > 0;
   }
 
   async get(id: string): Promise<Terminal | null> {
@@ -149,9 +157,9 @@ export class TerminalsEverywhere implements TerminalBackend {
     }
   }
 
-  private async on(machine: string): Promise<Terminal[]> {
+  private async on(machine: string, passive = false): Promise<Terminal[]> {
     try {
-      const all = await this.machines.ask(machine, "/terminals", z.array(MachineTerminal).max(100), {}, LIST);
+      const all = await this.machines.ask(machine, "/terminals", z.array(MachineTerminal).max(100), { passive }, LIST);
       const [shown, orphans] = [true, false].map((is) =>
         all.filter((t) => (this.hostOf(t.spaceId) === machine) === is),
       );

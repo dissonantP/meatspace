@@ -24,7 +24,7 @@ import {
   wayOf,
   withPrefix,
 } from "./hosts";
-import { CLIENT, MachineStatus, SitesAddress, ToCopy } from "./MachineStatus";
+import { CLIENT, MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
 import { splitWords } from "./shellWords";
 
@@ -232,6 +232,7 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
                     beforeCheck={flush}
                     level={picker}
                   >
+                    <MaySleep draft={draft} onChange={setDraft} failed={machine.commandFailed} />
                     <SitesAddress name={host.name} draft={draft} onChange={setDraft} />
                   </MachineStatus>
                 ) : (

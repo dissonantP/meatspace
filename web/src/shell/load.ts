@@ -18,6 +18,7 @@ export function loadUrl(host: string, { programs = false } = {}): string {
 export const NO_LOAD: Record<Unavailable, string> = {
   "no-client": "No client",
   offline: "Offline",
+  asleep: "Asleep",
   "old-client": "Client out of date",
   failed: "No numbers",
 };

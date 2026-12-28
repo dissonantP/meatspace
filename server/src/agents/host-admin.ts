@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   ClientHostSettings,
   CommandHostSettings,
@@ -38,6 +39,17 @@ export class HostAdmin {
     /** Tries now to reach a host that has the client, rather than when that's next due. */
     private readonly tryNow: (host: string) => Promise<void> = async () => undefined,
   ) {}
+
+  /**
+   * Before the host is changed or removed: a machine that was let go is woken, to be told to end what it has of this
+   * Meatspace. One that doesn't wake keeps it, as one that's offline does.
+   */
+  async wake(name: string, next?: HostSettings): Promise<void> {
+    const now = loadSettings(this.configDir).hosts[name];
+    // Reached the same way, nothing there has to end.
+    if (now?.client && next?.client && isDeepStrictEqual(now.prefix, next.prefix)) return;
+    await this.agents.wakeHost(name)?.catch(() => undefined);
+  }
 
   list(): HostInfo[] {
     return this.agents.hostInfo().map((h) => (isMeatspaceHost(h.name) ? h : { ...h, level: this.levels.of(h.name) }));

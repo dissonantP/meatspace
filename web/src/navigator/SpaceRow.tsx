@@ -66,7 +66,7 @@ export function SpaceRow({
       actions={
         <>
           {afterName}
-          <OfflineMark host={s.offlineHost} />
+          <OfflineMark host={s.offlineHost} asleep={s.asleepHost} />
           {trailing}
           {s.newUpdates && refresh && (
             <IconButton

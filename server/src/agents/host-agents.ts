@@ -29,6 +29,8 @@ export class HostAgents {
   attached: HolderClient | undefined;
   /** Why it can't be reached, while its client isn't connected: that goes for every CLI there. */
   clientGone: string | undefined;
+  /** Its machine was let go, and what waits there hasn't been told that it's back. */
+  rested = false;
   /** Why what runs its agents couldn't be attached to, until it could. */
   holderError: string | undefined;
 

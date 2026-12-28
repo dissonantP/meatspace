@@ -6,6 +6,15 @@
   gap: var(--sp-2);
   color: var(--st-blocked);
 }
+/* One that sleeps is as it should be. */
+.ms-asleep {
+  color: var(--muted);
+}
+/* A selected row's glyphs are all the fill's own color, or this one is lost in it. */
+.ms-row.selected > .ms-asleep,
+.ms-pin[aria-current="page"] .ms-asleep {
+  color: var(--hl-fg);
+}
 /* Apart from the title, and shrinking after it does, its host name ellipsized. */
 .ms-offline-chip {
   flex: 0 1 auto;

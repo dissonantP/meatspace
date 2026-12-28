@@ -218,6 +218,12 @@ export const ClientHostSettings = z.object({
   prefix: CommandWords.min(1, "a command prefix is required"),
   /** Where the machine's own web server passes on its spaces' Sites. */
   sitesAddress: HttpsOrigin.optional(),
+  /** It sleeps while nothing is connected to it, and wakes when something connects: it's let go while idle. */
+  maySleep: z.boolean().optional(),
+  /** Run on Meatspace's machine before it connects to one it let go, for one that connecting doesn't wake. */
+  wakeCommand: CommandWords.min(1).optional(),
+  /** Run on Meatspace's machine once it has let one go. */
+  sleepCommand: CommandWords.min(1).optional(),
 });
 export type ClientHostSettings = z.infer<typeof ClientHostSettings>;
 
@@ -247,6 +253,11 @@ export const HostInfo = z.object({
   sitesAddress: z.string().optional(),
   /** What its agents may do (other hosts only). */
   level: MachineLevel.optional(),
+  maySleep: z.boolean().optional(),
+  wakeCommand: z.array(z.string()).optional(),
+  sleepCommand: z.array(z.string()).optional(),
+  /** Let go so that it can sleep. */
+  asleep: z.boolean().optional(),
   connected: z.boolean(),
   error: z.string().optional(),
 });

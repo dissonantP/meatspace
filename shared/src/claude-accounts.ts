@@ -35,6 +35,7 @@ export type ClaudeAccountList = z.infer<typeof ClaudeAccountList>;
 /** Why another machine isn't on the account Meatspace's own is on. The last five are its client's own words for it. */
 export const NotShared = z.enum([
   "offline",
+  "asleep",
   "no-client",
   "update",
   "off",

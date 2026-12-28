@@ -190,7 +190,7 @@ function PinItem({
   const { label, icon } = tabInfo(pin.tab);
   const name = `${shownName}, ${label}`;
   const state = space.needsYou ? "needs you" : space.state !== "idle" ? space.state : undefined;
-  const offline = space.offlineHost && `${space.offlineHost} offline`;
+  const offline = space.offlineHost ? `${space.offlineHost} offline` : space.asleepHost && `${space.asleepHost} asleep`;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the pin's menu, which is reachable by keyboard through its button
     <div
@@ -215,7 +215,7 @@ function PinItem({
         <Glyph name={icon} />
         {space.needsYou ? <NeedsYouMark /> : space.state !== "idle" && <StateIndicator state={space.state} dot />}
         <span className="ms-pin-name">{shownName}</span>
-        <OfflineMark host={space.offlineHost} />
+        <OfflineMark host={space.offlineHost} asleep={space.asleepHost} />
       </button>
       <Menu label={`${name} pin`} heading={name} className="ghost ms-pin-more" items={items} />
     </div>

@@ -12,7 +12,16 @@ export class Unavailable extends SummarizerError {}
 
 /** The other machines, as far as background work needs them (see ../machines/machines.ts). */
 export type Writers = {
-  list(): { name: string; connected: boolean; error?: string | undefined; needs?: string | undefined }[];
+  list(): {
+    name: string;
+    connected: boolean;
+    error?: string | undefined;
+    needs?: string | undefined;
+    asleep?: boolean | undefined;
+  }[];
+  /** See Machines.asleep and Machines.wake. */
+  asleep?(name: string): boolean;
+  wake?(name: string): Promise<void> | undefined;
   /** Whether its client can write; false for one from before it could. */
   writes(name: string): boolean;
   whenConnected(name: string, signal: AbortSignal): Promise<void>;
@@ -86,7 +95,8 @@ export class BackgroundWork {
     if (no) return no;
     const machine = this.opts.machines.list().find((m) => m.name === host);
     if (machine?.needs === "update") return `${host}'s client needs an update`;
-    if (!machine?.connected) return `${host} is offline`;
+    // One that was let go is woken by the run.
+    if (!machine?.connected && !machine?.asleep) return `${host} is offline`;
     return this.opts.machines.writes(host) ? undefined : `${host}'s client needs an update`;
   }
 
@@ -103,7 +113,7 @@ export class BackgroundWork {
   /** Whether the machine picked, if it's another one, has an agent CLI ready to write with. */
   async readyElsewhere(): Promise<boolean> {
     const host = this.host();
-    if (isMeatspaceHost(host) || this.problem()) return false;
+    if (isMeatspaceHost(host) || this.problem() || this.opts.machines.asleep?.(host)) return false;
     return (await this.state(host)).ready.length > 0;
   }
 
@@ -121,6 +131,7 @@ export class BackgroundWork {
   /** Has the machine picked, which isn't Meatspace's, write from `request`'s prompt. */
   async write(request: WriteRequest): Promise<string> {
     const host = this.host();
+    await this.opts.machines.wake?.(host)?.catch(() => undefined);
     await this.reached(host);
     const problem = this.problem();
     if (problem) throw new Unavailable(problem);
@@ -150,7 +161,7 @@ export class BackgroundWork {
   private async reached(host: string) {
     const machine = this.opts.machines.list().find((m) => m.name === host);
     // One that was tried and failed isn't waited for: its error stands until it's reached.
-    if (!machine || machine.connected || machine.error || this.refusal(host)) return;
+    if (!machine || machine.connected || machine.asleep || machine.error || this.refusal(host)) return;
     await this.opts.machines.whenConnected(host, AbortSignal.timeout(CONNECT_MS)).catch(() => undefined);
   }
 

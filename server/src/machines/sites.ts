@@ -63,6 +63,7 @@ export class MachineSites {
   async address(spaceId: string, machine: string): Promise<string | undefined> {
     const address = this.opts.addressOf(machine);
     if (!address) return undefined;
+    await this.opts.machines.wake(machine)?.catch(() => undefined);
     // It may be new. Without Meatspace that machine goes on with the Sites it knows.
     await Promise.race([this.tell(machine).catch(() => undefined), sleep(OPEN_MS, undefined, { ref: false })]);
     return `${address}/${spaceId}/${siteToken(this.key(machine), spaceId)}/`;
@@ -122,7 +123,13 @@ export class MachineSites {
           this.after.delete(name);
         }
         const after = this.after.get(name) ?? 0;
-        const messages = await machines.ask(name, `/sites/messages?after=${after}`, SiteMessages, { signal }, LISTEN);
+        const messages = await machines.ask(
+          name,
+          `/sites/messages?after=${after}`,
+          SiteMessages,
+          { signal, passive: true },
+          LISTEN,
+        );
         this.after.set(name, Math.max(after, ...messages.map(({ n }) => n)));
         for (const message of messages) {
           if (waiting.has(message.space)) continue;

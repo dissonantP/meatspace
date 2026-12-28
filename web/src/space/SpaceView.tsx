@@ -190,8 +190,8 @@ function SpaceView(props: Props & { space: Space }) {
                 <span className="ms-space-name">{space.name}</span>
               </h1>
               {/* The offline chip names the machine itself. */}
-              {spaces.severalMachines && !space.offlineHost && <MachineChip space={space} />}
-              <OfflineChip host={space.offlineHost} />
+              {spaces.severalMachines && !space.offlineHost && !space.asleepHost && <MachineChip space={space} />}
+              <OfflineChip host={space.offlineHost} asleep={space.asleepHost} />
             </div>
             <Menu label="More" items={menuFor(space)} />
             {/* In the title row, which has room to spare: the tab row hasn't on a phone. */}

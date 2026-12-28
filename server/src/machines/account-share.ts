@@ -61,7 +61,13 @@ export class AccountShare {
 
   /** Whether the login the machine uses is this one's. */
   borrows(name: string): boolean {
-    return this.opts.machines.connected(name) && this.sent.get(name)?.borrowed === true;
+    const { machines } = this.opts;
+    return (machines.connected(name) || machines.asleep(name)) && this.sent.get(name)?.borrowed === true;
+  }
+
+  /** Resolves once what's being sent to the machine is. */
+  async settled(name: string): Promise<void> {
+    await this.sent.get(name)?.sending;
   }
 
   /** Tells every connected machine which login it's to have. */
@@ -128,6 +134,7 @@ export class AccountShare {
     const machine = this.machine(name);
     if (!machine || machine.needs === "install" || machine.needs === "forget") return "no-client";
     if (isMac(machine.platform)) return "unsupported";
+    if (machine.asleep) return "asleep";
     if (!machine.connected) return machine.needs === "update" ? "update" : "offline";
     if (machine.claudeAccounts === undefined) return "update";
     if (!machine.claudeAccounts) return "off";

@@ -30,6 +30,8 @@ const machineOf = (
   work: machineWork(machines, name),
   records: machineRecords(machines, name),
   connected: () => machines.connected(name),
+  asleep: () => machines.asleep(name),
+  wake: () => machines.wake(name),
   error: () => machines.error(name),
   spawn: (cli) => new MachineAgent(machines, name, cli),
   async attach(spaceId, file, body) {
@@ -50,11 +52,14 @@ export function useHosts(
     settings,
     codexInstructions = () => "",
     onChange = () => undefined,
+    inUse = async () => false,
   }: {
     settings: () => Record<string, AnyHostSettings>;
     /** What a Codex session is told about Meatspace. */
     codexInstructions?: () => string;
     onChange?: () => void;
+    /** Whether anything but its agents goes on on a machine, which keeps it from being let go. */
+    inUse?: (name: string) => Promise<boolean>;
   },
 ): (name: string) => void {
   /** What runs the agents of each machine whose client keeps them for the next server, the same one for as long as it does. */
@@ -78,7 +83,7 @@ export function useHosts(
     else if (host) agents.setHost(name, remoteHost(host));
     // One that's added again later is another.
     if (!host?.client) holders.delete(name);
-    machines.set(name, host?.client ? host.prefix : undefined);
+    machines.set(name, host?.client ? host.prefix : undefined, host?.client ? host : {});
   };
   machines.on("change", (name) => {
     const host = applied.get(name);
@@ -89,6 +94,11 @@ export function useHosts(
       .catch((e) => console.error(`machine ${name}:`, e.message))
       .finally(onChange);
   });
+  machines.idle = async (name) => {
+    if (agents.busyOn(name) || (await inUse(name))) return undefined;
+    await agents.sleepAllOn(name);
+    return () => !agents.busyOn(name);
+  };
   for (const name of Object.keys(settings())) apply(name);
   return apply;
 }

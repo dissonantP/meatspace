@@ -111,11 +111,14 @@ export type LinkRequest = {
   body?: string | Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** It only listens, for as long as there's a connection: it's no reason to keep one. */
+  passive?: boolean;
 };
 
 /** The server's end: asks the client. */
 export class Link {
   readonly closed: Promise<void>;
+  private open = 0;
 
   private constructor(
     private readonly end: () => void,
@@ -137,6 +140,11 @@ export class Link {
     const link = new Link(wire.end, session);
     keepAlive(session, socket, () => link.close());
     return link;
+  }
+
+  /** Whether a request is under way that does more than listen. */
+  get busy(): boolean {
+    return this.open > 0;
   }
 
   close() {
@@ -167,7 +175,10 @@ export class Link {
   }
 
   /** As the global fetch: the body and the answer's body both stream, and at the same time. */
-  async fetch(path: string, { method = "GET", body, headers = {}, signal }: LinkRequest = {}): Promise<Response> {
+  async fetch(
+    path: string,
+    { method = "GET", body, headers = {}, signal, passive }: LinkRequest = {},
+  ): Promise<Response> {
     if (this.session.closed || this.session.destroyed)
       throw new DisconnectedError("the machine's client isn't connected");
     signal?.throwIfAborted();
@@ -177,6 +188,10 @@ export class Link {
       { ":method": method, ":path": path, ...(type && { "content-type": type }), ...headers },
       { endStream: !source },
     );
+    if (!passive) {
+      this.open++;
+      req.once("close", () => this.open--);
+    }
     const abort = () => req.close(http2.constants.NGHTTP2_CANCEL);
     signal?.addEventListener("abort", abort, { once: true });
     req.on("close", () => signal?.removeEventListener("abort", abort));

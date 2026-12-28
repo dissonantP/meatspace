@@ -71,12 +71,14 @@ export class AcrossMachines {
     const left = all.map((h) => this.closed(caller, h.name)).find((why) => why);
     return {
       ...(left && { note: `Not every machine is listed: ${left}.` }),
-      hosts: hosts.map(({ name, roots, connected }) => ({
+      hosts: hosts.map(({ name, roots, connected, asleep }) => ({
         host: name,
         ...(name === own && { yours: true }),
         ...(isMeatspaceHost(name) && { runsMeatspace: true }),
         folders: roots,
         connected,
+        // Not out of reach: what's done there wakes it.
+        ...(asleep && { asleep }),
       })),
     };
   }

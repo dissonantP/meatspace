@@ -49,6 +49,10 @@ export type ClientStatus = z.infer<typeof ClientStatus>;
 export const MachineInfo = z.object({
   name: HostId,
   connected: z.boolean(),
+  /** It was let go so that it can sleep: that's not being offline. */
+  asleep: z.boolean().optional(),
+  /** What its sleep or wake command said when it failed, until that one works again. */
+  commandFailed: z.object({ sleep: z.string().optional(), wake: z.string().optional() }).optional(),
   error: z.string().optional(),
   /**
    * What it takes for it to connect, if that's known: the client installed there, or again as it's from another version

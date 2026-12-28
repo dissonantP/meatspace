@@ -40,6 +40,8 @@ export async function startServer(
   hosts?: Record<string, AnyHostSettings>,
   /** Done while it starts, before it goes on with what the server before it left. */
   before?: (starting: { agents: AgentManager; machines: Machines }) => Promise<void>,
+  /** For a machine that may sleep: how soon it's let go, and how long it has to wake. */
+  timing?: { quietMs: number; wakeMs: number },
 ) {
   const settings = join(dir, "settings.json");
   if (hosts) writeFileSync(settings, JSON.stringify({ hosts }));
@@ -57,7 +59,7 @@ export async function startServer(
     resumeAfterLimit: () => true,
   });
   agents.on((e) => void events.push(e));
-  const machines = new Machines(dir);
+  const machines = new Machines(dir, undefined, timing);
   const apply = useHosts(machines, agents, { settings: () => loadSettings(dir).hosts });
   const admin = new HostAdmin(
     dir,
@@ -99,10 +101,10 @@ export async function startServer(
 export type Server = Awaited<ReturnType<typeof startServer>>;
 
 /** The other machine: its folder for work, its agent's transcripts, and its client. */
-export function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions") {
+export function machine(server: Server, loosestMode: LoosestMode = "bypassPermissions", terminals = false) {
   const box = fakeBox();
   const dirs = { config: box.dir, work: temp(), agent: temp() };
-  saveClientConfig(dirs.config, { folders: [dirs.work], terminals: false, loosestMode });
+  saveClientConfig(dirs.config, { folders: [dirs.work], terminals, loosestMode });
   const starters = (): AgentStarters => ({
     claude: {
       rules: { session: ClaudeSession, folders: () => [dirs.work], loosestMode: () => loosestMode },
@@ -129,7 +131,7 @@ export function machine(server: Server, loosestMode: LoosestMode = "bypassPermis
     return end;
   };
   server.admin.save("box", { client: true, prefix: box.prefix });
-  return { ...dirs, prefix: box.prefix, start, startOld };
+  return { ...dirs, prefix: box.prefix, unplug: box.unplug, start, startOld };
 }
 
 /** What runs the machine's agents, apart from its client. */

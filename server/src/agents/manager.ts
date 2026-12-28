@@ -308,7 +308,7 @@ export class AgentManager {
   hostInfo(): HostInfo[] {
     return this.hostNames().map((name) => {
       const { error, isUp, host } = this.agentsOn(name);
-      const { roots, command, prefix, machine, sitesAddress } = host;
+      const { roots, command, prefix, machine, sitesAddress, maySleep, wakeCommand, sleepCommand } = host;
       return {
         name,
         roots: [...roots],
@@ -317,7 +317,11 @@ export class AgentManager {
         ...(machine && { client: true }),
         ...(prefix?.length && { prefix: [...prefix] }),
         ...(sitesAddress && { sitesAddress }),
-        connected: isUp,
+        ...(maySleep && { maySleep }),
+        ...(wakeCommand && { wakeCommand: [...wakeCommand] }),
+        ...(sleepCommand && { sleepCommand: [...sleepCommand] }),
+        ...(machine?.asleep?.() && { asleep: true }),
+        connected: isUp && !machine?.asleep?.(),
         ...(error ? { error } : {}),
       };
     });
@@ -532,6 +536,49 @@ export class AgentManager {
     return !!machine || !!(cli === "claude" ? command : this.opts.codex?.command);
   }
 
+  /** Whether the host's machine was let go so that it can sleep: it isn't offline, and what's done there wakes it. */
+  asleep(host: string): boolean {
+    return this.hosts.get(host)?.host.machine?.asleep?.() === true;
+  }
+
+  /**
+   * To be called before doing something on a host: undefined for one that's there to be asked, else (a machine that
+   * was let go) resolves once it's up and its agents are caught up with, and fails (HostError) if it doesn't wake.
+   */
+  wakeHost(host: string): Promise<void> | undefined {
+    const agents = this.hosts.get(host);
+    return agents?.host.machine?.wake?.()?.then(() => agents.own?.settled?.());
+  }
+
+  /** As `wakeHost`, for what waits to hear `host_up` rather than for the wake: whether it has to. */
+  startsWaking(host: string): boolean {
+    const waking = this.wakeHost(host);
+    waking?.catch(() => undefined);
+    return !!waking;
+  }
+
+  /** Whether something goes on with the agents of a host, which a connection has to stay for. */
+  busyOn(host: string): boolean {
+    const agents = this.hosts.get(host);
+    if (!agents) return false;
+    if (agents.isStarting || (agents.holder && !agents.attached) || agents.attached?.isBusy) return true;
+    return [...this.sessions.values()].some((s) => {
+      if (s.loaded?.host !== host && hostOf(this.opts.registry.get(s.id)) !== host) return false;
+      return !!(s.held || s.loading || s.briefing || (s.loaded && !this.isQuiet(s, s.loaded)));
+    });
+  }
+
+  /** Puts the host's idle agents to sleep, so that none is left loaded on a machine that's let go. */
+  async sleepAllOn(host: string): Promise<void> {
+    const here = this.allLoaded().filter(({ s, loaded }) => loaded.host === host && this.isQuiet(s, loaded));
+    await Promise.all(here.map(({ s }) => this.sleep(s.id)));
+  }
+
+  private sleeps(host: string): boolean {
+    const there = this.hosts.get(host)?.host;
+    return !!there?.maySleep && there.machine?.connected() === false;
+  }
+
   /**
    * Starts the agent process on each offline host, and on each other host in `inUse` that hasn't
    * one, so a host that's down is marked offline, and isn't once it's back. This machine is only
@@ -540,11 +587,14 @@ export class AgentManager {
   async checkHosts(inUse: Iterable<string> = []): Promise<void> {
     const untried = [...inUse].filter((h) => !isMeatspaceHost(h) && !this.hosts.get(h)?.running);
     await Promise.all(
-      [...new Set([...this.hostNames().filter((h) => this.offline(h)), ...untried])].map((host) =>
-        this.reach(host).catch((e) => {
-          if (!(e instanceof HostError)) console.error(`checking host ${host}:`, e);
-        }),
-      ),
+      [...new Set([...this.hostNames().filter((h) => this.offline(h)), ...untried])]
+        // A look mustn't wake a machine that sleeps; one that's away is redialed anyway.
+        .filter((h) => !this.sleeps(h))
+        .map((host) =>
+          this.reach(host).catch((e) => {
+            if (!(e instanceof HostError)) console.error(`checking host ${host}:`, e);
+          }),
+        ),
     );
   }
 
@@ -565,7 +615,8 @@ export class AgentManager {
   }
 
   /** The subfolders of `path` on `host`, or the host's roots without one; see ./folder-list.ts. */
-  listFolders(host: string, path?: string): Promise<FolderListing> {
+  async listFolders(host: string, path?: string): Promise<FolderListing> {
+    await this.wakeHost(host);
     return this.work(host, "its folders can't be listed").listFolders(this.host(host).roots, path);
   }
 
@@ -577,6 +628,7 @@ export class AgentManager {
   /** Saves a file attached to a message to the space, in the folder `dir` gives, on `host`, and returns its full path there; see ./attachments.ts. */
   async attach(host: string, spaceId: string, dir: () => Promise<string>, name: string, base64: string) {
     this.refuseMoving(spaceId);
+    await this.wakeHost(host);
     const { machine, prefix = [] } = this.host(host);
     if (machine) return machine.attach(spaceId, name, new Uint8Array(Buffer.from(base64, "base64")));
     this.work(host, "files can't be saved there");
@@ -686,6 +738,7 @@ export class AgentManager {
     } = {},
   ): Promise<AgentSession> {
     if (!moving) this.refuseMoving(spaceId);
+    await this.wakeHost(host);
     const folder = this.resolveFolder(cwd, host);
     const role = roleId === undefined ? undefined : this.opts.roles.load(roleId);
     const mode = asked ?? role?.permissionMode ?? DEFAULT_MODE;
@@ -2318,7 +2371,8 @@ export class AgentManager {
 
   /** Fails (HostError) while the host's client isn't connected: what's sent then would wait there unseen. */
   private refuseDisconnected(host: string) {
-    if (this.hosts.get(host)?.host.machine?.connected() === false)
+    // One that was let go is woken by what needs it.
+    if (this.hosts.get(host)?.host.machine?.connected() === false && !this.asleep(host))
       throw new HostError(`${host}'s client isn't connected`);
   }
 
@@ -2330,11 +2384,17 @@ export class AgentManager {
     const agents = this.agentsOn(host);
     const { machine } = agents.host;
     if (!machine) return;
+    if (machine.asleep?.()) {
+      // Let go, or not ready yet: it says so again once it is.
+      agents.rested = true;
+      return;
+    }
     if (!machine.connected()) {
       agents.clientGone = machine.error?.() ?? `${host}'s client isn't connected`;
       return;
     }
-    if (agents.isUp) return;
+    if (agents.isUp && !agents.rested) return;
+    agents.rested = false;
     if (agents.own && !agents.attached) {
       // From here on, what keeps its agents from being reached isn't the client.
       agents.clientGone = undefined;
@@ -2361,6 +2421,8 @@ export class AgentManager {
   private ensureRuntime(host: string, cli: AgentCliId = "claude"): Promise<Runtime> {
     // A machine that connects now, say, would have its sessions loaded only to be killed.
     if (this.closed) return Promise.reject(new HostError("Meatspace is stopping"));
+    const waking = this.wakeHost(host);
+    if (waking) return waking.then(() => this.ensureRuntime(host, cli));
     const agents = this.agentsOn(host);
     try {
       this.refuseDisconnected(host);
@@ -2478,6 +2540,8 @@ export class AgentManager {
     const agents = this.agentsOn(host);
     const old = agents.attached;
     if (!agents.own || !old || old.isBusy || this.stopping || this.closed) return undefined;
+    // Its update waits until the machine is next up.
+    if (agents.host.machine?.connected() === false) return undefined;
     if (agents.isStarting) return undefined;
     const isHere = ({ id }: ManagedSession) => hostOf(this.opts.registry.get(id)) === host;
     if ([...this.sessions.values()].some((s) => (s.loading || s.briefing) && isHere(s))) return undefined;

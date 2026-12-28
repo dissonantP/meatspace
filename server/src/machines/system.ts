@@ -11,6 +11,7 @@ export const systemReading =
   ({
     work,
     needsUpdate,
+    asleep = () => false,
     sessions,
     space,
   }: {
@@ -18,10 +19,13 @@ export const systemReading =
     work: (host: string) => Pick<HostWork, "load"> | undefined;
     /** The host's client is too old to be connected to at all. */
     needsUpdate: (host: string) => boolean;
+    /** The host is a machine that was let go so that it can sleep, which a poll mustn't end. */
+    asleep?: (host: string) => boolean;
     sessions: () => readonly AgentSession[];
     space: (id: string) => Space | undefined;
   }): System =>
   async (host, programs) => {
+    if (asleep(host)) return { unavailable: "asleep" };
     const on = work(host);
     if (!on?.load) return { unavailable: "no-client" };
     try {

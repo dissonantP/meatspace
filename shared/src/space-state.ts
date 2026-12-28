@@ -31,6 +31,8 @@ export const SpaceStatus = z.object({
   /** Blocked because its agent CLI's login expired; a login lets it go on. */
   loginRequired: z.boolean().optional(),
   offlineHost: HostId.optional(),
+  /** Its host while that's a machine let go so that it can sleep, which isn't being offline. */
+  asleepHost: HostId.optional(),
   /** While idle: how many background tasks (a Monitor, a command run in the background) the agent waits on. */
   backgroundTasks: z.number().int().optional(),
   /** While idle: how many of those are subagents; the UI shows the space as working while any runs. */

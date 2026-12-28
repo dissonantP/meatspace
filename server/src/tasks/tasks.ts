@@ -440,6 +440,7 @@ export class Tasks {
     const { signal } = running.stop;
     const here = isMeatspaceHost(machine);
     try {
+      await this.opts.agents.wakeHost(machine);
       // Checked again: the folder may have changed (say, into a symlink out of the roots) since. Another machine checks
       // its own.
       let cwd = action.cwd;

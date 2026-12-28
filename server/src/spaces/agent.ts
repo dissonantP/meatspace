@@ -213,6 +213,7 @@ export class SpaceAgents {
       ...(state.state === "idle" && subagents ? { backgroundSubagents: subagents } : {}),
       newUpdates: this.opts.updates.has(spaceId),
       ...(this.opts.agents.offline(host) ? { offlineHost: host } : {}),
+      ...(this.opts.agents.asleep(host) ? { asleepHost: host } : {}),
     };
   }
 

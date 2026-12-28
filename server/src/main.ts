@@ -184,6 +184,8 @@ const spaceFolders = new SpaceFolders(spaces, {
   resolveFolder: (path, host) => agents.resolveFolder(path, host),
   checkHost: (host) => agents.checkHost(host),
   remote: (host) => agents.remoteFolders(host),
+  wake: (host) => agents.wakeHost(host),
+  asleep: (host) => agents.asleep(host),
 });
 const summarizer = new SummarizerSetting(config.configDir, (chosen) => backgroundWork.cli(chosen));
 const codexInstructions = () => toolInstructions(settings.supportSpaceId);
@@ -311,6 +313,8 @@ const applyHost = useHosts(machines, agents, {
   settings: () => loadSettings(config.configDir).hosts,
   codexInstructions,
   onChange: () => hostsChanged(),
+  // Both are made further down, long before a machine is first let go.
+  inUse: async (name) => moves.isMoving || terminals.anyOn(name),
 });
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
@@ -514,6 +518,8 @@ checkHosts();
 const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
   spaces.has(spaceId) ? hostOf(spaces.get(spaceId).settings) : undefined,
 );
+// A machine that has just woken gets these before it gets work: its Claude login may have run out while it slept.
+machines.prepare = (name) => Promise.all([accountShare.settled(name), shared.settled(name)]);
 const logins = new AgentLogins({ terminals, agents, detect, borrows: (host) => accountShare.borrows(host) });
 // A session here that Codex refused for its login says more than its login status does.
 agents.on((e) => {
@@ -729,6 +735,7 @@ const app = createApp({
       return agents.hostNames().includes(host) ? agents.workOn(host) : undefined;
     },
     needsUpdate: (host) => machines.list().some((m) => m.name === host && m.needs === "update"),
+    asleep: (host) => machines.asleep(host),
     sessions: () => agents.list(),
     space: (id) => (spaces.has(id) ? { name: spaces.get(id).name, host: spaces.get(id).settings.host } : undefined),
   }),

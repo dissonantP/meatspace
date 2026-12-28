@@ -18,15 +18,27 @@ export function fakeBox(dir = mkdtempSync(join(realpathSync(tmpdir()), "box-")))
     process.exit();
   });`;
   writeFileSync(join(home, "attach.mjs"), script);
-  writeFileSync(
-    join(bin, "meatspace-client"),
-    `#!/bin/sh\nif [ "$1" = move-source ]; then MEATSPACE_CLIENT_DIR='${dir}' exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${MAIN}' move-source; fi\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
-  );
-  chmodSync(join(bin, "meatspace-client"), 0o755);
+  /** `first`: what connecting does before anything else. */
+  const install = (first = "") => {
+    writeFileSync(
+      join(bin, "meatspace-client"),
+      `#!/bin/sh\n${first}if [ "$1" = move-source ]; then MEATSPACE_CLIENT_DIR='${dir}' exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${MAIN}' move-source; fi\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
+    );
+    chmodSync(join(bin, "meatspace-client"), 0o755);
+  };
+  install();
   return {
     dir,
     home,
     prefix: ["env", `HOME=${home}`],
+    /** From now on connecting wakes the process group `group`, as it wakes a machine that sleeps. */
+    wakes(group: number) {
+      install(`/usr/bin/env kill -CONT -- -${group}\n`);
+    },
+    /** The machine can't be reached any more. */
+    unplug() {
+      writeFileSync(join(bin, "meatspace-client"), "#!/bin/sh\necho 'no route to box' >&2\nexit 255\n");
+    },
     /** Cuts the wire: what carries it is gone from one moment to the next, with no word to either side. */
     cut() {
       process.kill(Number(readFileSync(join(home, "pid"), "utf8")), "SIGKILL");

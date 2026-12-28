@@ -135,6 +135,7 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
 /** Why a machine isn't on the account, and how that reads: it comes right by itself, needs the user, or can't be. */
 const WHY: Record<Exclude<NotShared, "no-client">, { text: string; tone: StatusTone }> = {
   offline: { text: "Offline. Changes when it's back", tone: "unknown" },
+  asleep: { text: "Asleep. Changes when it wakes", tone: "unknown" },
   busy: { text: "Claude is busy there. Trying again", tone: "unknown" },
   update: { text: "Needs a client update, in Hosts", tone: "bad" },
   off: { text: "Needs turning on there", tone: "bad" },
@@ -155,6 +156,7 @@ const NOT_GIVEN: Record<NonNullable<MachineAccounts["notGiven"]>, string> = {
 /** Why the accounts of a machine that's kept on its own can't be seen. */
 const OWN_WHY: Partial<Record<NotShared, string>> = {
   offline: " · offline",
+  asleep: " · asleep",
   off: " · needs turning on there to switch it here",
   update: " · needs a client update, in Hosts",
 };

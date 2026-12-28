@@ -216,6 +216,8 @@ export class Chain {
       ...(conversation && { conversation }),
     };
     if (by) return this.send({ ...entry, steer });
+    // Its machine has to wake first: meanwhile the message waits in sight.
+    if (this.opts.agents.asleep(this.hostOf(to))) return this.send(entry);
     try {
       // Into the running turn; if none is (it ended meanwhile), it goes as a prompt.
       if (
@@ -585,6 +587,8 @@ export class Chain {
       : (steering ?? this.opts.inbox.next(to));
     if (!entry || !session) this.unreachable.delete(to);
     if (!entry || !session || (session.state === "running" && !steering) || this.delivering.has(to)) return;
+    // Its machine was let go: the entry waits here until `host_up`.
+    if (this.opts.agents.startsWaking(this.hostOf(to))) return void this.unreachable.add(to);
     this.delivering.set(to, entry.id);
     let missedTurn = false;
     try {

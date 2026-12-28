@@ -32,6 +32,8 @@ export type Space = {
   reason?: WhatsNewReason;
   /** See SpaceStatus. */
   offlineHost?: string;
+  /** See SpaceStatus. */
+  asleepHost?: string;
   /** Its tags, if it has any. */
   tags?: string[];
   /** Its own color, if it has one. */
@@ -88,6 +90,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       newUpdates: n.newUpdates,
       ...(reason && { reason }),
       ...(n.offlineHost && { offlineHost: n.offlineHost }),
+      ...(n.asleepHost && { asleepHost: n.asleepHost }),
       ...(n.settings.color && { color: n.settings.color }),
       ...(n.settings.needsYou && { needsYou: true as const }),
       ...(n.settings.tags?.length && { tags: n.settings.tags }),

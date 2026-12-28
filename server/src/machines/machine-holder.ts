@@ -326,7 +326,7 @@ class Attaching {
     };
     try {
       const { signal } = this.stopped;
-      const res = await this.machines.fetch(this.machine, HOLDER, { method: "POST", body, signal });
+      const res = await this.machines.fetch(this.machine, HOLDER, { method: "POST", body, signal, passive: true });
       if (!res.ok || !res.body) await readAnswer(res, HOLDER);
       const lines = linesOf(res.body as unknown as AsyncIterable<Uint8Array>);
       const line = async () => {

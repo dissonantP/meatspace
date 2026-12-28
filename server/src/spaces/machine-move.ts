@@ -271,6 +271,9 @@ export class MachineMoves {
     signal?: AbortSignal,
   ): Promise<{ check: MachineMoveCheck; claudeThere?: string | undefined; found?: Look | undefined }> {
     const { spaces, agents, machines, schedules } = this.opts;
+    // Both are read from, so one that was let go is woken; one that doesn't wake is said as offline, below.
+    const ends = [hostOf(spaces.get(spaceId).settings), host];
+    await Promise.all(ends.map((end) => agents.wakeHost(end)?.catch(() => undefined)));
     const blockers = new Points(members.length);
     const warnings = new Points(members.length);
     const moving = members.map((m) => m.space);

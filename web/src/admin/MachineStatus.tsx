@@ -2,13 +2,15 @@ import type { HostInfo, MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
 import { meatspaceHost } from "../meatspaceHost";
 import { modeName } from "../roles";
-import { TextArea, TextField } from "../ui/Field";
+import { Switch, TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
+import { InfoCard } from "../ui/InfoCard";
 import { CodeBlock } from "../ui/Markdown";
 import { when } from "../ui/time";
 import { CheckPanel, type Status } from "./CheckPanel";
 import { clientSettings, FOLDERS, type HostDraft, lines } from "./hosts";
 import { installCommand } from "./machines";
+import { splitWords } from "./shellWords";
 
 /** A command to copy: a label over it, and a button that copies it. */
 export function ToCopy({ label, text }: { label: string; text: string }) {
@@ -25,7 +27,8 @@ export function ToCopy({ label, text }: { label: string; text: string }) {
 }
 
 /** How the machine is doing, in a few words and a mark. What a new one still needs isn't a failure. */
-function statusOf({ connected, error, needs, folders }: MachineInfo): Status {
+function statusOf({ connected, asleep, error, needs, folders }: MachineInfo): Status {
+  if (asleep) return { text: "Asleep", tone: "unknown" };
   if (connected) return { text: "Connected", tone: "ok" };
   if (!error) return { text: "Connecting…", tone: "unknown" };
   if (needs === "update") return { text: "Needs an update", tone: "bad" };
@@ -118,6 +121,61 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
         </>
       )}
     </>
+  );
+}
+
+type MaySleepProps = { draft: HostDraft; onChange: (d: HostDraft) => void; failed: MachineInfo["commandFailed"] };
+
+/** For a machine that suspends while nothing is connected to it. */
+export const MaySleep = ({ draft, onChange, failed }: MaySleepProps) => (
+  <>
+    <div className="ms-field-label">
+      <Switch label="It can sleep" checked={draft.maySleep} onChange={(maySleep) => onChange({ ...draft, maySleep })} />
+      <InfoCard label="It can sleep">
+        Disconnected when there's no work there, reconnected when there is. Meanwhile timers there don't fire and
+        messages from its Sites wait. The wake command runs before connecting, only needed if connecting doesn't wake
+        it; the sleep command runs after disconnecting.
+      </InfoCard>
+    </div>
+    {draft.maySleep && (
+      <>
+        <CommandLine
+          label={`Wake command on ${meatspaceHost()} (optional)`}
+          value={draft.wakeCommand}
+          failed={failed?.wake}
+          onSet={(wakeCommand) => onChange({ ...draft, wakeCommand })}
+        />
+        <CommandLine
+          label={`Sleep command on ${meatspaceHost()} (optional)`}
+          value={draft.sleepCommand}
+          failed={failed?.sleep}
+          onSet={(sleepCommand) => onChange({ ...draft, sleepCommand })}
+        />
+      </>
+    )}
+  </>
+);
+
+type CommandLineProps = { label: string; value: string; failed?: string | undefined; onSet: (value: string) => void };
+
+/** A command Meatspace runs by itself: set on leaving the field, so that a half-typed one is never run. */
+function CommandLine({ label, value, failed, onSet }: CommandLineProps) {
+  const [typed, setTyped] = useState<string>();
+  const shown = typed ?? value;
+  return (
+    <TextField
+      label={label}
+      autoCapitalize="none"
+      spellCheck={false}
+      invalid={!splitWords(shown)}
+      {...(failed && { error: `It failed: ${failed}` })}
+      value={shown}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={() => {
+        if (typed !== undefined) onSet(typed);
+        setTyped(undefined);
+      }}
+    />
   );
 }
 

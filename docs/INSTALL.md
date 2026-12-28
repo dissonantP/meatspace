@@ -191,6 +191,14 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac. Without systemd they're `client.log` and `agents.log` in `~/.config/meatspace-client`.
 
+### A machine that can sleep
+
+Some machines suspend while nothing is connected to them. For one of those, turn on It can sleep in its host's dialog. Meatspace then disconnects when there's no work there, and connects again when there is: a message to an agent there, a schedule, opening a terminal or its files. Lists and usage readings don't wake it. It stays connected while an agent is at work, waits for your answer or has planned to wake itself, and while it has a terminal open.
+
+- If connecting doesn't wake your machine (a stopped VM, say), give a wake command: it runs on Meatspace's machine before connecting. A sleep command, also optional, runs there after disconnecting. Both are run without a shell, with up to two minutes each.
+- A timer inside a suspended machine doesn't fire, and what a Site there sends to agents waits until Meatspace next connects. A Site there can only be opened if your machine wakes for that, or while Meatspace is connected.
+- It takes an up-to-date client that runs the agents apart from itself, as every current one does.
+
 ### Background work
 
 Summaries, briefings, space descriptions, daily goals and telling whether a space needs you are written by an agent CLI on Meatspace's machine. Admin › Reporting › Background work moves that to a machine with the client and Full access, on that machine's login and plan.

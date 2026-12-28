@@ -38,16 +38,18 @@ export const hostRoutes = (hosts: HostAdmin) =>
       ),
     )
     // `If-None-Match: *` only adds: a host of that name already there is a 409.
-    .put("/:name", usersOnly, withBody(HostSettings), (c) =>
-      c.json(
-        hosts.save(hostParam(c.req.param("name")), c.var.body, { onlyNew: c.req.header("if-none-match") === "*" }),
-      ),
-    )
+    .put("/:name", usersOnly, withBody(HostSettings), async (c) => {
+      const name = hostParam(c.req.param("name"));
+      await hosts.wake(name, c.var.body);
+      return c.json(hosts.save(name, c.var.body, { onlyNew: c.req.header("if-none-match") === "*" }));
+    })
     .put("/:name/level", usersOnly, withBody(z.object({ level: MachineLevel })), (c) =>
       c.json(hosts.setLevel(hostParam(c.req.param("name")), c.var.body.level)),
     )
-    .delete("/:name", usersOnly, (c) => {
-      hosts.remove(hostParam(c.req.param("name")));
+    .delete("/:name", usersOnly, async (c) => {
+      const name = hostParam(c.req.param("name"));
+      await hosts.wake(name);
+      hosts.remove(name);
       return c.body(null, 204);
     })
     .post("/:name/check", usersOnly, async (c) => c.json(await hosts.check(hostParam(c.req.param("name")))));

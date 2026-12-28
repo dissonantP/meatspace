@@ -53,6 +53,10 @@ export type Host = {
   prefix?: CommandPrefix;
   /** Where the Sites on it are, for one with a client (see ClientHostSettings). */
   sitesAddress?: string;
+  /** See ClientHostSettings.maySleep. */
+  maySleep?: boolean;
+  wakeCommand?: readonly string[];
+  sleepCommand?: readonly string[];
   /** The working folder `path` names, if it's allowed on this host (else FolderError). */
   resolveFolder(path: string): string;
   /** Overrides the sleep check's idle time for this host's sessions. */
@@ -62,6 +66,10 @@ export type Host = {
 /** A machine with a Meatspace client, as the agents need it (see ../machines). */
 export type Machine = {
   connected(): boolean;
+  /** Whether it was let go so that it can sleep (see Machines.asleep). */
+  asleep?(): boolean;
+  /** Says there's something to do there (see Machines.wake). */
+  wake?(): Promise<void> | undefined;
   /** Why it isn't connected, if that's known. */
   error?(): string | undefined;
   /** What runs its agents and goes on without this server; else `spawn` starts them, for a client from before that. */
@@ -127,7 +135,7 @@ const sleepAfter = (minutes?: number) => (minutes ? { sleepAfterMs: minutes * 60
 export function machineHost(
   machine: Machine,
   folders: readonly string[],
-  { prefix, sitesAddress, sleepAfterMinutes }: Omit<MachineHostSettings, "client">,
+  { prefix, sitesAddress, sleepAfterMinutes, maySleep, wakeCommand, sleepCommand }: Omit<MachineHostSettings, "client">,
 ): Host {
   return {
     machine,
@@ -135,6 +143,9 @@ export function machineHost(
     roots: folders,
     prefix,
     ...(sitesAddress && { sitesAddress }),
+    ...(maySleep && { maySleep }),
+    ...(wakeCommand && { wakeCommand }),
+    ...(sleepCommand && { sleepCommand }),
     ...sleepAfter(sleepAfterMinutes),
     resolveFolder: (path) => resolveRemoteFolder(path, folders),
   };
