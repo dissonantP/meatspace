@@ -246,7 +246,7 @@ What it lets Meatspace do there is in [Security](SECURITY.md#claude-accounts).
 
 ### Move a space there
 
-In a space's settings, choose the machine as its Host, then "Move files and chat". It works from any machine to any other. It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the files go into a new folder there: the old copy stays as it was, for you to delete. If a move fails, the space goes on where it was. A machine other than Meatspace's needs an up-to-date client to be moved from, and both ends an SSH key that isn't limited to the client.
+In a space's settings, choose the machine as its Host, then "Move files and chat". It works from any machine to any other. It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the files go into a new folder there: the old copy stays as it was, for you to delete. Spaces whose folders are the same or inside one another move together, and share the one copy. If a move fails, the space goes on where it was. A machine other than Meatspace's needs an up-to-date client to be moved from, and both ends an SSH key that isn't limited to the client.
 
 Programs, logins, MCP servers and hooks you set up outside the folder don't come along. A Codex space starts a new conversation there, with a summary of the old one.
 

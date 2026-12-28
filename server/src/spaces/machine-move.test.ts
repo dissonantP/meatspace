@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  HOME_SPACE_ID,
   type LoosestMode,
   type MachineMoveCheck,
   type MachineMoveRequest,
@@ -535,7 +536,7 @@ test("a worktree gets a repo of its own there, and spaces in one folder only mov
   const one = await server.space("One", { folder: { kind: "existing", path: tree } });
   const two = await server.space("Two", { folder: { kind: "existing", path: tree } });
   const check = await server.check(one.space);
-  expect(check).toMatchObject({ sharing: ["Two"], blockers: [expect.stringContaining("Two uses the same folder")] });
+  expect(check).toMatchObject({ sharing: ["Two"], blockers: [expect.stringContaining("Two shares these files")] });
   expect(await server.move(one.space)).toMatchObject({ state: "failed" });
   expect(await server.move(one.space, { sharing: true })).toEqual({ state: "done", host: "box", copies: [tree] });
   const [a, b] = [one, two].map(({ space }) => server.store.get(space.id).settings.folder);
@@ -601,7 +602,9 @@ test("what blocks a move, and what it warns of", async () => {
     "gone isn't connected through Meatspace's client.",
   );
   const own = server.store.create({ name: "Own", settings: { folder: { kind: "existing", path: server.dir } } });
+  // Around all the others' too.
   expect((await server.check(own)).blockers).toEqual([
+    expect.stringContaining("share these files"),
     "Its folder can't be copied: it has Meatspace's own files or the agents' logins in it.",
   ]);
   expect(await server.move(own)).toMatchObject({ state: "failed" });
@@ -759,4 +762,171 @@ test("a machine that stops halfway leaves the space on it", async () => {
   expect(files(join(server.dir, "spaces"))).toEqual(local);
   await server.prompt(space, "still");
   await waitFor(() => expect(server.agents.lastMessage(id)).toContain("still"));
+});
+
+/** A space with two subspaces in one folder inside its own, and a third in its own. */
+async function nestedSpaces(server: Server) {
+  const shop = await server.space("Shop");
+  const inner = join(shop.cwd, "initiatives");
+  mkdirSync(inner);
+  writeFileSync(join(shop.cwd, "plan.md"), "plan");
+  writeFileSync(join(inner, "idea.md"), "idea");
+  const inside = { folder: { kind: "existing" as const, path: inner } };
+  const games = await server.space("Games", inside, shop.space.id);
+  const art = await server.space("Art", inside, shop.space.id);
+  const till = await server.space("Till", {}, shop.space.id);
+  return { shop, games, art, till, inner };
+}
+
+test("folders inside another are copied once with it, there and back", async () => {
+  const { box, server } = await setup();
+  const { shop, games, art, till, inner } = await nestedSpaces(server);
+  const memory = join(server.projects, projectName(inner), "memory");
+  mkdirSync(memory);
+  writeFileSync(join(memory, "MEMORY.md"), "inner notes");
+  const folderOf = ({ space }: { space: Space }) => server.store.get(space.id).settings.folder;
+
+  const check = await server.check(shop.space, { subspaces: true });
+  expect(check).toMatchObject({ blockers: [], sharing: [], files: 2, bytes: 8 });
+  expect(await server.move(shop.space, { subspaces: true })).toEqual({
+    state: "done",
+    host: "box",
+    copies: [shop.cwd, till.cwd],
+  });
+  const root = folderOf(shop)?.path as string;
+  expect(files(box.work)).toHaveLength(2);
+  for (const sub of [games, art]) {
+    // Never deleted with its own space, as it's a part of the other's.
+    expect(folderOf(sub)).toEqual({ kind: "existing", path: join(root, "initiatives") });
+    expect(server.agents.ofSpace(sub.space.id)).toMatchObject({ id: sub.id, cwd: join(root, "initiatives") });
+    const project = join(box.projects, projectName(join(root, "initiatives")));
+    expect(files(project)).toContain(`${sub.id}.jsonl`);
+    expect(readFileSync(join(project, "memory", "MEMORY.md"), "utf8")).toBe("inner notes");
+  }
+  expect(folderOf(shop)?.kind).toBe("auto");
+
+  writeFileSync(join(root, "initiatives", "idea.md"), "better");
+  expect(await server.move(shop.space, { host: "local", subspaces: true })).toMatchObject({ state: "done" });
+  const back = folderOf(shop)?.path as string;
+  expect(folderOf(games)).toEqual({ kind: "existing", path: join(back, "initiatives") });
+  expect(folderOf(art)).toEqual(folderOf(games));
+  expect(readFileSync(join(back, "initiatives", "idea.md"), "utf8")).toBe("better");
+});
+
+test("a space with a folder inside or around one that moves has to move too", async () => {
+  const { server } = await setup();
+  const { shop, games } = await nestedSpaces(server);
+  const check = await server.check(shop.space);
+  expect(check.sharing.sort()).toEqual(["Art", "Games"]);
+  expect(check.blockers).toEqual([expect.stringMatching(/share these files: move them along too/)]);
+  const alone = await server.check(games.space);
+  expect(alone.sharing.sort()).toEqual(["Art", "Shop"]);
+  expect(alone.blockers).toHaveLength(1);
+  expect(await server.move(games.space, { sharing: true })).toMatchObject({ state: "done", copies: [shop.cwd] });
+  for (const { space } of [shop, games]) expect(server.store.get(space.id).settings.host).toBe("box");
+});
+
+test("links are followed to see that one folder is inside another, on either machine", async () => {
+  const { box, server } = await setup();
+  const shop = await server.space("Shop");
+  mkdirSync(join(shop.cwd, "a", "b"), { recursive: true });
+  const link = join(server.dir, "link");
+  symlinkSync(join(shop.cwd, "a"), link);
+  const sub = await server.space("Sub", { folder: { kind: "existing", path: link } }, shop.space.id);
+  const deep = await server.space(
+    "Deep",
+    { folder: { kind: "existing", path: join(shop.cwd, "a", "b") } },
+    sub.space.id,
+  );
+  expect(await server.move(shop.space, { subspaces: true })).toMatchObject({ state: "done", copies: [shop.cwd] });
+  const folderOf = (of: Space) => server.store.get(of.id).settings.folder?.path as string;
+  const root = folderOf(shop.space);
+  expect([folderOf(sub.space), folderOf(deep.space)]).toEqual([join(root, "a"), join(root, "a", "b")]);
+  expect(files(box.work)).toHaveLength(1);
+
+  // As the other machine has it: by a link there.
+  const there = join(box.work, "link");
+  symlinkSync(join(root, "a"), there);
+  server.store.change(sub.space.id, { settings: { folder: { kind: "existing", path: there } } });
+  await server.agents.sleepNow(sub.id);
+  expect((await server.check(shop.space, { host: "local" })).sharing.sort()).toEqual(["Deep", "Sub"]);
+  expect(await server.move(shop.space, { host: "local", subspaces: true })).toMatchObject({
+    state: "done",
+    copies: [root],
+  });
+  expect(folderOf(sub.space)).toBe(join(folderOf(shop.space), "a"));
+});
+
+test("a worktree and a repo inside the folder stay ones, and a failed move leaves nothing", async () => {
+  const { shared, box, server } = await setup();
+  const shop = await server.space("Shop");
+  const commit = (dir: string, file: string) => {
+    writeFileSync(join(dir, file), "one\n");
+    git(dir, "add", file);
+    git(dir, "commit", "-qm", file);
+  };
+  git(shop.cwd, "init", "-q", "-b", "main");
+  commit(shop.cwd, "a.txt");
+  const tree = join(shop.cwd, "trees", "side");
+  git(shop.cwd, "worktree", "add", "-qb", "side", tree);
+  writeFileSync(join(tree, "a.txt"), "two\n");
+  const nested = join(shop.cwd, "nested");
+  mkdirSync(nested);
+  git(nested, "init", "-q", "-b", "other");
+  commit(nested, "n.txt");
+  const sub = (name: string, path: string) => server.space(name, { folder: { kind: "existing", path } }, shop.space.id);
+  const side = await sub("Side", tree);
+  const own = await sub("Nested", nested);
+
+  const check = await server.check(shop.space, { subspaces: true });
+  expect(check.blockers).toEqual([]);
+  expect(check.warnings.join()).not.toContain("lose their git repo");
+
+  await server.agents.sleepNow(own.id);
+  const kept = readFileSync(join(shared, `${own.id}.json`));
+  rmSync(join(shared, `${own.id}.json`));
+  expect(await server.move(shop.space, { subspaces: true })).toMatchObject({ state: "failed" });
+  writeFileSync(join(shared, `${own.id}.json`), kept);
+  await waitFor(() => expect(files(box.work)).toEqual([]));
+  await waitFor(() => expect(files(box.projects)).toEqual([]));
+  expect(git(tree, "status", "--short", "--branch")).toBe("## side\n M a.txt");
+
+  expect(await server.move(shop.space, { subspaces: true })).toMatchObject({ state: "done" });
+  const [sideThere, ownThere] = [side, own].map(
+    ({ space }) => server.store.get(space.id).settings.folder?.path as string,
+  );
+  expect(git(sideThere as string, "status", "--short", "--branch")).toBe("## side\n M a.txt");
+  expect(git(sideThere as string, "rev-parse", "--git-common-dir")).toBe(".git");
+  expect(git(ownThere as string, "status", "--short", "--branch")).toBe("## other");
+});
+
+test("Home's folder around one that moves holds it back from nothing, and that's said", async () => {
+  const { server } = await setup();
+  const shop = await server.space("Shop");
+  server.store.change(HOME_SPACE_ID, { settings: { folder: { kind: "existing", path: join(server.dir, "spaces") } } });
+  const check = await server.check(shop.space);
+  expect(check).toMatchObject({ blockers: [], sharing: [] });
+  expect(check.warnings).toContain(
+    "It's inside Home's folder, which stays on local: the two aren't one folder any more.",
+  );
+});
+
+test("one folder under two names on another machine is copied once", async () => {
+  const { box, server } = await setup();
+  const { space, cwd } = await server.space("Shop");
+  writeFileSync(join(cwd, "notes.md"), "hi");
+  expect(await server.move(space)).toMatchObject({ state: "done" });
+  const there = server.store.get(space.id).settings.folder?.path as string;
+  const link = join(box.work, "link");
+  symlinkSync(there, link);
+  const same = server.store.create({
+    name: "Same",
+    settings: { host: "box", folder: { kind: "existing", path: link } },
+  });
+
+  expect(await server.check(space, { host: "local", sharing: true })).toMatchObject({ blockers: [], files: 1 });
+  const done = await server.move(space, { host: "local", sharing: true });
+  expect(done).toMatchObject({ state: "done" });
+  expect(done?.state === "done" && done.copies).toHaveLength(1);
+  expect(server.store.get(same.id).settings.folder?.path).toBe(server.store.get(space.id).settings.folder?.path);
 });

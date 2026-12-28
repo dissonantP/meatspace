@@ -187,7 +187,7 @@ test("says what blocks it and what will differ, then how it goes, and how it end
   check = {
     ...check,
     sharing: ["Till"],
-    blockers: ["Till uses the same folder: move it along too.", "Its agent is working (Orders, Returns)."],
+    blockers: ["Till shares these files: move it along too.", "Its agent is working (Orders, Returns)."],
   };
   await chooseHost(page, host);
   await expect(dialog.getByRole("alert")).toContainText("Its agent is working");
@@ -197,7 +197,7 @@ test("says what blocks it and what will differ, then how it goes, and how it end
   await dialog.getByRole("button", { name: "Check again" }).click();
   await expect(dialog.getByRole("alert")).not.toContainText("Its agent is working");
   check = { ...check, blockers: [] };
-  await dialog.getByRole("switch", { name: "With Till, which uses the same folder" }).click();
+  await dialog.getByRole("switch", { name: "With Till, which shares these files" }).click();
   await expect(start).toBeEnabled();
 
   await start.click();

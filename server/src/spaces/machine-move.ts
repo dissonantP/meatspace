@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join, normalize } from "node:path";
 import {
   AbsolutePath,
   AGENT_CLIS,
@@ -31,7 +31,8 @@ import { siteMoveLines } from "../site/move-lines";
 import { savedFor } from "../tasks/tasks";
 import type { SpaceAgents } from "./agent";
 import { foldersLeft, type SpaceFolders } from "./folders";
-import { copyFolder, copyPart, localSource, type MoveSource, mostFor, remoteSource } from "./move-copy";
+import { copyFolder, copyPart, copyRepo, localSource, type MoveSource, mostFor, remoteSource } from "./move-copy";
+import { layout, overlap, ownRepo, type Place, under, worktreesLost } from "./move-layout";
 import { type FolderLook, isIn, type Look, movedCwd } from "./move-source";
 import { BadSpaceChangeError, type SpaceStore } from "./store";
 
@@ -92,6 +93,8 @@ export type MachineMovesOptions = {
 /** A space to move: its folder, if it has one, and its agent, if it has one. */
 type Member = { space: Space; folder?: string | undefined; session?: AgentSession | undefined };
 type Moved = { path: string; real: string; skipped: string[] } & Awaited<ReturnType<typeof copyFolder>>;
+/** Where a folder of the machine the spaces leave really is. */
+type RealOf = (folder: string) => string;
 
 /** The first release of the client that can read what a move copies. */
 const MOVES_SINCE = 12;
@@ -136,6 +139,8 @@ export class MachineMoves {
   private readonly releases: (() => void)[] = [];
   /** The removals of what undone moves made that are under way, by the move. */
   private readonly removing = new Map<string, Promise<void>>();
+  /** The spaces the last look into moving each space said would move. */
+  private readonly shown = new Map<string, Set<string>>();
 
   constructor(private readonly opts: MachineMovesOptions) {
     this.jobs = new JobFile(join(opts.dataDir, "moves.json"), Job);
@@ -157,7 +162,13 @@ export class MachineMoves {
   }
 
   async check(spaceId: string, req: MachineMoveRequest): Promise<MachineMoveCheck> {
-    return (await this.look(spaceId, this.members(spaceId, req), req)).check;
+    const from = hostOf(this.opts.spaces.get(spaceId).settings);
+    const realOf = await this.locate(from).catch((e) => {
+      throw new BadSpaceChangeError(`${from} can't be read from: ${saying(e)}`);
+    });
+    const { check } = await this.look(spaceId, this.members(spaceId, req, realOf), req, realOf);
+    this.shown.set(spaceId, new Set(check.spaces.map((s) => s.id)));
+    return check;
   }
 
   /** Starts the move; `status` tells how it goes. */
@@ -165,9 +176,10 @@ export class MachineMoves {
     const { spaces, notNow } = this.opts;
     const why = this.running ? "another space is being moved: wait until that's done" : notNow();
     if (why) throw new BadSpaceChangeError(why);
-    const members = this.members(spaceId, req);
-    if (hostOf(spaces.get(spaceId).settings) === req.host)
-      throw new BadSpaceChangeError(`the space is on ${req.host} already`);
+    const from = hostOf(spaces.get(spaceId).settings);
+    // Without waiting, so that nothing starts before they're held: another machine's links are followed in the move.
+    const members = this.members(spaceId, req, this.asSeenHere(from));
+    if (from === req.host) throw new BadSpaceChangeError(`the space is on ${req.host} already`);
     const stop = new AbortController();
     // `move` ends this itself, always after its first wait.
     this.running = { stop, ended: this.move(spaceId, members, req, stop.signal) };
@@ -210,13 +222,13 @@ export class MachineMoves {
     for (const release of this.releases.splice(0)) release();
   }
 
-  /** The spaces that move: the space, its subspaces on the same machine, and those that use one of their folders, as asked. */
-  private members(spaceId: string, { subspaces, sharing }: MachineMoveRequest): Member[] {
+  /** The spaces that move: the space, its subspaces on the same machine, and those that share their files, as asked. */
+  private members(spaceId: string, { subspaces, sharing }: MachineMoveRequest, realOf: RealOf): Member[] {
     const { spaces, agents } = this.opts;
     const root = spaces.get(spaceId);
     const below = subspaces ? this.below(spaceId) : [];
     const chosen = [root, ...below];
-    return [...chosen, ...(sharing ? this.sharing(chosen) : [])].map((space) => ({
+    return [...chosen, ...(sharing ? this.sharing(chosen, realOf) : [])].map((space) => ({
       space,
       folder: space.settings.folder?.path,
       session: agents.ofSpace(space.id),
@@ -231,14 +243,66 @@ export class MachineMoves {
     );
   }
 
-  /** The other spaces on their machine that use the folder of one of these. */
-  private sharing(these: readonly Space[]): Space[] {
-    const used = new Set(these.flatMap((s) => s.settings.folder?.path ?? []));
+  /**
+   * The other spaces on their machine whose folder is one of these spaces', inside one or around one, and so on from
+   * theirs: moving only some of them would split files they share. Home never moves, so a folder of its around others
+   * holds none of them back.
+   */
+  private sharing(these: readonly Space[], realOf: RealOf): Space[] {
     const from = hostOf(these[0]?.settings);
-    return this.opts.spaces.list().filter((s) => {
-      const path = s.settings.folder?.path;
-      return hostOf(s.settings) === from && path && used.has(path) && !these.includes(s);
-    });
+    const folderOf = (s: Space) => (s.settings.folder?.path ? realOf(s.settings.folder.path) : undefined);
+    const used = these.flatMap((s) => folderOf(s) ?? []);
+    let rest = this.opts.spaces.list().filter((s) => hostOf(s.settings) === from && !these.includes(s));
+    const found: Space[] = [];
+    for (let i = 0; i < used.length; i++) {
+      const folder = used[i] as string;
+      const shares = rest.filter((s) => {
+        const other = folderOf(s);
+        if (!other || !overlap(folder, other)) return false;
+        return s.id !== HOME_SPACE_ID || isIn(other, folder);
+      });
+      rest = rest.filter((s) => !shares.includes(s));
+      found.push(...shares);
+      used.push(...shares.flatMap((s) => folderOf(s) ?? []));
+    }
+    return found;
+  }
+
+  /** As `locate`, without asking the machine: another one's folders are taken as they're named. */
+  private asSeenHere(from: string): RealOf {
+    return (folder) => {
+      if (!isMeatspaceHost(from)) return folder;
+      try {
+        return this.opts.agents.resolveFolder(folder);
+      } catch {
+        return folder;
+      }
+    };
+  }
+
+  /**
+   * Where the folders of the spaces on the machine really are, links followed, so that one inside another is seen
+   * however it's named. A folder that isn't there is taken as it's named; fails if the machine can't be asked.
+   */
+  private async locate(from: string, signal?: AbortSignal): Promise<RealOf> {
+    const { agents, spaces } = this.opts;
+    if (isMeatspaceHost(from)) return this.asSeenHere(from);
+    await agents.wakeHost(from)?.catch(() => undefined);
+    const folders = spaces.list().flatMap((s) => (hostOf(s.settings) === from ? (s.settings.folder?.path ?? []) : []));
+    const found = new Map<string, string>();
+    if (folders.length && !this.cantRead(from)) {
+      const script = `for f in ${folders.map(quote).join(" ")}; do (cd -- "$f" 2>/dev/null && pwd -P); printf '\\0'; done`;
+      const said = await runThere(this.prefix(from), script, signal && { signal });
+      const answers = said.split("\0").slice(0, -1);
+      // Each goes by its place, so a cut off answer would give folders each other's.
+      if (answers.length !== folders.length) throw new Error("its answer about the spaces' folders is incomplete");
+      for (const [i, line] of answers.entries()) {
+        const real = line.replace(/\n$/, "");
+        // The machine's word: a path with `..` in it must not pass for one inside another.
+        if (real.startsWith("/") && folders[i]) found.set(folders[i], normalize(real));
+      }
+    }
+    return (folder) => found.get(folder) ?? folder;
   }
 
   /** What stands in the way of reading from the machine, if anything does. */
@@ -268,8 +332,14 @@ export class MachineMoves {
     spaceId: string,
     members: Member[],
     { host, subspaces: withBelow }: MachineMoveRequest,
+    realOf: RealOf,
     signal?: AbortSignal,
-  ): Promise<{ check: MachineMoveCheck; claudeThere?: string | undefined; found?: Look | undefined }> {
+  ): Promise<{
+    check: MachineMoveCheck;
+    places: ReadonlyMap<string, Place>;
+    claudeThere?: string | undefined;
+    found?: Look | undefined;
+  }> {
     const { spaces, agents, machines, schedules } = this.opts;
     // Both are read from, so one that was let go is woken; one that doesn't wake is said as offline, below.
     const ends = [hostOf(spaces.get(spaceId).settings), host];
@@ -286,12 +356,12 @@ export class MachineMoves {
       );
     let files = 0;
     let bytes = 0;
-    const left = this.sharing(moving).map((s) => s.name);
+    const left = this.sharing(moving, realOf).map((s) => s.name);
     const below = this.below(spaceId);
     const check = () => ({
       spaces: moving.map(({ id, name }) => ({ id, name })),
       subspaces: below.length,
-      sharing: this.sharing([root, ...(withBelow ? below : [])]).map((s) => s.name),
+      sharing: this.sharing([root, ...(withBelow ? below : [])], realOf).map((s) => s.name),
       files,
       bytes,
       blockers: blockers.list(),
@@ -303,7 +373,9 @@ export class MachineMoves {
     if (unreadable) blockers.push(unreadable);
     if (moving.some((s) => s.id === HOME_SPACE_ID)) blockers.push(`Home stays on ${meatspaceHost()}.`);
     if (left.length)
-      blockers.push(`${left.join(", ")} ${left.length > 1 ? "use" : "uses"} the same folder: move it along too.`);
+      blockers.push(
+        `${left.join(", ")} ${left.length > 1 ? "share" : "shares"} these files: move ${left.length > 1 ? "them" : "it"} along too.`,
+      );
     for (const m of members) {
       const busy = this.busy(m);
       if (busy) blockers.push(busy, m);
@@ -358,24 +430,28 @@ export class MachineMoves {
         blockers.push(`${from} can't be read from: ${saying(e)}.`);
       }
     const folders = new Map(members.flatMap((m) => (m.folder ? [[m.folder, m] as const] : [])));
+    const places = layout([...folders.keys()], realOf);
     for (const [folder, m] of found ? folders : []) {
       const of = found?.folders[folder];
       if (!of || "error" in of) {
         blockers.push(`Its folder can't be copied: ${of ? of.error : "it can't be read"}.`, m);
         continue;
       }
-      files += of.files;
-      bytes += of.bytes;
-      this.tell(of, m, warnings, blockers);
-      const nested = spaces
-        .list()
-        .filter((s) => hostOf(s.settings) === from && s.settings.folder?.path?.startsWith(`${folder}/`));
-      if (nested.length)
-        warnings.push(
-          `The folders of ${some(nested.map((s) => s.name))} are inside its own, so they're copied too.`,
-          m,
-        );
+      const place = places.get(folder) as Place;
+      // One inside another, or that under another name, goes along with it and is counted there.
+      if (place.outer !== folder) bytes += this.tellInside(found as Look, place, of, m, warnings, blockers);
+      else {
+        files += of.files;
+        bytes += of.bytes;
+        this.tell(of, m, warnings, blockers, worktreesLost(found as Look, folder, places));
+      }
     }
+    const home = spaces.get(HOME_SPACE_ID).settings;
+    const around = home.folder?.path && hostOf(home) === from ? realOf(home.folder.path) : undefined;
+    if (around && !moving.some((s) => s.id === HOME_SPACE_ID))
+      for (const [folder, m] of folders)
+        if (realOf(folder) !== around && isIn(realOf(folder), around))
+          warnings.push(`It's inside Home's folder, which stays on ${from}: the two aren't one folder any more.`, m);
     for (const { bytes: attached } of Object.values(found?.attachments ?? {})) bytes += attached;
 
     const prefix = this.prefixTo(host);
@@ -445,17 +521,29 @@ export class MachineMoves {
         "Left behind: git hooks, links out of the folder, and git settings other than remotes and branches.",
       );
     warnings.push(`Programs, logins, MCP servers and hooks set up on ${from} don't come along.`);
-    return { check: check(), claudeThere, found };
+    return { check: check(), places, claudeThere, found };
   }
 
-  /** What's to be said of one folder that's to be copied. */
-  private tell(found: FolderLook, m: Member, warnings: Points, blockers: Points) {
+  /** What's to be said of one folder that's to be copied; `lost`: its worktrees that arrive without a repo. */
+  private tell(found: FolderLook, m: Member, warnings: Points, blockers: Points, lost: string[]) {
     if (found.blocker) blockers.push(found.blocker, m);
     if (found.warning) warnings.push(found.warning, m);
     for (const name of new Set(found.skipped.map((path) => basename(path))))
       warnings.push(`${name} has to be installed again there.`, m);
-    const inside = found.gitFiles.map((path) => dirname(path));
-    if (inside.length) warnings.push(`These worktrees in its folder lose their git repo there: ${some(inside)}.`, m);
+    if (lost.length) warnings.push(`These worktrees in its folder lose their git repo there: ${some(lost)}.`, m);
+  }
+
+  /** What's to be said of a folder that goes along with another; returns how much it adds to what's copied. */
+  private tellInside(found: Look, place: Place, inner: FolderLook, m: Member, warnings: Points, blockers: Points) {
+    const outer = found.folders[place.outer];
+    if (!outer || "error" in outer) return 0;
+    const left = outer.skipped.find((path) => isIn(place.sub, path));
+    if (left !== undefined) blockers.push(`Its folder is in ${left}, which isn't copied.`, m);
+    // A repo that comes along whole, a submodule's too, has nothing in its way.
+    if (inner.blocker && outer.gitFiles.includes(join(place.sub, ".git"))) blockers.push(inner.blocker, m);
+    if (!ownRepo(outer, place.sub, inner)) return 0;
+    if (inner.warning) warnings.push(inner.warning, m);
+    return inner.bytes;
   }
 
   /** Makes the folder of a space on Meatspace's machine that has an agent but none yet. */
@@ -506,22 +594,34 @@ export class MachineMoves {
     return join(this.opts.dataDir, "moves", id);
   }
 
-  private async move(root: string, members: Member[], req: MachineMoveRequest, signal: AbortSignal) {
+  private async move(root: string, named: Member[], req: MachineMoveRequest, signal: AbortSignal) {
     const { agents, spaces } = this.opts;
     const { host } = req;
     const from = hostOf(spaces.get(root).settings);
-    const ids = members.map((m) => m.space.id);
+    let members = named;
+    let ids = members.map((m) => m.space.id);
     const progress = { state: "moving" as const, host, step: "checking" as const, bytes: 0, total: 0 };
     this.say(ids, progress);
     // Before it's looked at: nothing may start meanwhile.
-    const release = agents.holdForMove(ids, host);
+    const releases = [agents.holdForMove(ids, host)];
     let job: Job = { id: randomUUID(), root, host, phase: "copying", made: [], aside: [], spaces: [] };
     const staging = this.stagingFor(job.id);
     let ending: MachineMoveStatus = null;
     try {
+      const realOf = await this.locate(from, signal);
+      // Another machine's links are only known now, and can make more spaces share files.
+      if (!isMeatspaceHost(from)) {
+        members = this.members(root, req, realOf);
+        // The machine's word mustn't move more than the user was shown.
+        const more = members.find((m) => !ids.includes(m.space.id) && !this.shown.get(root)?.has(m.space.id));
+        if (more) throw new Error(`${more.space.name} would move too: check again`);
+        ids = members.map((m) => m.space.id);
+        releases.push(agents.holdForMove(ids, host));
+        this.say(ids, progress);
+      }
       // Before it's looked at: a space with an agent has a folder to copy from then on.
       if (isMeatspaceHost(from)) for (const member of members) this.giveFolder(member);
-      const { check, claudeThere, found } = await this.look(root, members, req, signal);
+      const { check, places, claudeThere, found } = await this.look(root, members, req, realOf, signal);
       if (check.blockers.length || !claudeThere || !found) throw new Error(check.blockers.join(" "));
       // What an earlier try left there is where this one copies to.
       await this.tidy(host);
@@ -547,7 +647,7 @@ export class MachineMoves {
         made: (path) => save({ made: [...job.made, path] }),
         setAside: (paths) => this.setAside(job, paths, save, signal),
       };
-      const moved = await this.copyFolders(members, copying, (n) => {
+      const moved = await this.copyFolders(members, places, copying, (n) => {
         bytes += n;
         step("files");
       });
@@ -556,45 +656,79 @@ export class MachineMoves {
       // Each may have changed since it was copied.
       for (const { mustBeAsCopied } of moved.values()) await mustBeAsCopied();
       signal.throwIfAborted();
-      this.mustBeAsBefore(members, from);
+      this.mustBeAsBefore(members, from, realOf);
       step("starting");
       save({ phase: "switching", spaces: members.map((m) => this.snapshot(m)) });
-      await this.switchOver(members, host, moved, attached, new Set(found.chats), signal);
+      await this.switchOver(members, host, { moved, places }, attached, new Set(found.chats), signal);
       save({ phase: "switched" });
       await this.finish(job);
       for (const id of asleep) if (agents.get(id)) await agents.sleepNow(id).catch(() => undefined);
-      ending = { state: "done", host, copies: [...moved.keys()] };
+      ending = {
+        state: "done",
+        host,
+        copies: [...moved.keys()].filter((folder) => places.get(folder)?.outer === folder),
+      };
     } catch (e) {
       console.error(`moving a space to ${host}:`, e);
       ending = { state: "failed", host, error: saying(signal.aborted ? signal.reason : e) };
       if (this.jobs.has(job.id) && job.phase !== "switched") await this.undo(job);
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
-      release();
+      for (const release of releases) release();
       // Last: once it's said, another can start.
       this.running = undefined;
       if (ending) this.say(ids, ending);
     }
   }
 
-  /** Copies each folder to a new one on the other machine; by its path on the one it leaves. */
+  /**
+   * Copies each folder to a new one on the other machine, once: one inside another goes with that, and is at the same
+   * place in the copy. Says where each is, by its path on the machine left.
+   */
   private async copyFolders(
     members: Member[],
+    places: ReadonlyMap<string, Place>,
     { source, found, host, signal, made }: Copying,
     onBytes: (bytes: number) => void,
   ): Promise<Map<string, Moved>> {
     const prefix = this.prefix(host);
     const { makeFolder } = this.opts.folders.maker(host);
+    const realThere = async (path: string) =>
+      AbsolutePath.parse(await runThere(prefix, `cd -- ${quote(path)} && pwd -P`, { signal }));
     const moved = new Map<string, Moved>();
     for (const { space, folder } of members) {
       const look = folder ? found.folders[folder] : undefined;
-      if (!folder || !look || "error" in look || moved.has(folder)) continue;
+      if (!folder || !look || "error" in look || places.get(folder)?.outer !== folder || moved.has(folder)) continue;
       const path = AbsolutePath.parse(await makeFolder(space.name));
       made(path);
       // Claude Code goes by where it really is.
-      const real = AbsolutePath.parse(await runThere(prefix, `cd -- ${quote(path)} && pwd -P`, { signal }));
+      const real = await realThere(path);
       const copied = await copyFolder(source, folder, prefix, real, { look, signal, onBytes });
       moved.set(folder, { path, real, skipped: look.skipped, ...copied });
+    }
+    // Once all outer ones are there.
+    for (const [folder, place] of places) {
+      const outer = moved.get(place.outer);
+      const look = found.folders[folder];
+      if (place.outer === folder || !outer || !look || "error" in look) continue;
+      // The same one under another name.
+      if (!place.sub) {
+        moved.set(folder, outer);
+        continue;
+      }
+      const path = join(outer.path, place.sub);
+      const real = join(outer.real, place.sub);
+      if ((await realThere(path)) !== real) throw new Error(`${folder} didn't arrive inside ${place.outer}`);
+      let repo = { left: [] as string[], mustBeAsCopied: async () => {} };
+      const outerLook = found.folders[place.outer] as FolderLook;
+      if (ownRepo(outerLook, place.sub, look)) {
+        repo = await copyRepo(source, folder, prefix, real, { look, signal, onBytes });
+        // Its `.git` file was left behind as it is, and it has a repo instead.
+        outer.left = outer.left.filter((left) => left !== join(place.sub, ".git"));
+      }
+      const skipped = under(outer.skipped, place.sub);
+      const left = [...under(outer.left, place.sub), ...repo.left];
+      moved.set(folder, { path, real, skipped, left, mustBeAsCopied: repo.mustBeAsCopied });
     }
     return moved;
   }
@@ -684,7 +818,7 @@ export class MachineMoves {
   }
 
   /** The user can change or delete a space while it's copied. */
-  private mustBeAsBefore(members: Member[], from: string) {
+  private mustBeAsBefore(members: Member[], from: string, realOf: RealOf) {
     const { spaces, agents } = this.opts;
     for (const { space, session } of members) {
       const now = spaces.has(space.id) ? spaces.get(space.id) : undefined;
@@ -695,6 +829,11 @@ export class MachineMoves {
         agents.ofSpace(space.id)?.id === session?.id;
       if (!same) throw new Error(`${space.name} was changed during the move`);
     }
+    const [joined] = this.sharing(
+      members.map((m) => spaces.get(m.space.id)),
+      realOf,
+    );
+    if (joined) throw new Error(`${joined.name} started sharing these files during the move`);
   }
 
   private snapshot({ space, session }: Member): Job["spaces"][number] {
@@ -714,7 +853,7 @@ export class MachineMoves {
   private async switchOver(
     members: Member[],
     host: string,
-    moved: ReadonlyMap<string, Moved>,
+    { moved, places }: { moved: ReadonlyMap<string, Moved>; places: ReadonlyMap<string, Place> },
     attached: ReadonlyMap<string, string>,
     chats: ReadonlySet<string>,
     signal: AbortSignal,
@@ -724,9 +863,11 @@ export class MachineMoves {
     for (const { space, folder, session } of members) {
       const { settings } = spaces.get(space.id);
       const at = folder ? moved.get(folder) : undefined;
-      // One Meatspace didn't make there on its own, or whose branch isn't in a repo of ours there, isn't ours to delete.
-      const kind =
-        settings.folder?.kind === "auto" || settings.folder?.kind === "new-repo" ? settings.folder.kind : "existing";
+      // One Meatspace didn't make there on its own, one that's a part of another, or one whose branch isn't in a repo of
+      // ours there, isn't ours to delete.
+      const was = settings.folder?.kind;
+      const inside = !!folder && !!places.get(folder)?.sub;
+      const kind = !inside && (was === "auto" || was === "new-repo") ? was : "existing";
       const { permissionMode } = settings;
       spaces.change(space.id, {
         settings: {

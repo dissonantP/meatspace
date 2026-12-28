@@ -143,6 +143,28 @@ const COUNT = [
   "find . -type f -exec ls -lnq {} + | awk '{ s += $5 } END { printf \"%.0f\\n\", s }'",
 ].join("; ");
 
+const inGit = (path: string) => path === ".git" || path.startsWith(".git/");
+
+/**
+ * Gives the folder `to` there, copied inside another, a repo of its own in place of the worktree `from` is. Returns what
+ * was left behind of it, and a check that fails once `from` isn't as it was any more.
+ */
+export async function copyRepo(
+  source: MoveSource,
+  from: string,
+  prefix: CommandPrefix,
+  to: string,
+  { look, ...copying }: Copying & { look: Pick<FolderLook, "files" | "bytes"> },
+): Promise<{ left: string[]; mustBeAsCopied: () => Promise<void> }> {
+  const before = await source.state(from);
+  // Its `.git` file, where it came along, leads to the repo on the machine left.
+  const script = `cd -- ${quote(to)} && if [ -f .git ]; then rm -f .git; fi`;
+  await runThere(prefix, script, copying.signal && { signal: copying.signal });
+  const part = { to, most: mostFor(look), accept: inGit, ...copying };
+  const { left } = await copyPart(source, { kind: "repo", folder: from }, prefix, part);
+  return { left, mustBeAsCopied: async () => mustBeSame(from, before, await source.state(from)) };
+}
+
 /**
  * Copies the space folder `from` to the new, empty folder `to` there, with its git repo, and checks that all of it is
  * there. Returns what was left behind of it, and a check that fails once the folder isn't as it was copied any more.
@@ -159,7 +181,6 @@ export async function copyFolder(
   const parts = [];
   // Each tar is checked by itself, so the two mustn't be able to make something together: the repo's is its `.git`
   // and nothing else, and the files' then has none of that.
-  const inGit = (path: string) => path === ".git" || path.startsWith(".git/");
   if (look.shared)
     parts.push(await copyPart(source, { kind: "repo", folder: from }, prefix, { ...part, accept: inGit }));
   const rest = { ...part, ...(look.shared && { accept: (path: string) => !inGit(path) }) };

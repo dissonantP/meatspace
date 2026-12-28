@@ -25,7 +25,7 @@ type OfferProps = {
  * won't be the same.
  */
 export function MachineMoveDialog({ space, from, host, folderThere, onStartEmpty, onStarted, onClose }: OfferProps) {
-  // Subspaces go along unless they're left out; those that share the folder only when asked.
+  // Subspaces go along unless they're left out; those that share its files only when asked.
   const [subspaces, setSubspaces] = useState(true);
   const [sharing, setSharing] = useState(false);
   const [check, setCheck] = useState<MachineMoveCheck>();
@@ -90,7 +90,7 @@ export function MachineMoveDialog({ space, from, host, folderThere, onStartEmpty
           )}
           {check.sharing.length > 0 && (
             <Switch
-              label={`With ${check.sharing.join(", ")}, which ${check.sharing.length === 1 ? "uses" : "use"} the same folder`}
+              label={`With ${check.sharing.join(", ")}, which ${check.sharing.length === 1 ? "shares" : "share"} these files`}
               checked={sharing}
               onChange={setSharing}
             />
