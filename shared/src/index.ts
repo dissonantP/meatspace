@@ -35,6 +35,7 @@ export * from "./subscriptions";
 export * from "./system";
 export * from "./tasks";
 export * from "./terminals";
+export * from "./themes";
 export * from "./usage";
 export * from "./wiki";
 export * from "./workflows";

@@ -63,6 +63,7 @@ test("an agent on another machine has the message tools, and the API for its own
     "branch_summary",
     "set_description",
     "list_roles",
+    "reply_theme",
   ])
     await refused(peer, name, { spaceId: task.id, method: "GET", path: "/api/spaces" });
   expect((await s.result(peer, "app_api", { method: "GET", path: "/api/spaces" })).status).toBe(403);

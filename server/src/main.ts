@@ -193,8 +193,7 @@ const spaceFolders = new SpaceFolders(spaces, {
 });
 const summarizer = new SummarizerSetting(config.configDir, (chosen) => backgroundWork.cli(chosen));
 const replies = new RepliesSetting(config.configDir);
-const replyFormat = () => replies.get().format;
-const codexInstructions = () => toolInstructions(settings.supportSpaceId, undefined, false, replyFormat());
+const codexInstructions = () => toolInstructions(settings.supportSpaceId, undefined, false, replies.settings());
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
 // Host scripts post messages with the token in the config folder.
@@ -288,7 +287,7 @@ const {
   onHold,
   ...(heldSince && { heldSince }),
   supportSpaceId: settings.supportSpaceId,
-  replyFormat,
+  replies,
   spaces: { store: spaces, folders: spaceFolders },
   api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
 });

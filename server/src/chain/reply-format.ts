@@ -1,15 +1,39 @@
-import type { ReplyFormat } from "@meatspace/shared";
+import { createHash } from "node:crypto";
+import type { ReplyFormat, ReplySettings } from "@meatspace/shared";
 
-/** What the session was last told, if not by its instructions alone; "stale": it must be told again. */
-export type ToldFormat = ReplyFormat | "stale";
+/**
+ * What the session was last told (`toldKey`), if not by its instructions alone; "stale": it must be told again.
+ */
+export type ToldFormat = string;
 
 export type FormatTold = { get: () => ToldFormat | undefined; set: (told: ToldFormat) => void };
 
-/** Goes with a message once the user's format isn't the one the session was told. */
-export function formatNews(format: ReplyFormat, told: FormatTold): string | undefined {
-  if ((told.get() ?? "html") === format) return undefined;
-  told.set(format);
-  return `The user's setting for how chat replies are formatted. This replaces what you were told about it before.\n${FORMAT_INSTRUCTIONS[format]}`;
+type Told = Pick<ReplySettings, "format" | "prompt">;
+
+/** The format, and the prompt's hash if there is one: what tells a change. */
+export const toldKey = ({ format, prompt }: Told): ToldFormat =>
+  prompt ? `${format}:${createHash("sha256").update(prompt).digest("hex").slice(0, 12)}` : format;
+
+/**
+ * All a session is told about its chat replies: what the format can show, and the user's own prompt on how to write
+ * them, with the one statement of which wins.
+ */
+export const replyInstructions = ({ format, prompt }: Told) =>
+  prompt
+    ? `${FORMAT_INSTRUCTIONS[format]}\nThe user also wrote this prompt for your chat replies. It decides how they're written, over your output style; the format above still decides what markup they can have.\n<reply-prompt>\n${prompt}\n</reply-prompt>`
+    : FORMAT_INSTRUCTIONS[format];
+
+/** Goes with a message once the user's format or prompt isn't what the session was told. */
+export function formatNews(settings: Told, told: FormatTold): string | undefined {
+  const last = told.get() ?? "html";
+  const key = toldKey(settings);
+  if (last === key) return undefined;
+  told.set(key);
+  const gone =
+    !settings.prompt && last.includes(":")
+      ? "\nThe user's earlier prompt for your chat replies no longer applies."
+      : "";
+  return `The user's settings for your chat replies. This replaces what you were told about them before.\n${replyInstructions(settings)}${gone}`;
 }
 
 const WHERE = "It only shows in chat replies, not in messages to other agents.";

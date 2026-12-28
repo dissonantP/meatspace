@@ -8,6 +8,7 @@ import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
 import type { FlowStore } from "../flows/store";
 import { JobFile } from "../job-file";
 import { chatOnly, type MachineLevels } from "../machines/levels";
+import type { RepliesSetting } from "../replies";
 import { Tracker } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
 import { AcrossMachines } from "../spaces/across-machines";
@@ -65,6 +66,8 @@ export function agentsWithChain(
     agentsAcross?: () => AgentsAcross;
     /** What each other machine's agents may do; left out by tests that don't use it: chat only. */
     levels?: MachineLevels;
+    /** The user's chat reply settings and themes; left out by tests: today's. */
+    replies?: RepliesSetting;
   },
 ): {
   agents: AgentManager;
@@ -102,14 +105,14 @@ export function agentsWithChain(
     levels = chatOnly(),
     onHold,
     heldSince,
-    replyFormat,
+    replies,
     ...rest
   } = opts;
   const record = activity.record;
   const calls = new ToolCalls(dataDir);
   const agents: AgentManager = new AgentManager({
     ...rest,
-    ...(replyFormat && { replyFormat }),
+    ...(replies && { replySettings: () => replies.settings() }),
     onHold,
     heldSince,
     // On hold, briefings are the plain facts: a summary would call a model.
@@ -143,7 +146,7 @@ export function agentsWithChain(
           calls,
           api,
           supportSpaceId,
-          ...(replyFormat && { replyFormat }),
+          ...(replies && { replies }),
         },
         id,
         host,
@@ -221,7 +224,14 @@ export function agentsWithChain(
   };
   const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
-  const context = sessionContext({ agents, roles: opts.roles, flows, tracker, levels, replyFormat });
+  const context = sessionContext({
+    agents,
+    roles: opts.roles,
+    flows,
+    tracker,
+    levels,
+    replySettings: replies && (() => replies.settings()),
+  });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,

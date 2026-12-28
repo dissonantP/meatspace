@@ -13,13 +13,13 @@ import {
   type HostInfo,
   modelOf,
   type QuestionAnswer,
-  type ReplyFormat,
+  type ReplySettings,
   type SessionState,
   type SkillOverrides,
 } from "@meatspace/shared";
 import type { z } from "zod";
 import type { ActivityInput, EventRef, RecordActivity } from "../activity/log";
-import type { ToldFormat } from "../chain/reply-format";
+import { type ToldFormat, toldKey } from "../chain/reply-format";
 import type { Following } from "../flows/context";
 import type { HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
@@ -126,7 +126,7 @@ export type AgentManagerOptions = {
   /** The CLI new spaces on a host start on, which is the one tried first to reach it; Claude if left out. */
   defaultCli?: (host: string) => AgentCliId;
   /** The format the user has chat replies in; left out by tests: today's. */
-  replyFormat?: () => ReplyFormat;
+  replySettings?: () => ReplySettings;
   /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
   context?: {
     /** The news and workflow instructions that go with `prompt`. */
@@ -1801,10 +1801,11 @@ export class AgentManager {
   }
 
   /** Whether `text` runs one of the loaded session's slash commands: `/name`, then its arguments if any. */
-  /** A new session has the format in its instructions. */
+  /** A new session has the format and prompt in its instructions. */
   private formatAtStart() {
-    const format = this.opts.replyFormat?.();
-    return format && format !== "html" ? { replyFormatTold: format } : {};
+    const settings = this.opts.replySettings?.();
+    const told = settings && toldKey(settings);
+    return told && told !== "html" ? { replyFormatTold: told } : {};
   }
 
   private isCommand(id: string, text: string) {

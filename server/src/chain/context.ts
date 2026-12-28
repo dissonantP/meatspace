@@ -1,4 +1,4 @@
-import type { ReplyFormat } from "@meatspace/shared";
+import type { ReplySettings } from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
@@ -19,7 +19,7 @@ export type ContextOptions = {
   /** The user's tasks; left out by tests that don't use them. */
   tracker?: Tracker | undefined;
   /** The format the user has replies in; left out by tests that don't use it. */
-  replyFormat?: (() => ReplyFormat) | undefined;
+  replySettings?: (() => ReplySettings) | undefined;
   /** What each other machine's agents may do; left out by tests that don't use it: chat only. */
   levels?: MachineLevels;
 };
@@ -43,7 +43,7 @@ function keptOnce<G, S extends G>(kept: { get: () => G; set: (value: S) => void 
  * its space's tasks, and after a compaction what it may have lost. Claude Code's hooks ask for these through our tools
  * (./tools.ts); an agent CLI without them is given them by the AgentManager.
  */
-export function sessionContext({ agents, roles, flows, tracker, replyFormat, levels = chatOnly() }: ContextOptions) {
+export function sessionContext({ agents, roles, flows, tracker, replySettings, levels = chatOnly() }: ContextOptions) {
   // What a session is given, its space counts as using.
   const followed = (id: string, once: Once = atOnce) => {
     const following = agents.workflowFollowed(id);
@@ -66,10 +66,10 @@ export function sessionContext({ agents, roles, flows, tracker, replyFormat, lev
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
   const tasks = (id: string, once: Once) => trackerNews(tracker, levels, agents.get(id), once);
   const format = (id: string, once: Once) =>
-    replyFormat && formatNews(replyFormat(), keptOnce(agents.replyFormatTold(id), once));
+    replySettings && formatNews(replySettings(), keptOnce(agents.replyFormatTold(id), once));
   /** A compaction may have lost a change the session was told of. */
   const forgetFormat = (id: string, once: Once) => {
-    if (!replyFormat) return;
+    if (!replySettings) return;
     const told = keptOnce(agents.replyFormatTold(id), once);
     if (told.get()) told.set("stale");
   };

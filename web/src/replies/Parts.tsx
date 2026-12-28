@@ -4,6 +4,10 @@ import { Glyph } from "../ui/Icon";
 import { useChoice } from "./draft";
 import "./parts.css";
 import "./themes.css";
+import "@fontsource-variable/source-serif-4";
+import "@fontsource-variable/playfair-display";
+import "@fontsource/silkscreen";
+import "./custom.css";
 
 /** How a part's string is shown: as Markdown, links and all, by the chat's own rules. */
 type Say = (text: string) => ReactNode;

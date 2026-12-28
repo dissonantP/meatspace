@@ -10,7 +10,7 @@ import {
   KindName,
   Pin,
   PromptId,
-  Replies,
+  ReplySettings,
   RoleId,
   SkillOverrides,
   SpaceDefaults,
@@ -39,7 +39,7 @@ export const Settings = z
       AgentsAcross.default("from-here"),
     ),
     /** The format agents are asked for, and the look of replies (Admin › App settings and the bottom bar). */
-    replies: Replies.prefault({}),
+    replies: ReplySettings.prefault({}),
     /** The hour the user's day ends at, for Daily goals (Admin › App settings): midnight unless set. */
     dayEndsAt: DayEnd.shape.hour.default(0),
     /** The spaces' tabs pinned to the row at the top, in its order (see spaces/pins.ts). */

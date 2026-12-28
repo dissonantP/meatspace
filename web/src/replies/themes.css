@@ -1,6 +1,6 @@
 /*
  * The reply themes (`data-reply-theme` on the page, set from the bottom bar): styles over the one markup of Parts.tsx,
- * and nothing else. "now" is parts.css by itself. Each palette is given for a dark and a light color scheme with
+ * and nothing else. "now" is parts.css by itself. A few rules also draw a custom theme's choice (data-rt-*). Each palette is given for a dark and a light color scheme with
  * light-dark(), which follows the scheme's `color-scheme`; "board" takes the scheme's own colors.
  * They come from site/proposals/reply-themes/, which the user picked from.
  */
@@ -231,11 +231,11 @@
   border-radius: 4px;
 }
 /* The title sits in its frame's line, and wraps into the tile rather than over it. */
-[data-reply-theme="terminal"] .ms-tile:has(> h4) {
+:is([data-reply-theme="terminal"], [data-rt-title="inset"]) .ms-tile:has(> h4) {
   margin-top: 0.6em;
   padding-top: 0;
 }
-[data-reply-theme="terminal"] .ms-md .ms-parts .ms-tile > h4 {
+:is([data-reply-theme="terminal"], [data-rt-title="inset"]) .ms-md .ms-parts .ms-tile > h4 {
   width: fit-content;
   margin: -0.7em 0 var(--sp-2);
   padding: 0 4px;
@@ -307,10 +307,10 @@
   border: 1px solid var(--line);
   border-radius: 4px;
 }
-[data-reply-theme="terminal"] .ms .ms-parts button.ms-part-option b::before {
+:is([data-reply-theme="terminal"], [data-rt-options="radio"]) .ms .ms-parts button.ms-part-option b::before {
   content: "( ) ";
 }
-[data-reply-theme="terminal"] [aria-pressed="true"] b::before {
+:is([data-reply-theme="terminal"], [data-rt-options="radio"]) [aria-pressed="true"] b::before {
   content: "(*) ";
 }
 
@@ -418,12 +418,12 @@
   background: light-dark(#f0ede4, #1c1a17);
   border-radius: 10px;
 }
-[data-reply-theme="dials"] .ms-tile-steps {
+:is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-tile-steps {
   position: relative;
   min-height: 62px;
   padding-left: 66px;
 }
-[data-reply-theme="dials"] .ms-part-steps {
+:is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-part-steps {
   position: absolute;
   top: 8px;
   left: 14px;
@@ -434,27 +434,27 @@
   background: conic-gradient(var(--ok) calc(var(--v) * 1%), var(--track) 0);
   mask: radial-gradient(closest-side, #0000 62%, #000 65%);
 }
-[data-reply-theme="dials"] .ms-part-steps i {
+:is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-part-steps i {
   display: none;
 }
 /* Gauges in a line with their names and values, not stretched across the reply. */
-[data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars {
+:is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars {
   width: auto;
 }
-[data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars :is(td, th) {
+:is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars :is(td, th) {
   vertical-align: middle;
 }
-[data-reply-theme="dials"] .ms-part-bars .ms-part-share {
+:is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-part-bars .ms-part-share {
   width: 30px;
   height: 30px;
   border-radius: 50%;
   background: conic-gradient(from 225deg, var(--rest) calc(var(--v) * 2.7deg), var(--track) 0 270deg, #0000 0);
   mask: radial-gradient(closest-side, #0000 66%, #000 70%);
 }
-[data-reply-theme="dials"] .ms-part-bars .pick .ms-part-share {
+:is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-part-bars .pick .ms-part-share {
   background: conic-gradient(from 225deg, var(--main) calc(var(--v) * 2.7deg), var(--track) 0 270deg, #0000 0);
 }
-[data-reply-theme="dials"] .ms-part-bars .ms-part-share::before {
+:is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-part-bars .ms-part-share::before {
   content: none;
 }
 [data-reply-theme="dials"] .ms .ms-parts button.ms-part-option {
@@ -470,28 +470,28 @@
 }
 @container (max-width: 30rem) {
   /* The ring stands beside the title only, and the rows take the whole width. */
-  [data-reply-theme="dials"] .ms-tile-steps {
+  :is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-tile-steps {
     padding-left: var(--sp-4);
   }
-  [data-reply-theme="dials"] .ms-tile-steps > h4 {
+  :is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-tile-steps > h4 {
     min-height: 44px;
     padding-left: 54px;
   }
   /* Each gauge beside its name and value. */
-  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars tr {
+  :is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars tr {
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
   }
-  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars td:not(.ms-part-end) {
+  :is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars td:not(.ms-part-end) {
     grid-area: 1 / 1;
   }
-  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars th {
+  :is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars th {
     grid-area: 1 / 2;
   }
-  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars td.ms-part-end {
+  :is([data-reply-theme="dials"], [data-rt-chart="gauges"]) .ms-md .ms-parts .ms-part-bars td.ms-part-end {
     grid-area: 1 / 3;
   }
-  [data-reply-theme="dials"] .ms-tile-steps:not(:has(> h4)) {
+  :is([data-reply-theme="dials"], [data-rt-progress="ring"]) .ms-tile-steps:not(:has(> h4)) {
     padding-top: 54px;
   }
 }

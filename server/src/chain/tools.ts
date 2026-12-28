@@ -3,7 +3,7 @@ import { fromMcpServer } from "@agentclientprotocol/sdk/experimental/mcp-server"
 import {
   type AgentSession,
   QUIET_TOKEN,
-  type ReplyFormat,
+  type ReplySettings,
   type Space,
   SpaceId,
   type SpaceNode,
@@ -23,6 +23,7 @@ import { fetchWorkflow } from "../flows/context";
 import type { FlowStore } from "../flows/store";
 import type { MachineLevels } from "../machines/levels";
 import { toldStatus } from "../machines/told";
+import type { RepliesSetting } from "../replies";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
 import { ISOLATED_SITE_HOWTO, SITE_HOWTO } from "../site/handlers";
@@ -38,7 +39,8 @@ import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
 import { remoteInstructions, remoteTools, TurnStopped } from "./remote-tools";
-import { FORMAT_INSTRUCTIONS } from "./reply-format";
+import { replyInstructions } from "./reply-format";
+import { replyTheme } from "./reply-theme";
 import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
 import type { ToolCalls } from "./tool-calls";
@@ -85,8 +87,8 @@ export type ToolsOptions = {
   api?: AppApi;
   /** The space whose agent handles problems with these tools (settings.supportSpaceId). */
   supportSpaceId?: string;
-  /** The format the user has chat replies in; left out by tests: today's. */
-  replyFormat?: () => ReplyFormat;
+  /** The user's chat reply settings and themes; left out by tests: today's. */
+  replies?: RepliesSetting;
 };
 
 /**
@@ -131,7 +133,7 @@ export function makeTools(
     calls,
     api,
     supportSpaceId,
-    replyFormat,
+    replies,
   } = opts;
 
   const mine = () => {
@@ -201,8 +203,13 @@ export function makeTools(
       { name: "meatspace", version: "1" },
       {
         instructions: trusted
-          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined, levels.isOwn(placed), replyFormat?.())
-          : remoteInstructions(host, levels.of(placed), levels.isOwn(placed), replyFormat?.()),
+          ? instructions(
+              supportSpaceId,
+              isRemote({ host }) ? host : undefined,
+              levels.isOwn(placed),
+              replies?.settings(),
+            )
+          : remoteInstructions(host, levels.of(placed), levels.isOwn(placed), replies?.settings()),
       },
     );
     const answer = async (run: () => unknown) => {
@@ -244,7 +251,20 @@ export function makeTools(
     }
     return s;
   };
+  const replySettings = replies && (() => replies.settings());
   const fullTools = (tool: Tool) => {
+    if (replies)
+      tool(
+        "reply_theme",
+        "Make or change a look for the user's chat replies, only when they ask for one. Call it with nothing for how.",
+        {
+          name: z.string().optional(),
+          spec: z.record(z.string(), z.unknown()).optional(),
+          id: z.string().optional(),
+          use: z.boolean().optional(),
+        },
+        (input) => replyTheme(replies, input),
+      );
     tool(
       "whoami",
       "Who you are in Meatspace: your session, your space and your manager (the agent of the nearest space above yours), and your space's site if it has one: its folder, its permalink and how its pages and handlers work.",
@@ -328,7 +348,7 @@ export function makeTools(
         "The user's workflows in Meatspace (not Claude Code's Workflow tool). With `workflow`, its name or id, returns the instructions for following it: follow them. Without, lists them; one with `autoStart: false` is for when the user asks.",
         { workflow: z.string().optional() },
         ({ workflow }) => {
-          const context = sessionContext({ agents, roles, flows, replyFormat });
+          const context = sessionContext({ agents, roles, flows, replySettings });
           const seen = context.seenBy(self(), flows);
           if (!workflow) return seen.list().map(({ version: _, ...flow }) => flow);
           return fetchWorkflow(
@@ -378,7 +398,7 @@ export function makeTools(
       },
       "by id",
     );
-    const context = sessionContext({ agents, roles, flows, tracker, levels, replyFormat });
+    const context = sessionContext({ agents, roles, flows, tracker, levels, replySettings });
     const hookContext = (hookEventName: string, parts: (string | undefined)[]) => {
       const additionalContext = parts.filter(Boolean).join("\n\n");
       return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -490,7 +510,12 @@ export const unanswered = (levels: MachineLevels, to: { host?: string | undefine
  * What every agent's system prompt says about Meatspace; the details stay in each tool's description. `host`: the
  * machine it's on, if that's another than Meatspace's.
  */
-export const instructions = (supportSpaceId?: string, host?: string, own = false, format: ReplyFormat = "html") =>
+export const instructions = (
+  supportSpaceId?: string,
+  host?: string,
+  own = false,
+  reply: ReplySettings = { format: "html", theme: "now", prompt: "" },
+) =>
   [
     ...(host
       ? [
@@ -502,9 +527,9 @@ export const instructions = (supportSpaceId?: string, host?: string, own = false
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. list_hosts: the machines you can make spaces and workers on. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     TRACKER_INSTRUCTIONS,
     HANDING_INSTRUCTIONS,
-    FORMAT_INSTRUCTIONS[format],
+    replyInstructions(reply),
     // Plain text has no links to point with.
-    ...(format === "text"
+    ...(reply.format === "text"
       ? []
       : [
           "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces. Link a page of a space's Site as /site/<spaceId>/page.html (/site/<spaceId>/ for its index): tapped in the app, it opens the space on its Site tab, on that page.",

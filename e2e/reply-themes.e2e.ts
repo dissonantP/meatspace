@@ -61,6 +61,7 @@ async function setTheme(page: Page, name: string) {
 test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   await page.request.put("/api/settings/replies", { data: { format: "html", theme: "now" } });
+  await page.request.put("/api/settings/replies/prompt", { data: { prompt: "" } });
   await page.close();
 });
 
@@ -119,4 +120,23 @@ test("Admin sets the reply format", async ({ page }) => {
   await expect.poll(() => settings(page)).toMatchObject({ format: "openui" });
   await page.reload();
   await expect(panel.getByRole("radio", { name: "OpenUI" })).toBeChecked();
+});
+
+test("No theme takes the tiles away, and a prompt is written from the menu and kept", async ({ page }) => {
+  await replied(page, REPLY);
+  const menu = page.getByRole("button", { name: /^Reply style/ });
+  await menu.click();
+  await page.getByRole("menuitemradio", { name: "No theme" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-reply-theme", "none");
+  await expect(chat(page).locator(".ms-parts .ms-tile").first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Add a prompt…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reply prompt" });
+  await dialog.getByRole("textbox").fill("Lead with the answer.");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => settings(page)).toMatchObject({ prompt: "Lead with the answer.", theme: "none" });
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Edit prompt…" })).toBeVisible();
 });

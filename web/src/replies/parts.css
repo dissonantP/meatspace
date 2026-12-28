@@ -141,10 +141,15 @@
 .ms-part-list li.next {
   color: var(--dim);
 }
-.ms-part-mark svg {
+/* In its line, like the dots: the App's icons are blocks, which would hang from the line's top. */
+.ms .ms-parts .ms-part-mark svg {
+  display: inline-block;
   width: 1em;
   height: 1em;
-  vertical-align: -0.15em;
+  /* On the text's middle: "middle" alone is the lower-case letters', a hair under it. */
+  position: relative;
+  top: -0.09em;
+  vertical-align: middle;
 }
 .ms-part-mark:is(.done, .ok) svg {
   color: var(--ok);

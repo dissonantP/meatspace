@@ -180,7 +180,11 @@
    Declared again on the sheet, where the colors they come from differ. */
 .ms,
 .ms .ms-sheet,
-.ms .ms-sheet :is(.ms-md-code, pre) {
+.ms .ms-sheet :is(.ms-md-code, pre),
+/* A reply theme with colors of its own. */
+  :root[data-rt-colors]
+  .ms
+  :is(.ms-chat-turn > .ms-chat-answer, .ms-parts) {
   --say-warn: light-dark(oklch(from var(--sc-amber) min(l, 0.5) c h), oklch(from var(--sc-amber) max(l, 0.74) c h));
   --say-mark-fg: oklch(from var(--sc-amber) clamp(0, (0.65 - l) * 1000, 1) 0 h);
 }

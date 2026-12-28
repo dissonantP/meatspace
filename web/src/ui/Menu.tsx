@@ -152,7 +152,7 @@ export function Menu({
         {grouped(items).map(({ group, items: run }) => {
           const buttons = run.map((item) => (
             <button
-              key={item.label}
+              key={`${item.group}:${item.label}`}
               type="button"
               {...(item.checked === undefined
                 ? { role: "menuitem" }

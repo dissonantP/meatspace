@@ -6,6 +6,12 @@ Two more ways in, both bearer tokens of 32 random bytes compared in constant tim
 
 Browsers show Meatspace in a frame only in its own pages (its Sites embed the chat) and those of the addresses the user listed in Admin › App settings (`mayEmbed` in `<config>/settings.json`, empty at first): every answer has a `frame-ancestors` policy. The user can instead let any website frame it, with the option beside that list (`anyMayEmbed`, off at first): Meatspace then adds no framing policy to its answers (a page's own stays). Whoever may frame it can trick the user into clicking in it, so an agent's token can read the list and the option and change neither. That's no wall against an agent on this machine: it can edit `settings.json`, and its Site's pages act as the user. The list takes whole https addresses, no wildcards, and a change counts from the next page load.
 
+## Reply themes and the reply prompt
+
+- A theme an agent makes is data (`shared/src/themes.ts`): hex colours checked for contrast, and choices from fixed lists. No CSS, markup, address or script of the agent's reaches the page, so it can't style anything outside replies, load from the network or run anything.
+- Only an agent that may use all of Meatspace's tools has the theme tool; one on a "Chat only" machine has none.
+- The reply prompt and deleting a theme are yours alone over the API. It's written into every agent's instructions, on machines of every level. An agent with a shell on the host could still edit the files that hold it, as it could any setting.
+
 ## Styled replies
 
 An agent's chat reply can hold HTML and inline CSS (`shared/src/styling.ts`, `web/src/ui/styled.ts`), also from an agent on another, hacked machine. What keeps it to looks:

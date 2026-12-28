@@ -1,0 +1,535 @@
+/*
+ * "No theme" (none), and the themes agents make (custom), which start from it. theme.ts sets the choices a custom one
+ * made as data-rt-* and its colors as --rt-*; every rule they can turn on is written here.
+ */
+
+/* The base: the scheme's colors, text and nothing around it. */
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms-parts {
+  --tile: transparent;
+  --main: var(--fg);
+  --rest: var(--muted);
+  --opt: transparent;
+  --opt-on: var(--hl);
+  --opt-on-ink: var(--hl-fg);
+  --gap: var(--sp-4);
+  --pad: 0px;
+  --fig: var(--fs-l);
+}
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms .ms-chat-turn > .ms-chat-answer {
+  --reply-back: transparent;
+  --reply-edge: var(--border);
+}
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms-parts .ms-tile {
+  border: 0 solid var(--line);
+}
+/* Colors of its own: over every token a reply's text and parts read, on a ground of its own. */
+:root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-chat-answer,
+:root[data-rt-colors] .ms .ms-parts {
+  --fg: var(--rt-ink);
+  --muted: var(--rt-dim);
+  --bg: var(--rt-ground);
+  --panel: var(--rt-tile);
+  --raised: var(--rt-tile);
+  --sunk: color-mix(in srgb, var(--rt-ink) 8%, var(--rt-ground));
+  --border: var(--rt-line);
+  --border-strong: var(--rt-line);
+  --hair: var(--rt-line);
+  --accent: var(--rt-main);
+  --accent-fg: var(--rt-ground);
+  --link: var(--rt-ink);
+  --hl: var(--rt-main);
+  --hl-fg: var(--rt-ground);
+  --ok: var(--rt-ok);
+  --danger: var(--rt-bad);
+  --sc-red: var(--rt-bad);
+  --sc-green: var(--rt-ok);
+  --sc-amber: var(--rt-now);
+  --sc-blue: var(--rt-main);
+  --sc-cyan: var(--rt-main);
+  --sc-violet: var(--rt-main);
+  --sc-pink: var(--rt-main);
+  --sc-slate: var(--rt-dim);
+  color: var(--rt-ink);
+}
+:root[data-rt-colors] .ms .ms-parts {
+  --ink: var(--rt-ink);
+  --dim: var(--rt-dim);
+  --line: var(--rt-line);
+  --track: color-mix(in srgb, var(--rt-ink) 14%, var(--rt-ground));
+  --main: var(--rt-main);
+  --rest: var(--rt-dim);
+  --now: var(--rt-now);
+  --bad: var(--rt-bad);
+  --opt-on: var(--rt-main);
+  --opt-on-ink: var(--rt-ground);
+  padding: var(--sp-4);
+}
+/* The ink was checked against the ground, so it's always under it, parts or not. */
+:root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-chat-answer {
+  padding: var(--sp-3) var(--sp-4);
+  background-color: var(--rt-ground);
+  --reply-edge: var(--rt-main);
+}
+:root[data-rt-colors] .ms .ms-parts,
+:root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-has-parts {
+  background-color: var(--rt-ground);
+}
+:root[data-rt-colors] .ms .ms-chat-answer .ms-parts {
+  padding: 0;
+  margin-block: var(--sp-3);
+}
+:root[data-rt-colors] .ms-parts .ms-part-option em {
+  background: var(--main);
+  color: var(--rt-ground);
+}
+
+:root[data-rt-pattern="lines"] .ms :is(.ms-chat-turn > .ms-chat-answer, .ms-parts) {
+  background-image: repeating-linear-gradient(#0000 0 23px, color-mix(in srgb, var(--fg) 9%, #0000) 23px 24px);
+}
+:root[data-rt-pattern="dots"] .ms :is(.ms-chat-turn > .ms-chat-answer, .ms-parts) {
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 16%, #0000) 1px, #0000 1.5px);
+  background-size: 14px 14px;
+}
+:root[data-rt-pattern="grid"] .ms :is(.ms-chat-turn > .ms-chat-answer, .ms-parts) {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--fg) 7%, #0000) 1px, #0000 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--fg) 7%, #0000) 1px, #0000 1px);
+  background-size: 18px 18px;
+}
+
+:root[data-rt-font] .ms :is(.ms-chat-turn > .ms-chat-agent, .ms-parts) {
+  font-family: var(--rt-face, var(--font));
+}
+:root[data-rt-font="serif"] {
+  --rt-face: "Source Serif 4 Variable", Georgia, serif;
+}
+:root[data-rt-font="archivo"] {
+  --rt-face: "Archivo Variable", var(--font);
+}
+:root[data-rt-font="atkinson"] {
+  --rt-face: "Atkinson Hyperlegible Next Variable", var(--font);
+}
+:root[data-rt-font="plex"] {
+  --rt-face: "IBM Plex Sans Variable", var(--font);
+}
+:root[data-rt-font="inter"] {
+  --rt-face: "Inter Variable", var(--font);
+}
+:root[data-rt-font="condensed"] {
+  --rt-face: "IBM Plex Sans Condensed", var(--font);
+}
+:root[data-rt-font="mono"] {
+  --rt-face: "JetBrains Mono Variable", var(--mono);
+}
+:root[data-rt-display] .ms .ms-parts :is(.ms-tile > h4, .ms-part-figure, .ms-part-bars .ms-part-end) {
+  font-family: var(--rt-display, inherit);
+}
+:root[data-rt-display="headline"] {
+  --rt-display: "Playfair Display Variable", Georgia, serif;
+}
+:root[data-rt-display="heavy"] {
+  --rt-display: "Archivo Variable", var(--font);
+}
+:root[data-rt-display="heavy"] .ms .ms-md .ms-parts :is(.ms-tile > h4, .ms-part-figure) {
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+:root[data-rt-display="condensed"] {
+  --rt-display: "IBM Plex Sans Condensed", var(--font);
+}
+:root[data-rt-display="mono"] {
+  --rt-display: "JetBrains Mono Variable", var(--mono);
+}
+:root[data-rt-display="pixel"] {
+  --rt-display: "Silkscreen", var(--mono);
+}
+:root[data-rt-size="small"] .ms :is(.ms-chat-turn > .ms-chat-agent, .ms-parts) {
+  font-size: var(--fs-s);
+}
+:root[data-rt-weight="medium"] .ms :is(.ms-chat-turn > .ms-chat-agent, .ms-parts) {
+  font-weight: 500;
+}
+
+:root[data-rt-spacing="tight"] .ms .ms-parts {
+  --gap: var(--sp-2);
+}
+:root[data-rt-spacing="roomy"] .ms .ms-parts {
+  --gap: var(--sp-5);
+}
+:root[data-rt-layout="column"] .ms-parts .ms-tile {
+  flex-basis: 100%;
+}
+
+/* Tiles. A kind's own color is in --rt-tile-<kind>. */
+:root[data-rt-tile="outline"] .ms .ms-parts .ms-tile,
+:root[data-rt-tile="filled"] .ms .ms-parts .ms-tile {
+  --pad: var(--sp-3) var(--sp-4);
+  padding: var(--pad);
+}
+:root[data-rt-tile="outline"] .ms .ms-parts .ms-tile {
+  border-width: 1px;
+  border-color: var(--line);
+}
+:root[data-rt-tile="filled"] .ms .ms-parts .ms-tile {
+  background: var(--panel);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-figure {
+  background: var(--rt-tile-figure);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-note {
+  background: var(--rt-tile-note);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-list {
+  background: var(--rt-tile-list);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-steps {
+  background: var(--rt-tile-steps);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-table {
+  background: var(--rt-tile-table);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-chart {
+  background: var(--rt-tile-chart);
+}
+:root[data-rt-tile="filled"][data-rt-colors] .ms .ms-parts .ms-tile-choice {
+  background: var(--rt-tile-choice);
+}
+:root[data-rt-tile="top"] .ms .ms-parts .ms-tile {
+  padding-top: var(--sp-2);
+  border-top: 2px solid var(--fg);
+}
+:root[data-rt-tile="left"] .ms .ms-parts .ms-tile {
+  padding-left: var(--sp-4);
+  border-left: var(--bw-stripe) solid var(--main);
+}
+:root[data-rt-tile][data-rt-border="thick"] .ms .ms-parts .ms-tile {
+  border-width: 3px;
+}
+:root[data-rt-tile][data-rt-border="double"] .ms .ms-parts .ms-tile {
+  border-width: 4px;
+  border-style: double;
+}
+:root[data-rt-tile][data-rt-border="dashed"] .ms .ms-parts .ms-tile {
+  border-style: dashed;
+}
+/* A border's weight and style go on the edges its tile has. */
+:root[data-rt-tile][data-rt-tile="top"] .ms .ms-parts .ms-tile {
+  border-right-width: 0;
+  border-bottom-width: 0;
+  border-left-width: 0;
+}
+:root[data-rt-tile][data-rt-tile="left"] .ms .ms-parts .ms-tile {
+  border-top-width: 0;
+  border-right-width: 0;
+  border-bottom-width: 0;
+}
+:root[data-rt-tile][data-rt-tile="none"] .ms .ms-parts .ms-tile,
+:root[data-rt-tile][data-rt-tile="filled"] .ms .ms-parts .ms-tile {
+  border-width: 0;
+}
+:root[data-rt-corners="square"] .ms .ms-parts :is(.ms-tile, button.ms-part-option) {
+  border-radius: 0;
+}
+:root[data-rt-corners="soft"] .ms .ms-parts :is(.ms-tile, button.ms-part-option) {
+  border-radius: 7px;
+}
+:root[data-rt-corners="round"] .ms .ms-parts :is(.ms-tile, button.ms-part-option) {
+  border-radius: 16px;
+}
+:root[data-rt-shadow="hard"] .ms .ms-parts {
+  padding-right: 4px;
+}
+:root[data-rt-shadow="hard"] .ms .ms-parts :is(.ms-tile:not(.ms-part-coming), button.ms-part-option) {
+  box-shadow: 3px 3px 0 var(--border);
+}
+
+:root[data-rt-title="caps"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  color: var(--main);
+  font-size: var(--fs-s);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-rt-title="tape"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  width: fit-content;
+  padding: 0 7px;
+  background: var(--fg);
+  color: var(--bg);
+  rotate: -0.6deg;
+}
+:root[data-rt-title="rule"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  padding-bottom: 2px;
+  border-bottom: 2px solid var(--main);
+}
+:root[data-rt-title="frame"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  width: fit-content;
+  color: var(--main);
+}
+:root[data-rt-title="masthead"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--fg);
+  letter-spacing: 0.05em;
+  text-align: center;
+  text-transform: uppercase;
+}
+/* Its title has a rule, so the tile needs none above it, and the answer is the headline between heavy ones. */
+:root[data-rt-title="masthead"][data-rt-tile="top"] .ms .ms-parts .ms-tile:has(> h4) {
+  border-top-width: 0;
+}
+:root[data-rt-title="masthead"] .ms .ms-parts .ms-tile.ms-tile-figure {
+  padding-block: var(--sp-2);
+  border-block: 4px double var(--fg);
+}
+:root[data-rt-title="banner"] .ms .ms-md .ms-parts .ms-tile > h4 {
+  padding: 2px 8px;
+  background: var(--main);
+  color: var(--bg);
+}
+
+:root[data-rt-figure="sticker"] .ms .ms-parts .ms-part-figure {
+  display: inline-block;
+  padding: 0 8px;
+  background: var(--main);
+  color: var(--bg);
+  rotate: -1deg;
+}
+:root[data-rt-figure="boxed"] .ms .ms-parts .ms-part-figure {
+  display: inline-block;
+  padding: 0 8px;
+  border: 2px solid var(--main);
+}
+:root[data-rt-figure="huge"] .ms .ms-parts {
+  --fig: calc(1.75 * var(--u));
+}
+:root[data-rt-figure="huge"] .ms .ms-parts .ms-part-figure {
+  display: block;
+  line-height: 1.1;
+}
+
+:root[data-rt-progress="blocks"] .ms .ms-parts .ms-part-steps,
+:root[data-rt-progress="blocks"]:not([data-rt-chart="gauges"]) .ms .ms-parts .ms-part-share {
+  mask: repeating-linear-gradient(90deg, #000 0 5px, #0000 5px 7px);
+}
+:root[data-rt-progress="thin"] .ms .ms-parts .ms-part-steps i,
+:root[data-rt-progress="thin"]:not([data-rt-chart="gauges"]) .ms .ms-parts .ms-part-share {
+  height: 3px;
+}
+
+:root[data-rt-marks="badge"] .ms .ms-parts .ms-part-mark:is(.done, .ok, .bad) svg {
+  box-sizing: content-box;
+  width: 0.7em;
+  height: 0.7em;
+  padding: 0.18em;
+  border-radius: 50%;
+  background: var(--ok);
+  color: var(--bg);
+}
+:root[data-rt-marks="badge"] .ms .ms-parts .ms-part-mark.bad svg {
+  background: var(--bad);
+}
+:root[data-rt-marks="bracket"] .ms .ms-parts .ms-part-mark > :is(svg, i) {
+  display: none;
+}
+:root[data-rt-marks="bracket"] .ms .ms-parts .ms-part-mark::before {
+  font-family: var(--mono);
+  /* Three characters in the room one mark has. */
+  font-size: 0.8em;
+  white-space: pre;
+  content: "[ ]";
+}
+:root[data-rt-marks="bracket"] .ms .ms-parts .ms-part-mark:is(.done, .ok)::before {
+  content: "[x]";
+  color: var(--ok);
+}
+:root[data-rt-marks="bracket"] .ms .ms-parts .ms-part-mark.now::before {
+  content: "[~]";
+  color: var(--now);
+}
+:root[data-rt-marks="bracket"] .ms .ms-parts .ms-part-mark.bad::before {
+  content: "[!]";
+  color: var(--bad);
+}
+
+:root[data-rt-options="outline"] .ms .ms-parts button.ms-part-option {
+  border: 1px solid var(--line);
+}
+:root[data-rt-options="dashed"] .ms .ms-parts button.ms-part-option {
+  border: 1.5px dashed var(--rest);
+}
+:root[data-rt-options="filled"] .ms .ms-parts button.ms-part-option {
+  border-color: transparent;
+  background: var(--sunk);
+}
+:root:is([data-rt-options]) .ms .ms-parts button.ms-part-option[aria-pressed="true"] {
+  background: var(--opt-on);
+  color: var(--opt-on-ink);
+}
+
+/* What's wrong or to watch is marked whatever the tiles look like. */
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms .ms-parts .ms-tile:is(.warn, .bad) {
+  padding-left: var(--sp-3);
+  border-left: var(--bw-stripe) solid var(--bad);
+}
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms .ms-parts .ms-tile.warn {
+  border-left-color: var(--now);
+}
+
+/* Lists. A timeline's line runs down the column of the marks. */
+:root[data-rt-list="timeline"] .ms .ms-md .ms-parts .ms-part-list {
+  padding-left: 1.7em;
+  list-style: none;
+}
+:root[data-rt-list="timeline"] .ms .ms-md .ms-parts .ms-part-list li {
+  position: relative;
+  padding-block: var(--sp-2);
+}
+:root[data-rt-list="timeline"] .ms .ms-parts .ms-part-list li:not(:last-child)::after {
+  position: absolute;
+  top: 2em;
+  bottom: -0.3em;
+  left: -1.22em;
+  border-left: 2px solid var(--line);
+  content: "";
+}
+:root[data-rt-list="timeline"] .ms .ms-parts .ms-part-list li:not(:has(.ms-part-mark))::before {
+  position: absolute;
+  top: 0.9em;
+  left: -1.45em;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: var(--main);
+  content: "";
+}
+/* A ledger: the label, then its detail at the far end, a ruled line each. */
+:root[data-rt-list="ledger"] .ms .ms-md .ms-parts .ms-part-list:not(.marked) {
+  padding-left: 0;
+  list-style: none;
+}
+:root[data-rt-list="ledger"] .ms .ms-md .ms-parts .ms-part-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  border-bottom: 1px dotted var(--line);
+}
+:root[data-rt-list="ledger"] .ms .ms-parts .ms-part-detail {
+  margin-left: auto;
+  text-align: right;
+}
+:root[data-rt-list="numbered"] .ms .ms-md .ms-parts .ms-part-list:not(.marked) {
+  padding-left: 0;
+  list-style: none;
+}
+:root[data-rt-list="numbered"] .ms .ms-parts .ms-part-label::before {
+  margin-right: 0.5em;
+  color: var(--main);
+  font-variant-numeric: tabular-nums;
+  content: counter(list-item, decimal-leading-zero);
+}
+
+/* A chart as its numbers, big, side by side. */
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars,
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars tbody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3) 2rem;
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars tr {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars :is(th, td) {
+  width: auto;
+  padding: 0;
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars th {
+  color: var(--dim);
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars td:not(.ms-part-end) {
+  display: none;
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars td.ms-part-end {
+  font-size: calc(1.75 * var(--u));
+  line-height: 1.15;
+}
+:root[data-rt-chart="figures"] .ms .ms-md .ms-parts .ms-part-bars tr.pick td.ms-part-end {
+  color: var(--main);
+}
+
+/* Options as buttons side by side. */
+:root[data-rt-options="buttons"] .ms .ms-parts .ms-part-options {
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+}
+:root[data-rt-options="buttons"] .ms .ms-parts button.ms-part-option {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  border: 2px solid var(--main);
+  text-align: center;
+}
+
+/* Newspaper columns: the answer and what's wide run across them. */
+:root[data-rt-layout="columns"] .ms .ms-parts {
+  display: block;
+  columns: 18rem 2;
+  column-gap: 2rem;
+  column-rule: 1px solid var(--line);
+}
+:root[data-rt-layout="columns"] .ms .ms-parts .ms-tile {
+  margin-bottom: var(--gap);
+  break-inside: avoid;
+}
+:root[data-rt-layout="columns"] .ms .ms-parts :is(.ms-tile-figure, .ms-tile.wide) {
+  column-span: all;
+}
+/* A poster: the answer huge in the middle. */
+:root[data-rt-layout="poster"] .ms .ms-parts .ms-tile-figure {
+  padding-block: var(--sp-5);
+  text-align: center;
+}
+:root[data-rt-layout="poster"] .ms .ms-md .ms-parts .ms-part-figure {
+  display: block;
+  width: fit-content;
+  margin: 0 auto var(--sp-2);
+  font-size: calc(2.5 * var(--u));
+  line-height: 1.05;
+}
+
+/* HTML and Markdown answers take the titles, lines and corners too. */
+:root[data-rt-display] .ms .ms-chat-turn > .ms-chat-agent :is(h1, h2, h3) {
+  font-family: var(--rt-display, inherit);
+}
+:root[data-rt-title="caps"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(h1, h2, h3) {
+  color: var(--accent);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root:is([data-rt-title="rule"], [data-rt-title="masthead"])
+  .ms
+  .ms-chat-turn
+  > .ms-chat-agent
+  > .ms-md
+  > :is(h1, h2, h3) {
+  border-bottom: 2px solid var(--accent);
+}
+:root[data-rt-title="banner"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(h1, h2, h3),
+:root[data-rt-title="tape"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(h1, h2, h3) {
+  padding: 2px 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+:root[data-rt-border="double"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(blockquote, pre) {
+  border: 4px double var(--border);
+}
+:root[data-rt-border="dashed"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(blockquote, pre) {
+  border: 1px dashed var(--border);
+}
+:root[data-rt-corners="round"] .ms .ms-chat-turn > .ms-chat-agent > .ms-md > :is(blockquote, pre) {
+  border-radius: 16px;
+}
+
+.ms-dialog-body > .ms-field > textarea[data-reply-prompt] {
+  min-height: 9lh;
+}
