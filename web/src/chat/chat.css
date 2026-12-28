@@ -10,7 +10,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* Chat.tsx keeps what you were looking at in place as earlier runs are drawn above it. */
+  /* Chat.tsx keeps what you were looking at in place itself (scrollAnchor.ts), in Safari too. */
   overflow-anchor: none;
   padding: var(--sp-4) var(--sp-5);
 }

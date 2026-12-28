@@ -20,7 +20,8 @@ import "./question-card.css";
  * An agent's question (e.g. Claude's AskUserQuestion) as a form: each question with its options, each
  * option with its description, plus Other with a text field. Send is off until every question is answered.
  * A lone question's title heads the card, over its message; when the questions carry their own text, the
- * message is only a muted line. It opens scrolled to its top, so a tall card shows its first question.
+ * message is only a muted line. It opens scrolled to its top, so a tall card
+ * shows its first question, unless you're scrolled up.
  */
 export function QuestionCard({ spaceId, question }: { spaceId: string; question: QuestionItem }) {
   const fields = fieldsOf(question.requestedSchema);
@@ -31,8 +32,10 @@ export function QuestionCard({ spaceId, question }: { spaceId: string; question:
   useEffect(() => {
     // Not scrollIntoView, which crashed Chromium's renderer here. The log clamps it, so a short card stays at the bottom.
     const card = ref.current;
-    const log = card?.closest(".ms-chat-log");
-    if (card && log) log.scrollTop += card.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    const log = card?.closest<HTMLElement>(".ms-chat-log");
+    // Not while you're scrolled up reading something else.
+    if (card && log && log.dataset.following !== "false")
+      log.scrollTop += card.getBoundingClientRect().top - log.getBoundingClientRect().top;
   }, []);
   const [lone] = fields.length === 1 && !fields[0]?.prompt ? fields : [];
   const set = (key: string, value: FormValues[string] | undefined) =>

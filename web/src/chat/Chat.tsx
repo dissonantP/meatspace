@@ -52,6 +52,7 @@ import { QuestionCard } from "./QuestionCard";
 import { Queue, type QueueProps } from "./Queue";
 import { answeredText, isOpen as isWaiting } from "./questionForm";
 import { listedTaskIds, SessionWorkList, useSessionWork } from "./SessionWorkList";
+import { type Anchor, capture, restore } from "./scrollAnchor";
 import { Thought } from "./Thought";
 import { ToolGroup, useCollapseToolCalls } from "./ToolGroup";
 import { type ToolCallItem, ToolRow } from "./ToolRow";
@@ -96,7 +97,20 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const chatItems = useMemo(() => items.map(({ item }) => item), [items]);
   const all = useMemo(() => runsOf(shownItems(chatItems, delivered)), [chatItems, delivered]);
   const showMore = useCallback(() => setShowing((n) => n + RUNS), []);
-  const earlier = Math.max(0, all.length - showing);
+  // While you're scrolled up, the oldest drawn run stays drawn, however many come in after it.
+  const [held, setHeld] = useState<{ space: string; position: number }>();
+  const from = held?.space === space.id ? all.findIndex((run) => positionOf(run) >= held.position) : -1;
+  const newest = Math.max(0, all.length - showing);
+  const earlier = from < 0 ? newest : Math.min(from, newest);
+  const oldest = useRef<number>(undefined);
+  oldest.current = all[earlier] && positionOf(all[earlier]);
+  const follows = useCallback(
+    (following: boolean) => {
+      const position = oldest.current;
+      setHeld(following || position === undefined ? undefined : { space: space.id, position });
+    },
+    [space.id],
+  );
   const attachments = useAttachments(space.id);
   const sent = usePendingMessages(chatItems, queue);
   // `delivered` too: who sent an entry can come after it, which opens its message.
@@ -167,7 +181,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         if (!down) attachments.attach([...e.dataTransfer.files]);
       }}
     >
-      <Log follow={followed} jump={sentCount} earlier={earlier}>
+      {/* Another space's chat opens at its bottom, wherever you were in this one. */}
+      <Log key={space.id} follow={followed} jump={sentCount} onFollowing={follows}>
         {earlier > 0 && <Earlier onVisible={showMore} />}
         {drawn.map((block) => {
           const render = (run: Run, answer?: boolean) => (
@@ -774,35 +789,54 @@ function OfflineNote({ host }: { host: string }) {
 
 /**
  * The scrolling log, its content in one centered column. It opens at the bottom and stays there as
- * `follow` changes (and always when `jump` does) and as it shrinks (a phone's keyboard opening, the composer growing), unless you've
- * scrolled up. `earlier` is how many runs aren't drawn above.
+ * `follow` changes (and always when `jump` does) and as it shrinks (a phone's keyboard opening, the composer
+ * growing), unless you've scrolled up: then what you're looking at stays where it is, whatever changes.
+ * `onFollowing` hears when you leave the bottom and come back.
  */
 function Log({
   follow,
   jump,
-  earlier,
+  onFollowing,
   children,
 }: {
   follow?: unknown;
   jump: number;
-  earlier: number;
+  onFollowing: (following: boolean) => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  // When more comes in above, what you were looking at stays where it is.
-  const was = useRef({ earlier, height: 0 });
-  useLayoutEffect(() => {
+  const anchor = useRef<Anchor>(undefined);
+  const top = useRef(0);
+  const setAtBottom = useCallback(
+    (at: boolean) => {
+      const log = ref.current;
+      if (!log || atBottom.current === at) return;
+      atBottom.current = at;
+      // For what scrolls the log itself (a question card opening).
+      log.dataset.following = String(at);
+      onFollowing(at);
+    },
+    [onFollowing],
+  );
+  /** After anything changed: back to what you were looking at, if scrolled up, and mark what's in view now. */
+  const hold = useCallback(() => {
     const log = ref.current;
     if (!log) return;
-    if (earlier < was.current.earlier && !atBottom.current) log.scrollTop += log.scrollHeight - was.current.height;
-    was.current = { earlier, height: log.scrollHeight };
-  });
-  const top = useRef(0);
+    if (atBottom.current) return;
+    // `top` moves only by what's restored here, so a scroll whose event hasn't come still shows its direction.
+    const before = log.scrollTop;
+    if (anchor.current) restore(log, anchor.current);
+    top.current += log.scrollTop - before;
+    anchor.current = capture(log);
+  }, []);
   const stickToBottom = useCallback(() => {
     const log = ref.current;
-    if (log && atBottom.current) log.scrollTop = log.scrollHeight;
+    if (!log || !atBottom.current) return;
+    log.scrollTop = log.scrollHeight;
+    top.current = log.scrollTop;
   }, []);
+  useLayoutEffect(hold);
   useLayoutEffect(() => {
     void follow;
     stickToBottom();
@@ -810,29 +844,55 @@ function Log({
   // Sending a message scrolls to it, whatever you were looking at.
   useLayoutEffect(() => {
     if (!jump) return;
-    atBottom.current = true;
+    setAtBottom(true);
+    anchor.current = undefined;
     stickToBottom();
-  }, [jump, stickToBottom]);
+  }, [jump, setAtBottom, stickToBottom]);
   useEffect(() => {
-    if (!ref.current) return;
-    const resized = new ResizeObserver(stickToBottom);
-    resized.observe(ref.current);
-    return () => resized.disconnect();
-  }, [stickToBottom]);
+    const log = ref.current;
+    if (!log?.firstElementChild) return;
+    const resized = new ResizeObserver(() => {
+      hold();
+      stickToBottom();
+    });
+    resized.observe(log);
+    resized.observe(log.firstElementChild);
+    // What changes inside without the log rendering (a row opening), or without changing its height.
+    const changed = new MutationObserver(hold);
+    changed.observe(log, { subtree: true, childList: true, characterData: true, attributes: true });
+    return () => {
+      resized.disconnect();
+      changed.disconnect();
+    };
+  }, [hold, stickToBottom]);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: only watches what a click inside did
     <div
       ref={ref}
       className="ms-chat-log"
+      onClick={() => {
+        // Opening something can leave the bottom without scrolling.
+        requestAnimationFrame(() => {
+          if (!ref.current || isAtBottom(ref.current)) return;
+          setAtBottom(false);
+          hold();
+        });
+      }}
       onScroll={(e) => {
         // Only a scroll up leaves the bottom: the event for one down to it can come after the log has
-        // shrunk again (the composer growing as you type), short of a bottom that has moved on.
+        // shrunk again (the composer growing as you type), short of a bottom that has moved on. And only
+        // a scroll down comes back to it: content shrinking pulls the scroll up to the new end.
         const log = e.currentTarget;
         const up = log.scrollTop < top.current;
         top.current = log.scrollTop;
-        atBottom.current = log.scrollHeight - log.scrollTop - log.clientHeight < 1 || (atBottom.current && !up);
+        if (up && !isAtBottom(log)) setAtBottom(false);
+        else if (!up && isAtBottom(log)) setAtBottom(true);
+        anchor.current = atBottom.current ? undefined : capture(log);
       }}
     >
       <div className="ms-chat-column">{children}</div>
     </div>
   );
 }
+
+const isAtBottom = (log: HTMLElement) => log.scrollHeight - log.scrollTop - log.clientHeight < 1;

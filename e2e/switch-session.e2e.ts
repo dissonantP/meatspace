@@ -96,7 +96,8 @@ test("a long chat opens at the bottom with its newest part, loads earlier as you
     dispatchEvent(new PopStateEvent("popstate"));
   }, a);
   await expect(agent.last()).toHaveText(`A answer ${TURNS - 1}`, { timeout: 1000 });
-  expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2)).toBe(true);
+  // Polled: the composer can still be settling in the first frame.
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
   await expect.poll(() => asked.filter((u) => u.includes(a) && u.includes("lastEventId=e%3A")).length).toBe(1);
   release?.();
 });
