@@ -72,6 +72,10 @@ const FIELDS = new Set(
     .join(" ")
     .split(" "),
 );
+/** An output style's: not `force-for-plugin`, which picks the style over the machine's own setting. */
+const STYLE_FIELDS = new Set(["name", "description", "keep-coding-instructions"]);
+/** Claude Code's own styles: one of a file's under such a name could take its place, with no one picking it. */
+const BUILTIN_STYLES = new Set(["default", "proactive", "explanatory", "learning"]);
 const MODES = new Set(["default", "plan"]);
 const FRONTMATTER_CHARS = 8192;
 
@@ -96,8 +100,8 @@ function harmless(text: string, skill: boolean) {
   if (skill && /!`|(```|~~~)[ \t]*!/.test(text)) throw new Refused("it runs commands by itself (!)");
 }
 
-/** A skill's or agent's frontmatter anew, from the fields that may be there, over its text. */
-function rewritten(text: string): string {
+/** A skill's, agent's or output style's frontmatter anew, from the fields that may be there, over its text. */
+function rewritten(text: string, allowed: Set<string>): string {
   let fields: Record<string, unknown> = {};
   if (text.startsWith("---")) {
     // Reading YAML can take the square of its length, and the server picks the text.
@@ -112,7 +116,7 @@ function rewritten(text: string): string {
   }
   if (fields.hooks !== undefined) throw new Refused("it has hooks");
   const kept = Object.entries(fields)
-    .filter(([key, value]) => FIELDS.has(key) && plain(value))
+    .filter(([key, value]) => allowed.has(key) && plain(value))
     .map(([key, value]) => [key, key === "permissionMode" && !MODES.has(value as string) ? "default" : value]);
   // Claude Code ends the frontmatter at the first ---, also one in a value.
   if (kept.some(([, value]) => String(value).includes("---"))) throw new Refused("its frontmatter has --- in a value");
@@ -120,14 +124,24 @@ function rewritten(text: string): string {
   return `---\n${yaml}---\n${text}`;
 }
 
+/** Refuses an output style that goes by a built-in one's name, by its file or in its frontmatter. */
+function notBuiltin(path: string, text: string) {
+  const file = path.slice(path.lastIndexOf("/") + 1, -".md".length);
+  const { name } = parseFrontmatter(text).data;
+  if ([file, String(name ?? file)].some((n) => BUILTIN_STYLES.has(n.trim().toLowerCase())))
+    throw new Refused("it has the name of a built-in style");
+}
+
 /** The file as it's written here. */
 function checked(path: string, data: Buffer): Buffer {
   const lower = path.toLowerCase();
   const text = data.toString("utf8").replace(/^\uFEFF/, "");
   const skill = lower.startsWith("skills/") && lower.endsWith("/skill.md");
-  const anew = lower.endsWith(".md") && (skill || lower.startsWith("agents/"));
-  const out = anew ? rewritten(text) : text;
+  const style = lower.startsWith("output-styles/");
+  const anew = lower.endsWith(".md") && (skill || style || lower.startsWith("agents/"));
+  const out = anew ? rewritten(text, style ? STYLE_FIELDS : FIELDS) : text;
   harmless(out, skill);
+  if (style) notBuiltin(path, out);
   return anew ? Buffer.from(out) : data;
 }
 

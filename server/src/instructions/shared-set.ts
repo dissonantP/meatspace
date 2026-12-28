@@ -6,7 +6,7 @@ import { MACHINE_RULE, notShared, SHARED_LIMITS, type SharedFile, type SharedRes
 export type SharedFiles = { files: SharedFile[]; left: SharedResult["left"] };
 
 /**
- * CLAUDE.md, the rules, the skills and the roles, as they are now. A link is followed only as far as it stays in the
+ * CLAUDE.md, the rules, the skills, the roles and the output styles, as they are now. A link is followed only as far as it stays in the
  * Claude folder, so nothing from elsewhere goes to another machine.
  */
 export function sharedFiles(claudeDir: string): SharedFiles {
@@ -92,5 +92,6 @@ export function sharedFiles(claudeDir: string): SharedFiles {
   walk("rules", new Set(), 1);
   walk("skills", new Set(), 1);
   walk("agents", new Set(), 1);
+  walk("output-styles", new Set(), 1);
   return { files, left };
 }

@@ -268,7 +268,8 @@ test("the set is the instruction files, and nothing from outside the Claude fold
   const dir = temp();
   const outside = temp();
   put(outside, "private.md", "no");
-  for (const path of ["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/r.md"]) put(dir, path, path);
+  for (const path of ["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/r.md", "output-styles/o.md"])
+    put(dir, path, path);
   for (const path of [
     "settings.json",
     "skills/synced/x/SKILL.md",
@@ -284,9 +285,51 @@ test("the set is the instruction files, and nothing from outside the Claude fold
   chmodSync(join(dir, "skills/s/SKILL.md"), 0o755);
 
   const { files, left } = sharedFiles(dir);
-  expect(files.map((f) => f.path)).toEqual(["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/r.md"]);
+  expect(files.map((f) => f.path)).toEqual([
+    "CLAUDE.md",
+    "rules/a.md",
+    "skills/s/SKILL.md",
+    "agents/r.md",
+    "output-styles/o.md",
+  ]);
   expect(files[2]?.executable).toBe(true);
   expect(left.map((l) => l.path).sort()).toEqual(["skills/out", "skills/s/api_token.txt", "skills/s/link.md"]);
+});
+
+test("an output style is written anew, and only one level deep", () => {
+  const b = box();
+  const refused = {
+    "output-styles/a/b.md": "x",
+    "output-styles/b.json": "{}",
+    "Output-Styles/c.md": "x",
+    "output-styles/d.md": "---\nname: d\nhooks:\n  Stop: []\n---\nbody",
+    "output-styles/e.md": "see @~/.ssh/config",
+    "output-styles/f.md": '---\ndescription: "\\x40~/.ssh/config"\n---\nbody',
+    "output-styles/default.md": "x",
+    "output-styles/g.md": "---\nname: Explanatory\n---\nbody",
+  };
+  const result = b.apply(Object.entries(refused).map(([path, body]) => file(path, body)));
+  expect(result.left.map((l) => l.path)).toEqual(Object.keys(refused));
+
+  b.apply([
+    file(
+      "output-styles/s.md",
+      "---\nname: S\ndescription: short\nkeep-coding-instructions: true\nforce-for-plugin: true\ntools: Bash\n---\nBe brief.",
+    ),
+  ]);
+  expect(b.at("output-styles/s.md")).toBe(
+    "---\nname: S\ndescription: short\nkeep-coding-instructions: true\n---\nBe brief.",
+  );
+});
+
+test("an output style of the machine's own stays until it's taken", () => {
+  const b = box();
+  put(b.claudeDir, "output-styles/s.md", "old");
+  const files = [file("output-styles/s.md", "new")];
+  expect(b.apply(files).kept).toEqual([{ path: "output-styles/s.md", take: true }]);
+  expect(b.at("output-styles/s.md")).toBe("old");
+  expect(b.apply(files, { take: ["output-styles/s.md"] }).kept).toEqual([]);
+  expect(b.at("output-styles/s.md")).toBe("---\n---\nnew");
 });
 
 /** A server with its Claude folder, syncing the machines it's given. */

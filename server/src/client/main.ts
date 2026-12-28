@@ -46,7 +46,7 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
   shared-instructions on|off
-                      let Meatspace keep your instructions, skills and roles here the same as on its own
+                      let Meatspace keep your instructions, skills, roles and output styles here the same as on its own
                       machine (off at first). Whoever controls Meatspace can then also steer the Claude
                       sessions you start yourself here. Files of this machine's own stay as they are;
                       if ~/.claude is a git repo, don't update these files with git any more
@@ -168,7 +168,7 @@ async function main(argv: string[]) {
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
       console.log(`accounts:  ${config.claudeAccounts ? "set by Meatspace" : "off"}`);
-      console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills and roles" : "off"}`);
+      console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills, roles and output styles" : "off"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       const without = hasNoServiceManager() ? " (no service manager: Meatspace starts it when it connects)" : "";
       console.log(`service:   ${serviceState(dir)}${without}`);

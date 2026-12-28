@@ -31,7 +31,7 @@ export const ClientConfig = z.looseObject({
   terminals: z.boolean(),
   /** The loosest permission mode agents here may be put in. */
   loosestMode: LoosestMode.default("auto"),
-  /** Whether Meatspace keeps the instructions, skills and roles in the Claude folder here in step with its own. */
+  /** Whether Meatspace keeps the instructions, skills, roles and output styles in the Claude folder here in step with its own. */
   sharedInstructions: z.boolean().default(false),
   /** Whether Meatspace may set which Claude account this machine is on: a login of its own, or one it's lent. */
   claudeAccounts: z.boolean().default(false),

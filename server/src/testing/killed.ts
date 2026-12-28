@@ -10,6 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { type AgentSession, InboxEntryList, Space } from "@meatspace/shared";
@@ -71,6 +72,15 @@ JSON.stringify = (value, ...rest) => {
 };
 `;
 
+/** A port nothing listens on: one picked at random can be taken, on a busy machine. */
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+
 /**
  * A server and what runs its agents, with folders of their own; `elsewhere`: on another machine, with its client, under
  * the name `box` and at `level`. `runsOn`: the id the server's own machine has, if settings.json gives it one.
@@ -126,7 +136,7 @@ export async function machine(
   });
 
   const start = async () => {
-    const port = 20000 + Math.floor(Math.random() * 20000);
+    const port = await freePort();
     const args = ["--import", at("killer.mjs"), "--enable-source-maps", join(server, "dist/main.js")];
     const child = spawn(process.execPath, [...args, ...(elsewhere ? [] : ["--agents", at("hold")])], {
       env: {

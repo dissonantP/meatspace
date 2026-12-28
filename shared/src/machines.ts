@@ -29,7 +29,7 @@ export const ClientStatus = z.object({
   /** Whether that machine allows terminals. */
   terminals: z.boolean(),
   loosestMode: LoosestMode.optional(),
-  /** Whether that machine takes the shared instructions, skills and roles, and its own. */
+  /** Whether that machine takes the shared instructions, skills, roles and output styles, and its own. */
   sharedInstructions: z.boolean().optional(),
   /** Whether that machine lets Meatspace set which Claude account it's on. */
   claudeAccounts: z.boolean().optional(),

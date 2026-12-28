@@ -256,7 +256,7 @@ The files are copied over the same SSH command, so the key has to be allowed to 
 
 ### Shared instructions
 
-A machine can have the same instructions, skills and roles as Meatspace's: `CLAUDE.md`, `rules`, `skills` and `agents` from the Claude folder. Settings, hooks and permission rules aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:
+A machine can have the same instructions, skills, roles and output styles as Meatspace's: `CLAUDE.md`, `rules`, `skills`, `agents` and `output-styles` from the Claude folder. Which output style is active stays each machine's own setting. Settings, hooks and permission rules aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:
 
 ```
 ~/.local/bin/meatspace-client shared-instructions on

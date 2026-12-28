@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The instructions, skills and roles every machine with the client has a copy of, and each machine's own instructions.
+ * The instructions, skills, roles and output styles every machine with the client has a copy of, and each machine's own instructions.
  * Meatspace sends them; the client there, which doesn't trust it, decides what it writes into its Claude folder.
  */
 
@@ -47,7 +47,7 @@ export function notShared(path: string): string | undefined {
   if (path === MACHINE_RULE) return "it's a machine's own";
   if (parts[0] !== top) return "it isn't a shared file";
   if (top === "rules" && rest.length && name.endsWith(".md")) return undefined;
-  if (top === "agents" && rest.length === 1 && name.endsWith(".md")) return undefined;
+  if ((top === "agents" || top === "output-styles") && rest.length === 1 && name.endsWith(".md")) return undefined;
   if (top === "skills" && rest.length > 1 && rest[0] !== "synced") {
     // What Codex reads there can have it connect to servers.
     if (rest.slice(1).includes("agents") || /\.ya?ml$/.test(name)) return "Codex would act on it";
