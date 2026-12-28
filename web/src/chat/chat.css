@@ -12,50 +12,147 @@
   overflow-y: auto;
   /* Chat.tsx keeps what you were looking at in place as earlier runs are drawn above it. */
   overflow-anchor: none;
-  padding: var(--sp-4) var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
 }
-/* One turn, a bubble of its own: the message that started it and what the agent did after it. One still on its way is
-   one too. */
-.ms-chat-turn,
-.ms-chat-pending {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-3);
-  background: var(--panel);
-  border: var(--bw) solid var(--turn-line);
-  border-radius: var(--radius-turn);
-}
-/* A reply's links are painted in what's behind them. */
-.ms-chat-turn .ms-say {
-  --say-back: var(--panel);
-}
-/* Rows and the restarting card are --panel like the bubble, so inside one they take a step off it. */
-@media (hover: hover) {
-  .ms-chat-turn .ms-row:where(:has(.ms-row-open):not(.disabled)):hover {
-    background: color-mix(in srgb, var(--fg) 6%, var(--panel));
-  }
-}
-.ms-chat-turn .ms-alert-card.restarting {
-  background: color-mix(in srgb, var(--fg) 6%, var(--panel));
-}
-/* One column: what the agent says to you at the left, yours at the right, the rest in the middle, under the space's tabs. It takes the width it's given: with room the pane beside it leaves it `--chat-col-w`, without, it's the whole narrower screen. */
+/* One column, from the left, under the space's tabs. It takes the width it's given: with room the pane beside it
+   leaves it `--chat-col-w`, without, it's the whole narrower screen. */
 .ms-chat-column {
   display: flex;
   flex-direction: column;
   gap: var(--chat-gap);
+  container-type: inline-size;
 }
-/* Your message is a box at the right, filled and outlined. */
+/* A turn has no box of its own (task 506). Its steps sit in a narrow column at the left, each beside what the agent
+   wrote after them; what opens the turn, and opened steps, take the whole width. */
+.ms-chat-turn {
+  display: grid;
+  grid-template-columns: minmax(var(--chat-steps-w), max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-3) var(--sp-4);
+}
+.ms-chat-turn > * {
+  grid-column: 2;
+  min-width: 0;
+  max-width: var(--chat-text-w);
+}
+.ms-chat-turn > :is(.ms-chat-user, .ms-chat-rows:has(> .ms-inbox-row)) {
+  grid-column: 1 / -1;
+}
+.ms-chat-turn > .ms-tool-group {
+  grid-column: 1;
+}
+.ms-chat-turn > .ms-tool-group:has(> .ms-xrow-out) {
+  grid-column: 1 / -1;
+}
+/* "› 8 steps", small and gray: no icon, and the chevron only as wide as itself. */
+.ms-chat-turn > .ms-tool-group > .ms-row {
+  font-size: var(--fs-s);
+}
+.ms-chat-turn > .ms-tool-group > .ms-row > .ms-icon {
+  display: none;
+}
+.ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-chev {
+  display: flex;
+  width: var(--icon);
+}
+.ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-chev > .ms-icon {
+  width: var(--icon);
+}
+/* A tool row shown by itself has its chevron slot out in the steps column, so its icon lines up with the text. */
+.ms-chat-turn > .ms-chat-rows:not(:has(> .ms-inbox-row)) {
+  margin-left: calc(-1 * var(--row-h));
+}
+.ms-chat-turn > .ms-tool-group > .ms-row .ms-row-text {
+  padding-left: var(--sp-2);
+}
+.ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-name {
+  color: var(--muted);
+}
+.ms-chat-turn > .ms-tool-group > .ms-xrow-out {
+  margin-left: var(--row-h);
+}
+.ms-chat-column .ms-xrow,
+.ms-chat-column .ms-alert-card {
+  max-width: none;
+}
+.ms-chat-column :is(.ms-xrow, .ms-plan) .ms-row {
+  border-bottom: 0;
+}
+.ms-chat-column > :is(.ms-alert-card-wrap, .ms-alert-card) {
+  max-width: var(--chat-text-w);
+}
+.ms-chat-turn > :is(.ms-perm, .ms-ask) {
+  justify-self: stretch;
+}
+/* What the agent wrote along the way: gray, at the chat's size. */
+.ms-chat-turn > .ms-chat-agent {
+  color: color-mix(in srgb, var(--fg) 40%, var(--muted));
+}
+/* The turn's final answer, on a bright sheet as wide as its text (`.ms-sheet` sets the colors on it). */
+.ms-chat-turn > .ms-chat-answer {
+  justify-self: start;
+  width: fit-content;
+  max-width: min(100%, var(--chat-text-w));
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  color: var(--fg);
+  background: var(--sheet);
+  border: var(--bw) solid var(--sheet-line);
+}
+/* A highlight stays a light one on the sheet. */
+.ms-chat-answer mark {
+  background: color-mix(in srgb, var(--sc-amber) 30%, var(--sheet));
+  color: var(--fg);
+  --say-back: color-mix(in srgb, var(--sc-amber) 30%, var(--sheet));
+  --say-link: var(--fg);
+}
+@container (max-width: 40rem) {
+  .ms-chat-turn > .ms-chat-rows:not(:has(> .ms-inbox-row)) {
+    margin-left: 0;
+  }
+  .ms-chat-turn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-chat-turn > * {
+    grid-column: 1;
+  }
+}
+/* A turn something other than you started (another agent, a script, a schedule) is a group of its own: a dark flat
+   background with a striped band down the left side (tasks 465, 506). */
+.ms-chat-turn-aside {
+  --band: calc(var(--sp-3) + var(--sp-2));
+  --flat: light-dark(
+    color-mix(in srgb, var(--sc-slate) 8%, var(--bg)),
+    color-mix(in srgb, var(--sc-slate) 14%, var(--bg))
+  );
+  --stripe: color-mix(in srgb, var(--sc-slate) 68%, var(--bg));
+  --gap: color-mix(in srgb, var(--sc-slate) 24%, var(--bg));
+  padding: var(--sp-3) var(--sp-4) var(--sp-4) calc(var(--band) + var(--sp-4));
+  background:
+    linear-gradient(var(--flat), var(--flat)) var(--band) 0 / 100% 100% no-repeat,
+    repeating-linear-gradient(
+      135deg,
+      var(--stripe) 0 var(--bw-stripe),
+      var(--gap) var(--bw-stripe) calc(var(--bw-stripe) + var(--sp-2))
+    );
+}
+.ms-chat-turn-aside > .ms-say:not(.ms-chat-answer) {
+  --say-back: var(--flat);
+}
+/* Two such groups in a row sit closer than your turns do. */
+.ms-chat-turn-aside + .ms-chat-turn-aside {
+  margin-top: calc(var(--sp-5) - var(--chat-gap));
+}
+/* Your message: a semi-bold line at the left, a little larger than the rest. */
 .ms-chat-user {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
+  max-width: var(--chat-text-w);
+  font-size: var(--fs-l);
+  font-weight: var(--fw-bold);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--user);
-  border: var(--bw) solid var(--user-line);
-  border-radius: var(--radius-in-turn);
 }
 /* A new space's preamble, shown until the first message sends it to its agent. */
 .ms-chat-context {
@@ -73,12 +170,15 @@
 }
 /* Marks a message sent into the turn that was running. */
 .ms-chat-steering {
+  font-weight: var(--fw);
   color: var(--muted);
   font-size: var(--fs-s);
 }
 /* A file attached to your message, on a line of its own. */
 .ms-chat-files {
   margin: 0;
+  font-size: var(--fs);
+  font-weight: var(--fw);
   padding: 0;
   list-style: none;
 }
@@ -122,25 +222,21 @@
   align-items: center;
   color: var(--muted);
 }
-/* The agent is taking a turn: the last line of that turn's bubble, until it ends. */
+/* The agent is taking a turn: the last line of that turn, until it ends. */
 .ms-chat-working {
+  padding-left: var(--sp-2);
   display: flex;
   align-items: center;
   min-height: var(--row-h);
 }
-
 /* A message you sent that the stream hasn't shown yet is dimmed; failed, it has what went wrong and Retry. */
-/* Yours are at the right, with what went wrong under them. */
-.ms-chat-user,
-.ms-chat-pending-failed {
-  align-self: flex-end;
-  max-width: 85%;
+.ms-chat-pending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
 }
 .ms-chat-pending[aria-busy="true"] .ms-chat-user {
   opacity: 0.6;
-}
-.ms-chat-pending.failed .ms-chat-user {
-  border-color: var(--danger);
 }
 .ms-chat-pending-failed {
   display: flex;
@@ -152,117 +248,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* What the agent says to you is a box too, at the left and not filled, as wide as its text. One in a turn's opened
-   steps has none. */
-.ms-chat-turn > .ms-chat-agent {
-  align-self: flex-start;
-  max-width: 100%;
-  margin: 0;
-  padding: var(--sp-3) var(--sp-4);
-  border: var(--bw) solid var(--border-strong);
-  border-radius: var(--radius-in-turn);
+/* When a turn began (timestamps.tsx), on a line of its own over it. */
+.ms-chat-turn > .ms-time {
+  grid-column: 1 / -1;
+  margin-bottom: calc(-1 * var(--sp-2));
 }
-/* When a turn began (timestamps.tsx), on a line of its own over its bubble: close to it, a gap from the one above. */
 .ms-time {
   display: block;
-  padding: 0 var(--sp-3);
-  margin-bottom: calc(var(--sp-1) - var(--chat-gap));
   font-size: var(--fs-s);
   line-height: 1.2;
   color: var(--muted);
-}
-/* A turn an inbox entry started: its header, the entry, is set apart from your messages by the accent. An agent's
-   entry is in .ms-chat-agents instead. */
-.ms-chat-turn-inbox > .ms-chat-rows:first-child {
-  padding: var(--sp-1) var(--sp-3);
-  border-radius: var(--radius-in-turn);
-  background: var(--accent-wash);
-  border-left: var(--bw-mark) solid var(--accent-line);
-}
-/* Another agent's message and the steps it set off (tasks 465, 470): a flat background with a striped band down the left
-   side. The whole look is this one rule. */
-.ms-chat-agents {
-  --band: calc(var(--sp-3) + var(--sp-2));
-  --flat: color-mix(in srgb, var(--sc-slate) 14%, var(--bg));
-  --stripe: color-mix(in srgb, var(--sc-slate) 68%, var(--bg));
-  --gap: color-mix(in srgb, var(--sc-slate) 24%, var(--bg));
-  display: flex;
-  flex-direction: column;
-  padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--band) + var(--sp-3));
-  border-radius: var(--radius-in-turn);
-  background:
-    linear-gradient(var(--flat), var(--flat)) var(--band) 0 / 100% 100% no-repeat,
-    repeating-linear-gradient(
-      135deg,
-      var(--stripe) 0 var(--bw-stripe),
-      var(--gap) var(--bw-stripe) calc(var(--bw-stripe) + var(--sp-2))
-    );
-}
-/* The left is only what the agent says to you (task 473): steps, tools, agent-to-agent messages and notices sit in
-   the middle. What a row opens to is read from the left. */
-.ms-chat-column
-  :is(
-    .ms-xrow,
-    .ms-plan,
-    .ms-chat-agents,
-    :where(.ms-chat-turn-inbox > .ms-chat-rows:first-child),
-    .ms-alert-card-wrap,
-    .ms-alert-card
-  ) {
-  box-sizing: border-box;
-  width: var(--chat-center-w);
-  max-width: none;
-  margin-inline: auto;
-}
-.ms-chat-column :is(.ms-xrow, .ms-plan) .ms-row {
-  border-bottom: 0;
-}
-/* A plan is a list, so it reads from the left; a step's one line sits in the middle. */
-.ms-chat-column .ms-xrow .ms-row {
-  justify-content: center;
-}
-/* A run of steps is one list in the middle, so its icons stay in a column; an opened row gives it the whole width. */
-.ms-chat-column .ms-chat-turn > .ms-chat-rows:not(:first-child),
-.ms-chat-column .ms-chat-turn:not(.ms-chat-turn-inbox) > .ms-chat-rows {
-  width: fit-content;
-  max-width: var(--chat-center-w);
-  margin-inline: auto;
-}
-.ms-chat-column .ms-chat-turn > .ms-chat-rows:has(.ms-xrow-out) {
-  width: var(--chat-center-w);
-}
-.ms-chat-column .ms-xrow-out {
-  margin-inline: 0;
-  padding: var(--sp-2) var(--sp-3);
-  border: var(--bw) solid var(--border);
-}
-/* A tool's output is already a box of its own. */
-.ms-chat-column .ms-tool > .ms-xrow-out {
-  padding: 0;
-  border: 0;
-}
-/* Inside a box, an opened row or a run, rows are a list: its width, from the left. */
-.ms-chat-column
-  :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child)
-  :is(.ms-xrow, .ms-plan, .ms-alert-card),
-.ms-chat-column .ms-chat-rows > :is(.ms-xrow, .ms-plan) {
-  width: auto;
-  margin-inline: 0;
-}
-.ms-chat-column :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child) .ms-xrow .ms-row,
-.ms-chat-column .ms-chat-rows > .ms-xrow .ms-row {
-  justify-content: flex-start;
-}
-/* No box within the box. */
-.ms-chat-column :is(.ms-chat-agents, .ms-xrow-out, .ms-chat-turn-inbox > .ms-chat-rows:first-child) .ms-xrow-out {
-  padding: 0 0 0 var(--row-h);
-  border: 0;
-}
-.ms-chat-column .ms-alert-card-wrap > .ms-alert-card {
-  width: auto;
-  margin-inline: 0;
-}
-.ms-chat-column :is(.ms-chat-notice, .ms-chat-working, .ms-chat-offline) {
-  justify-content: center;
-  text-align: center;
 }

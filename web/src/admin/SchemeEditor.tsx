@@ -83,6 +83,7 @@ function Preview() {
   return (
     <div className="ms-scheme-preview" aria-hidden="true">
       <span className="ms-scheme-preview-msg">Your message</span>
+      <span className="ms-scheme-preview-answer ms-sheet">Answer</span>
       <button type="button" className="primary" tabIndex={-1}>
         Send
       </button>

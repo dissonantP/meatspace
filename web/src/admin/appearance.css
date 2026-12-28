@@ -114,9 +114,13 @@
   border-radius: var(--radius);
 }
 .ms-scheme-preview-msg {
-  padding: var(--sp-1) var(--sp-4);
-  background: var(--user);
   font-weight: var(--fw-bold);
+}
+.ms-scheme-preview-answer {
+  padding: var(--sp-1) var(--sp-4);
+  background: var(--sheet);
+  color: var(--fg);
+  border: var(--bw) solid var(--sheet-line);
 }
 /* The state marks stay together when the strip wraps. */
 .ms-scheme-preview-states {

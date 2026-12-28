@@ -39,6 +39,12 @@ describe("the look", () => {
     expect(look.custom.c1?.colors).toEqual({ ...PRESETS.paper.colors, ok: PRESETS.swiss.colors.ok });
   });
 
+  it("gives a light scheme saved before there was a sheet Paper's", () => {
+    const { sheet: _, "sheet-line": __, ...colors } = PRESETS.paper.colors;
+    const look = readLook(JSON.stringify({ scheme: "c1", custom: { c1: { name: "Mine", colors } } }));
+    expect(look.custom.c1?.colors).toEqual(PRESETS.paper.colors);
+  });
+
   it("keeps only hex colors from a saved scheme, so nothing else reaches the stylesheet", () => {
     const colors = { ...PRESETS.paper.colors, bg: "#000; } body { color: red", fg: 5 };
     const look = readLook(JSON.stringify({ scheme: "c1", custom: { c1: { name: "Mine", colors } } }));

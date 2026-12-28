@@ -38,17 +38,15 @@
   /* Scheme: borders */
   --border: #34342f;
   --border-strong: #4a4a45;
-  --turn-line: #8d8b82;
   --hair: #1c1c1a;
   --tree: #55544e;
   /* Scheme: accent */
   --accent: #c9c7bd;
   --accent-fg: #0a0a0a;
   --accent-wash: #c9c7bd14;
-  --accent-line: #c9c7bd73;
-  /* Scheme: the user's messages */
-  --user: #242320;
-  --user-line: #6e6c64;
+  /* Scheme: the sheet a turn's final answer is on, and its outline (only a light scheme's shows). */
+  --sheet: #dedbd0;
+  --sheet-line: #dedbd0;
   /* Scheme: danger and success */
   --danger: #ff5a3c;
   --danger-fg: #0a0a0a;
@@ -69,10 +67,6 @@
   --sc-violet: #a888e8;
   --sc-pink: #e87fb0;
   --sc-slate: #8a95a5;
-  /* In a reply its agent styled: warning text, and the text of a highlight, as light or dark as they can be read at. */
-  --say-warn: light-dark(oklch(from var(--sc-amber) min(l, 0.5) c h), oklch(from var(--sc-amber) max(l, 0.74) c h));
-  --say-mark-fg: oklch(from var(--sc-amber) clamp(0, (0.65 - l) * 1000, 1) 0 h);
-
   /* Type. Sizes scale with --u, which phones and coarse pointers raise. */
   /* --u is the size unit: --u-base (raised on phones) times the zoom of the frame or the
      content (--zoom, set inline; paneZoom.ts). */
@@ -116,9 +110,6 @@
   --radius: 0;
   --bw: 1px;
   --bw-mark: 2px;
-  /* A turn's bubble in the chat, and the boxes inside it. */
-  --radius-turn: 10px;
-  --radius-in-turn: 5px;
   /* The stripes down another agent's message in the chat. */
   --bw-stripe: 3px;
   --stroke: 2;
@@ -159,9 +150,7 @@
   /* An image in the file viewer stays within the screen. */
   --file-image-max-h: 70vh;
   /* Between turns in the chat, more than between paragraphs in one. */
-  --chat-gap: var(--sp-5);
-  /* The middle of the chat, where everything that's neither side's words sits (task 473). */
-  --chat-center-w: 80%;
+  --chat-gap: calc(var(--sp-5) * 2.5);
   /* Tool, thinking and inbox rows in the chat are shorter than other rows, so a run of calls takes little room. */
   /* Blocked subspaces over the composer: room for a card, leaving the chat above it. */
   --blocked-max-h: 50dvh;
@@ -185,6 +174,15 @@
 
   color: var(--fg);
   background: var(--bg);
+}
+
+/* In a reply its agent styled: warning text, and the text of a highlight, as light or dark as they can be read at.
+   Declared again on the sheet, where the colors they come from differ. */
+.ms,
+.ms .ms-sheet,
+.ms .ms-sheet :is(.ms-md-code, pre) {
+  --say-warn: light-dark(oklch(from var(--sc-amber) min(l, 0.5) c h), oklch(from var(--sc-amber) max(l, 0.74) c h));
+  --say-mark-fg: oklch(from var(--sc-amber) clamp(0, (0.65 - l) * 1000, 1) 0 h);
 }
 
 /*
@@ -249,6 +247,9 @@
   --crumb-min-w: calc(2 * var(--u));
   /* How far a scrolled tab strip fades out at the side with more tabs. */
   --tabs-fade: calc(1.5 * var(--u));
+  /* The chat: how wide its text gets, and the column its turns' steps are in. */
+  --chat-text-w: calc(54 * var(--u));
+  --chat-steps-w: calc(5 * var(--u));
   font: var(--fw) var(--fs) / var(--lh) var(--font);
 }
 
@@ -269,7 +270,6 @@
 @media (max-width: 700px) {
   .ms,
   .ms-pane {
-    --chat-center-w: 92%;
     --board-col-w: 74vw;
   }
 }

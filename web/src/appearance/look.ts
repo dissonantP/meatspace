@@ -57,9 +57,13 @@ export function readLook(saved: string | null): Look {
  */
 function savedScheme(s: Scheme): Scheme {
   const fallback = PRESETS[DEFAULT_SCHEME].colors;
+  // A light scheme saved before there was a sheet gets Paper's, which shows on a light page.
+  const bg = s.colors?.bg;
+  const sheet = typeof bg === "string" && HEX_COLOR.test(bg) && isLight(s.colors) ? PRESETS.paper.colors : fallback;
   const color = (t: ColorToken) => {
     const c = s.colors?.[t];
-    return typeof c === "string" && HEX_COLOR.test(c) ? c : fallback[t];
+    if (typeof c === "string" && HEX_COLOR.test(c)) return c;
+    return t === "sheet" || t === "sheet-line" ? sheet[t] : fallback[t];
   };
   return { name: String(s.name), colors: Object.fromEntries(COLOR_TOKENS.map((t) => [t, color(t)])) as Colors };
 }
@@ -79,7 +83,53 @@ export function lookCss(look: Look): string {
     `--fw: ${STYLES[look.style].weight};`,
     `color-scheme: ${isLight(colors) ? "light" : "dark"};`,
   ];
-  return `.ms { ${vars.join(" ")} }`;
+  return `.ms { ${vars.join(" ")} } ${sheetCss(colors.sheet)}`;
+}
+
+/** The tokens a reply's content uses, as named in Swiss and Paper, that change on the sheet. */
+const INK: ColorToken[] = ["fg", "muted", "border", "border-strong", "hair"];
+const HUES: ColorToken[] = [
+  "ok",
+  "danger",
+  "sc-red",
+  "sc-amber",
+  "sc-green",
+  "sc-cyan",
+  "sc-blue",
+  "sc-violet",
+  "sc-pink",
+  "sc-slate",
+];
+
+/**
+ * The color tokens on the sheet a turn's final answer is on (chat.css), so what an agent styled with them reads
+ * there: Paper's on a light sheet, Swiss's on a dark one, over backgrounds taken from the sheet itself. A code
+ * block on the sheet is the other way round, with the other's.
+ */
+function sheetCss(sheet: string): string {
+  const light = isLight({ ...PRESETS.swiss.colors, bg: sheet });
+  const tint = "color-mix(in srgb, var(--fg) 7%, var(--sheet))";
+  const backs = ["--bg: var(--sheet);", ...["panel", "raised", "sunk"].map((t) => `--${t}: ${tint};`)];
+  const code = PRESETS[light ? "swiss" : "paper"].colors;
+  const block = (["bg", "panel", "raised", "sunk"] as const).map((t) => `--${t}: ${code[t]};`);
+  return (
+    `.ms .ms-sheet { ${inkCss(light, backs)} } ` +
+    `.ms .ms-sheet :is(.ms-md-code, pre) { ${inkCss(!light, block)} color: var(--fg); }`
+  );
+}
+
+/** Text, lines and hues for a light or a dark background, over `backs`. */
+function inkCss(light: boolean, backs: string[]): string {
+  const on = PRESETS[light ? "paper" : "swiss"].colors;
+  return [
+    `color-scheme: ${light ? "light" : "dark"};`,
+    ...INK.map((t) => `--${t}: ${on[t]};`),
+    // A little deeper than on Paper's page, as the sheet is darker than that.
+    ...HUES.map((t) => `--${t}: ${light ? `color-mix(in srgb, ${on[t]} 80%, black)` : on[t]};`),
+    ...backs,
+    ...["link", "accent", "hl"].map((t) => `--${t}: var(--fg);`),
+    ...["accent-fg", "hl-fg"].map((t) => `--${t}: var(--bg);`),
+  ].join(" ");
 }
 
 let current = DEFAULT_LOOK;

@@ -141,9 +141,10 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
     !space.offlineHost &&
     !space.loginRequired;
   const busy = session?.state === "running" || !!session?.background;
-  const blocks = useMemo(() => blocksOf(turnsOf(all), collapse, working), [all, collapse, working]);
+  const running = state === "running";
+  const blocks = useMemo(() => blocksOf(turnsOf(all), collapse, working, running), [all, collapse, working, running]);
   const drawn = drawnBlocks(blocks, earlier ? positionOf(all[earlier] as Run) : 0);
-  // The wait ends the bubble of the turn it's for: the running one, or your message still on its way.
+  // The wait ends the turn it's for: the running one, or your message still on its way.
   const runningBlock = state === "running" ? drawn.at(-1) : undefined;
   const sendingMessage = runningBlock ? undefined : inLog.findLast((m) => m.status === "sending");
   const workingRow = working && (
@@ -168,43 +169,45 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       <Log follow={followed} jump={sentCount} earlier={earlier}>
         {earlier > 0 && <Earlier onVisible={showMore} />}
         {drawn.map((block) => {
-          const render = (run: Run) => (
+          const render = (run: Run, answer?: boolean) => (
             <RunView
               key={run.at}
               run={run}
+              answer={answer}
               streaming={state === "running" && run === all.at(-1)}
               spaceId={space.id}
               spaceOf={spaceOf}
             />
           );
-          const parts = block.parts.map((part) => ({
-            box: part.box,
-            node: part.run ? (
-              render(part.run)
-            ) : (
-              <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
-                {part.steps.map(render)}
-              </ToolGroup>
-            ),
-          }));
           return (
             <Fragment key={block.key}>
-              <Time at={timeOf(block.key)} />
-              <section className={block.inbox ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn"}>
-                {block.fromAgent ? setApart(parts) : parts.map((p) => p.node)}
+              <section className={block.aside ? "ms-chat-turn ms-chat-turn-aside" : "ms-chat-turn"}>
+                <Time at={timeOf(block.key)} />
+                {block.parts.map((part) =>
+                  part.run ? (
+                    render(part.run, part.answer)
+                  ) : (
+                    <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
+                      {part.steps.map((run) => render(run))}
+                    </ToolGroup>
+                  ),
+                )}
                 {block === runningBlock && workingRow}
               </section>
             </Fragment>
           );
         })}
         {inLog.map((m) => (
-          <Fragment key={m.key}>
-            {/* The line its time will be on, so it doesn't push the message down when it comes. */}
-            {stamps && m.status === "sending" && <TimeSpace />}
-            <PendingRow message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)}>
-              {m === sendingMessage && workingRow}
-            </PendingRow>
-          </Fragment>
+          <PendingRow
+            key={m.key}
+            message={m}
+            // The line its time will be on, so it doesn't push the message down when it comes.
+            stamped={stamps}
+            onRetry={() => sent.retry(m)}
+            onDismiss={() => sent.dismiss(m.key)}
+          >
+            {m === sendingMessage && workingRow}
+          </PendingRow>
         ))}
         {firstContext && (
           <div className="ms-chat-context">
@@ -319,7 +322,7 @@ function useRestart(spaceId: string, crash: AgentCrash | undefined, onChange: ()
 type Message = Extract<ChatItem, { kind: "message" }> & { role: "user" | "agent" };
 
 /** A prompt that delivered an inbox entry, as who it's from (once the stream has sent it) and its text. */
-type InboxItem = { kind: "inbox"; entry?: DeliveredEntry; text: string };
+type InboxItem = { kind: "inbox"; entry?: DeliveredEntry; text: string; midTurn?: boolean };
 /** A briefing that went on top of a prompt. */
 type BriefingItem = { kind: "briefing"; text: string };
 type Shown = ChatItem | InboxItem | BriefingItem;
@@ -339,7 +342,16 @@ type Row = { at: string; item: RowItem; permission?: PermissionItem };
  * position, which is stable: items are only ever replaced in place.
  */
 type Run =
-  | { at: string; message: Message; rows?: never; plan?: never; permission?: never; question?: never }
+  | {
+      at: string;
+      message: Message;
+      /** An answer to a question, given while the agent's turn went on. */
+      midTurn?: boolean;
+      rows?: never;
+      plan?: never;
+      permission?: never;
+      question?: never;
+    }
   | { at: string; plan: acp.Plan; rows?: never; message?: never; permission?: never; question?: never }
   | { at: string; rows: Row[]; plan?: never; message?: never; permission?: never; question?: never }
   | { at: string; question: QuestionItem; rows?: never; plan?: never; message?: never; permission?: never }
@@ -366,6 +378,7 @@ function shownItems(items: ChatItem[], delivered: DeliveredEntry[]): { at: strin
       ? {
           kind: "inbox",
           entry: delivered.find((e) => e.id === entryId),
+          midTurn: item.steering,
           // Its text is what follows the line on top, about who it's from.
           text: text.slice(text.indexOf("\n\n") + 2),
         }
@@ -395,39 +408,23 @@ function openerOf(turn: Run[]) {
 }
 const isFromAgent = (turn: Run[]) => FROM_AGENTS.has(openerOf(turn)?.entry?.kind);
 
-/** A piece of a turn: a run, or the turn's steps as one row. `apart` if it's the agents' business rather than written to you. */
-type Part = { at: string; apart: boolean; box?: string } & (
+/**
+ * A piece of a turn: a run, or the turn's steps as one row. `apart` if it's the agents' business rather than written
+ * to you; `answer` if it's the last thing written to you in a turn that has ended.
+ */
+type Part = { at: string; apart: boolean; answer?: boolean } & (
   | { run: Run; key?: never; steps?: never }
   | { key: string; steps: Run[]; run?: never }
 );
 
-/** A turn, or several agent-to-agent turns with nothing written to you between them (task 471). */
-export type Block = { key: string; inbox: boolean; fromAgent: boolean; parts: Part[] };
+/**
+ * A turn, or several agent-to-agent turns with nothing written to you between them (task 471). `aside` if something
+ * other than you started it (another agent, a script, a schedule): a group of its own.
+ */
+export type Block = { key: string; aside: boolean; parts: Part[] };
 
 /** Not a reply and not a card waiting on you. */
 const isStep = (run: Run) => !run.message && !isCard(run);
-
-/**
- * In a turn another agent's message started, that message and the steps it set off look apart (task 465);
- * what's written to you looks as it always does (task 470). Neighbors that look apart share one box.
- */
-function setApart(parts: { box?: string; node: ReactNode }[]): ReactNode[] {
-  const groups: (typeof parts)[] = [];
-  for (const part of parts) {
-    const last = groups.at(-1);
-    if (last && last[0]?.box === part.box) last.push(part);
-    else groups.push([part]);
-  }
-  return groups.flatMap((group) =>
-    group[0]?.box ? (
-      <div key={group[0].box} className="ms-chat-agents">
-        {group.map((p) => p.node)}
-      </div>
-    ) : (
-      group.map((p) => p.node)
-    ),
-  );
-}
 
 /** What opens a turn: the briefings on your message, then the message, or the inbox entry. */
 const headOf = (turn: Run[]): Run[] => {
@@ -456,11 +453,19 @@ export function turnsOf(runs: Run[]): Run[][] {
   return turns;
 }
 
-/** The turns as drawn: one that starts apart joins the block before it if that one ends apart. */
-export function blocksOf(turns: Run[][], collapse: boolean, working: boolean): Block[] {
+/** Whether a turn began while the one before it was still going, so that one has no answer of its own. */
+const cutsIn = (turn: Run[] | undefined) =>
+  !!turn?.some((run) => run.message && (run.midTurn || run.message.steering)) || !!(turn && openerOf(turn)?.midTurn);
+
+/**
+ * The turns as drawn: one that starts apart joins the block before it if that one ends apart. While the agent is
+ * `running`, the last turn has no answer yet: nobody knows which of its texts is the last.
+ */
+export function blocksOf(turns: Run[][], collapse: boolean, working: boolean, running = working): Block[] {
   const blocks: Block[] = [];
   for (const [n, turn] of turns.entries()) {
     const fromAgent = isFromAgent(turn);
+    const opener = openerOf(turn);
     const { head, body } = collapse
       ? foldTurn(turn, fromAgent, working && n === turns.length - 1)
       : foldQuiet(turn, fromAgent);
@@ -470,21 +475,14 @@ export function blocksOf(turns: Run[][], collapse: boolean, working: boolean): B
       if (!Array.isArray(piece)) parts.push(part(piece));
       else if (piece[0]) parts.push({ at: piece[0].at, apart: fromAgent, key: `steps-${piece[0].at}`, steps: piece });
     }
+    const ended = n === turns.length - 1 ? !running : !cutsIn(turns[n + 1]);
+    const answer = ended && parts.findLast((p) => p.run && isAgentText(p.run) && !isQuietRun(p.run));
+    if (answer) answer.answer = true;
     const last = blocks.at(-1);
     if (last?.parts.at(-1)?.apart && parts[0]?.apart) last.parts.push(...parts);
-    else blocks.push({ key: `${turn[0]?.at}`, inbox: !!openerOf(turn), fromAgent, parts });
+    else blocks.push({ key: `${turn[0]?.at}`, aside: !!opener && opener.entry?.kind !== "user", parts });
   }
-  for (const { parts } of blocks) boxParts(parts);
   return blocks;
-}
-
-/** Names each stretch of parts that look apart after its first, before any is cut, so its box keeps its opened rows. */
-function boxParts(parts: Part[]) {
-  let box: string | undefined;
-  for (const part of parts) {
-    box = part.apart ? (box ?? `box-${part.at}`) : undefined;
-    part.box = box;
-  }
 }
 
 /** Where a run is in the chat. Briefings and the entry they were on top of share one. */
@@ -499,9 +497,7 @@ export function drawnBlocks(blocks: Block[], from: number): Block[] {
       const steps = part.steps.filter(isDrawn);
       return steps[0] ? [{ ...part, at: steps[0].at, steps }] : [];
     });
-    // A turn whose entry is cut off has no header to mark.
-    const inbox = block.inbox && parts[0]?.at === block.parts[0]?.at;
-    return parts.length ? [{ ...block, inbox, parts }] : [];
+    return parts.length ? [{ ...block, parts }] : [];
   });
 }
 
@@ -561,10 +557,11 @@ const isCard = (run: Run) => !!(run.permission || run.question);
 
 function RunView({
   run,
+  answer,
   streaming,
   spaceId,
   spaceOf,
-}: { run: Run; streaming: boolean; spaceId: string } & Pick<QueueProps, "spaceOf">) {
+}: { run: Run; answer?: boolean; streaming: boolean; spaceId: string } & Pick<QueueProps, "spaceOf">) {
   if (run.rows)
     return (
       <div className="ms-chat-rows">
@@ -582,6 +579,7 @@ function RunView({
       text={textOf(run.message.content)}
       steering={run.message.steering}
       streaming={streaming}
+      answer={answer}
     />
   );
 }
@@ -613,7 +611,8 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
     else if (item.kind === "question" && isWaiting(item)) runs.push({ at, question: item });
     else if (item.kind === "question") {
       const text = answeredText(item);
-      if (text) runs.push({ at, message: { kind: "message", role: "user", content: [{ type: "text", text }] } });
+      if (text)
+        runs.push({ at, midTurn: true, message: { kind: "message", role: "user", content: [{ type: "text", text }] } });
     }
   }
   return runs;
@@ -660,6 +659,7 @@ export const Message = memo(function Message({
   text,
   steering,
   streaming,
+  answer,
 }: {
   by: Message["role"];
   text: string;
@@ -667,6 +667,8 @@ export const Message = memo(function Message({
   steering?: boolean;
   /** Still coming in. */
   streaming?: boolean;
+  /** The turn's final reply, on the bright sheet. */
+  answer?: boolean;
 }) {
   const links = useImageLinks();
   if (by === "agent") {
@@ -676,7 +678,13 @@ export const Message = memo(function Message({
         {!said && text.includes(QUIET_TOKEN) ? (
           <p className="ms-chat-notice">Muted reply with no text</p>
         ) : (
-          <Markdown text={said} className="ms-chat-agent" styled streaming={streaming} />
+          <Markdown
+            text={said}
+            // ms-sheet: the scheme's colors as they read on the sheet (appearance/look.ts).
+            className={answer ? "ms-chat-agent ms-chat-answer ms-sheet" : "ms-chat-agent"}
+            styled
+            streaming={streaming}
+          />
         )}
       </>
     );
@@ -721,18 +729,21 @@ export const Message = memo(function Message({
 /** A message you sent that the stream hasn't shown yet: dimmed while it goes, with Retry and Dismiss if it failed. */
 function PendingRow({
   message,
+  stamped,
   onRetry,
   onDismiss,
   children,
 }: {
   children?: ReactNode;
   message: PendingMessage;
+  stamped: boolean;
   onRetry: () => void;
   onDismiss: () => void;
 }) {
   const failed = message.status === "failed";
   return (
-    <div className={`ms-chat-pending${failed ? " failed" : ""}`} aria-busy={!failed}>
+    <div className="ms-chat-pending" aria-busy={!failed}>
+      {stamped && !failed && <TimeSpace />}
       <Message by="user" text={message.text} />
       {failed && (
         <div className="ms-chat-pending-failed" role="alert">

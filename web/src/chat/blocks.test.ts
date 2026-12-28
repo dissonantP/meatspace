@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksOf, drawnBlocks, turnsOf } from "./Chat";
+import { blocksOf, turnsOf } from "./Chat";
 
 const say = (at: string, text = "Noted.", quiet = false): any => ({
   at,
@@ -41,11 +41,6 @@ describe("blocksOf", () => {
     const runs = [report("1"), report("2"), tool("3")];
     expect(shape(runs, true, true)).toEqual([["1", "2", "3"]]);
   });
-  it("names a box the same however much of it is drawn", () => {
-    const blocks = blocksOf(turnsOf([report("1"), tool("2"), report("3"), tool("4")]), true, true);
-    const boxes = (from: number) => drawnBlocks(blocks, from).flatMap((b) => b.parts.map((p) => p.box));
-    expect(new Set([...boxes(0), ...boxes(3)])).toEqual(new Set(["box-1"]));
-  });
   it("keeps an earlier question in sight too", () => {
     const runs = [report("1"), say("2", "Shall I?"), tool("3"), tool("4"), say("5"), say("6", "x", true)];
     expect(shape(runs)).toEqual([["1", "2", ["3", "4", "5", "6"]]]);
@@ -68,5 +63,31 @@ describe("what a turn leaves in sight", () => {
   it("moves nothing you could see when the turn ends", () => {
     const runs = [you("1"), say("2"), tool("3"), say("4"), tool("5"), say("6")];
     expect(shape(runs, true, true)).toEqual(shape(runs));
+  });
+});
+
+describe("the answer", () => {
+  const answers = (runs: any[], running = false) =>
+    blocksOf(turnsOf(runs), true, running).flatMap((b) => b.parts.filter((p) => p.answer).map((p) => p.at));
+  const steered: any = { at: "3", message: { kind: "message", role: "user", content: [], steering: true } };
+
+  it("is the last thing written to you in each ended turn, even with steps after it", () => {
+    expect(answers([you("1"), say("2"), say("3"), tool("4"), you("5"), say("6"), say("7", "x", true)])).toEqual([
+      "3",
+      "6",
+    ]);
+  });
+  it("is nothing while the turn runs, or in a turn that wrote nothing", () => {
+    expect(answers([you("1"), say("2"), you("3"), say("4")], true)).toEqual(["2"]);
+    expect(answers([you("1"), tool("2")])).toEqual([]);
+  });
+  it("isn't what a message sent into the running turn cut off", () => {
+    expect(answers([you("1"), say("2"), steered, say("4")])).toEqual(["4"]);
+  });
+  it("groups apart what something other than you started", () => {
+    expect(blocksOf(turnsOf([you("1"), say("2"), report("3"), say("4")]), true, false).map((b) => b.aside)).toEqual([
+      false,
+      true,
+    ]);
   });
 });
