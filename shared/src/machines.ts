@@ -37,6 +37,8 @@ export const ClientStatus = z.object({
   borrowsClaude: z.boolean().optional(),
   /** Whether the agents there go on while Meatspace is replaced. */
   holdsAgents: z.boolean().optional(),
+  /** Whether it can do Meatspace's background work (summaries, say) with its own agent CLI. */
+  writes: z.boolean().optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 

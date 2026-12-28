@@ -1,25 +1,43 @@
-import { PromptId, SetPromptRequest, SummarizerSettings } from "@meatspace/shared";
+import { PromptId, SetBackgroundMachine, SetPromptRequest, SummarizerSettings } from "@meatspace/shared";
 import { type ErrorHandler, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
+import { isMeatspaceHost } from "../agents/off-machine";
+import { usersOnly } from "../auth/middleware";
+import type { BackgroundWork } from "../background/machine";
 import { withBody } from "../http";
 import type { ReportingPrompts } from "./prompts";
 import { RewriteRunningError, type SummaryRewrite } from "./rewrite";
 import type { SummarizerSetting } from "./summarizer";
 
 /** What Admin › Reporting edits and runs. */
-export type Reporting = { summarizer: SummarizerSetting; prompts: ReportingPrompts; rewrite: SummaryRewrite };
+export type Reporting = {
+  summarizer: SummarizerSetting;
+  prompts: ReportingPrompts;
+  rewrite: SummaryRewrite;
+  background: BackgroundWork;
+};
 
 /**
- * Admin › Reporting, under /api/reporting: the summarizer's settings at /summarizer, the prompts at
+ * Admin › Reporting, under /api/reporting: the summarizer's settings at /summarizer, the machine that does the
+ * background work at /machine, the prompts at
  * /prompts (each PUT at /prompts/:id), and Rewrite summaries at /rewrite (GET its progress, POST to
  * start it) with its estimate at /rewrite/estimate.
  */
-export const reportingRoutes = ({ summarizer, prompts, rewrite }: Reporting) =>
+export const reportingRoutes = ({ summarizer, prompts, rewrite, background }: Reporting) =>
   new Hono()
     .onError(errorResponses)
     .get("/summarizer", async (c) => c.json(await summarizer.get()))
     .put("/summarizer", withBody(SummarizerSettings), async (c) => c.json(await summarizer.set(c.var.body)))
+    .get("/machine", async (c) => c.json(await background.status()))
+    // Who is given every machine's chats is the user's to say.
+    .put("/machine", usersOnly, withBody(SetBackgroundMachine), async (c) => {
+      const { host } = c.var.body;
+      const no = background.refusal(host);
+      if (no) return c.json({ error: no }, 409);
+      summarizer.pick(isMeatspaceHost(host) ? undefined : host);
+      return c.json(await background.status());
+    })
     .get("/prompts", (c) => c.json(prompts.list()))
     .put("/prompts/:id", withBody(SetPromptRequest), async (c) => {
       const id = PromptId.safeParse(c.req.param("id"));

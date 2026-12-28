@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
+import { Unavailable } from "../background/machine";
 import { askedIn, closingQuestion, replyEnd } from "../chain/question";
 import type { Summarizer } from "../chain/summarizer";
 import { writeJsonFile } from "../json-file";
@@ -68,6 +69,8 @@ export class NeedsYou {
   private readonly file: string;
   private readonly states: Map<string, State>;
   private readonly judging = new Set<string>();
+  /** Spaces whose turns wait for the machine that judges them. */
+  private readonly waiting = new Set<string>();
 
   constructor(
     dataDir: string,
@@ -131,9 +134,14 @@ export class NeedsYou {
     for (const id of this.states.keys()) void this.work(id);
   }
 
-  /** Whether a turn of it is still to be judged, which can mark it. */
+  /** Whether a turn of it is being judged, which can mark it; not one that waits for the machine that judges. */
   isJudging(spaceId: string): boolean {
-    return !!this.states.get(spaceId)?.turns.length;
+    return !this.waiting.has(spaceId) && !!this.states.get(spaceId)?.turns.length;
+  }
+
+  /** Judges again what waited for the machine that judges. */
+  retry() {
+    for (const id of [...this.waiting]) void this.work(id);
   }
 
   /** What a marked space asked: its closing question, or else its last paragraph of words. `about`: missing if it isn't known. */
@@ -187,6 +195,7 @@ export class NeedsYou {
   private async work(spaceId: string) {
     if (this.judging.has(spaceId)) return;
     this.judging.add(spaceId);
+    this.waiting.delete(spaceId);
     try {
       for (;;) {
         const state = this.state(spaceId);
@@ -198,7 +207,16 @@ export class NeedsYou {
         }
         const [turn] = state.turns;
         if (!turn) return;
-        const needed = await this.needed(spaceId, state, turn);
+        let needed: Awaited<ReturnType<NeedsYou["needed"]>>;
+        try {
+          needed = await this.needed(spaceId, state, turn);
+        } catch (e) {
+          if (!(e instanceof Unavailable)) throw e;
+          // What the user has answered since needs no judging; the rest waits, to be judged in order.
+          state.turns = state.turns.filter((t) => !t.answered);
+          this.waiting.add(spaceId);
+          return this.save();
+        }
         // Deleted, or the marker was set meanwhile, which counts more.
         if (!this.spaces.has(spaceId)) return this.save();
         if (this.state(spaceId).turns[0] !== turn) continue;
@@ -249,6 +267,7 @@ export class NeedsYou {
       const answer = /^\W*(yes|no)\b/i.exec((await this.judge?.(prompt)) ?? "")?.[1];
       return answer === undefined ? undefined : answer.toLowerCase() === "yes";
     } catch (e) {
+      if (e instanceof Unavailable) throw e;
       console.error("judging whether a space needs the user:", (e as Error).message);
       return undefined;
     }

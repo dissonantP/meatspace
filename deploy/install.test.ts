@@ -1,5 +1,15 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
@@ -11,8 +21,12 @@ const dir = mkdtempSync(join(tmpdir(), "meatspace-install-"));
 const cache = resolve(import.meta.dirname, "../node_modules/.cache");
 mkdirSync(cache, { recursive: true });
 const agents = mkdtempSync(join(cache, "install-test-"));
+// Settings of whoever runs the tests stay out.
+const outer = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(MEATSPACE|MEATSTICK|XDG_CONFIG)_/.test(name)),
+);
 const env = {
-  ...process.env,
+  ...outer,
   MEATSPACE_UNIT_DIR: dir,
   MEATSPACE_AGENTS_DIR: agents,
   MEATSPACE_CONFIG: join(dir, "config"),
@@ -25,12 +39,16 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => rmSync(agents, { recursive: true, force: true }));
 
-test("the service step renders the unit for the Pi's network and config", () => {
-  expect(run("apply", "service").status).toBe(0);
+test("the service step renders the unit for the settings it's given", () => {
+  const given = { MEATSPACE_HOST: "192.0.2.1", MEATSPACE_PORT: "9000", MEATSPACE_ALLOWED_SOURCE: "192.0.2.2" };
+  const projects = join(dir, "work");
+  const applied = spawnSync(script, ["apply", "service"], { env: { ...env, ...given, MEATSPACE_PROJECTS: projects } });
+  expect(applied.status).toBe(0);
   const unit = readFileSync(join(dir, "meatspace.service"), "utf8");
-  expect(unit).toContain("Environment=MEATSPACE_ADDR=10.200.252.1:8095");
-  expect(unit).toContain("Environment=MEATSPACE_ALLOWED_SOURCE=10.200.252.2");
-  expect(unit).toContain(`Environment=MEATSPACE_CONFIG=${join(dir, "config")}`);
+  expect(unit).toContain("Environment=MEATSPACE_ADDR=192.0.2.1:9000\n");
+  expect(unit).toContain("Environment=MEATSPACE_ALLOWED_SOURCE=192.0.2.2\n");
+  expect(unit).toContain(`Environment=MEATSPACE_CONFIG=${join(dir, "config")}\n`);
+  expect(unit).toContain(`Environment=MEATSPACE_PROJECTS=${projects}\n`);
   expect(unit).toContain(`Environment=MEATSPACE_NODE=${process.execPath}`);
   // Or one agent killed for memory would take the server and every other agent with it.
   expect(unit).toContain("\nOOMPolicy=continue\n");
@@ -38,6 +56,90 @@ test("the service step renders the unit for the Pi's network and config", () => 
   expect(unit).toContain("run.sh --agents %t/meatspace-agents\n");
   expect(run("check", "service").status).toBe(0);
 }, 60_000);
+
+/** install.sh in a home of its own, with nothing set but where the unit goes. */
+function bare(unit?: { name?: string; lines: string[] }) {
+  const home = mkdtempSync(join(tmpdir(), "meatspace-settings-"));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const units = join(home, "units");
+  mkdirSync(units);
+  if (unit) writeFileSync(join(units, unit.name ?? "meatspace.service"), `[Service]\n${unit.lines.join("\n")}\n`);
+  const own = { ...outer, HOME: home, MEATSPACE_UNIT_DIR: units };
+  return {
+    home,
+    units,
+    run: (args: string[], more = {}) => spawnSync(script, args, { env: { ...own, ...more }, encoding: "utf8" }),
+    unit: () => readFileSync(join(units, "meatspace.service"), "utf8"),
+  };
+}
+
+test("a fresh install listens on this machine only, in the usual folders", () => {
+  const s = bare();
+  const { status, stderr } = s.run(["apply", "service"]);
+  expect(status, stderr).toBe(0);
+  expect(s.unit()).toContain("Environment=MEATSPACE_ADDR=127.0.0.1:8095\n");
+  expect(s.unit()).not.toContain("Environment=MEATSPACE_ALLOWED_SOURCE");
+  expect(s.unit()).toContain(`Environment=MEATSPACE_CONFIG=${join(s.home, ".config/meatspace")}\n`);
+  expect(s.unit()).toContain(`Environment=MEATSPACE_PROJECTS=${join(s.home, "Projects")}\n`);
+}, 60_000);
+
+test.each([
+  ["a broken link", "/nowhere/meatspace.service"],
+  ["masked", "/dev/null"],
+])("a unit that is %s doesn't pass for none", (_, target) => {
+  const s = bare();
+  symlinkSync(target, join(s.units, "meatspace.service"));
+  const { status, stderr } = s.run(["apply", "service"]);
+  expect(status).toBe(1);
+  expect(stderr).toContain("isn't a file");
+});
+
+test("there's no config folder to name before a service is installed", () => {
+  expect(bare().run(["config-dir"])).toMatchObject({ status: 1, stdout: "" });
+});
+
+// The unit as it was before it named the projects folder.
+const OLD = ["MEATSPACE_ADDR=192.0.2.1:9000", "MEATSPACE_ALLOWED_SOURCE=192.0.2.2", "MEATSPACE_CONFIG=/srv/config"];
+
+test.each([
+  ["", OLD],
+  [" from before the rename", OLD.map((line) => line.replace("MEATSPACE", "MEATSTICK"))],
+])(
+  "an update keeps what an install%s has, the projects folder included",
+  (label, lines) => {
+    const name = label ? "meatstick.service" : "meatspace.service";
+    const s = bare({ name, lines: lines.map((line) => `Environment=${line}`) });
+    expect(s.run(["config-dir"]).stdout).toBe("/srv/config\n");
+    const { status, stderr } = s.run(["apply", "service"]);
+    expect(status, stderr).toBe(0);
+    for (const line of OLD) expect(s.unit()).toContain(`Environment=${line}\n`);
+    const projects = `Environment=MEATSPACE_PROJECTS=${join(s.home, "Desktop/Projects")}\n`;
+    expect(s.unit()).toContain(projects);
+    // Once more, from the unit it has just written: an empty variable changes nothing, and `none` removes it.
+    expect(s.run(["apply", "service"], { MEATSPACE_ALLOWED_SOURCE: "" }).status).toBe(0);
+    expect(s.unit()).toContain("Environment=MEATSPACE_ALLOWED_SOURCE=192.0.2.2\n");
+    expect(s.run(["apply", "service"], { MEATSPACE_ALLOWED_SOURCE: "none" }).status).toBe(0);
+    expect(s.unit()).toContain(projects);
+    expect(s.unit()).not.toContain("Environment=MEATSPACE_ALLOWED_SOURCE");
+  },
+  60_000,
+);
+
+test.each([
+  ["no config folder", OLD.slice(0, 2).map((line) => `Environment=${line}`)],
+  ["a quoted value", [...OLD.slice(0, 2).map((line) => `Environment=${line}`), 'Environment="MEATSPACE_CONFIG=/a b"']],
+  ["two settings on a line", [`Environment=${OLD[0]} ${OLD[1]}`, `Environment=${OLD[2]}`]],
+])("an installed unit with %s stops it, and is left as it was", (_, lines) => {
+  const s = bare({ lines });
+  const before = s.unit();
+  for (const args of [["config-dir"], ["apply", "build"], ["apply", "service"]]) {
+    const { status, stderr } = s.run(args);
+    expect(status).toBe(1);
+    expect(stderr).toContain("can't tell what MEATSPACE_");
+  }
+  expect(s.run(["check", "service"]).status).toBe(75);
+  expect(s.unit()).toBe(before);
+});
 
 test("with it comes what runs the agents, in a folder per version of its own", () => {
   expect(run("apply", "service").status).toBe(0);
@@ -83,7 +185,11 @@ function withSystemd(runs?: { protocol: number }) {
   onTestFinished(() => rmSync(copies, { recursive: true, force: true }));
   const program = (name: string, body: string) =>
     writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-  program("systemctl", `case "$*" in *MainPID*) echo ${pid} ;; *) echo "$*" >>"${log}" ;; esac`);
+  // `manager` holds the user manager's environment; without it, asking for that fails.
+  program(
+    "systemctl",
+    `case "$*" in *MainPID*) echo ${pid} ;; *show-environment*) cat "${home}/manager" ;; *) echo "$*" >>"${log}" ;; esac`,
+  );
   program("systemd-run", `echo "both restart" >>"${log}"`);
   program("loginctl", "true");
   const { MEATSPACE_UNIT_DIR: _, DBUS_SESSION_BUS_ADDRESS: __, ...rest } = { DBUS_SESSION_BUS_ADDRESS: "", ...env };
@@ -97,6 +203,7 @@ function withSystemd(runs?: { protocol: number }) {
   };
   const waits = join(runtime, "meatspace-agents/update-waits");
   return {
+    home,
     run: (args: string[], more = {}) => spawnSync(script, args, { env: { ...own, ...more }, encoding: "utf8" }),
     /** Which services the last run restarted. */
     restarts: () => {
@@ -109,6 +216,24 @@ function withSystemd(runs?: { protocol: number }) {
   };
 }
 const SERVER = "--user restart meatspace.service";
+
+test("an older unit's projects folder is what the user manager says, and without its answer nothing changes", () => {
+  const s = withSystemd();
+  const units = join(s.home, ".config/systemd/user");
+  mkdirSync(units, { recursive: true });
+  const unit = join(units, "meatspace.service");
+  const before = "[Service]\nEnvironment=MEATSPACE_ADDR=192.0.2.1:9000\nEnvironment=MEATSPACE_CONFIG=/srv/config\n";
+  writeFileSync(unit, before);
+  expect(s.run(["apply", "service"], { MEATSPACE_CONFIG: "" })).toMatchObject({
+    status: 1,
+    stderr: expect.stringContaining("can't tell what MEATSPACE_PROJECTS"),
+  });
+  expect(readFileSync(unit, "utf8")).toBe(before);
+  writeFileSync(join(s.home, "manager"), "LANG=C\nMEATSPACE_PROJECTS=/srv/projects\n");
+  const { status, stderr } = s.run(["apply", "service"], { MEATSPACE_CONFIG: "" });
+  expect(status, stderr).toBe(0);
+  expect(readFileSync(unit, "utf8")).toContain("Environment=MEATSPACE_PROJECTS=/srv/projects\n");
+}, 60_000);
 
 test("a new version of what runs the agents is put beside the one that runs, and waits", () => {
   const s = withSystemd({ protocol: 1 });

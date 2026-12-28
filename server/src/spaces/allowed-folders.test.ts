@@ -92,12 +92,12 @@ test("a typed ~ path is expanded, and a missing or relative one gets a clear err
 test("the picker lists from the home folder outside the allowed ones, for users only", async () => {
   const { routes } = make();
   const home = tmp();
-  mkdirSync(join(home, "Desktop/services-directory"), { recursive: true });
+  mkdirSync(join(home, "Desktop/a-directory"), { recursive: true });
   process.env.HOME = home;
   const top = (await (await routes.request(`/browse?path=${encodeURIComponent(home)}`)).json()) as FolderListing;
   expect(top.folders).toEqual([join(home, "Desktop")]);
   const nested = (await (await routes.request("/browse?path=~/Desktop")).json()) as FolderListing;
-  expect(nested.folders).toEqual([join(home, "Desktop/services-directory")]);
+  expect(nested.folders).toEqual([join(home, "Desktop/a-directory")]);
   expect((await routes.request(`/browse?path=${encodeURIComponent(tmp())}`)).status).toBe(400);
   expect((await routes.request("/browse")).status).toBe(200);
 

@@ -1,6 +1,5 @@
-import { spawn } from "node:child_process";
-import { setPriority } from "node:os";
 import type { AgentCliId, SummarizerSettings } from "@meatspace/shared";
+import { runWriter } from "../background/run";
 import { editSettings, loadSettings, type Settings } from "../settings";
 
 /** Writes text from a prompt: a branch summary or a briefing. Rejects with a SummarizerError if it can't. */
@@ -11,6 +10,9 @@ export class SummarizerError extends Error {}
 /** The command a run is, as `<command...> --model <model>`. */
 export type Run = { command: string[]; model: string; env?: NodeJS.ProcessEnv };
 
+/** Or what writes it some other way, such as another machine (see ../background). */
+export type Writer = (prompt: string, timeoutSeconds: number) => Promise<string>;
+
 /**
  * A summarizer that runs the configured command (by default headless `claude -p` on the user's
  * subscription) with the prompt on stdin, taking stdout as the text. It runs in `cwd`, an empty
@@ -20,7 +22,7 @@ export type Run = { command: string[]; model: string; env?: NodeJS.ProcessEnv };
 export function commandSummarizer(
   settings: () => Settings["summaries"],
   cwd: string,
-  backend: (settings: Settings["summaries"]) => Promise<Run> = async (s) => s,
+  backend: (settings: Settings["summaries"]) => Promise<Run | Writer> = async (s) => s,
 ): Summarizer {
   let active = 0;
   const waiting: (() => void)[] = [];
@@ -31,40 +33,6 @@ export function commandSummarizer(
       waiting.shift()?.();
     }
   };
-  const run = (prompt: string, { command, model, env }: Run, timeoutSeconds: number) =>
-    new Promise<string>((resolve, reject) => {
-      const [bin, ...args] = command as [string, ...string[]];
-      const child = spawn(bin, [...args, "--model", model], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
-      // Lower CPU priority than the server and agents, but not the lowest: at 19 a busy Pi starved it past the timeout.
-      try {
-        if (child.pid) setPriority(child.pid, 10);
-      } catch {}
-      let out = "";
-      let err = "";
-      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutSeconds * 1000);
-      child.stdout.on("data", (d: Buffer) => {
-        out += d;
-      });
-      child.stderr.on("data", (d: Buffer) => {
-        err += d;
-      });
-      child.on("error", (e) => {
-        clearTimeout(timer);
-        reject(new SummarizerError(`can't run ${bin}: ${e.message}`));
-      });
-      child.on("close", (code, signal) => {
-        clearTimeout(timer);
-        const text = out.trim();
-        if (signal)
-          return reject(new SummarizerError(`${bin} was stopped (${signal}), after ${timeoutSeconds}s at most`));
-        if (code !== 0) return reject(new SummarizerError(`${bin} exited with ${code}: ${err.trim().slice(-500)}`));
-        if (!text) return reject(new SummarizerError(`${bin} wrote nothing`));
-        resolve(text);
-      });
-      // A command that doesn't read its input mustn't fail the run.
-      child.stdin.on("error", () => undefined);
-      child.stdin.end(prompt);
-    });
   return async (prompt) => {
     await new Promise<void>((started) => {
       waiting.push(started);
@@ -75,7 +43,12 @@ export function commandSummarizer(
       const how = await backend(now).catch((e: Error) => {
         throw new SummarizerError(e.message);
       });
-      return await run(prompt, how, now.timeoutSeconds);
+      if (typeof how === "function") return await how(prompt, now.timeoutSeconds);
+      const { command, model, env } = how;
+      const options = { cwd, env, timeoutSeconds: now.timeoutSeconds };
+      return await runWriter([...command, "--model", model], prompt, options).catch((e: Error) => {
+        throw new SummarizerError(e.message);
+      });
     } finally {
       active--;
       pump();
@@ -94,6 +67,14 @@ export class SummarizerSetting {
   /** All of `summaries`, as the summarizer runs with them. */
   all(): Settings["summaries"] {
     return loadSettings(this.configDir).summaries;
+  }
+
+  /** Picks the machine that does the work; none is Meatspace's own. */
+  pick(host: string | undefined) {
+    editSettings(this.configDir, (raw) => {
+      const { host: _, ...rest } = (raw.summaries ?? {}) as Record<string, unknown>;
+      raw.summaries = { ...rest, ...(host && { host }) };
+    });
   }
 
   /** The CLI a run takes now, and its model. */

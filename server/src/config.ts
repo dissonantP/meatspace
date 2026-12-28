@@ -56,7 +56,7 @@ export function loadConfig(env = process.env): Config {
     port,
     configDir,
     dataDir: join(configDir, "data"),
-    projectsDir: resolve(setting(env, "PROJECTS") ?? join(homedir(), "Desktop/Projects")),
+    projectsDir: resolve(setting(env, "PROJECTS") ?? join(homedir(), "Projects")),
     // Right from both server/src (dev, tsx) and server/dist (the bundle), which sit at the same depth.
     webDist: resolve(import.meta.dirname, "../../web/dist"),
     claudeDir: resolve(setting(env, "CLAUDE_DIR") ?? join(homedir(), ".claude")),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Example deployment (the author's Pi): deploys the latest main: pull, install dependencies, build, then reinstall and
+# Deploys the latest main to the service install.sh set up: pull, install dependencies, build, then reinstall and
 # restart the service. The agents go on meanwhile; a new version of what runs them (meatspace-agents.service) takes over
 # by itself later, once none is at anything. Only if the new server may not be able to talk to the one that runs, this
 # first waits until no agent is working, as the restart ends them (they resume from their transcripts). It always waits
@@ -14,7 +14,8 @@
 # From an agent, start it outside the service (systemd-run --user), or the restart kills it too.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-conf=${MEATSPACE_CONFIG:-$(ls -d "$HOME"/Desktop/services-directory/Meatspace/config "$HOME"/Desktop/services-directory/Meatstick/config 2>/dev/null | head -1 || true)}
+# Before anything changes: it stops here if the installed settings can't be kept.
+conf=$(./install.sh config-dir)
 from=$(cat "$conf/publish-alert-space" 2>/dev/null || true)
 minutes=30
 while [ $# -gt 0 ]; do

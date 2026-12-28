@@ -147,7 +147,7 @@ const WHY: Record<Exclude<NotShared, "no-client">, { text: string; tone: StatusT
 /** Why none of the other machines gets this one's login. */
 const NOT_GIVEN: Record<NonNullable<MachineAccounts["notGiven"]>, string> = {
   unsupported: "not shared: Meatspace runs on a Mac",
-  "logged-out": "not shared: logged out here",
+  "logged-out": "own logins: logged out here",
   "ran-out": "not shared: the login here ran out",
   organization: "not shared: this login can act for an organization",
 };

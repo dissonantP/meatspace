@@ -23,6 +23,7 @@ import { fakeAgentCommand } from "../../agents/testing/fake";
 import { createApp } from "../../app";
 import { SESSION_COOKIE } from "../../auth/session";
 import { makeTestAuth } from "../../auth/testing";
+import { BackgroundWork } from "../../background/machine";
 import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
 import { FlowStore } from "../../flows/store";
@@ -137,6 +138,20 @@ export function makeServer(
   const summarizer = new SummarizerSetting(dirs.config);
   const agentsAcross = new AgentsAcrossSetting(dirs.config);
   const levels = new MachineLevels(() => levelsIn(dirs.config));
+  // No other machine to write on.
+  const background = new BackgroundWork({
+    chosen: () => summarizer.all().host,
+    machines: {
+      list: () => [],
+      writes: () => false,
+      whenConnected: async () => undefined,
+      ask: async () => {
+        throw new Error("there's no machine");
+      },
+    },
+    levels,
+    detectHere: async () => [],
+  });
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
   const {
     agents,
@@ -261,7 +276,7 @@ export function makeServer(
     descriptions,
     tracker,
     daily,
-    reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
+    reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer), background },
     tasks,
     notifications,
     terminals: new FakeTerminalBackend(),

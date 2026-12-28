@@ -78,6 +78,7 @@ export function agentsWithChain(
   briefings: Briefings;
   tracker: Tracker;
   daily: DailyGoals;
+  needsYou: NeedsYou;
   calls: ToolCalls;
   workers: SpaceWorkers;
   across: AcrossMachines;
@@ -267,6 +268,7 @@ export function agentsWithChain(
     updates,
     tracker,
     daily,
+    needsYou,
     calls,
     workers,
     across,

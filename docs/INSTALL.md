@@ -5,17 +5,17 @@ Meatspace is a web server you run on your own machine. It starts Claude Code ses
 What to know first:
 
 - Anyone with the password gets shell and agent access to the machine. Keep it off the public internet (see [Reaching it from other devices](#reaching-it-from-other-devices)).
-- It keeps its state in `./config` and reads and edits Claude's folder (`~/.claude`: roles, `CLAUDE.md`, skills).
-- The optional service install adds a user service and enables lingering.
+- It keeps its state in `./config` (`~/.config/meatspace` when installed as a service) and reads and edits Claude's folder (`~/.claude`: roles, `CLAUDE.md`, skills).
+- The optional service install adds two user services (`meatspace`, `meatspace-agents`) and enables lingering.
 
 ## Prerequisites
 
 - **Node 24 or newer**, with npm. Check with `node -v`.
 - **git**.
-- **Claude Code** (the `claude` command on your `PATH`), logged in to a Claude subscription. Check with `claude auth status`; if it says you're not logged in, run `claude` once and sign in. Meatspace uses that login for every agent and never calls the Claude API itself.
+- **Claude Code** (the `claude` command on your `PATH`), logged in to a Claude subscription. Check with `claude auth status`; if it says you're not logged in, run `claude` once and sign in. Meatspace uses that login for every agent and never calls the Claude API itself. It can also be on [another machine](#background-work) instead of this one.
 - **Linux or macOS.** Windows isn't supported.
 
-Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. The server connects to an `hc` that is already running (set `MEATSPACE_HC_SOCKET` if its socket isn't in the default place); the server tries `hc server start` at launch (deploy/run.sh), and the Terminals tab says so when it is down.
+Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. The server connects to an `hc` that is already running (set `MEATSPACE_HC_SOCKET` if its socket isn't in the default place). The Linux service also tries `~/.local/bin/hc server start` at launch, and the Terminals tab says so when it is down.
 
 ## Install and run
 
@@ -30,7 +30,7 @@ npm start
 `npm start` prints a one-time link like `http://127.0.0.1:8095/?setup=<token>`. Open that link in a browser on the same machine; it's the only way into first run. First run:
 
 1. Set the login password (8 characters or more).
-2. It checks that Claude Code is installed and logged in (Codex is checked too, and optional).
+2. It checks that Claude Code is installed and logged in (Codex is checked too, and optional). With neither here, add another machine that has one and pick it for [background work](#background-work).
 3. Pick the folder spaces live in.
 
 After that, log in at `http://127.0.0.1:8095` with the password. On a remote or headless machine, forward the port first (`ssh -L 8095:127.0.0.1:8095 host`) or use Tailscale (below). If you miss the link, stop the server and start it again while no password is set, and it prints a new one. To set or reset the password from a terminal instead: `npm run set-password`.
@@ -39,40 +39,52 @@ State lives in `./config` (the settings, the password hash, spaces, session logs
 
 ### Settings you may want
 
-All are environment variables:
+All are environment variables of the server. For the service, [install.sh](#linux-systemd) takes the address, state folder and projects folder; set others with `systemctl --user edit meatspace` (`Environment=NAME=value` under `[Service]`), then `systemctl --user restart meatspace`.
 
 - `MEATSPACE_ADDR`: `host:port` to listen on. Default `127.0.0.1:8095`.
 - `MEATSPACE_CONFIG`: the state folder. Default `./config`.
-- `MEATSPACE_PROJECTS`: an extra folder agent sessions may work in, besides the spaces folder you pick at first run. Default `~/Desktop/Projects`.
+- `MEATSPACE_PROJECTS`: an extra folder agent sessions may work in, besides the spaces folder you pick at first run. Default `~/Projects`.
 - `MEATSPACE_CLAUDE_DIR`: Claude's folder, where roles (`agents/`), `CLAUDE.md` and skills are read and edited. Default `~/.claude`.
 
 ## Reaching it from other devices
 
 Keep it on localhost, and expose it only through something private. The simplest is [Tailscale](https://tailscale.com): `tailscale serve --bg 8095` serves it on your tailnet over HTTPS. Don't bind it to `0.0.0.0` or put it on the internet: one password is the only login, and it gives shell and agent access to the machine.
 
+### Behind a reverse proxy
+
+A proxy on the same machine needs no setting: point it at `http://127.0.0.1:8095` and have it serve HTTPS with a certificate. A proxy on another machine, or in a Docker network of its own, needs an address it can reach. Listen on that one and serve only the proxy (Linux service; elsewhere set `MEATSPACE_ADDR` and `MEATSPACE_ALLOWED_SOURCE`):
+
+```
+MEATSPACE_HOST=192.0.2.10 MEATSPACE_ALLOWED_SOURCE=192.0.2.20 ./install.sh apply
+```
+
+Here `192.0.2.10` is this machine's address as the proxy reaches it, and `192.0.2.20` the address the proxy connects from; every other peer is dropped, a browser on this machine included. A firewall may have to let the proxy in. If the address only appears after boot, as a Docker bridge's can, set the sysctl `net.ipv4.ip_nonlocal_bind=1`, or the service gives up before it's there.
+
 ## Running it as a service
 
 ### Linux (systemd)
 
-`./install.sh` installs a systemd user service. It's written for the author's Raspberry Pi, where it sits behind a private reverse proxy on a Docker bridge. These defaults are Pi-specific and need overriding on any other machine:
-
-- `MEATSPACE_HOST` defaults to `10.200.252.1`, an address that only exists on that Pi.
-- `MEATSPACE_ALLOWED_SOURCE` defaults to `10.200.252.2` and makes the server drop every other peer, which locks you out unless it's the address your browser or proxy connects from. On one machine that's `127.0.0.1`.
-- `MEATSPACE_CONFIG` defaults to a folder under `~/Desktop/services-directory`.
-
-So, on a normal machine (this skips the `password` step, which prompts, and `bind`, which checks the Pi's address; use the setup link instead):
+`./install.sh` installs this checkout as systemd user services. After cloning, this is enough (it installs dependencies and builds too); if `npm start` is running, stop it first:
 
 ```
-export MEATSPACE_HOST=127.0.0.1 MEATSPACE_ALLOWED_SOURCE=127.0.0.1 MEATSPACE_CONFIG=$HOME/.config/meatspace
-./install.sh apply build
-./install.sh apply config
-./install.sh apply service
-./install.sh apply smoke
+./install.sh apply
 ```
 
-This builds, makes the config folder private, writes `~/.config/systemd/user/meatspace.service` for this checkout, enables and starts it, and enables lingering so it survives logouts and reboots. The setup link is in the log: `journalctl --user -u meatspace | grep setup=`.
+It builds, makes the config folder private, asks for a login password if none is set, writes `meatspace.service` (the server) and `meatspace-agents.service` (what runs the agents) to `~/.config/systemd/user`, puts a copy of the latter's program in `~/.local/share/meatspace-agents`, enables and starts both, and enables lingering so they survive logouts and reboots. Log in at `http://127.0.0.1:8095`.
 
-The variables are read when you run `install.sh`, not by the running service. To change one later, export it and run `./install.sh apply service` again. `./install.sh steps` lists the steps and `./install.sh show <step>` prints what one runs.
+With nothing set, the service:
+
+- listens on `127.0.0.1:8095`, this machine only;
+- keeps its state in `~/.config/meatspace` (or in the checkout's `./config`, if you already set a password there);
+- lets agents work in `~/Projects`, besides the spaces folder.
+
+To choose otherwise, set any of `MEATSPACE_HOST`, `MEATSPACE_PORT`, `MEATSPACE_ALLOWED_SOURCE` (the only peer served), `MEATSPACE_CONFIG`, `MEATSPACE_PROJECTS` or `MEATSPACE_NODE` when you run it, at first or later:
+
+```
+MEATSPACE_PORT=9000 ./install.sh apply
+```
+
+The installed service keeps them, so you set one again only to change it. Set `MEATSPACE_ALLOWED_SOURCE` or `MEATSPACE_NODE` to `none` to remove it. Values can't contain spaces, quotes, `%`, `&`, `|` or backslashes. Changing `MEATSPACE_CONFIG` doesn't move the files. `./install.sh steps` lists the steps and `./install.sh show <step>` prints what one runs.
 
 The service looks for `node` in `MEATSPACE_NODE`, then nvm's default version, then `PATH`, and adds `~/.local/bin` to the agents' `PATH`. If `claude` is installed somewhere else, put its folder on the service's `PATH` (or symlink it into `~/.local/bin`).
 
@@ -102,7 +114,7 @@ Then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/meatspace.plist`. 
 
 ## Updating
 
-A Linux service from `install.sh`, with the same variables exported:
+A Linux service from `install.sh`, which keeps its settings:
 
 ```
 git pull --ff-only
@@ -122,7 +134,7 @@ npm run build
 
 then restart (`launchctl kickstart -k gui/$(id -u)/meatspace`, or stop and rerun `npm start`). That ends the agents, and a session you reopen afterwards resumes from its transcript.
 
-Don't use `./deploy.sh`: it's the author's Pi script and commits and pushes to the repo.
+Don't use `./deploy.sh`: it's for developing Meatspace itself, and commits and pushes to the repo.
 
 ## Conversation mode (optional)
 
@@ -177,12 +189,20 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac.
 
+### Background work
+
+Summaries, briefings, space descriptions, daily goals and telling whether a space needs you are written by an agent CLI on Meatspace's machine. Admin › Reporting › Background work moves that to a machine with the client and Full access, on that machine's login and plan.
+
+- That machine is given your chats from every machine, to write from.
+- While it's offline, logged out or its client is too old, nothing is written, here or anywhere else, and Admin says why. Summaries catch up from the logs; a briefing sent meanwhile has its facts only.
+
 ### Claude accounts
 
 In Admin › Agent CLIs you log in to each Claude account once, on Meatspace's machine, and Switch moves the other machines along with it. Agents that are open go on, on the new account. A machine that's offline changes when it connects again.
 
 - Other machines get a login that lasts some hours, and Meatspace sends the next one in time. If Meatspace's machine is off for longer than that, Claude on the others has no login until it's back.
 - To keep a machine on an account of its own, open Other machines there and turn it off. It gets back the login it had before, if any.
+- If Meatspace's machine isn't logged in, each machine keeps its own login.
 - It takes a Claude subscription. A machine that uses an API key stays on that, and a Mac stays on its own login. If Meatspace's own machine is a Mac, every machine does.
 - A machine whose client is from before this needs one update, with the command in Admin › Hosts.
 

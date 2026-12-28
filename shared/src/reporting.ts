@@ -15,6 +15,17 @@ export const SummarizerSettings = z.object({
 });
 export type SummarizerSettings = z.infer<typeof SummarizerSettings>;
 
+/** Which machine does Meatspace's own background work (summaries, say) with its agent CLI. */
+export const BackgroundMachine = z.object({
+  host: z.string(),
+  /** Meatspace's own, then those with a client; `no`: why it can't be picked. */
+  machines: z.array(z.object({ name: z.string(), no: z.string().optional() })),
+  /** Why the one picked can't do it now. */
+  problem: z.string().optional(),
+});
+export type BackgroundMachine = z.infer<typeof BackgroundMachine>;
+export const SetBackgroundMachine = z.object({ host: z.string().min(1) });
+
 /** The prompts Admin › Reporting edits: the space summary's, the briefing's, and the report tool's description. */
 export const PromptId = z.enum(["summary", "briefing", "report"]);
 export type PromptId = z.infer<typeof PromptId>;

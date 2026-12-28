@@ -12,14 +12,18 @@ import { Row } from "../ui/Row";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
+import { usePolled } from "../usePolled";
+import { BackgroundMachinePanel } from "./BackgroundMachine";
 import { Panel } from "./Panel";
 import { PromptDialog } from "./PromptDialog";
 import { RewriteDialog } from "./RewriteDialog";
 import {
+  BACKGROUND_URL,
   CONCURRENT_INFO,
   getSummarizer,
   PROMPT_INFO,
   PROMPTS_URL,
+  parseBackground,
   parsePrompts,
   putSummarizer,
   REWRITE_INFO,
@@ -35,6 +39,7 @@ export function ReportingSection() {
   return (
     <>
       <DefaultsPanel />
+      <BackgroundPanel />
       <SummarizerPanel />
       <PromptsPanel />
       <Panel>
@@ -71,6 +76,15 @@ function DefaultsPanel() {
       )}
     </Panel>
   );
+}
+
+/** How often it's looked at again: the machine may connect, or be logged in. */
+const POLL_MS = 15_000;
+
+function BackgroundPanel() {
+  const { value, error, refresh } = usePolled(BACKGROUND_URL, parseBackground, POLL_MS);
+  if (error) return <ErrorState message={error} onRetry={() => void refresh()} />;
+  return value ? <BackgroundMachinePanel value={value} onChanged={refresh} /> : null;
 }
 
 /** The summarizer's settings as the form holds them: the numbers as typed. */

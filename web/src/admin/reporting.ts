@@ -1,4 +1,5 @@
 import {
+  BackgroundMachine,
   type PromptId,
   ReportingPrompt,
   ReportingPromptList,
@@ -15,6 +16,11 @@ const BASE = "/api/reporting";
 export const getSummarizer = async () => SummarizerSettings.parse(await (await api(`${BASE}/summarizer`)).json());
 export const putSummarizer = async (s: SummarizerSettings) =>
   SummarizerSettings.parse(await (await putJson(`${BASE}/summarizer`, s)).json());
+
+export const BACKGROUND_URL = `${BASE}/machine`;
+export const parseBackground = (body: unknown) => BackgroundMachine.parse(body);
+export const putBackgroundMachine = async (host: string) =>
+  parseBackground(await (await putJson(BACKGROUND_URL, { host })).json());
 
 export const parsePrompts = (body: unknown) => ReportingPromptList.parse(body);
 export const PROMPTS_URL = `${BASE}/prompts`;

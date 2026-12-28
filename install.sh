@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# Example deployment: installs meatspace as a systemd user service on the author's Raspberry Pi,
-# behind a private Traefik. The addresses below are that Pi's; override them elsewhere (docs/INSTALL.md). Self-contained:
-# the Pi installer calls it one step at a time (Installer/README.md, "Project install scripts"),
-# and it also runs on its own:
+# Installs meatspace as systemd user services for this checkout (docs/INSTALL.md). Self-contained: it
+# runs on its own, and another installer can call it one step at a time.
 #   ./install.sh steps          list steps: id<TAB>user|root<TAB>title
 #   ./install.sh check <id>     0 done, 1 not done, 75 cannot tell, 2 usage error
 #   ./install.sh apply <id>     do one step (idempotent)
 #   ./install.sh show <id>      print what a step runs
 #   ./install.sh apply          every step that is not done yet, in order
-# Traefik's route, Authelia, meatstick-net and the host firewall are shared infrastructure, set
-# up by the Pi installer's 'traefik', 'hostfirewall' and 'meatspace' modules.
-# Env (each also under its old MEATSTICK_* name): MEATSPACE_HOST (default 10.200.252.1, meatstick-net's gateway), MEATSPACE_PORT (default
-#      8095), MEATSPACE_ALLOWED_SOURCE (the one peer served, default 10.200.252.2, private
-#      Traefik), MEATSPACE_CONFIG (default $SERVICES_DIR/Meatspace/config, or an existing
-#      $SERVICES_DIR/Meatstick/config), MEATSPACE_NODE (see
-#      deploy/run.sh), MEATSPACE_UNIT_DIR (default ~/.config/systemd/user; when set, systemctl
-#      is not touched, for tests), MEATSPACE_AGENTS_DIR (where what runs the agents is
-#      installed, default ~/.local/share/meatspace-agents), MEATSPACE_AGENTS_NOW (when set, a new
-#      version of that ends the agents at once, rather than waiting until none is at anything).
+#   ./install.sh config-dir     print the installed service's config folder
+# Settings, from the environment (each also under its old MEATSTICK_* name). Once installed they're kept in
+# meatspace.service, so an update needs none of them:
+#   MEATSPACE_HOST            address to listen on (default 127.0.0.1)
+#   MEATSPACE_PORT            (default 8095)
+#   MEATSPACE_ALLOWED_SOURCE  the only peer served, e.g. a reverse proxy (default none; "none" removes it)
+#   MEATSPACE_CONFIG          config folder (default ~/.config/meatspace, or ./config if that already holds one)
+#   MEATSPACE_PROJECTS        a folder agents may work in, besides the spaces folder (default ~/Projects)
+#   MEATSPACE_NODE            see deploy/run.sh
+# Not kept: MEATSPACE_UNIT_DIR (default ~/.config/systemd/user; when set, systemctl is not touched, for tests),
+# MEATSPACE_AGENTS_DIR (where what runs the agents is installed, default ~/.local/share/meatspace-agents),
+# MEATSPACE_AGENTS_NOW (when set, a new version of that ends the agents at once, rather than waiting until none is
+# at anything).
 set -euo pipefail
 
 # Each MEATSPACE_* setting falls back to its MEATSTICK_* name, the one before the rename.
@@ -33,17 +34,79 @@ AGENTS_UNIT="$UNIT_DIR/meatspace-agents.service"
 AGENTS_WAIT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meatspace-agents/update-waits"
 AGENTS_DIR=$(env_of AGENTS_DIR)
 [[ -n $AGENTS_DIR ]] || { if [[ -n $(env_of UNIT_DIR) ]]; then AGENTS_DIR=$UNIT_DIR/meatspace-agents; else AGENTS_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/meatspace-agents; fi; }
-HOST=$(env_of HOST); HOST=${HOST:-10.200.252.1}
-PORT=$(env_of PORT); PORT=${PORT:-8095}
-ALLOWED=$(env_of ALLOWED_SOURCE); ALLOWED=${ALLOWED:-10.200.252.2}
-# The config folder is still the one named Meatstick until it is moved (see the cutover steps in
-# docs/DEPLOY.md): an existing one is kept, a fresh install gets Meatspace/config.
-SERVICES=${SERVICES_DIR:-$HOME/Desktop/services-directory}
-CONFIG=$(env_of CONFIG)
-[[ -n $CONFIG ]] || { CONFIG=$SERVICES/Meatspace/config; [[ -d $CONFIG || ! -d $SERVICES/Meatstick/config ]] || CONFIG=$SERVICES/Meatstick/config; }
-NODE=$(env_of NODE)
 # The user service before the rename: replaced by meatspace.service when this one is installed.
 LEGACY_UNIT="$UNIT_DIR/meatstick.service"
+
+# ---- settings ----
+
+# What an update has to keep is read from the unit that's installed. What can't be read for sure stops it.
+INSTALLED=$UNIT; [[ -f $INSTALLED || ! -f $LEGACY_UNIT ]] || INSTALLED=$LEGACY_UNIT
+
+cannot_keep() { echo "install.sh: can't tell what $1 is in $INSTALLED. Set it in the environment and run this again." >&2; return 1; }
+# The value of MEATSPACE_$1 in the installed unit, if it has one.
+installed() {
+  [[ -f $INSTALLED ]] || return 0
+  local lines
+  lines=$(sed -E '/^[[:space:]]*[#;]/d' "$INSTALLED" | grep -E "MEAT(SPACE|STICK)_$1([^A-Z_]|$)") || return 0
+  ! grep -qvE "^Environment=MEAT(SPACE|STICK)_$1=[^][:space:]\"'%&|\\]*$" <<<"$lines" || cannot_keep "MEATSPACE_$1" || return
+  # As the server does, the new name goes before the one from before the rename.
+  { grep "^Environment=MEATSPACE_" <<<"$lines" || echo "$lines"; } | tail -1 | cut -d= -f3-
+}
+# From the environment, else what's installed.
+kept() {
+  local v; v=$(env_of "$1")
+  [[ -n $v ]] || v=$(installed "$1") || return
+  echo "$v"
+}
+# A unit from before it named the projects folder: the server then had this one, unless the user manager said otherwise.
+unnamed_projects() {
+  local all=''
+  ! use_systemd || all=$(systemctl --user show-environment) || cannot_keep MEATSPACE_PROJECTS || return
+  all=$(sed -nE 's/^MEAT(SPACE|STICK)_PROJECTS=//p' <<<"$all" | head -1)
+  echo "${all:-$HOME/Desktop/Projects}"
+}
+load_settings() {
+  local unit
+  # One that's there but isn't a file (a broken link, a masked unit) would pass for none.
+  for unit in "$UNIT" "$LEGACY_UNIT"; do
+    [[ -f $unit || (! -e $unit && ! -L $unit) ]] || { echo "install.sh: $unit isn't a file it can read settings from." >&2; return 1; }
+  done
+  local addr host='' port='' config=$HOME/.config/meatspace
+  [[ -z ${XDG_CONFIG_HOME:-} ]] || config=$XDG_CONFIG_HOME/meatspace
+  # One made by running the server from this checkout goes on being used.
+  [[ ! -f $ROOT/config/auth.json ]] || config=$ROOT/config
+  if [[ -f $INSTALLED ]]; then
+    [[ -r $INSTALLED ]] || { echo "install.sh: can't read $INSTALLED." >&2; return 1; }
+    # Writing the unit anew would lose what it gets from elsewhere.
+    ! grep -qE '^[[:space:]]*(EnvironmentFile|PassEnvironment|UnsetEnvironment)=' "$INSTALLED" &&
+      [[ $INSTALLED != "$LEGACY_UNIT" || ! -d $LEGACY_UNIT.d ]] ||
+      { echo "install.sh: $INSTALLED takes settings from elsewhere, which an update would lose. Move them to a drop-in of meatspace.service (systemctl --user edit meatspace)." >&2; return 1; }
+    HOST=$(env_of HOST); PORT=$(env_of PORT)
+    if [[ -z $HOST || -z $PORT ]]; then
+      addr=$(installed ADDR) || return
+      [[ $addr =~ ^(.+):([0-9]+)$ ]] || cannot_keep "MEATSPACE_HOST and MEATSPACE_PORT" || return
+      host=${BASH_REMATCH[1]} port=${BASH_REMATCH[2]}
+    fi
+    HOST=${HOST:-$host} PORT=${PORT:-$port}
+    CONFIG=$(kept CONFIG) || return
+    [[ -n $CONFIG ]] || cannot_keep MEATSPACE_CONFIG || return
+    PROJECTS=$(kept PROJECTS) || return
+    [[ -n $PROJECTS ]] || PROJECTS=$(unnamed_projects) || return
+  else
+    HOST=$(env_of HOST); HOST=${HOST:-127.0.0.1}
+    PORT=$(env_of PORT); PORT=${PORT:-8095}
+    CONFIG=$(env_of CONFIG); CONFIG=${CONFIG:-$config}
+    PROJECTS=$(env_of PROJECTS); PROJECTS=${PROJECTS:-$HOME/Projects}
+  fi
+  # `none` removes these; empty is as if it weren't set.
+  ALLOWED=$(kept ALLOWED_SOURCE) || return
+  NODE=$(kept NODE) || return
+  [[ $ALLOWED != none ]] || ALLOWED=''
+  [[ $NODE != none ]] || NODE=''
+  [[ ! "$HOST$PORT$ALLOWED$CONFIG$PROJECTS$NODE" =~ [[:space:]\"\'%\\\&\|] ]] ||
+    { echo "install.sh: a setting has a space, quote, %, &, | or backslash, which the unit can't hold." >&2; return 1; }
+  [[ -z $NODE ]] || export MEATSPACE_NODE=$NODE
+}
 
 STEPS=(
   "build	user	Install dependencies and build the UI"
@@ -52,14 +115,15 @@ STEPS=(
   "agents	user	Install, enable and start what runs the agents"
   "service	user	Install, enable and start the meatspace user service"
   "smoke	user	Smoke test: the server accepts connections"
-  "bind	user	Verify the server listens only on meatstick-net's gateway"
+  "bind	user	Verify the server listens only on its configured address"
 )
 
 use_systemd() { [[ -z $(env_of UNIT_DIR) ]]; }
 node_bin() { "$ROOT/deploy/run.sh" --print; }
 with_node() { PATH="$(dirname "$(node_bin)"):$PATH" "$@"; }
 render_unit() {   # of the service $1
-  sed -e "s|@AGENTS@|$AGENTS_DIR/${agents_id:-}|g" -e "s|@ROOT@|$ROOT|g" -e "s|@CONFIG@|$CONFIG|g" -e "s|@ADDR@|$HOST:$PORT|g" -e "s|@ALLOWED@|$ALLOWED|g" \
+  sed -e "s|@AGENTS@|$AGENTS_DIR/${agents_id:-}|g" -e "s|@ROOT@|$ROOT|g" -e "s|@CONFIG@|$CONFIG|g" -e "s|@ADDR@|$HOST:$PORT|g" -e "s|@ALLOWED@|$ALLOWED|g" -e "s|@PROJECTS@|$PROJECTS|g" \
+      -e '/^Environment=MEATSPACE_ALLOWED_SOURCE=$/d' \
       ${NODE:+-e "/^ExecStart=/a Environment=MEATSPACE_NODE=$NODE"} \
       "$ROOT/deploy/$1"
 }
@@ -94,7 +158,7 @@ check_build() {
 }
 
 # The config folder holds the password hash and the session secret (auth.json) and the agent
-# roles. It lives outside the repo, where the Pi's ServiceBackup picks it up.
+# roles.
 apply_config() { mkdir -p "$CONFIG" && chmod 700 "$CONFIG"; }
 check_config() {
   [[ -d $CONFIG ]] || { echo "$CONFIG missing"; return 1; }
@@ -212,6 +276,8 @@ retire_legacy_unit() {
 }
 apply_service() {
   node_bin >/dev/null || { echo "node not found (set MEATSPACE_NODE)" >&2; return 1; }
+  [[ -n $ALLOWED || $HOST == 127.* || $HOST == localhost ]] ||
+    echo "Note: anyone who can reach $HOST:$PORT gets the login page. MEATSPACE_ALLOWED_SOURCE limits it to one peer." >&2
   local agents_next
   prepare_agents
   write_unit meatspace.service
@@ -238,16 +304,15 @@ check_service() {
   [[ $s == active && $e == enabled ]]
 }
 
-# Only "is it up": this host connects from the gateway address itself, not the allowed source, so
-# the server accepts the connection and then drops it by design. The app is checked through
-# Traefik by the Pi installer (the Authelia redirect).
+# Only "is it up": with an allowed source that isn't this machine, the server accepts the connection
+# and then drops it by design.
 apply_smoke() { check_smoke; }
 check_smoke() {
   use_systemd || { echo "systemctl skipped"; return 0; }
   # Only probe a local address; otherwise the connect would go out to the default gateway.
-  ip -4 -o addr show 2>/dev/null | grep -wF "$HOST" >/dev/null || { echo "$HOST is not a local address yet (meatstick-net missing?)"; return 75; }
+  ip -4 -o addr show 2>/dev/null | grep -wF "$HOST" >/dev/null || { echo "$HOST is not a local address yet (is its network up?)"; return 75; }
   local i
-  # A normal start on the Pi can take a minute (a deploy restarts the service just before this).
+  # A start on a small machine can take a minute (a deploy restarts the service just before this).
   for ((i = 0; i < 120; i++)); do
     if (exec 3<>"/dev/tcp/$HOST/$PORT") 2>/dev/null; then echo "server accepts connections on $HOST:$PORT"; return 0; fi
     sleep 1
@@ -255,12 +320,13 @@ check_smoke() {
   echo "nothing answers on $HOST:$PORT"; return 1
 }
 
-# The firewall half needs root: `sudo nft list table inet host_fw | grep 8095`. Loopback
-# listeners are left out: a dev server (`npm run dev`) on the same port only listens there.
+# Loopback listeners are left out unless it's meant to listen there: a dev server (`npm run dev`) on
+# the same port only listens there.
 apply_bind() { check_bind; }
 check_bind() {
   local listeners
-  listeners=$(ss -Hltn "sport = :$PORT" | awk '{print $4}' | grep -vE '^(127\.|\[::1\]:)' || true)
+  listeners=$(ss -Hltn "sport = :$PORT" | awk '{print $4}')
+  [[ $HOST == 127.* ]] || listeners=$(grep -vE '^(127\.|\[::1\]:)' <<<"$listeners" || true)
   [[ -n $listeners ]] || { echo "nothing listens on port $PORT"; return 1; }
   [[ $listeners == "$HOST:$PORT" ]] || { echo "port $PORT listens on: $listeners (want only $HOST:$PORT)"; return 1; }
   echo "server listens only on $HOST:$PORT"
@@ -295,8 +361,11 @@ apply_all() {
 
 case "${1:-}" in
   steps) [[ $# == 1 ]] || usage; printf '%s\n' "${STEPS[@]}" ;;
-  check) [[ $# == 2 ]] && known "$2" || usage; rc=0; run_check "$2" || rc=$?; exit $rc ;;
+  check) [[ $# == 2 ]] && known "$2" || usage; load_settings || exit 75; rc=0; run_check "$2" || rc=$?; exit $rc ;;
   show)  [[ $# == 2 ]] && known "$2" || usage; declare -f "apply_$2" "check_$2" ;;
-  apply) if [[ $# == 1 ]]; then apply_all; else [[ $# == 2 ]] && known "$2" || usage; apply_one "$2"; fi ;;
+  config-dir) [[ $# == 1 ]] || usage; load_settings
+    [[ -f $INSTALLED ]] || { echo "install.sh: no service is installed ($UNIT). Install it with ./install.sh apply." >&2; exit 1; }
+    echo "$CONFIG" ;;
+  apply) load_settings; if [[ $# == 1 ]]; then apply_all; else [[ $# == 2 ]] && known "$2" || usage; apply_one "$2"; fi ;;
   *) usage ;;
 esac

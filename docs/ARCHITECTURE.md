@@ -46,6 +46,15 @@ A machine's id and the role "runs Meatspace" are two things. settings.json's `ru
 
 `runsOn` moves nothing, and isn't simply set back: Home is stored with the id it had. Nor is it to be given an id another machine has had: what's stored under that id would read as Meatspace's own. Moving Meatspace to another machine also needs its data and folders there, the old machine set up as a host, and a decision on what's stored with no `fromHost`: it was the old machine's, and would read as the new one's.
 
+## Background work
+
+Meatspace's own work with an agent CLI (summaries, briefings, descriptions, daily goals, the needs-you judge) runs on one machine: Meatspace's, unless the user picked another in Admin › Reporting (settings.json's `summaries.host`, the user's only). `server/src/background/` is the path to it, and the plan the usage bar shows is that machine's. Login and usage checks of a machine's own agents are apart, and always each machine's.
+
+- The machine picked is given every chat these are written from, and what it writes reaches every agent, so only one with Full access can be. It's never changed or bypassed for the user: a machine that can't do the work (offline, an older client, logged out, no longer Full access) fails it with why, and nothing is sent anywhere else. Removing it is refused while it's picked.
+- On another machine the client runs it (`POST /writer`, `client/writer.ts`): the server sends the prompt and a model, never a command. Both sides run the CLI with the same code (`background/run.ts`).
+- Nothing queues for a machine that's away. Branch summaries, roll-ups and daily goals are written from the log when next asked, descriptions back off, and the judge keeps each space's newest turn. A briefing that goes with a message meanwhile has its facts only, and what it covered isn't briefed again, as with any failed summary.
+- `summaries.command` and `usage.command` in settings.json apply to Meatspace's machine only.
+
 ## Instructions
 
 `/api/instructions` reads and saves Claude Code's own instruction files, and nothing else on disk: the global `CLAUDE.md` in `~/.claude` (set `MEATSPACE_CLAUDE_DIR`) and the text files of each skill in `~/.claude/skills/<name>/`, which can also be created (with `name` and `description` frontmatter) and deleted. Every path is resolved by realpath and must stay inside its root; hidden files, binary files and names that may hold secrets (`.env*`, keys, certificates, credentials, tokens) are never listed, read or written. Saves need the version the file was loaded at as If-Match (`absent` to create a missing file), so an edit made on disk since is a 412.

@@ -35,6 +35,7 @@ const Claims = z.object({
   claudeAccounts: claim(said.claudeAccounts),
   borrowsClaude: claim(said.borrowsClaude),
   holdsAgents: claim(said.holdsAgents),
+  writes: claim(said.writes),
 });
 
 /** Says nothing: an older client than the last one there doesn't say all that one did, which doesn't hold for it. */
@@ -150,6 +151,11 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
   /** Whether the agents there go on without this server, as its client last said. */
   holdsAgents(name: string): boolean {
     return this.known[name]?.holdsAgents === true;
+  }
+
+  /** Whether its client can do background work, as it last said. */
+  writes(name: string): boolean {
+    return this.known[name]?.writes === true;
   }
 
   /** Whether the machine takes the shared instructions, as its client says now. */

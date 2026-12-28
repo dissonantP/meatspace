@@ -25,6 +25,7 @@ import { applyShared } from "./shared-instructions";
 import { type ClientSites, sitesRoutes } from "./sites";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
+import { writerRoutes } from "./writer";
 
 /** The set in base64 and JSON, at its largest, with room to spare. */
 export const SHARED_BODY_BYTES = 2 * SHARED_LIMITS.total;
@@ -84,6 +85,7 @@ export const clientApp = (
         claudeAccounts: config.claudeAccounts,
         borrowsClaude: claudeAccounts().borrows(),
         holdsAgents: true,
+        writes: true,
       } satisfies ClientStatus),
     )
     .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), (c) => {
@@ -102,6 +104,10 @@ export const clientApp = (
     })
     .get("/codex", (c) => c.json(codexInfo(claudeFolder()) satisfies CodexInfo))
     .route("/agents", agentRoutes(held))
+    .route(
+      "/writer",
+      writerRoutes(dir, () => ({ dir: codexHome(dir), claudeDir: claudeFolder(), attachments: attachmentsFolder() })),
+    )
     .route(HOLDER, heldRoutes(held))
     .route("/terminals", terminalRoutes(terminals, config))
     .route("/commands", commandRoutes(commands, config, dir))

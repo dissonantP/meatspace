@@ -79,6 +79,8 @@ export class HostAdmin {
   remove(name: string) {
     this.info(name);
     if (this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
+    if (loadSettings(this.configDir).summaries.host === name)
+      throw new ConflictError(`${name} does the background work: pick another machine for it in Reporting first`);
     this.agents.removeHost(name);
     editSettings(this.configDir, (raw) => {
       const { [name]: _, ...rest } = (raw.hosts ?? {}) as Record<string, unknown>;

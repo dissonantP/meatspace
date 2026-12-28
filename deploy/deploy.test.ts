@@ -39,7 +39,7 @@ function setUp(
   };
   program(
     join(dir, "install.sh"),
-    `echo "install $*" >>"${log}"; [ "$*" != "apply service" ] || echo "$MEATSPACE_AGENTS_NOW" >"${dir}/now"; [ "$*" != "apply build" ] || [ ! -e "${dir}/agents-end" ] || rm "${dir}/agents-go-on"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
+    `[ "$1" != config-dir ] || { [ ! -e "${dir}/unreadable" ] || exit 1; echo "$MEATSPACE_CONFIG"; exit; }; echo "install $*" >>"${log}"; [ "$*" != "apply service" ] || echo "$MEATSPACE_AGENTS_NOW" >"${dir}/now"; [ "$*" != "apply build" ] || [ ! -e "${dir}/agents-end" ] || rm "${dir}/agents-go-on"; [ "$*" != "apply build" ] || { while [ -e "${dir}/building" ]; do /bin/sleep 0.05; done; [ ! -e "${dir}/broken" ]; }`,
   );
   program(join(dir, "scripts/publish.sh"), "true");
   // `agents-go-on`: this server can talk to what runs the agents. `versions-change`: main changes which it can talk to.
@@ -188,6 +188,14 @@ test("a server that refuses the question stops the deploy, and one too old to kn
   expect(await old.deploy("--wait", "08").done).toBe(0);
   expect(old.asks).toHaveLength(2);
   expect(old.steps()).toEqual(DEPLOY);
+});
+
+test("settings that can't be kept stop it before anything changes", async () => {
+  const s = setUp(() => ({ ready: true }));
+  writeFileSync(join(s.dir, "unreadable"), "");
+  expect(await s.deploy().done).toBe(1);
+  expect(s.steps()).toEqual([""]);
+  expect(s.asks).toEqual([]);
 });
 
 test("a failed build restarts nothing and lets the held work go on", async () => {

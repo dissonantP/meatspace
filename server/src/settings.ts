@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import { AnyHostSettings } from "./agents/hosts";
 import { DEFAULT_MODE } from "./agents/modes";
+import { CLAUDE_WRITER_COMMAND } from "./background/run";
 import { writeJsonFile } from "./json-file";
 import { CLAUDE_USAGE_COMMAND } from "./usage/claude-usage";
 
@@ -74,20 +75,9 @@ export const Settings = z
     summaries: z
       .object({
         /** The command, run as `<command...> --model <model>`. */
-        command: z
-          .array(z.string())
-          .min(1)
-          .default([
-            "claude",
-            "-p",
-            "--no-session-persistence",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--setting-sources",
-            "",
-          ]),
+        command: z.array(z.string()).min(1).default(CLAUDE_WRITER_COMMAND),
+        /** The other machine that does this work (Admin › Reporting, the user's choice); none is Meatspace's own. */
+        host: z.string().optional(),
         model: z.string().min(1).default("haiku"),
         /** Which agent CLI writes them: Claude unless set; the other one if only that one is ready. */
         cli: z.enum(["claude", "codex"]).optional(),

@@ -144,3 +144,15 @@ test("saving without choosing an agent leaves the choice as it was", async () =>
   });
   expect(new SummarizerSetting(s.dirs.config).all().cli).toBeUndefined();
 });
+
+test("the machine doing the background work is the user's to pick, of those trusted with it", async () => {
+  const s = makeServer();
+  expect(await (await s.call("/reporting/machine")).json()).toEqual({ host: "local", machines: [{ name: "local" }] });
+  const pick = (host: string, headers?: Record<string, string>) =>
+    s.call("/reporting/machine", { method: "PUT", body: { host }, ...(headers && { headers }) });
+  expect((await pick("nowhere")).status).toBe(409);
+  const { worker } = await s.spaceTeam();
+  const agent = { authorization: `Bearer ${s.agentTokens.of(worker)}`, cookie: "" };
+  expect((await pick("local", agent)).status).toBe(403);
+  expect((await pick("local")).status).toBe(200);
+});

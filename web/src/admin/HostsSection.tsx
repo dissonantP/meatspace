@@ -1,5 +1,6 @@
 import type { HostInfo } from "@meatspace/shared";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { isMeatspaceHost } from "../meatspaceHost";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
@@ -38,8 +39,22 @@ function DeleteMachine({
   );
 }
 
-/** Admin › Hosts: this machine, then the other hosts agents can run on, with Add host. */
+type Props = {
+  /** A heading, for where it isn't a section of its own. */
+  title?: string;
+  /** Leaves out Meatspace's own machine. */
+  othersOnly?: boolean;
+  /** Goes under the list, in its panel. */
+  children?: ReactNode;
+};
+
+/** Admin › Hosts. */
 export function HostsSection() {
+  return <HostsList />;
+}
+
+/** This machine, then the other hosts agents can run on, with Add host. */
+export function HostsList({ title, othersOnly, children }: Props) {
   const { list: hosts, error, refresh } = useHosts();
   const [open, setOpen] = useState<Open>();
   const close = () => {
@@ -53,22 +68,25 @@ export function HostsSection() {
 
   return (
     <>
-      <Panel>
+      <Panel title={title}>
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !hosts ? (
           <LoadingState />
         ) : (
-          hosts.map((h) => (
-            <Row key={h.name} icons={<HostStatus host={h} />} title={h.name} onOpen={() => setOpen({ edit: h })}>
-              {h.name}
-              {h.error && <span className="ms-row-error"> · {h.error}</span>}
-            </Row>
-          ))
+          hosts
+            .filter((h) => !(othersOnly && isMeatspaceHost(h.name)))
+            .map((h) => (
+              <Row key={h.name} icons={<HostStatus host={h} />} title={h.name} onOpen={() => setOpen({ edit: h })}>
+                {h.name}
+                {h.error && <span className="ms-row-error"> · {h.error}</span>}
+              </Row>
+            ))
         )}
         <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
           Add host
         </Row>
+        {children}
       </Panel>
       {open && "edit" in open && (
         <HostDialog

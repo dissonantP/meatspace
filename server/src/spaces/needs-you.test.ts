@@ -5,6 +5,7 @@ import { type AgentSession, HOME_SPACE_ID } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import type { TurnEnd } from "../agents/session";
+import { Unavailable } from "../background/machine";
 import { makeServer, stopServers, until } from "../chain/testing/server";
 import { NeedsYou } from "./needs-you";
 import { SpaceStore } from "./store";
@@ -53,6 +54,8 @@ function setup(
     /** The request the space is on. */
     on,
     askOf: () => needs.askOf(space.id),
+    judging: () => needs.isJudging(space.id),
+    retry: () => needs.retry(),
     marked: () => spaces.get(space.id).settings.needsYou ?? false,
     set: (needsYou: boolean, by?: string) => spaces.change(space.id, { settings: { needsYou } }, by),
     kept: () => JSON.parse(readFileSync(join(dir, "needs-you.json"), "utf8"))[space.id],
@@ -352,4 +355,18 @@ test("on hold, a plain question marks the space though a turn before it waits fo
   await held.end("Shall I delete it?");
   await until(held.marked, "the mark");
   expect(held.asked).toEqual([]);
+});
+
+test("a turn waits while the machine that judges is away, and is judged when it's back, in order", async () => {
+  const s = setup();
+  await s.end("First.");
+  await s.answer(new Unavailable("box is offline"));
+  await s.end("Say the word.");
+  await s.answer(new Unavailable("box is offline"));
+  expect(s.kept().turns.map((t: { reply: string }) => t.reply)).toEqual(["First.", "Say the word."]);
+  expect(s.judging()).toBe(false);
+  s.retry();
+  await s.answer("yes", "no", "no");
+  expect(s.marked()).toBe(true);
+  expect(s.kept().turns).toEqual([]);
 });

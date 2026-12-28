@@ -3,7 +3,7 @@ import { mkdirSync, watchFile } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
-import { type AgentCliId, DEFAULT_HOST } from "@meatspace/shared";
+import { type AgentCliId, DEFAULT_HOST, HOME_SPACE_ID, isReady } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedAmong } from "./agents/async-tasks";
@@ -38,6 +38,7 @@ import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
 import { Auth } from "./auth/store";
+import { BackgroundWork } from "./background/machine";
 import { agentsWithChain } from "./chain";
 import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
@@ -184,28 +185,30 @@ const spaceFolders = new SpaceFolders(spaces, {
   checkHost: (host) => agents.checkHost(host),
   remote: (host) => agents.remoteFolders(host),
 });
-const summarizer = new SummarizerSetting(config.configDir, backgroundCli(detectHere));
+const summarizer = new SummarizerSetting(config.configDir, (chosen) => backgroundWork.cli(chosen));
 const codexInstructions = () => toolInstructions(settings.supportSpaceId);
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
 // Host scripts post messages with the token in the config folder.
 const scriptToken = new ScriptToken(config.configDir);
 const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
-/** Runs the background work's command; `limits` over what Admin sets. Not on hold. */
-const background = (limits: Partial<ReturnType<typeof summarizer.all>> = {}): Summarizer => {
+/** Writes the background work's texts, on the machine that does it; `limits` over what Admin sets. Not on hold. */
+const writer = (limits: Partial<ReturnType<typeof summarizer.all>> = {}): Summarizer => {
   if (onHold) return () => Promise.reject(new SummarizerError("Meatspace is on hold"));
   return commandSummarizer(
     () => ({ ...summarizer.all(), ...limits }),
     summarizerDir,
     async (s) => {
       const { cli, model } = await summarizer.current(s);
+      if (!isMeatspaceHost(backgroundWork.host()))
+        return (prompt, timeoutSeconds) => backgroundWork.write({ cli, model, prompt, timeoutSeconds });
       return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
     },
   );
 };
-const summarize = background();
+const summarize = writer();
 // Short, and with a queue of its own so it doesn't wait behind briefings.
-const judge = background({ timeoutSeconds: 30, concurrency: 1 });
+const judge = writer({ timeoutSeconds: 30, concurrency: 1 });
 const noticingLogin =
   (run: Summarizer): Summarizer =>
   (prompt) =>
@@ -229,6 +232,7 @@ const {
   updates,
   tracker,
   daily,
+  needsYou,
   calls,
   workers,
   across,
@@ -285,6 +289,12 @@ const usageElsewhere = new UsageElsewhere(
 );
 // Other machines' clients, which this connects to (see machines/machines.ts).
 const machines = new Machines(config.configDir);
+const backgroundWork: BackgroundWork = new BackgroundWork({
+  chosen: () => summarizer.all().host,
+  machines,
+  levels,
+  detectHere,
+});
 const shared = new SharedSync(machines, config.claudeDir, new MachineInstructions(config.claudeDir, config.configDir));
 const sites = new Sites(spaces, spaceFolders);
 const machineSites = new MachineSites({
@@ -495,6 +505,8 @@ setInterval(() => {
 const checkHosts = () => {
   void agents.checkHosts(spaces.hosts());
   void usageElsewhere.look();
+  // Turns that waited for the machine that judges them.
+  needsYou.retry();
 };
 hostsChanged = checkHosts;
 checkHosts();
@@ -637,7 +649,11 @@ lookAtAccounts();
 setInterval(lookAtAccounts, 120_000).unref();
 // The bar shows one plan: Claude's, or Codex's where only that one is ready.
 const usageCli = backgroundCli(detectHere);
-const readShownUsage = async () => ((await usageCli()) === "codex" ? readCodex() : readUsage());
+const readShownUsage = async () => {
+  // The plan of the machine that does the background work.
+  const host = backgroundWork.host();
+  return usageOf(await (isMeatspaceHost(host) ? usageCli() : backgroundWork.cli(summarizer.all().cli)), host);
+};
 // This machine's own load, read as each client reads its.
 const localLoad = loadReader(new LoadMonitor(), async () => ({
   pids: [process.pid, agents.holderPid],
@@ -687,7 +703,7 @@ const app = createApp({
   subscriptions,
   spaceSummaries,
   descriptions,
-  reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer) },
+  reporting: { summarizer, prompts, rewrite: new SummaryRewrite(summaries, summarizer), background: backgroundWork },
   tasks,
   notifications,
   usage: readShownUsage,
@@ -722,15 +738,29 @@ const app = createApp({
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {
-    if (!(await logins.ready())) return false;
-    await ready.refresh();
-    putHomeOnReadyCli(spaces, ready.get());
+    if (await logins.ready()) {
+      await ready.refresh();
+      putHomeOnReadyCli(spaces, ready.get());
+      return true;
+    }
+    // None here: the machine the user picked for the background work has Home too.
+    if (!(await backgroundWork.readyElsewhere())) return false;
+    await putHomeOn(backgroundWork.host());
     return true;
   },
   logins,
   accountWatch,
   accountShare,
 });
+/** Sets Home to `host`, on an agent CLI that's ready there. */
+async function putHomeOn(host: string) {
+  spaces.change(HOME_SPACE_ID, spaceFolders.checked(HOME_SPACE_ID, { settings: { host } }));
+  const clis = (await agents.workOn(host)?.clis()) ?? [];
+  putHomeOnReadyCli(
+    spaces,
+    clis.filter(isReady).map((c) => c.id),
+  );
+}
 const server = serve(
   {
     fetch: app.fetch,

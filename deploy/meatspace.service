@@ -1,11 +1,6 @@
-# Meatspace as a systemd user service (an example deployment: the author's Pi, behind a private proxy). install.sh fills in the repo folder (@ROOT@), the config
-# folder (@CONFIG@), the listen address (@ADDR@) and the allowed source (@ALLOWED@), and installs it as
-# ~/.config/systemd/user/meatspace.service.
-#
-# It listens only on meatstick-net's gateway, a Docker bridge (br-meatstick) that only private
-# Traefik joins; the host firewall accepts the port there only from Traefik, and the server
-# itself drops any other source. net.ipv4.ip_nonlocal_bind=1 (set by the Pi installer's
-# 'traefik' module) lets it bind before Docker has created the bridge at boot.
+# Meatspace as a systemd user service. install.sh fills in the repo folder (@ROOT@), the config folder (@CONFIG@), the
+# projects folder (@PROJECTS@), the listen address (@ADDR@) and the allowed source (@ALLOWED@, its line left out when
+# there's none), and installs it as ~/.config/systemd/user/meatspace.service. An update reads them back from there.
 #
 # The agents run in a service of their own (meatspace-agents.service), so they go on while this one restarts. Terminals
 # and scheduled commands are started from here, so there is no NoNewPrivileges.
@@ -24,6 +19,7 @@ ExecStart=@ROOT@/deploy/run.sh --agents %t/meatspace-agents
 Environment=MEATSPACE_ADDR=@ADDR@
 Environment=MEATSPACE_ALLOWED_SOURCE=@ALLOWED@
 Environment=MEATSPACE_CONFIG=@CONFIG@
+Environment=MEATSPACE_PROJECTS=@PROJECTS@
 # Only the server gets SIGTERM: it finishes what the agents' tool calls are doing, and ends by itself what else it started.
 KillMode=mixed
 # When memory runs out and the kernel kills one process it started, only that one ends, not the whole service.

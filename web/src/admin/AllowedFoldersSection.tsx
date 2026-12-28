@@ -55,7 +55,7 @@ export function AllowedFoldersSection() {
           <FolderField
             key={list.folders.length}
             label="Add folder"
-            placeholder="Type or paste a path, e.g. ~/Desktop/projects"
+            placeholder="Type or paste a path, e.g. ~/Projects"
             onCommit={add}
             error={saveError ?? ""}
             onBrowse={() => setBrowsing(true)}
