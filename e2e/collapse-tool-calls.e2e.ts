@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// A switch above the chat folds each turn, all before its final answer, into one "N steps" row (tasks 254, 257).
+// A switch above the chat folds the steps between the agent's messages into "N steps" rows (tasks 254, 257).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });

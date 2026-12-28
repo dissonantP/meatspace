@@ -12,7 +12,7 @@ export function useCollapseToolCalls() {
   return useStoredFlag(KEY);
 }
 
-/** Everything a turn did before its answer as one row, "N steps", that opens to the steps themselves. */
+/** A stretch of a turn's steps as one row, "N steps", that opens to them. */
 export function ToolGroup({
   count,
   muted,

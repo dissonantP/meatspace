@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// What the agent writes to you stays in sight, wherever in the turn it is; progress notes fold (task 494).
+// Everything the agent writes to you stays in sight, where it was written; only the steps between fold (task 498).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
@@ -49,7 +49,7 @@ const prompt = async (page: Page, id: string, steps: (string | 0 | null)[]) =>
     ).ok(),
   ).toBe(true);
 
-test("messages stay in sight where they were written, and notes fold", async ({ page }, info) => {
+test("every message stays in sight where it was written", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("ms.collapseToolCalls", "1"));
   const id = await newSpace(page, "Backup");
   await prompt(page, id, [...WORK, "The videos are copied now.", ...calls(1)]);
@@ -66,10 +66,17 @@ test("messages stay in sight where they were written, and notes fold", async ({ 
     await expect(said(page, "The videos are copied now.")).toBeVisible();
     await page.screenshot({ path: info.outputPath(`messages-${name}.png`) });
   }
-  for (const text of ["covers the photo folder", "skipped the videos", "nearly full"])
+  for (const text of [
+    "covers the photo folder",
+    "Reading the job's log.",
+    "Checking the sizes.",
+    "skipped the videos",
+    "nearly full",
+    "Running it again.",
+  ])
     await expect(said(page, text)).toBeVisible();
-  for (const text of ["Reading the job's log.", "Checking the sizes.", "Running it again."])
-    await expect(said(page, text)).toHaveCount(0);
+  await expect(chat(page).locator(".ms-tool-group")).toHaveCount(7);
+  await expect(chat(page).locator(".ms-tool")).toHaveCount(0);
 });
 
 test("nothing in sight moves when a running turn ends", async ({ page }) => {
@@ -81,7 +88,7 @@ test("nothing in sight moves when a running turn ends", async ({ page }) => {
   await expect(messages.filter({ hasText: "nearly full" })).toBeVisible();
   await expect(chat(page).locator(".ms-chat-turn > .ms-chat-rows > .ms-tool")).toHaveCount(1);
   const running = await messages.allInnerTexts();
-  expect(running).toHaveLength(4);
+  expect(running).toHaveLength(6);
   expect((await page.request.post(`/api/spaces/${id}/agent/cancel`)).ok()).toBe(true);
   await expect.poll(() => stateOf(page, id)).toBe("idle");
   await expect(chat(page).getByRole("status")).toHaveCount(0);

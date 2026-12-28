@@ -491,9 +491,9 @@ export function drawnBlocks(blocks: Block[], from: number): Block[] {
 type Folded = { head: Run[]; body: (Run | Run[])[] };
 
 /**
- * A turn with its steps and progress notes folded, each stretch where it happened. Shown: what's written
- * to you (`addressed`) and the final answer. While the turn runs, its current step (the last run's
- * last row) stays shown and folds away once the next step starts; a card waiting on you never folds.
+ * A turn with its steps folded, each stretch where it happened. Shown: everything the agent wrote that's for
+ * you. While the turn runs, its current step (the last run's last row) stays shown and folds away once the
+ * next step starts; a card waiting on you never folds.
  */
 function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   const head = headOf(turn);
@@ -501,13 +501,9 @@ function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
     .slice(head.length)
     .flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
   const aside = asideIn(after, fromAgent);
-  const kept = new Set([...finalAnswer(after), ...addressed(after, head.at(-1)?.message?.role === "user")]);
-  const unheard = endsUnheard(after, fromAgent);
   const body: Folded["body"] = [];
   for (const [i, run] of after.entries()) {
-    const shown =
-      !aside(run) &&
-      (kept.has(run) || isCard(run) || (unheard && isAgentText(run)) || (live && i === after.length - 1));
+    const shown = !aside(run) && (isAgentText(run) || isCard(run) || (live && i === after.length - 1));
     const last = body.at(-1);
     if (shown) body.push(run);
     else if (Array.isArray(last)) last.push(run);
@@ -516,26 +512,6 @@ function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   return { head, body };
 }
 
-/** Text too long for a progress note, which is a line saying what's being done. */
-const NOTE_LENGTH = 240;
-
-/** Whether a text is more than a progress note: it asks something, is laid out, or is of some length. */
-const isMoreThanANote = (text: string) =>
-  /\?(\s|$)/.test(plainReply(text)) ||
-  /\n|<(div|table|ul|ol|p|h[1-6]|details|pre|blockquote)\b/i.test(text.trim()) ||
-  plainReply(text).length > NOTE_LENGTH;
-
-/**
- * The agent's texts written to you, whatever it did afterwards: those that are more than a progress note,
- * and in a turn you started, what it said back before calling any tool.
- */
-function addressed(after: Run[], yours: boolean): Run[] {
-  const first = after.find((run) => run.message || isCard(run) || run.rows?.[0]?.item.kind === "tool_call");
-  return after.filter(
-    (run) =>
-      isAgentText(run) && ((yours && run === first) || isMoreThanANote(textOf((run.message as Message).content))),
-  );
-}
 const isQuietRun = (run: Run) => !!run.message?.quiet;
 
 const isAgentText = (run: Run) => run.message?.role === "agent";
@@ -563,25 +539,6 @@ function foldQuiet(turn: Run[], fromAgent: boolean): Folded {
   return { head, body: [after.filter(aside), ...after.filter((run) => !aside(run))] };
 }
 
-/**
- * The turn's final answers: the last agent text, plus the agent text before it when only a lone tool call
- * sits between (an answer split by a call, e.g. a status update). Tool calls after the last text don't count.
- */
-export function finalAnswer(after: Run[]): Run[] {
-  const isAgent = (run: Run) => run.message?.role === "agent" && !run.message.quiet;
-  const end = after.findLastIndex(isAgent);
-  if (end < 0 || after.slice(end + 1).some((run) => run.message && !run.message.quiet)) return [];
-  const answer: Run[] = [after[end] as Run];
-  // Only one call is stepped over, or notes with a call between each would all chain into the answer.
-  let split = false;
-  for (let i = end - 1; i >= 0; i--) {
-    const run = after[i] as Run;
-    if (isAgent(run)) answer.unshift(run);
-    else if (!split && run.rows && isAgent(after[i - 1] ?? run)) split = true;
-    else break;
-  }
-  return answer;
-}
 const isCard = (run: Run) => !!(run.permission || run.question);
 
 function RunView({
