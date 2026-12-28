@@ -65,20 +65,43 @@ test("a failed read of the page is tried again until it shows the new build, the
   vi.unstubAllGlobals();
 });
 
-test("an edit not yet saved and a changed or unreadable Site frame count as something a reload would lose", () => {
+test("an edit not yet saved and a changed Site frame count as something a reload would lose", async () => {
   const frames: unknown[] = [];
   vi.stubGlobal("document", { querySelectorAll: () => frames });
-  expect(holdsText()).toBe(false);
+  expect(await holdsText()).toBe(false);
   const saver = {};
   unstored.add(saver);
-  expect(holdsText()).toBe(true);
+  expect(await holdsText()).toBe(true);
   unstored.delete(saver);
   const field = { type: "text", value: "", defaultValue: "" };
   frames.push({ contentDocument: { querySelectorAll: () => [field] } });
-  expect(holdsText()).toBe(false);
+  expect(await holdsText()).toBe(false);
   field.value = "hi";
-  expect(holdsText()).toBe(true);
-  frames.splice(0, 1, { contentDocument: null });
-  expect(holdsText()).toBe(true);
+  expect(await holdsText()).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+test("a frame that can't be looked into is asked, and one that doesn't answer counts as holding text", async () => {
+  const frame = (answer?: boolean) => ({
+    contentDocument: null,
+    contentWindow: {
+      postMessage: (_: string, __: string, [port]: MessagePort[]) => answer !== undefined && port?.postMessage(answer),
+    },
+  });
+  const frames = [frame()];
+  const page = { querySelectorAll: () => frames, activeElement: null as unknown };
+  vi.stubGlobal("document", page);
+  // Never had the focus, so there's nothing to ask about.
+  expect(await holdsText()).toBe(false);
+  const enter = (entered: ReturnType<typeof frame>) => {
+    frames[0] = entered;
+    page.activeElement = Object.assign(entered, { tagName: "IFRAME" });
+  };
+  enter(frame(false));
+  expect(await holdsText()).toBe(false);
+  enter(frame(true));
+  expect(await holdsText()).toBe(true);
+  enter(frame());
+  expect(await holdsText()).toBe(true);
   vi.unstubAllGlobals();
 });

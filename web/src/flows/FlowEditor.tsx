@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { guardLeave, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
+import { unstored } from "../ui/autosave";
 import { IconButton } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -159,7 +160,11 @@ export function FlowEditor({
     release.current = guardLeave((proceed) => setLeaving({ proceed }), current && ((to) => !!kept.current?.(to)));
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", unload);
+    // Keeps the page from reloading itself for a new build (shell/serverNotice.ts).
+    const held = {};
+    unstored.add(held);
     return () => {
+      unstored.delete(held);
       report.current?.(false);
       release.current?.();
       window.removeEventListener("beforeunload", unload);

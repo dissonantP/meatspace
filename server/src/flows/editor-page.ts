@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { build, type Plugin } from "esbuild";
+import { HOLDS_TEXT_SCRIPT } from "../site/holds-text";
 
 const require = createRequire(import.meta.url);
 /** The editor's prebuilt UI, as CC Workflow Studio publishes it (MIT). */
@@ -51,7 +52,7 @@ export async function buildEditorPage() {
     logLevel: "silent",
     plugins: [withoutPreloads],
   });
-  const bridge = inlined(await readFile(bridgeFile(), "utf8"));
+  const bridge = inlined(`${await readFile(bridgeFile(), "utf8")}\n${HOLDS_TEXT_SCRIPT}`);
   const editor = inlined(bundle.outputFiles[0]?.text ?? "");
   const style = inlined(await readFile(join(webview, "assets/main.css"), "utf8"));
   // The bridge first: a classic script runs where it stands, the module once the page is parsed.

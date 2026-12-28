@@ -16,3 +16,8 @@ export const HttpsOrigin = z
  */
 export const SITE_SANDBOX =
   "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox";
+
+/** What the App asks a frame it can't look into before it reloads: would something typed there be lost? */
+export const HOLDS_TEXT = "MEATSPACE_HOLDS_TEXT";
+/** The kinds of input that hold no typed text. */
+export const UNTYPED_INPUTS = ["checkbox", "radio", "range", "color", "file"];

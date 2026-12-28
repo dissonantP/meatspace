@@ -1,4 +1,4 @@
-import { HealthResponse, type RestartWaiting } from "@meatspace/shared";
+import { HealthResponse, HOLDS_TEXT, type RestartWaiting, UNTYPED_INPUTS } from "@meatspace/shared";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { noteBoot } from "../serverRestart";
 import { POLL_MS } from "../spaces/spaces";
@@ -16,40 +16,72 @@ export const entryOf = (html: string) => /<script[^>]*type="module"[^>]*src="([^
 /** How long the user must have stopped typing before the page may reload. */
 export const IDLE_MS = 5000;
 const RETRY_MS = 1000;
+/** How long a frame has to say whether it holds typed text. */
+const ANSWER_MS = 1000;
+const FOCUS_MS = 500;
 /** The build the page last reloaded itself for: never twice for one, in case something keeps serving it an old page. */
 const RELOADED = "reloadedFor";
 
 let lastInput = 0;
 /** The text fields typed in, to see whether one still holds something a reload would lose. */
 const typedIn = new Set<HTMLInputElement | HTMLTextAreaElement>();
-const UNTYPED = ["checkbox", "radio", "range", "color", "file"];
 
 function noteInput({ target }: Event) {
   lastInput = Date.now();
-  if (target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !UNTYPED.includes(target.type)))
+  if (
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement && !UNTYPED_INPUTS.includes(target.type))
+  )
     typedIn.add(target);
 }
 
+/** The frames that have had the focus: nothing can have been typed in any other. */
+const entered = new WeakSet<Element>();
+
+function noteFocus() {
+  const at = document.activeElement;
+  if (at?.tagName === "IFRAME") entered.add(at);
+}
+
 /**
- * Whether a frame (a Site) may hold typed text: a field of it was changed, or it's of another origin and can't be
- * looked into. Its key presses don't reach this page.
+ * Asks a frame that can't be looked into whether it holds typed text (server/src/site/holds-text.ts). Without an answer
+ * (its page hasn't the script: an older client serves it, or it isn't Meatspace's) it counts as holding some.
  */
-function frameHoldsText({ contentDocument }: HTMLIFrameElement) {
-  if (!contentDocument) return true;
+function askFrame({ contentWindow }: HTMLIFrameElement) {
+  return new Promise<boolean>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const answer = (holds: boolean) => {
+      clearTimeout(late);
+      port1.close();
+      resolve(holds);
+    };
+    const late = setTimeout(answer, ANSWER_MS, true);
+    port1.onmessage = ({ data }) => answer(data !== false);
+    contentWindow?.postMessage(HOLDS_TEXT, "*", [port2]);
+  });
+}
+
+/** Whether a frame (a Site, the workflow editor) holds typed text. Its key presses don't reach this page. */
+function frameHoldsText(frame: HTMLIFrameElement) {
+  const { contentDocument } = frame;
+  if (!contentDocument) return entered.has(frame) && askFrame(frame);
   const fields = contentDocument.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
-  return [...fields].some((field) => !UNTYPED.includes(field.type) && field.value !== field.defaultValue);
+  return [...fields].some((field) => !UNTYPED_INPUTS.includes(field.type) && field.value !== field.defaultValue);
 }
 
 /**
  * Whether the page holds something typed that a reload would lose: an edit not yet saved, or a field that isn't kept
  * over a reload (`data-kept` marks those that are).
  */
-export function holdsText() {
+export async function holdsText() {
+  noteFocus();
+  const frames = await Promise.all([...document.querySelectorAll("iframe")].map(frameHoldsText));
+  // Looked at after the frames have answered, as it may have changed while they did.
   for (const field of typedIn) if (!field.isConnected) typedIn.delete(field);
   return (
     unstored.size > 0 ||
     [...typedIn].some((field) => field.value !== "" && !field.closest("[data-kept]")) ||
-    [...document.querySelectorAll("iframe")].some(frameHoldsText)
+    frames.some(Boolean)
   );
 }
 
@@ -66,8 +98,8 @@ const onStale = (listener: () => void) => {
 };
 
 /** The user's own reload: it asks first if something typed would be lost. */
-export function reloadNow() {
-  if (!holdsText() || window.confirm("What you've typed will be lost. Reload?")) location.reload();
+export async function reloadNow() {
+  if (!(await holdsText()) || window.confirm("What you've typed will be lost. Reload?")) location.reload();
 }
 
 let checking = false;
@@ -104,14 +136,15 @@ export async function reloadIfNewBuild() {
     checking = false;
     return;
   }
-  const wait = () => {
+  const wait = async () => {
+    const holds = await holdsText();
     // A popover dialog stays in the page while closed, so only an open one counts.
     const dialog = document.querySelector("dialog[open], [role=dialog]:popover-open");
-    if (!safeToReload(Date.now(), lastInput, !!dialog || holdsText())) return void setTimeout(wait, RETRY_MS);
+    if (!safeToReload(Date.now(), lastInput, !!dialog || holds)) return void setTimeout(wait, RETRY_MS);
     globalThis.sessionStorage?.setItem(RELOADED, live);
     location.reload();
   };
-  wait();
+  void wait();
 }
 
 /** What the notice says (`lost`: something is wrong; `hold`: nothing starts by itself until it's released), or a restart that waits, with what it waits for (see ConnectionLost). */
@@ -146,7 +179,13 @@ export function useServerNotice(lost: boolean) {
   useEffect(() => {
     const types = ["keydown", "input"];
     for (const t of types) addEventListener(t, noteInput, true);
+    // The focus going into a frame blurs the window; from one frame to another it says nothing, so it's also looked at.
+    const later = () => setTimeout(noteFocus);
+    addEventListener("blur", later);
+    const looking = setInterval(noteFocus, FOCUS_MS);
     return () => {
+      removeEventListener("blur", later);
+      clearInterval(looking);
       for (const t of types) removeEventListener(t, noteInput, true);
     };
   }, []);

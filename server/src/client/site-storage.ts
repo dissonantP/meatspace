@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
+import { HOLDS_TEXT_SCRIPT } from "../site/holds-text";
 import { PAGE_SCRIPT } from "./page-storage";
 import { readKept } from "./site-messages";
 
@@ -80,7 +81,7 @@ export class SiteStorage {
 
   /** The script for a page of the space's Site. */
   script(space: string): string {
-    return `(${PAGE_SCRIPT})(${JSON.stringify(this.read({ space }))});\n`;
+    return `(${PAGE_SCRIPT})(${JSON.stringify(this.read({ space }))});\n${HOLDS_TEXT_SCRIPT}\n`;
   }
 
   private file(space: string) {
