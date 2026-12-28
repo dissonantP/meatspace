@@ -129,7 +129,8 @@ export const spaceRoutes = (
             message: "agents can only change their own space, the spaces below it and the spaces they made",
           });
         const change = folders.checked(id, c.var.body, { chat: !!agents.of(id) });
-        await agents.useSettings(id, change.settings ?? {});
+        // The summary can have the words of agents an agent without full access isn't given.
+        await agents.useSettings(id, change.settings ?? {}, { bare: !!c.get("ownOnly") });
         // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
         const save = () => spaces.change(id, change, caller);
         const saved = await (change.name === undefined ? save() : keepLinks(c, save));

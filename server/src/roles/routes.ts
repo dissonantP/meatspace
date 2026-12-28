@@ -18,7 +18,12 @@ export const roleRoutes = (roles: RoleStore) =>
       if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
       throw e;
     })
-    .get("/", (c) => c.json(roles.list()))
+    .get("/", (c) => {
+      const all = roles.list();
+      // What their instructions say isn't for an agent that only picks one for its space.
+      if (!c.get("ownOnly")) return c.json(all);
+      return c.json(all.flatMap((r) => ("error" in r ? [] : [{ id: r.id, name: r.name, description: r.description }])));
+    })
     .post("/", withBody(CreateRoleRequest), modesUsersOnly(), async (c) => withEtag(c, roles.create(c.var.body), 201))
     .get("/:id", (c) => {
       const id = idParam(c, RoleId, "role");

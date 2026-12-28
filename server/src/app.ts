@@ -265,6 +265,7 @@ export function createApp({
         across: decides,
         levels,
         flows,
+        roles,
       }),
     )
     .route("/api", authApi.session)

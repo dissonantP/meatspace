@@ -1,4 +1,5 @@
 import {
+  AGENT_CLIS,
   CreateSiteRequest,
   CreateSpaceRequest,
   CreateTaskRequest,
@@ -11,10 +12,11 @@ import {
 } from "@meatspace/shared";
 import type { Context } from "hono";
 import type { AgentManager } from "../agents/manager";
-import { callerMode } from "../agents/modes";
+import { allowsAsMuch, callerMode, DEFAULT_MODE } from "../agents/modes";
 import { hostOf, RateLimit } from "../agents/off-machine";
 import type { FlowStore } from "../flows/store";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
+import type { RoleStore } from "../roles/store";
 import { isIn } from "../spaces/move-source";
 import type { SpaceStore } from "../spaces/store";
 import { savedFor, type Tasks } from "../tasks/tasks";
@@ -45,6 +47,7 @@ export type OwnSpaceDeps = {
   terminals: TerminalBackend;
   flows?: FlowStore | undefined;
   levels: MachineLevels;
+  roles?: RoleStore | undefined;
 };
 
 /** `space`: the one the path names, or else the caller's own. */
@@ -69,24 +72,63 @@ const picked: Check = async ({ c, own, deps }) => {
 
 /** The settings an agent may change on its own space. A new one is refused until it's listed here. */
 const SETTINGS = new Set(
-  "folder host role model effort hearAboutSubspaces description color needsYou tags siteFolder".split(" "),
+  "folder host role agentCli model effort hearAboutSubspaces description color needsYou tags siteFolder".split(" "),
 );
 
 const heard = ({ own, deps }: Call) => deps.levels.heard({ host: own.host });
 
+const roleOf = ({ deps }: Call, id: string | undefined) => {
+  const found = deps.roles?.list().find((r) => r.id === id);
+  return found && !("error" in found) ? found : undefined;
+};
+
+/**
+ * Why the space's next agent, on that role, could do more unasked than the one it has: a role's tool list limits it,
+ * and without a permission mode of the space's own, which is the user's, it starts in the role's.
+ */
+function looser(call: Call, role: string | undefined) {
+  const { deps, space } = call;
+  const { permissionMode, role: old } = deps.spaces?.get(space).settings ?? {};
+  const only = roleOf(call, old)?.tools;
+  if (only && !roleOf(call, role)?.tools?.every((t) => only.includes(t)))
+    return "its role limits its tools: only the user can lift that";
+  if (permissionMode !== undefined) return undefined;
+  const was = deps.agents.ofSpace(space)?.modes?.currentModeId ?? roleOf(call, old)?.permissionMode ?? DEFAULT_MODE;
+  return allowsAsMuch(was, roleOf(call, role)?.permissionMode ?? DEFAULT_MODE)
+    ? undefined
+    : "its next agent would run in a looser permission mode: only the user can do this";
+}
+
+/** Why the role or agent CLI asked for isn't the agent's to pick. */
+function picks(call: Call, asked: { role?: string | null | undefined; agentCli?: string | undefined }) {
+  const now = call.deps.spaces?.get(call.space).settings;
+  const role = asked.role === undefined ? now?.role : (asked.role ?? undefined);
+  const agentCli = asked.agentCli ?? now?.agentCli ?? DEFAULT_AGENT_CLI;
+  const switches = agentCli !== (now?.agentCli ?? DEFAULT_AGENT_CLI);
+  if (role === now?.role && !switches) return undefined;
+  // A role's instructions reach the machine of whoever runs on it, and another CLI spends another account.
+  if (!heard(call)) return "only the user can choose a space's role or agent CLI from your machine";
+  if (!Object.hasOwn(AGENT_CLIS, agentCli)) return "there's no such agent CLI";
+  if (role && !roleOf(call, role)) return "there's no such role";
+  // Another CLI has no plan mode, and starts it asking instead.
+  if (switches && now?.permissionMode === "plan")
+    return "only the user can change the agent CLI of a space in Plan mode";
+  return looser(call, role);
+}
+
+const newConversation: Check = (call) => looser(call, call.deps.spaces?.get(call.space).settings.role);
+
 /** Why the change to the space's name and settings isn't the agent's to make. */
 const spaceChange: Check = async (call) => {
-  const { c, own, deps, space } = call;
+  const { c, own, deps } = call;
   const body = await bodyOf(c, UpdateSpaceRequest);
   if (!body) return undefined;
   const settings = body.settings ?? {};
   const closed = Object.keys(settings).find((key) => !SETTINGS.has(key));
   if (closed) return `only the user can set ${closed} from your machine`;
   if (settings.host !== undefined && settings.host !== own.host) return "only the user can move a space";
-  const role = deps.spaces?.get(space).settings.role;
-  // A role's instructions are the user's, and every space can share them.
-  if (settings.role !== undefined && (settings.role ?? undefined) !== role)
-    return "only the user can choose a space's role";
+  const no = picks(call, settings);
+  if (no) return no;
   if (heard(call)) return undefined;
   // What other agents read of a space, which would be a way to tell them something.
   const read = [
@@ -245,7 +287,14 @@ const OWN: [method: string, path: string, check?: Check][] = [
   ["GET", "spaces/:any/agent/work"],
   ["GET", "spaces/:any/agent/work/:run"],
   ["POST", "spaces/:any/agent/restart"],
-  ["POST", "spaces/:below/agent/cancel"],
+  ["POST", "spaces/:any/agent/cancel"],
+  ["POST", "spaces/:any/agent/new-conversation", newConversation],
+  ["GET", "spaces/:any/agent/queue"],
+  ["POST", "spaces/:any/agent/queue/:entry/send-now"],
+  ["POST", "spaces/:any/agent/queue/:entry/move"],
+  ["DELETE", "spaces/:any/agent/queue/:entry"],
+  // Names and descriptions, to pick one by.
+  ["GET", "roles", (call) => (heard(call) ? undefined : "only the user can choose a space's role from your machine")],
   ["PUT", "spaces/:any/agent/model", picked],
   ["PUT", "spaces/:any/agent/effort", picked],
   // Only its own: it says the user has seen what's new there.

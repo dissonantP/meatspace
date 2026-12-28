@@ -107,6 +107,8 @@ export const spaceAgentRoutes = (spaceAgents: SpaceAgents, agents: AgentManager,
       .get("/:id/agent/events", (c) =>
         sessionEvents(c, agents, agentId(c), (send) => spaceAgents.watchInbox(space(c), send)),
       )
+      // What waits for the agent, for one that can't read the stream above.
+      .get("/:id/agent/queue", (c) => c.json(spaceAgents.queueOf(space(c))))
       // What waits for the agent: edit a message's text (not for agents, who would put words in the sender's mouth), or
       // take it back out.
       .patch("/:id/agent/queue/:entry", usersOnly, withBody(SpacePrompt), async (c) => {

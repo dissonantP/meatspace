@@ -560,13 +560,15 @@ export class SpaceAgents {
   async useSettings(
     spaceId: string,
     change: { agentCli?: string; permissionMode?: string; model?: string | null; effort?: string },
+    /** Without the space's summary for the new agent, after a change of agent CLI. */
+    { bare = false } = {},
   ) {
     const { agentCli, permissionMode } = change;
     let { model, effort } = change;
     let agent = this.of(spaceId);
     if (!agent) return;
     if (agentCli !== undefined && agentCli !== (agent.cli ?? DEFAULT_AGENT_CLI)) {
-      agent = await this.switchCli(spaceId, agent, agentCli);
+      agent = await this.switchCli(spaceId, agent, agentCli, bare);
       // Those were picked from the old CLI's lists.
       model = undefined;
       effort = undefined;
@@ -621,13 +623,13 @@ export class SpaceAgents {
    * Histories don't carry over between agent CLIs, so the space gets a new conversation, whose first prompt
    * carries the space's summary. The old one is kept if the new one can't start.
    */
-  private async switchCli(spaceId: string, agent: AgentSession, to: string) {
+  private async switchCli(spaceId: string, agent: AgentSession, to: string, bare: boolean) {
     if (!isAgentCli(to)) throw new SpaceAgentError(`agent CLI ${to} isn't supported`);
     if (agent.state === "running" || agent.waiting) throw new ConflictError("the agent is busy: stop it first");
     const from = AGENT_CLIS[agent.cli ?? DEFAULT_AGENT_CLI];
     const handover = [
       `This space's agent was switched from ${from} to ${AGENT_CLIS[to]}, which starts a new conversation: the earlier chat doesn't carry over.`,
-      this.summaryOf(spaceId),
+      ...(bare ? [] : [this.summaryOf(spaceId)]),
     ].join("\n\n");
     const fresh = await this.newConversation(spaceId, to, handover);
     this.opts.spaces.change(spaceId, { settings: { model: null, effort: undefined } });

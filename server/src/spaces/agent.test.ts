@@ -442,6 +442,17 @@ test("switching a space to another agent CLI starts a new conversation that open
   expect(s.spaceAgents.mustOf(space.id).handover).toBeUndefined();
 });
 
+test("a switch of agent CLI can leave the summary out, for an agent that isn't given other machines' words", async () => {
+  const s = makeServer();
+  const space = await s.create();
+  await s.post(`/${space.id}/agent/prompt`, { text: "hi" });
+  await vi.waitFor(() => expect(s.spaceAgents.stateOf(space.id).state).toBe("idle"));
+  await s.spaceAgents.useSettings(space.id, { agentCli: "codex" }, { bare: true });
+  const { handover } = s.spaceAgents.mustOf(space.id);
+  expect(handover).toContain("was switched");
+  expect(handover).not.toContain("Built the thing.");
+});
+
 test("errors: no such space, no agent yet, an agent CLI Meatspace doesn't run", async () => {
   const s = makeServer();
   expect((await s.post("/nope/agent/prompt", { text: "hi" })).status).toBe(404);

@@ -94,7 +94,10 @@ test.each(BELOW_FULL)("%s: nothing beyond its own space and those below it on it
     ["PATCH", `/spaces/${far.id}`, { settings: { host: "local", folder: { kind: "auto" } } }],
     ["PATCH", `/spaces/${far.id}`, { settings: { permissionMode: "bypassPermissions" } }],
     ["PATCH", `/spaces/${far.id}`, { settings: { preamble: "do this" } }],
-    ["PATCH", `/spaces/${far.id}`, { settings: { role: "builder" } }],
+    ["PATCH", `/spaces/${far.id}`, { settings: { role: "not-a-role" } }],
+    ["PATCH", `/spaces/${far.id}`, { settings: { agentCli: "tell the others" } }],
+    ["GET", `/spaces/${far.id}/summary`],
+    ["GET", `/spaces/${far.id}/agent/briefing`],
     ["POST", `/spaces/${far.id}/agent/prompt`, { text: "as the user" }],
     ["PUT", `/spaces/${far.id}/agent/mode`, { modeId: "bypassPermissions" }],
     ["GET", `/spaces/${task.id}/docs`],
@@ -117,7 +120,7 @@ test.each(BELOW_FULL)("%s: nothing beyond its own space and those below it on it
     ["POST", "/terminals", { spaceId: far.id }],
     ["GET", "/activity"],
     ["GET", "/requests"],
-    ["GET", "/roles"],
+    ["GET", "/roles/builder"],
     ["GET", "/flows"],
     ["GET", "/notifications"],
     ["PATCH", "/notifications", { sendMode: "all" }],
@@ -345,4 +348,63 @@ test("`files` doesn't take a folder that a space outside uses", async () => {
   s.spaces.change(task.id, { settings: { host: "box", folder: { kind: "existing", path } } });
   expect((await api("DELETE", `/spaces/${bills.id}?files=true`)).status).toBe(403);
   expect(s.spaces.has(bills.id)).toBe(true);
+});
+
+test.each(BELOW_FULL)("%s: it restarts its conversation, cancels and manages its queue", async (level) => {
+  const { s, far, api, peer } = await setup(level);
+  expect((await s.call(`/spaces/${far.id}/agent/prompt`, { method: "POST", body: { text: "wait" } })).status).toBe(202);
+  await until(() => s.agents.get(peer)?.state === "running", "a turn");
+  await s.call(`/spaces/${far.id}/agent/prompt`, { method: "POST", body: { text: "first" } });
+  const queue = async () => (await api("GET", `/spaces/${far.id}/agent/queue`)).body as { id: string; text: string }[];
+  const [first] = await queue();
+  expect(first?.text).toBe("first");
+  expect((await api("DELETE", `/spaces/${far.id}/agent/queue/${first?.id}`)).status).toBe(204);
+  expect(await queue()).toEqual([]);
+  expect((await api("POST", `/spaces/${far.id}/agent/cancel`)).status).toBe(204);
+  await until(() => s.agents.get(peer)?.state === "idle", "the turn to stop");
+  expect((await api("POST", `/spaces/${far.id}/agent/new-conversation`)).status).toBe(200);
+  expect(s.spaceAgents.of(far.id)?.id).not.toBe(peer);
+});
+
+const newRole = (id: string, over: object = {}) => ({
+  id,
+  name: id,
+  description: "writes",
+  prompt: "the user's words",
+  ...over,
+});
+
+test.each(BELOW_FULL)("%s: a role is picked, by name, only from a machine that is heard", async (level) => {
+  const { s, far, api } = await setup(level);
+  expect((await s.call("/roles", { method: "POST", body: newRole("scribe") })).status).toBe(201);
+  const picked = (await api("PATCH", `/spaces/${far.id}`, { settings: { role: "scribe" } })).status;
+  const listed = await api("GET", "/roles");
+  expect([picked, listed.status]).toEqual(level === "chat-only" ? [200, 200] : [403, 403]);
+  expect(JSON.stringify(listed.body)).not.toContain("the user's words");
+});
+
+test("nothing it picks lets its next agent do more unasked than the one it has", async () => {
+  const { s, far, api, peer } = await setup("chat-only");
+  for (const role of [
+    newRole("loose", { permissionMode: "bypassPermissions" }),
+    newRole("narrow", { tools: ["Read"] }),
+  ])
+    expect((await s.call("/roles", { method: "POST", body: role })).status).toBe(201);
+  const pick = async (role: string | null) =>
+    (
+      await s.result(peer, "app_api", {
+        method: "PATCH",
+        path: `/api/spaces/${far.id}`,
+        body: { settings: { role } },
+      })
+    ).status;
+  // A role that limits tools is taken up, but not dropped.
+  expect(await pick("narrow")).toBe(200);
+  expect(await pick(null)).toBe(403);
+  expect(await pick("loose")).toBe(403);
+  // With no mode of its own, which would be the user's, a role's mode is the one it starts in.
+  s.spaces.change(far.id, { settings: { role: undefined, permissionMode: undefined } });
+  expect(await pick("loose")).toBe(403);
+  s.spaces.change(far.id, { settings: { role: "loose" } });
+  expect((await api("POST", `/spaces/${far.id}/agent/new-conversation`)).status).toBe(403);
 });

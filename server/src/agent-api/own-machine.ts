@@ -7,6 +7,7 @@ import type { Subscriptions } from "../chain/subscriptions";
 import type { FlowStore } from "../flows/store";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import { heldBy } from "../machines/terminals";
+import type { RoleStore } from "../roles/store";
 import type { AcrossMachines } from "../spaces/across-machines";
 import type { SpaceStore } from "../spaces/store";
 import type { Tasks } from "../tasks/tasks";
@@ -21,6 +22,7 @@ type Deps = {
   subscriptions?: Subscriptions | undefined;
   levels: MachineLevels;
   flows?: FlowStore | undefined;
+  roles?: RoleStore | undefined;
   /** Decides who makes and deletes spaces; there whenever `spaces` is. */
   across?: AcrossMachines | undefined;
 };
