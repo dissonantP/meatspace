@@ -144,10 +144,10 @@ export const taskRoutes = (
     .onError(errors)
     .get("/", withQuery(z.object({ space: z.string().optional() })), (c) => {
       const { space } = c.var.query;
-      const own = c.get("ownOnly")?.spaceId;
+      const own = c.get("ownOnly");
       const listed = tasks
         .list()
-        .filter((t) => (space === undefined || t.spaceId === space) && (!own || t.spaceId === own));
+        .filter((t) => (space === undefined || t.spaceId === space) && (!own || own.has(t.spaceId)));
       return c.json(listed.map((t) => told(c, t)));
     })
     .post(

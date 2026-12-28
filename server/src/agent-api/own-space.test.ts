@@ -1,11 +1,12 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type MachineLevel, Space, type Task } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
 
-// Task 507: whatever its machine's level, an agent administers its own space through the API, and nothing else.
+// Task 507: whatever its machine's level, an agent administers its own space, and those below it on its machine,
+// through the API, and nothing else.
 // "box" is the fake agent.
 
 vi.setConfig({ testTimeout: 90_000 });
@@ -73,11 +74,11 @@ test.each(BELOW_FULL)("%s: it makes, runs and deletes its schedules, flags itsel
 
   const listed = (await tool("GET", "/routes?compact=true")).body as string[];
   expect(listed).toContain("DELETE /api/tasks/:id");
-  expect(listed).not.toContain("POST /api/spaces");
+  expect(listed).not.toContain("GET /api/spaces");
   expect(listed).not.toContain("GET /api/spaces/whats-new");
 });
 
-test.each(BELOW_FULL)("%s: nothing beyond its own space", async (level) => {
+test.each(BELOW_FULL)("%s: nothing beyond its own space and those below it on its machine", async (level) => {
   const { s, top, task, worker, far, api, schedule } = await setup(level);
   const theirs = s.tasks.create({ ...schedule({ spaceId: task.id }), schedule: daily } as never);
   const out = s.tasks.create(schedule({ output: { spaceId: task.id } }) as never);
@@ -86,7 +87,7 @@ test.each(BELOW_FULL)("%s: nothing beyond its own space", async (level) => {
     ["GET", "/spaces/whats-new"],
     ["GET", `/spaces/${task.id}`],
     ["PATCH", `/spaces/${task.id}`, { settings: { needsYou: true } }],
-    ["POST", "/spaces", { name: "X", parentId: far.id }],
+    ["POST", "/spaces", { name: "X", parentId: task.id }],
     ["DELETE", `/spaces/${far.id}`],
     ["POST", `/spaces/${far.id}/move`, { parentId: task.id }],
     ["GET", `/spaces/${far.id}/machine-move?host=local`],
@@ -237,4 +238,111 @@ test("a workflow its space already uses can be run and scheduled", async () => {
   s.flows.uses.add(far.id, flow.id);
   expect((await api("POST", "/tasks", schedule({ action }))).status).toBe(201);
   expect((await run()).status).toBe(202);
+});
+
+/** Money's subspace Bills, and Far under Bills, on "box", and Home, a subspace of Money on Meatspace's machine. */
+async function children(level: MachineLevel) {
+  const t = await setup(level);
+  const { s, far, root } = t;
+  const space = async (name: string, parentId: string, host = "box") => {
+    // Under a folder its machine allows.
+    const path = join(host === "box" ? root : s.dirs.projects, name.toLowerCase());
+    mkdirSync(path, { recursive: true });
+    const folder = { kind: "existing", path };
+    const settings = { host, folder, permissionMode: "auto" };
+    const made = await s.call("/spaces", { method: "POST", body: { name, parentId, settings } });
+    const body = await made.json();
+    expect(made.status, JSON.stringify(body)).toBe(201);
+    return Space.parse(body);
+  };
+  const bills = await space("Bills", far.id);
+  const deep = await space("Deep", bills.id);
+  return { ...t, bills, deep, space };
+}
+
+test.each(BELOW_FULL)("%s: it administers the spaces below it on its machine, and deletes them", async (level) => {
+  const { s, bills, deep, peer, api, schedule } = await children(level);
+  const theirs = s.tasks.create(schedule({ spaceId: deep.id }) as never);
+  expect((await api("GET", `/spaces/${deep.id}`)).status).toBe(200);
+  expect((await api("PATCH", `/spaces/${bills.id}`, { settings: { needsYou: true } })).status).toBe(200);
+  expect((await api("PUT", `/spaces/${bills.id}/docs/notes.md`, { text: "x" })).status).not.toBe(403);
+  expect(((await api("GET", "/tasks")).body as Task[]).map((t) => t.id)).toContain(theirs.id);
+  expect((await api("DELETE", `/tasks/${theirs.id}`)).status).toBe(204);
+  expect((await s.result(peer, "delete_space", { spaceId: bills.id })).error).toBeUndefined();
+  expect(s.spaces.has(bills.id) || s.spaces.has(deep.id)).toBe(false);
+});
+
+test.each(BELOW_FULL)("%s: what a child's agent is told is sent only from a machine that is heard", async (level) => {
+  const { s, bills, api, schedule } = await children(level);
+  const made = await api("POST", "/tasks", schedule({ spaceId: bills.id }));
+  expect(made.status).toBe(level === "chat-only" ? 201 : 403);
+  // Saved by the user, it isn't run for an unheard machine either.
+  const { id } = s.tasks.create(schedule({ spaceId: bills.id }) as never);
+  expect((await api("POST", `/tasks/${id}/run`)).status).toBe(level === "chat-only" ? 202 : 403);
+  const settings = { permissionMode: "auto" };
+  const create = await api("POST", "/spaces", { name: "New", parentId: bills.id, settings: { host: "box" } });
+  expect(create.status).toBe(level === "chat-only" ? 201 : 403);
+  expect((await api("POST", "/spaces", { name: "N", parentId: bills.id, settings })).status).toBe(403);
+});
+
+test("chat-only: it moves a child, and a message starts one that runs in its permission mode", async () => {
+  const { s, far, bills, deep, peer, api } = await children("chat-only");
+  expect((await api("POST", `/spaces/${deep.id}/move`, { parentId: far.id })).status).toBe(200);
+  expect(s.spaces.get(deep.id).parentId).toBe(far.id);
+  s.spaces.change(deep.id, { settings: { permissionMode: "bypassPermissions" } });
+  const refused = await s.tool(peer, "message_agent", { spaceId: deep.id, text: "hi" });
+  expect(refused.result.content[0].text).toContain("has no agent");
+  // Its own mode, which a child has to be set to for it to start one there.
+  s.spaces.change(bills.id, { settings: { permissionMode: s.agents.get(peer)?.modes?.currentModeId ?? "default" } });
+  expect((await s.result(peer, "message_agent", { spaceId: bills.id, text: "hi" })).error).toBeUndefined();
+  await until(() => s.agents.ofSpace(bills.id), "the child's agent");
+  expect(s.agents.ofSpace(bills.id)?.host).toBe("box");
+});
+
+test.each(BELOW_FULL)("%s: a space below on another machine, and what holds one, stay the user's", async (level) => {
+  const { s, bills, deep, top, far, peer, api, space } = await children(level);
+  const home = await space("Home", deep.id, "local");
+  for (const [method, path, body] of [
+    ["GET", `/spaces/${home.id}`],
+    ["DELETE", `/spaces/${home.id}`],
+    ["DELETE", `/spaces/${bills.id}`],
+    ["GET", `/spaces/${bills.id}/deletion`],
+    ["POST", `/spaces/${bills.id}/move`, { parentId: far.id }],
+    ["DELETE", `/spaces/${top.id}`],
+  ] as [string, string, unknown?][])
+    expect((await api(method, path, body)).status, `${method} ${path}`).toBe(403);
+  expect((await s.tool(peer, "delete_space", { spaceId: bills.id })).result.isError).toBe(true);
+  expect(s.spaces.has(home.id)).toBe(true);
+});
+
+test("a child with a terminal open in it isn't deleted", async () => {
+  const { s, bills, deep, api } = await children("chat-only");
+  const opened = await s.call("/terminals", { method: "POST", body: { spaceId: deep.id } });
+  expect(opened.status).toBe(201);
+  expect((await api("DELETE", `/spaces/${bills.id}`)).status).toBe(403);
+  expect(s.spaces.has(deep.id)).toBe(true);
+});
+
+test("chat-only: a user's schedule it moves to another space is told as its machine's", async () => {
+  const { s, far, bills, api, schedule } = await children("chat-only");
+  const { id } = s.tasks.create(schedule({ spaceId: bills.id }) as never);
+  expect((await api("PUT", `/tasks/${id}`, schedule({ spaceId: far.id }))).status).toBe(200);
+  expect(s.tasks.get(id).fromHost).toBe("box");
+});
+
+test.each(BELOW_FULL)("%s: sleep, wake and cancel reach only below it", async (level) => {
+  const { s, top, task, peer } = await children(level);
+  for (const tool of ["sleep_agent", "wake_agent", "cancel_turn"])
+    for (const { id } of [top, task])
+      expect((await s.tool(peer, tool, { spaceId: id })).result.isError, tool).toBe(true);
+});
+
+test("`files` doesn't take a folder that a space outside uses", async () => {
+  const { s, bills, task, api, root } = await children("chat-only");
+  const path = join(root, "bills", "shared");
+  mkdirSync(path);
+  s.spaces.change(bills.id, { settings: { folder: { kind: "new-repo", path: join(root, "bills") } } });
+  s.spaces.change(task.id, { settings: { host: "box", folder: { kind: "existing", path } } });
+  expect((await api("DELETE", `/spaces/${bills.id}?files=true`)).status).toBe(403);
+  expect(s.spaces.has(bills.id)).toBe(true);
 });

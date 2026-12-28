@@ -63,6 +63,14 @@ export const spaceRoutes = (
   const wiki = new Wiki(spaces, folders);
   // After startup, not during it.
   if (prewarmDocs) setTimeout(() => void wiki.warm().catch((e) => console.error("reading the docs at start:", e)), 0);
+  /**
+   * Makes the rename or move, rewriting the links it breaks: an agent's only on this machine, or, for one that only
+   * administers part of the tree, only in that part's docs.
+   */
+  const keepLinks = <T>(c: Context, change: () => T) => {
+    const own = c.get("ownOnly");
+    return wiki.keepLinksToSpaces(change, !!c.get("agentSession") && !own, own?.has);
+  };
   /** How a space stands, as the caller may know it. */
   const statusOf = (c: Context, id: string) => {
     const status = agents.stateOf(id);
@@ -124,17 +132,14 @@ export const spaceRoutes = (
         await agents.useSettings(id, change.settings ?? {});
         // Links to its docs, which name it by its path, follow a rename; nothing else changes them.
         const save = () => spaces.change(id, change, caller);
-        const here = !!c.get("agentSession");
-        const only = c.get("ownOnly")?.spaceId;
-        const saved = await (change.name === undefined ? save() : wiki.keepLinksToSpaces(save, here, only));
+        const saved = await (change.name === undefined ? save() : keepLinks(c, save));
         // A folder chosen as Auto is made now.
         return c.json(withState(c, change.settings?.folder ? folders.allocated(saved) : saved));
       })
       .post("/:id/move", withBody(MoveSpaceRequest), async (c) => {
         const id = idParam(c, SpaceId, "space");
         const to = c.var.body;
-        const here = !!c.get("agentSession");
-        return c.json(withState(c, await wiki.keepLinksToSpaces(() => spaces.move(id, to), here)));
+        return c.json(withState(c, await keepLinks(c, () => spaces.move(id, to))));
       })
       .post("/:id/seen", (c) => {
         agents.seen(idParam(c, SpaceId, "space"));

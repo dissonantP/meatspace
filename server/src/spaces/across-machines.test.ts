@@ -157,19 +157,22 @@ test("an agent on a machine with full access makes them there, on Meatspace's an
   await s.result(peer, "create_space", { name: "Here", host: "local" });
 });
 
-test("without full access an agent on another machine makes, starts and deletes none, on its own machine either", async () => {
+test("without full access an agent on another machine makes and deletes spaces only below its own, on its machine", async () => {
   const { s, peer, far, top, onBox, make, refused, api } = await setup();
-  const bare = await make("Bare", far.id, { ...onBox, permissionMode: "auto" });
-  for (const host of ["box", "local", "mac"]) {
-    const res = await api(peer, "POST", "/spaces", { name: "X", parentId: far.id, settings: { host } });
-    expect(res.status).toBe(403);
-    expect(await res.text()).toContain("Chat only");
-  }
-  for (const { id } of [bare, far, top]) expect((await api(peer, "DELETE", `/spaces/${id}`)).status).toBe(403);
-  for (const name of ["create_space", "start_worker", "delete_space", "list_hosts"])
+  const bare = await make("Bare", far.id, { ...onBox, permissionMode: "bypassPermissions" });
+  // Task 507: its own subtree on its own machine (see agent-api/own-space.ts).
+  for (const [host, parentId] of [
+    ["local", far.id],
+    ["mac", far.id],
+    ["box", top.id],
+  ])
+    expect((await api(peer, "POST", "/spaces", { name: "X", parentId, settings: { host } })).status).toBe(403);
+  for (const { id } of [far, top]) expect((await api(peer, "DELETE", `/spaces/${id}`)).status).toBe(403);
+  for (const name of ["start_worker", "list_hosts"])
     await refused(peer, name, { name: "X", brief: "b", spaceId: bare.id });
   expect(await refused(peer, "message_agent", { spaceId: bare.id, text: "go" })).toContain("only the user");
   expect(s.spaceAgents.of(bare.id)).toBeUndefined();
+  expect((await api(peer, "DELETE", `/spaces/${bare.id}`)).status).toBe(204);
 });
 
 test("list_spaces says where a space is", async () => {

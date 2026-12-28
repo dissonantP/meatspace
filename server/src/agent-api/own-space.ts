@@ -1,17 +1,36 @@
-import { CreateSiteRequest, CreateTaskRequest, SetModelRequest, taskLog, UpdateSpaceRequest } from "@meatspace/shared";
+import {
+  CreateSiteRequest,
+  CreateSpaceRequest,
+  CreateTaskRequest,
+  DEFAULT_AGENT_CLI,
+  HOME_SPACE_ID,
+  MoveSpaceRequest,
+  SetModelRequest,
+  taskLog,
+  UpdateSpaceRequest,
+} from "@meatspace/shared";
 import type { Context } from "hono";
 import type { AgentManager } from "../agents/manager";
+import { callerMode } from "../agents/modes";
 import { hostOf, RateLimit } from "../agents/off-machine";
 import type { FlowStore } from "../flows/store";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
+import { isIn } from "../spaces/move-source";
 import type { SpaceStore } from "../spaces/store";
 import { savedFor, type Tasks } from "../tasks/tasks";
+import type { TerminalBackend } from "../terminals/backend";
 
 /**
- * What an agent without full access (see MachineLevels) has of the API: what acts only on its own space. Set on the
- * request once it's let through, for the routes that answer or act differently for it.
+ * What an agent without full access (see MachineLevels) has of the API: what acts only on its own space and the ones
+ * below it on its own machine. Set on the request once it's let through, for the routes that answer or act differently
+ * for it.
  */
-export type OwnOnly = { spaceId: string; host: string };
+export type OwnOnly = {
+  spaceId: string;
+  host: string;
+  /** Whether it administers the space: its own, or one below it that is, and whose agent is, on its machine. */
+  has(id: string): boolean;
+};
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -23,11 +42,13 @@ export type OwnSpaceDeps = {
   agents: AgentManager;
   spaces?: SpaceStore | undefined;
   tasks?: Tasks | undefined;
+  terminals: TerminalBackend;
   flows?: FlowStore | undefined;
   levels: MachineLevels;
 };
 
-type Call = { c: Context; own: OwnOnly; deps: OwnSpaceDeps; params: Record<string, string> };
+/** `space`: the one the path names, or else the caller's own. */
+type Call = { c: Context; own: OwnOnly; deps: OwnSpaceDeps; params: Record<string, string>; space: string };
 type Check = (call: Call) => string | undefined | Promise<string | undefined>;
 
 /** A body the route would refuse anyway has nothing to check here: it parses it with the same schema. */
@@ -51,19 +72,22 @@ const SETTINGS = new Set(
   "folder host role model effort hearAboutSubspaces description color needsYou tags siteFolder".split(" "),
 );
 
+const heard = ({ own, deps }: Call) => deps.levels.heard({ host: own.host });
+
 /** Why the change to the space's name and settings isn't the agent's to make. */
-const spaceChange: Check = async ({ c, own, deps }) => {
+const spaceChange: Check = async (call) => {
+  const { c, own, deps, space } = call;
   const body = await bodyOf(c, UpdateSpaceRequest);
   if (!body) return undefined;
   const settings = body.settings ?? {};
   const closed = Object.keys(settings).find((key) => !SETTINGS.has(key));
   if (closed) return `only the user can set ${closed} from your machine`;
   if (settings.host !== undefined && settings.host !== own.host) return "only the user can move a space";
-  const role = deps.spaces?.get(own.spaceId).settings.role;
+  const role = deps.spaces?.get(space).settings.role;
   // A role's instructions are the user's, and every space can share them.
   if (settings.role !== undefined && (settings.role ?? undefined) !== role)
-    return "only the user can choose your space's role";
-  if (deps.levels.heard({ host: own.host })) return undefined;
+    return "only the user can choose a space's role";
+  if (heard(call)) return undefined;
   // What other agents read of a space, which would be a way to tell them something.
   const read = [
     body.name !== undefined && "name",
@@ -89,77 +113,163 @@ const siteFolder: Check = async ({ c, own, deps }) => {
 };
 
 /** Whether the workflow is already one of the space's, so running it gives the machine nothing new. */
-const usesWorkflow = ({ own, deps }: Call, id: string) =>
-  !!deps.flows?.uses.of(own.spaceId).includes(id) ||
-  !!deps.tasks
-    ?.list()
-    .some((t) => t.spaceId === own.spaceId && t.action.kind === "workflow" && t.action.workflow === id);
+const usesWorkflow = ({ deps }: Call, space: string, id: string) =>
+  !!deps.flows?.uses.of(space).includes(id) ||
+  !!deps.tasks?.list().some((t) => t.spaceId === space && t.action.kind === "workflow" && t.action.workflow === id);
 
-const NOT_LISTED = "only a workflow your space already uses can be run or scheduled from your machine";
+const NOT_LISTED = "only a workflow the space already uses can be run or scheduled from your machine";
 
-const listedWorkflow: Check = (call) => (usesWorkflow(call, call.params.workflow as string) ? undefined : NOT_LISTED);
+/** Words for another space's agent are a message to it, which only a machine whose agents are heard may start. */
+const NOT_HEARD = "from your machine you can't send another space's agent anything: only your own schedules are yours";
+
+const runWorkflow: Check = (call) => {
+  if (call.space !== call.own.spaceId && !heard(call)) return NOT_HEARD;
+  return usesWorkflow(call, call.space, call.params.workflow as string) ? undefined : NOT_LISTED;
+};
 
 const ELSEWHERE = "it was saved for another machine: you can only delete or replace it";
 
-/** Why the schedule as asked for would reach further than the space. */
+/** Whether a schedule of the agent's may wake that space: one with no agent starts it in its mode, not a looser one. */
+function mayWake({ c, own, deps }: Call, space: string) {
+  if (space === own.spaceId || deps.agents.ofSpace(space)) return true;
+  const caller = deps.agents.get(c.get("agentSession") ?? "");
+  return deps.spaces?.get(space).settings.permissionMode === callerMode(caller, deps.spaces);
+}
+
+/** Why the schedule's words or result would go where the agent may not send or start them. */
+function reachOf(call: Call, spaces: string[], woken: string[]) {
+  if (spaces.some((s) => !call.own.has(s)))
+    return "schedules belong to your own space and those below it on your machine";
+  if (spaces.some((s) => s !== call.own.spaceId) && !heard(call)) return NOT_HEARD;
+  return woken.every((s) => mayWake(call, s))
+    ? undefined
+    : "that space has no agent, and its permission mode isn't yours, so only the user can start it";
+}
+
+/** Why the schedule as asked for would reach too far. */
 const schedule: Check = async (call) => {
   const { c, own, deps, params } = call;
   const body = await bodyOf(c, CreateTaskRequest);
   if (!body) return undefined;
-  if (body.spaceId !== own.spaceId) return "your schedules belong to your own space";
-  if (body.output && body.output.spaceId !== own.spaceId) return "a schedule's result can only go to your own space";
   const old = params.task ? deps.tasks?.list().find((t) => t.id === params.task) : undefined;
+  const to = body.output?.spaceId;
+  const no = reachOf(
+    call,
+    [body.spaceId, ...(to ? [to] : []), ...(old ? [old.spaceId] : [])],
+    [...(body.action.kind === "process" ? [] : [body.spaceId]), ...(to ? [to] : [])],
+  );
+  if (no) return no;
   // Unchanged, a command would go on running where it was saved for.
   if (body.action.kind === "process" && old?.action.kind === "process" && savedFor(old) !== own.host) return ELSEWHERE;
-  if (body.action.kind === "workflow" && !usesWorkflow(call, body.action.workflow)) return NOT_LISTED;
+  if (body.action.kind === "workflow" && !usesWorkflow(call, body.spaceId, body.action.workflow)) return NOT_LISTED;
   return undefined;
 };
 
-/** Why running the schedule now would reach further than the space. */
-const runNow: Check = ({ own, deps, params }) => {
-  const task = deps.tasks?.list().find((t) => t.id === params.task);
-  if (task?.output && task.output.spaceId !== own.spaceId)
-    return "its result goes to another space, so only the user can run it now";
-  return task?.action.kind === "process" && savedFor(task) !== own.host ? ELSEWHERE : undefined;
+/** Why running the schedule now would reach too far. */
+const runNow: Check = (call) => {
+  const task = call.deps.tasks?.list().find((t) => t.id === call.params.task);
+  if (!task) return undefined;
+  const to = task.output?.spaceId;
+  if (to && !call.own.has(to))
+    return "its result goes to a space you don't administer, so only the user can run it now";
+  if (task.action.kind === "process" && savedFor(task) !== call.own.host) return ELSEWHERE;
+  const woken = [...(task.action.kind === "process" ? [] : [task.spaceId]), ...(to ? [to] : [])];
+  return reachOf(call, [task.spaceId, ...(to ? [to] : [])], woken);
+};
+
+/** The settings it may give a space it makes: no preamble, which would later go out as part of the user's message. */
+const NEW_SETTINGS = new Set("folder host agentCli model effort hearAboutSubspaces description color tags".split(" "));
+
+const newSpace: Check = async (call) => {
+  const { c, own, deps } = call;
+  // A name is read by others.
+  if (!heard(call))
+    return `other agents read a space's name, and the user's setting for your machine is "${LEVEL_NAMES[deps.levels.of(own.host)]}": only the user can make one`;
+  const body = await bodyOf(c, CreateSpaceRequest);
+  if (!body) return undefined;
+  if (!own.has(body.parentId ?? HOME_SPACE_ID)) return "you can only make spaces under your own or one you administer";
+  const settings = body.settings ?? {};
+  const closed = Object.entries(settings).find(([key, value]) => value !== undefined && !NEW_SETTINGS.has(key));
+  if (closed) return `only the user can set ${closed[0]} from your machine`;
+  if (settings.host !== undefined && settings.host !== own.host) return "you can only make spaces on your own machine";
+  const cli = deps.agents.get(c.get("agentSession") ?? "")?.cli ?? DEFAULT_AGENT_CLI;
+  return settings.agentCli && settings.agentCli !== cli ? "its agent runs on the same agent CLI as you" : undefined;
+};
+
+/** Why the space can't go with all that's under it, or be moved with it: all of it has to be the agent's. */
+const wholeSubtree: Check = ({ own, deps, space }) =>
+  [...(deps.spaces?.subtree(space) ?? [])].every((s) => own.has(s))
+    ? undefined
+    : "a space under it is on another machine: only the user can do this";
+
+const move: Check = async (call) => {
+  const to = (await bodyOf(call.c, MoveSpaceRequest))?.parentId;
+  if (to !== undefined && !call.own.has(to)) return "you can only move it under your own space or one you administer";
+  return wholeSubtree(call);
+};
+
+const remove: Check = async (call) => {
+  const { c, own, deps, space } = call;
+  const no = await wholeSubtree(call);
+  if (no) return no;
+  const under = deps.spaces?.subtree(space) ?? new Set<string>();
+  // All machines' terminals are asked: deleting ends them, and they're the user's.
+  const open = await deps.terminals.list().catch(() => []);
+  if (open.some((t) => under.has(t.spaceId))) return "a terminal is open in there: only the user can delete it";
+  if (c.req.query("files") === undefined) return undefined;
+  const folders = (deps.spaces?.list() ?? []).flatMap(({ id, settings: { folder, host } }) =>
+    folder?.path && hostOf({ host }) === own.host ? [{ id, ...folder, path: folder.path }] : [],
+  );
+  const made = folders.filter((f) => under.has(f.id) && f.kind !== "existing");
+  return folders.some((f) => !under.has(f.id) && made.some((m) => isIn(f.path, m.path)))
+    ? "a space outside it uses one of its folders: leave out `files`"
+    : undefined;
 };
 
 /**
- * Everything such an agent has, and what's checked beside the path: `:space` is its own space, `:task` one of that
- * space's schedules, `:log` the log of one, `*` the rest of the path. Whatever isn't here is refused, a new route too.
+ * Everything such an agent has, and what's checked beside the path. `:space` is its own space, `:any` that or one below
+ * it on its machine, `:below` only one below; `:task` is a schedule of an `:any`, `:log` the log of one, `*` the rest
+ * of the path. Whatever isn't here is refused, a new route too.
  */
 const OWN: [method: string, path: string, check?: Check][] = [
   ["GET", "routes"],
   ["GET", "usage"],
-  ["GET", "spaces/:space"],
-  ["PATCH", "spaces/:space", spaceChange],
-  ["GET", "spaces/:space/usage"],
-  ["GET", "spaces/:space/agent"],
-  ["GET", "spaces/:space/agent/work"],
-  ["GET", "spaces/:space/agent/work/:run"],
-  ["POST", "spaces/:space/agent/restart"],
-  ["PUT", "spaces/:space/agent/model", picked],
-  ["PUT", "spaces/:space/agent/effort", picked],
+  ["POST", "spaces", newSpace],
+  ["GET", "spaces/:any"],
+  ["PATCH", "spaces/:any", spaceChange],
+  ["DELETE", "spaces/:below", remove],
+  ["POST", "spaces/:below/move", move],
+  ["GET", "spaces/:any/deletion", wholeSubtree],
+  ["GET", "spaces/:any/usage"],
+  ["GET", "spaces/:any/agent"],
+  ["GET", "spaces/:any/agent/work"],
+  ["GET", "spaces/:any/agent/work/:run"],
+  ["POST", "spaces/:any/agent/restart"],
+  ["POST", "spaces/:below/agent/cancel"],
+  ["PUT", "spaces/:any/agent/model", picked],
+  ["PUT", "spaces/:any/agent/effort", picked],
+  // Only its own: it says the user has seen what's new there.
   ["POST", "spaces/:space/seen"],
-  ["GET", "spaces/:space/docs"],
-  ["GET", "spaces/:space/docs/*"],
-  ["PUT", "spaces/:space/docs/*"],
-  ["DELETE", "spaces/:space/docs/*"],
-  ["POST", "spaces/:space/move-doc"],
-  ["GET", "spaces/:space/doc-tree"],
-  ["POST", "spaces/:space/doc-folders"],
-  ["GET", "spaces/:space/doc-folders/*"],
-  ["DELETE", "spaces/:space/doc-folders/*"],
-  ["POST", "spaces/:space/move-doc-folder"],
-  ["GET", "spaces/:space/files"],
-  ["GET", "spaces/:space/file/*"],
-  ["GET", "spaces/:space/text/*"],
-  ["PUT", "spaces/:space/text/*"],
-  ["GET", "spaces/:space/attachment/*"],
-  ["POST", "spaces/:space/site", siteFolder],
-  ["POST", "spaces/:space/site/adopt"],
-  ["GET", "spaces/:space/workflows"],
-  ["DELETE", "spaces/:space/workflows/:workflow"],
-  ["POST", "spaces/:space/workflows/:workflow/run", listedWorkflow],
+  ["GET", "spaces/:any/docs"],
+  ["GET", "spaces/:any/docs/*"],
+  ["PUT", "spaces/:any/docs/*"],
+  ["DELETE", "spaces/:any/docs/*"],
+  ["POST", "spaces/:any/move-doc"],
+  ["GET", "spaces/:any/doc-tree"],
+  ["POST", "spaces/:any/doc-folders"],
+  ["GET", "spaces/:any/doc-folders/*"],
+  ["DELETE", "spaces/:any/doc-folders/*"],
+  ["POST", "spaces/:any/move-doc-folder"],
+  ["GET", "spaces/:any/files"],
+  ["GET", "spaces/:any/file/*"],
+  ["GET", "spaces/:any/text/*"],
+  ["PUT", "spaces/:any/text/*"],
+  ["GET", "spaces/:any/attachment/*"],
+  ["POST", "spaces/:any/site", siteFolder],
+  ["POST", "spaces/:any/site/adopt"],
+  ["GET", "spaces/:any/workflows"],
+  ["DELETE", "spaces/:any/workflows/:workflow"],
+  ["POST", "spaces/:any/workflows/:workflow/run", runWorkflow],
   ["GET", "tasks"],
   ["POST", "tasks", schedule],
   ["GET", "tasks/:task"],
@@ -195,19 +305,40 @@ export const isOwnRoute = ({ method, path }: { method: string; path: string }) =
 /** Changes, per machine and levels: whoever controls a machine controls all its agents. */
 const limits = new WeakMap<MachineLevels, { changes: RateLimit; alerts: RateLimit }>();
 
-function within(levels: MachineLevels, host: string, path: string) {
+export function withinLimit(levels: MachineLevels, host: string, path = "") {
   const of = limits.get(levels) ?? { changes: new RateLimit(120), alerts: new RateLimit() };
   limits.set(levels, of);
   return (path === "/api/notifications/send" ? of.alerts : of.changes).allow(host);
 }
 
-/** Its own space, if it's that space's agent and on the machine the space is set to. */
-function ownOf({ agents, spaces }: OwnSpaceDeps, session = "") {
+/** What it administers, if it's its space's agent and on the machine the space is set to. */
+export function ownSpaceOf(
+  { agents, spaces }: Pick<OwnSpaceDeps, "agents" | "spaces">,
+  session = "",
+): OwnOnly | undefined {
   const caller = agents.get(session);
   const spaceId = caller?.spaceId;
   if (!spaceId || !spaces?.has(spaceId) || agents.ofSpace(spaceId)?.id !== session) return undefined;
   const host = hostOf(caller);
-  return hostOf(spaces.get(spaceId).settings) === host ? { spaceId, host } : undefined;
+  // Its agent can still be on the machine the space was on before.
+  const onHost = (id: string) => {
+    const agent = agents.ofSpace(id);
+    return hostOf(spaces.get(id).settings) === host && (!agent || hostOf(agent) === host);
+  };
+  if (!onHost(spaceId)) return undefined;
+  return { spaceId, host, has: (id) => spaces.has(id) && spaces.subtree(spaceId).has(id) && onHost(id) };
+}
+
+/** Whether the path's params name only what the pattern lets it: see OWN. */
+function names(params: Record<string, string>, own: OwnOnly, tasks: Tasks | undefined) {
+  const { space, any, below, task, log } = params;
+  if (space && space !== own.spaceId) return false;
+  if (any && !own.has(any)) return false;
+  if (below && (below === own.spaceId || !own.has(below))) return false;
+  const mine = () => tasks?.list().filter((t) => own.has(t.spaceId)) ?? [];
+  if (task && !mine().some((t) => t.id === task)) return false;
+  // The only logs it reads: its schedules' runs.
+  return !log || mine().some((t) => taskLog(t.id) === log);
 }
 
 /** Why the call of an agent without full access is refused, if it is; let through, `ownOnly` is set on it. */
@@ -220,20 +351,17 @@ export async function notOwnSpace(
     status: 403 as const,
     error: why ?? (deps.levels.notApi(deps.agents.get(session ?? "")) as string),
   });
-  const own = ownOf(deps, session);
+  const own = ownSpaceOf(deps, session);
   if (!own) return refused();
   const read = c.req.method === "GET" || c.req.method === "HEAD";
   const method = c.req.method === "HEAD" ? "GET" : c.req.method;
   for (const [m, pattern, check] of OWN) {
     const params = m === method ? fit(pattern, c.req.path) : undefined;
-    if (!params || (params.space && params.space !== own.spaceId)) continue;
-    // Only one found to be its own: whatever else the path names is refused.
-    if (params.task && !deps.tasks?.list().some((t) => t.id === params.task && t.spaceId === own.spaceId)) break;
-    // The only logs it reads: its schedules' runs.
-    if (params.log && !deps.tasks?.list().some((t) => taskLog(t.id) === params.log && t.spaceId === own.spaceId)) break;
-    const why = await check?.({ c, own, deps, params });
+    if (!params || !names(params, own, deps.tasks)) continue;
+    const space = params.any ?? params.below ?? own.spaceId;
+    const why = await check?.({ c, own, deps, params, space });
     if (why) return refused(why);
-    if (!read && !within(deps.levels, own.host, c.req.path))
+    if (!read && !withinLimit(deps.levels, own.host, c.req.path))
       return { status: 429, error: "too much from this machine just now: wait a few minutes" };
     c.set("ownOnly", own);
     return undefined;

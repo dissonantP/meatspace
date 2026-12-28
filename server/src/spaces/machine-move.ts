@@ -111,7 +111,7 @@ const LEVEL_MEANS: Record<MachineLevel, string> = {
   isolated: "agents there can't send other agents anything, not even replies.",
   "replies-only": "agents there can only answer agents that message them first.",
   "chat-only":
-    "agents there can message any agent, and use Meatspace's API only for their own space. Other agents are told not to use it, run commands or change files for them.",
+    "agents there can message any agent, and use Meatspace's API only for their own space and those under it. Other agents are told not to use it, run commands or change files for them.",
   full: "agents there can do everything an agent on Meatspace's machine can, including running commands there.",
 };
 const cliOf = (session: AgentSession) => session.cli ?? DEFAULT_AGENT_CLI;

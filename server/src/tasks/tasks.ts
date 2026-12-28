@@ -113,6 +113,9 @@ const sameWords = (fields: Fields, old: Task) => {
   return words(fields) === words(old);
 };
 
+const sameTarget = (fields: Fields, old: Task) =>
+  fields.spaceId === old.spaceId && fields.output?.spaceId === old.output?.spaceId;
+
 /** An inbox entry's origin, for what another machine's agent wrote into the task. */
 const writtenOn = ({ fromHost, spaceId }: Task) => fromHost && { fromHost, fromSpace: spaceId };
 
@@ -225,8 +228,9 @@ export class Tasks {
     const { createdAt, request } = old;
     const fields = this.checked(CreateTaskRequest.parse(req), old);
     const machine = newlySet(fields, old) ? this.newMachine(fields, approvedFor) : old.machine;
-    // Its words stay their writer's until someone else changes them.
-    const fromHost = sameWords(fields, old) ? old.fromHost : writer;
+    // Its words stay their writer's until someone else changes them; a machine that sends them elsewhere makes them its own.
+    const kept = sameWords(fields, old) && (!writer || sameTarget(fields, old));
+    const fromHost = kept ? old.fromHost : writer;
     return this.put({
       ...(fromHost && { fromHost }),
       ...fields,
