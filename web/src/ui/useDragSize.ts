@@ -21,26 +21,17 @@ export function edgeSize(edge: Edge, box: Box, at: Point, grabbed: number) {
 }
 
 /**
- * What to keep after dragging a panel whose size is only the most it takes: it went from `from` to `came`, the pointer
- * asking for `asked`. Undefined where it didn't move, having no more to show; past the end of what it has, what was
- * asked for, so it has that room once there's more.
- */
-export function mostSize(from: number, came: number, asked: number) {
-  return Math.abs(came - from) < 1 ? undefined : Math.max(came, asked);
-}
-
-/**
  * A panel resized by dragging one of its edges: `edge` is the side the grab sits on. Give the panel
  * `panel` and its width or height as `size` (px, or undefined for its default), and spread `grab` on an
  * `<hr className="ms-grab">` along that edge. `save` gets what the panel actually came to once a
  * drag that moved ends. With `close`, a drag to under half the panel's least width closes it instead,
- * and `closing` says that letting go now would. With `upTo`, the size is the most the panel takes (`mostSize`).
+ * and `closing` says that letting go now would.
  */
 export function useDragSize<T extends HTMLElement>(
   saved: number | undefined,
   save: (size: number) => void,
   edge: Edge,
-  { close, upTo }: { close?: () => void; upTo?: boolean } = {},
+  { close }: { close?: () => void } = {},
 ) {
   const panel = useRef<T>(null);
   // The size while dragging.
@@ -51,8 +42,6 @@ export function useDragSize<T extends HTMLElement>(
 
   // How far the pointer sat from the edge when it grabbed (the zone straddles the border), so the edge stays under it.
   const grabbed = useRef(0);
-  // What the panel came to when it was grabbed.
-  const began = useRef(0);
 
   // Read once the dragged size is laid out: no narrower than the panel's least, so only a drag past
   // that falls under half of it.
@@ -62,7 +51,6 @@ export function useDragSize<T extends HTMLElement>(
     setClosing(dragged < (edge === "bottom" ? box.height : box.width) / 2);
   }, [close, dragged, edge]);
 
-  const sizeOf = (box: DOMRect) => (edge === "bottom" ? box.height : box.width);
   const drag = (e: PointerEvent<HTMLHRElement>) => {
     const box = panel.current?.getBoundingClientRect();
     if (!box) return;
@@ -70,7 +58,6 @@ export function useDragSize<T extends HTMLElement>(
   };
   const start = (e: PointerEvent<HTMLHRElement>) => {
     const box = panel.current?.getBoundingClientRect();
-    began.current = box ? sizeOf(box) : 0;
     grabbed.current = box ? grabOffset(edge, box, e) : 0;
     moved.current = false;
     from.current = { clientX: e.clientX, clientY: e.clientY };
@@ -86,11 +73,7 @@ export function useDragSize<T extends HTMLElement>(
     // A tap leaves it as it was, which may be at its default.
     // A closed panel keeps the size it had, to open at.
     if (moved.current && closing) close?.();
-    else if (moved.current) {
-      const came = sizeOf(box);
-      const kept = upTo ? mostSize(began.current, came, dragged) : came;
-      if (kept !== undefined) save(kept);
-    }
+    else if (moved.current) save(edge === "bottom" ? box.height : box.width);
     setDragged(undefined);
     setClosing(false);
   };

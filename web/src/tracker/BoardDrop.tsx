@@ -6,7 +6,7 @@ import "./board-drop.css";
 
 const HEIGHT_KEY = "meatspace.boardHeight";
 
-/** The most height the user dragged the board to, in px, kept per browser; undefined for as tall as its cards. */
+/** The height the user dragged the board to, in px, kept per browser; undefined for as tall as its cards. */
 function useSavedHeight() {
   const [height, setHeight] = useState(() => {
     try {
@@ -39,7 +39,7 @@ export function BoardDrop({
   onHere: () => void;
 }) {
   const [saved, save] = useSavedHeight();
-  const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom", { upTo: true });
+  const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom");
   return (
     <section
       ref={panel}

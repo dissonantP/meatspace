@@ -1,6 +1,6 @@
 /* The space's board, dropped down between its header and the open tab (BoardDrop.tsx). Only tokens. */
 
-/* As tall as its unfinished cards, up to a part of the window, or up to the height it was dragged to; it gives way in a short window, so the
+/* As tall as its unfinished cards, up to a part of the window, or as tall as it was dragged to; it gives way in a short window, so the
    message box always shows. Edge to edge, like the Tasks tab. */
 .ms-board-drop {
   display: flex;
@@ -15,7 +15,8 @@
   background: var(--bg);
 }
 .ms-board-drop[data-sized] {
-  max-height: max(calc(3 * var(--row-h)), var(--board-h));
+  height: max(calc(3 * var(--row-h)), var(--board-h));
+  max-height: none;
 }
 .ms-board-drop + .ms-space-split {
   --composer-max-h: var(--under-board-composer-max-h);
@@ -31,6 +32,8 @@
   flex: none;
   width: auto;
   height: var(--grab);
+  /* At the bottom also under a loading or error state, which doesn't fill the board. */
+  margin-top: auto;
   border-bottom: var(--bw-mark) solid var(--border-strong);
   cursor: row-resize;
 }

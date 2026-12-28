@@ -60,7 +60,7 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     await close();
     await expect(board).toBeHidden();
   }
-  // Its lower edge drags, and the height is the most it takes, remembered. A tap on it leaves it as tall as its cards.
+  // Its lower edge drags, and it's as tall as it was dragged to, remembered. A tap on it leaves it as tall as its cards.
   await button.click();
   const grab = board.getByRole("separator", { name: "Resize the task board" });
   const height = async () => Math.round((await board.boundingBox())?.height ?? 0);
@@ -77,20 +77,19 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   };
   await grab.click();
   expect(await saved()).toBeNull();
-  // With nothing more to show, dragging changes nothing.
+  // Further than its cards need.
   const short = await height();
   await dragDown();
-  expect(await height()).toBe(short);
-  expect(await saved()).toBeNull();
+  expect(await height()).toBe(short + 120);
   more = Array.from({ length: 30 }, (_, i) => card(`Weed row ${i}`, id));
   // The next poll brings them.
   await expect(board.getByText("Weed row 29")).toBeAttached({ timeout: 10_000 });
-  const fitted = await height();
+  const dragged = await height();
   const x = await dragDown();
-  expect(await height()).toBe(fitted + 120);
+  expect(await height()).toBe(dragged + 120);
   await page.reload();
   await expect(grab).toBeVisible();
-  await expect.poll(height).toBe(fitted + 120);
+  await expect.poll(height).toBe(dragged + 120);
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport();
   // Dragged all the way up it stops at its lowest, its edge still there to pull.
   const low = await grab.boundingBox();
@@ -100,7 +99,7 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
   await page.mouse.move(x, 0, { steps: 4 });
   await page.mouse.up();
   expect(await height()).toBeGreaterThan(0);
-  expect(await height()).toBeLessThan(fitted + 120);
+  expect(await height()).toBeLessThan(dragged + 120);
   await expect(grab).toBeInViewport();
   await button.click();
   // Going to another tab leaves it behind, also when you come back.
@@ -164,4 +163,61 @@ test("a board opened again shows as it was last, until the server answers", asyn
   await page.keyboard.press("Escape");
   await expect(page.getByText("Water the beans")).toBeInViewport();
   await expect(page.getByText("Plant the beans")).toBeHidden();
+});
+
+test("an empty board drags taller by touch, and a short window still shows the message box", async ({ page }) => {
+  // Before the page lays out, so it's laid out for a finger.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.goto("/");
+  const origin = new URL(page.url()).origin;
+  const res = await page.request.post("/api/spaces", {
+    data: {
+      name: `Shed ${Date.now().toString(36)}`,
+      settings: { host: FAKE_HOST, folder: { kind: "existing", path: FAKE_FOLDER } },
+    },
+  });
+  expect(res.ok()).toBe(true);
+  const { id } = (await res.json()) as { id: string };
+  await page.route("**/api/requests?**", (route) =>
+    route.fulfill({ json: { blocked: [], running: [], queued: [], sleeping: [], done: [], older: false } }),
+  );
+  await page.goto(`/s/${id}`);
+  await page.getByRole("button", { name: "Task board" }).click();
+  const board = page.getByRole("region", { name: "Task board" });
+  const grab = board.getByRole("separator", { name: "Resize the task board" });
+  const height = async () => Math.round((await board.boundingBox())?.height ?? 0);
+  await expect(grab).toBeVisible();
+  const short = await height();
+  const box = await grab.boundingBox();
+  if (!box) throw new Error("no grab");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", to?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x, y: to }] });
+  await touch("touchStart", y);
+  for (const by of [30, 60, 90, 120]) await touch("touchMove", y + by);
+  await touch("touchEnd");
+  await expect.poll(height).toBe(short + 120);
+
+  // A height saved on a tall window, opened on a short one.
+  await page.evaluate(() => localStorage.setItem("meatspace.boardHeight", "900"));
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 1440, height: 500 });
+  await page.reload();
+  // The reload leaves it open.
+  await expect(grab).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport({ ratio: 1 });
+
+  // While the cards haven't come, the edge is at the dragged board's bottom too.
+  await page.route("**/api/requests?**", () => {});
+  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => localStorage.setItem("meatspace.boardHeight", "200"));
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 1440, height: 900 });
+  await page.reload();
+  const gap = async () => {
+    const [outer, inner] = [await board.boundingBox(), await grab.boundingBox()];
+    return outer && inner ? Math.round(outer.y + outer.height - inner.y - inner.height) : undefined;
+  };
+  await expect.poll(gap).toBe(0);
+
+  await page.request.delete(`/api/spaces/${id}`, { headers: { origin } });
 });

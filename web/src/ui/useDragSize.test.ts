@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { edgeSize, grabOffset, mostSize } from "./useDragSize";
+import { edgeSize, grabOffset } from "./useDragSize";
 
 const box = { left: 100, right: 500, top: 50, bottom: 250 };
 const at = (clientX: number, clientY = 0) => ({ clientX, clientY });
@@ -21,11 +21,4 @@ test("a bottom-edge grab sets the height", () => {
   const grabbed = grabOffset("bottom", box, at(0, 246));
   expect(edgeSize("bottom", box, at(0, 246), grabbed)).toBe(200);
   expect(edgeSize("bottom", box, at(0, 346), grabbed)).toBe(300);
-});
-
-test("a size that's only the most keeps what was asked for, and nothing where the panel couldn't move", () => {
-  expect(mostSize(100, 100, 300)).toBeUndefined();
-  expect(mostSize(200, 260, 400)).toBe(400);
-  expect(mostSize(300, 180, 180)).toBe(180);
-  expect(mostSize(300, 90, 40)).toBe(90);
 });
