@@ -12,6 +12,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "nextSpace", label: "Next space", keys: ["Alt+ArrowDown"] },
   { id: "toggleChildren", label: "Show or hide subspaces", keys: ["Alt+Enter"] },
   { id: "focusSidebar", label: "Focus the sidebar", keys: ["Alt+\\"] },
+  { id: "focusComposer", label: "Type a message", keys: ["Alt+/"] },
   { id: "toggleSidebar", label: "Show or hide the sidebar", keys: ["Mod+B", "Mod+\\"] },
   { id: "jumpToSearch", label: "Jump to space", keys: ["Mod+K"] },
   { id: "overlay", label: "Keyboard shortcuts", keys: ["?", "Mod+?"] },

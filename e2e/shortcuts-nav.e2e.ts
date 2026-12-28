@@ -10,6 +10,13 @@ async function make(page: Page, name: string, parent?: string) {
   return ((await res.json()) as { id: string }).id;
 }
 
+/** Opens `path` and waits for the spaces, which are read after the page loads. */
+async function load(page: Page, path: string) {
+  const read = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/spaces");
+  await page.goto(path);
+  await read;
+}
+
 /** A parent with one subspace, then a sibling after it. */
 async function tree(page: Page) {
   const tag = unique();
@@ -78,6 +85,40 @@ test("Alt \\ focuses the sidebar, where the arrows move and Enter opens", async 
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-sidebar-moved.png` });
   await page.keyboard.press("Enter");
   await at(page, b);
+});
+
+test("Alt ↓ then Alt / types in that space's message box, from the sidebar or another tab", async ({ page }) => {
+  const { a, b, tag } = await tree(page);
+  await page.goto(`/s/${a}`);
+  const box = page.getByRole("textbox", { name: "Message" });
+  await expect(box).toBeVisible();
+  await page.keyboard.press("Alt+Backslash");
+  await page.keyboard.press("Alt+ArrowDown");
+  await at(page, b);
+  await page.keyboard.press("Alt+Slash");
+  await expect(box).toBeFocused();
+  await page.keyboard.type("hello");
+  await expect(box).toHaveValue("hello");
+  // After what's written, wherever the cursor was left.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Alt+Backslash");
+  await expect(rowOf(page, `B ${tag}`)).toBeFocused();
+  await page.keyboard.press("Alt+Slash");
+  await page.keyboard.type("!");
+  await expect(box).toHaveValue("hello!");
+  // From another tab: to Chat.
+  await load(page, `/s/${b}/files`);
+  await expect(page.getByRole("tabpanel", { name: "Files" })).toBeVisible();
+  await page.keyboard.press("Alt+Slash");
+  await expect(box).toBeFocused();
+  await page.keyboard.type(" there");
+  await expect(box).toHaveValue("hello! there");
+  // With no space open, the one you were last in.
+  await load(page, "/tracker");
+  await expect(page.getByRole("region", { name: "Running" })).toBeVisible();
+  await page.keyboard.press("Alt+Slash");
+  await expect(page).toHaveURL(new RegExp(`/s/${b}/chat(\\?|$)`));
+  await expect(box).toBeFocused();
 });
 
 test("Ctrl ? opens the editor; a key is changed, clashes are shown, and reset", async ({ page }, info) => {

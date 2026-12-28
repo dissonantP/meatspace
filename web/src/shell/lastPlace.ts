@@ -6,8 +6,10 @@ import type { Spaces } from "../spaces/spaces";
 const KEY = "meatspace.place";
 const SPACE_KEY = "meatspace.lastSpace";
 
+type SpaceRoute = Extract<Route, { view: "space" }>;
+
 /** Where the App opens when there's nowhere to come back to. */
-const HOME: Route = { view: "space", space: HOME_SPACE_ID };
+const HOME: SpaceRoute = { view: "space", space: HOME_SPACE_ID };
 
 /**
  * Keeps where you are in the App (the open space and its tab, and the navigator's place), per
@@ -45,7 +47,7 @@ export function restoreLastPlace() {
 export const lastPlace = (): Route => parse(lastAddress());
 
 /** The chat of the space you were last in, or Home's if it's gone. */
-export function lastChat(spaces: Spaces): Route {
+export function lastChat(spaces: Spaces): SpaceRoute {
   let last: string | null = null;
   try {
     last = sessionStorage.getItem(SPACE_KEY) ?? localStorage.getItem(SPACE_KEY);

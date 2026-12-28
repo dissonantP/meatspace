@@ -6,6 +6,7 @@ export const ShortcutId = z.enum([
   "nextSpace",
   "toggleChildren",
   "focusSidebar",
+  "focusComposer",
   "toggleSidebar",
   "jumpToSearch",
   "overlay",

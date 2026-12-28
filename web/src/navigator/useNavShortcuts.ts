@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
+import { lastChat } from "../shell/lastPlace";
 import type { Pin, PinsState } from "../shell/pins";
 import { matches } from "../shortcuts/shortcuts";
 import type { Space, Spaces } from "../spaces/spaces";
@@ -57,6 +59,22 @@ function focusSidebar(nav: NavigatorState) {
   current?.focus({ focusVisible: true } as FocusOptions);
 }
 
+/**
+ * Puts the cursor after what's written in the open space's message box, going to its Chat first; with no space open
+ * (the tracker, Admin), in the space you were last in. A box that can't be typed in takes no focus.
+ */
+function focusComposer(data: Spaces, nav: NavigatorState, open: Pin | undefined) {
+  const space = data.space(open?.space ?? lastChat(data).space);
+  if (!space) return;
+  // Shown at once, so the box is there to focus. A phone's sidebar is over the space until it's opened.
+  if (open?.tab !== "chat" || nav.coversSpace) flushSync(() => nav.openSpace(space, "chat"));
+  const box = document.querySelector<HTMLTextAreaElement>(
+    '.ms-space-body[data-tab="chat"] .ms-composer > .ms-message-box textarea',
+  );
+  box?.focus();
+  box?.setSelectionRange(box.value.length, box.value.length);
+}
+
 /** Expands the open space's subspaces in the sidebar, or collapses them. */
 function toggleChildren(data: Spaces, nav: NavigatorState, open: Pin | undefined) {
   // With a filter on everything shows expanded, so there is nothing to show or hide.
@@ -65,7 +83,8 @@ function toggleChildren(data: Spaces, nav: NavigatorState, open: Pin | undefined
 }
 
 /**
- * The sidebar's shortcuts: the previous and next space, expanding the open one, and focusing the sidebar. They're
+ * The shortcuts for getting about: the previous and next space, expanding the open one, focusing the sidebar or the
+ * message box. They're
  * taken before whatever has the focus sees them (a message box, an editor), though not from the terminal or a dialog.
  */
 export function useNavShortcuts(data: Spaces, nav: NavigatorState, pins: PinsState, open: Pin | undefined) {
@@ -84,7 +103,9 @@ export function useNavShortcuts(data: Spaces, nav: NavigatorState, pins: PinsSta
               ? () => toggleChildren(data, nav, open)
               : matches(e, "focusSidebar")
                 ? () => focusSidebar(nav)
-                : undefined;
+                : matches(e, "focusComposer")
+                  ? () => focusComposer(data, nav, open)
+                  : undefined;
       if (!run || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       e.stopPropagation();
