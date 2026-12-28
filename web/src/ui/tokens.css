@@ -116,8 +116,11 @@
   --radius: 0;
   --bw: 1px;
   --bw-mark: 2px;
-  /* The rule between turns in the chat. */
-  --bw-turn: 3px;
+  /* A turn's bubble in the chat, and the boxes inside it. */
+  --radius-turn: 10px;
+  --radius-in-turn: 5px;
+  /* The stripes down another agent's message in the chat. */
+  --bw-stripe: 3px;
   --stroke: 2;
   --disabled-opacity: 0.45;
 

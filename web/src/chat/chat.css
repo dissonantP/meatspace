@@ -12,19 +12,32 @@
   overflow-y: auto;
   /* Chat.tsx keeps what you were looking at in place as earlier runs are drawn above it. */
   overflow-anchor: none;
-  padding: var(--sp-5) var(--sp-4);
+  padding: var(--sp-4) var(--sp-3);
 }
-/* One turn: your message and what the agent did after it. A thick rule, the strongest line in the chat, starts the next one. */
-.ms-chat-turn {
+/* One turn, a bubble of its own: the message that started it and what the agent did after it. One still on its way is
+   one too. */
+.ms-chat-turn,
+.ms-chat-pending {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--panel);
+  border: var(--bw) solid var(--turn-line);
+  border-radius: var(--radius-turn);
 }
-.ms-chat-turn + .ms-chat-turn,
-.ms-chat-turn ~ .ms-chat-pending {
-  padding-top: var(--chat-gap);
-  border-top: var(--bw-turn) solid var(--turn-line);
+/* A reply's links are painted in what's behind them. */
+.ms-chat-turn .ms-say {
+  --say-back: var(--panel);
+}
+/* Rows and the restarting card are --panel like the bubble, so inside one they take a step off it. */
+@media (hover: hover) {
+  .ms-chat-turn .ms-row:where(:has(.ms-row-open):not(.disabled)):hover {
+    background: color-mix(in srgb, var(--fg) 6%, var(--panel));
+  }
+}
+.ms-chat-turn .ms-alert-card.restarting {
+  background: color-mix(in srgb, var(--fg) 6%, var(--panel));
 }
 /* One column: what the agent says to you at the left, yours at the right, the rest in the middle, under the space's tabs. It takes the width it's given: with room the pane beside it leaves it `--chat-col-w`, without, it's the whole narrower screen. */
 .ms-chat-column {
@@ -42,6 +55,7 @@
   overflow-wrap: anywhere;
   background: var(--user);
   border: var(--bw) solid var(--user-line);
+  border-radius: var(--radius-in-turn);
 }
 /* A new space's preamble, shown until the first message sends it to its agent. */
 .ms-chat-context {
@@ -108,20 +122,14 @@
   align-items: center;
   color: var(--muted);
 }
-/* The agent is taking a turn: the log's last line, until it ends. */
+/* The agent is taking a turn: the last line of that turn's bubble, until it ends. */
 .ms-chat-working {
   display: flex;
   align-items: center;
   min-height: var(--row-h);
 }
 
-/* A message you sent that the stream hasn't shown yet, dimmed; failed, with what went wrong and Retry. */
-.ms-chat-pending {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-3);
-}
+/* A message you sent that the stream hasn't shown yet is dimmed; failed, it has what went wrong and Retry. */
 /* Yours are at the right, with what went wrong under them. */
 .ms-chat-user,
 .ms-chat-pending-failed {
@@ -152,6 +160,7 @@
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
   border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius-in-turn);
 }
 /* An item's time (timestamps.tsx), before a message on its first line and after a row's label. */
 .ms-time {
@@ -180,6 +189,7 @@
    entry is in .ms-chat-agents instead. */
 .ms-chat-turn-inbox > .ms-chat-rows:first-child {
   padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-in-turn);
   background: var(--accent-wash);
   border-left: var(--bw-mark) solid var(--accent-line);
 }
@@ -193,12 +203,13 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--band) + var(--sp-3));
+  border-radius: var(--radius-in-turn);
   background:
     linear-gradient(var(--flat), var(--flat)) var(--band) 0 / 100% 100% no-repeat,
     repeating-linear-gradient(
       135deg,
-      var(--stripe) 0 var(--bw-turn),
-      var(--gap) var(--bw-turn) calc(var(--bw-turn) + var(--sp-2))
+      var(--stripe) 0 var(--bw-stripe),
+      var(--gap) var(--bw-stripe) calc(var(--bw-stripe) + var(--sp-2))
     );
 }
 /* The left is only what the agent says to you (task 473): steps, tools, agent-to-agent messages and notices sit in

@@ -135,6 +135,14 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const busy = session?.state === "running" || !!session?.background;
   const blocks = useMemo(() => blocksOf(turnsOf(all), collapse, working), [all, collapse, working]);
   const drawn = drawnBlocks(blocks, earlier ? positionOf(all[earlier] as Run) : 0);
+  // The wait ends the bubble of the turn it's for: the running one, or your message still on its way.
+  const runningBlock = state === "running" ? drawn.at(-1) : undefined;
+  const sendingMessage = runningBlock ? undefined : inLog.findLast((m) => m.status === "sending");
+  const workingRow = working && (
+    <div className="ms-chat-working" role="status">
+      <StateIndicator state="working" label={workingLabel(state, sending)} />
+    </div>
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop target only; the paperclip attaches by keyboard
     <div
@@ -175,11 +183,14 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
             return (
               <section key={block.key} className={block.inbox ? "ms-chat-turn ms-chat-turn-inbox" : "ms-chat-turn"}>
                 {block.fromAgent ? setApart(parts) : parts.map((p) => p.node)}
+                {block === runningBlock && workingRow}
               </section>
             );
           })}
           {inLog.map((m) => (
-            <PendingRow key={m.key} message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)} />
+            <PendingRow key={m.key} message={m} onRetry={() => sent.retry(m)} onDismiss={() => sent.dismiss(m.key)}>
+              {m === sendingMessage && workingRow}
+            </PendingRow>
           ))}
           {firstContext && (
             <div className="ms-chat-context">
@@ -188,11 +199,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
             </div>
           )}
           {url && !session && <LoadingState />}
-          {working && (
-            <div className="ms-chat-working" role="status">
-              <StateIndicator state="working" label={workingLabel(state, sending)} />
-            </div>
-          )}
+          {!runningBlock && !sendingMessage && workingRow}
           {down && (
             <CrashCard
               cli={space.agentCli}
@@ -717,7 +724,9 @@ function PendingRow({
   message,
   onRetry,
   onDismiss,
+  children,
 }: {
+  children?: ReactNode;
   message: PendingMessage;
   onRetry: () => void;
   onDismiss: () => void;
@@ -733,6 +742,7 @@ function PendingRow({
           <IconButton name="x" label="Dismiss" className="ghost" onClick={onDismiss} />
         </div>
       )}
+      {children}
     </div>
   );
 }

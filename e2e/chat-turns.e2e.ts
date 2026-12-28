@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// Turns are told apart by a strong rule, and your messages from the agent's by their side and fill (tasks 252, 463).
+// Turns are told apart by a bubble each, and your messages from the agent's by their side and fill (tasks 252, 504).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
@@ -26,7 +26,7 @@ const stateOf = async (page: Page, id: string) =>
 const box = (color: string, title: string, body: string) =>
   `<div style="border-left:4px solid var(--sc-${color});background:var(--panel);padding:8px 12px"><b style="color:var(--sc-${color})">${title}</b><br>${body}</div>`;
 
-test("turns have a strong rule between them, and your messages stand apart", async ({ page }, info) => {
+test("each turn is a bubble with a gap to the next, and your messages stand apart", async ({ page }, info) => {
   const id = await newSpace(page, "Turns");
   const child = await newSpace(page, "Garden", id);
   await prompt(
@@ -51,8 +51,11 @@ test("turns have a strong rule between them, and your messages stand apart", asy
     await page.goto(`/s/${id}`);
     const turns = chat(page).locator(".ms-chat-turn");
     await expect(turns).toHaveCount(5);
-    await expect(turns.first()).toHaveCSS("border-top-width", "0px");
-    await expect(turns.nth(1)).toHaveCSS("border-top-width", "3px");
+    await expect(turns.first()).toHaveCSS("border-top-width", "1px");
+    await expect(turns.first()).toHaveCSS("border-top-left-radius", "10px");
+    const [above, below] = [await turns.first().boundingBox(), await turns.nth(1).boundingBox()];
+    if (!above || !below) throw new Error("the turns aren't drawn");
+    expect(below.y - above.y - above.height).toBeGreaterThan(0);
     // Your message is at the right of its turn; the agent's text starts at the left.
     const turn = await turns.nth(1).boundingBox();
     const yours = await turns.nth(1).locator(".ms-chat-user").boundingBox();
@@ -79,4 +82,8 @@ test("turns have a strong rule between them, and your messages stand apart", asy
     if (!time || !boxed) throw new Error("the time isn't drawn");
     expect(time.y - boxed.y).toBeLessThan(time.height);
   }
+  // While a turn runs, its bubble ends with the wait.
+  expect((await page.request.post(`/api/spaces/${id}/agent/prompt`, { data: { text: "wait" } })).ok()).toBe(true);
+  await expect(chat(page).locator(".ms-chat-turn").last().getByRole("status")).toHaveText("Working…");
+  expect((await page.request.post(`/api/spaces/${id}/agent/cancel`)).ok()).toBe(true);
 });
