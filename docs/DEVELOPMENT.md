@@ -5,7 +5,7 @@
 Installing on a fresh machine is in [[docs/INSTALL|INSTALL]]. Needs Node 24 or newer.
 
 ```
-npm ci
+OPENUI_TELEMETRY_DISABLED=1 npm ci
 npm run build
 npm start
 ```

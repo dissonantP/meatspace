@@ -4,6 +4,9 @@ on:
     inputs:
       e2e:
         description: Run only the e2e files matching this name, without the checks job
+env:
+  # @openuidev/lang-core reports installs to its maker without this.
+  OPENUI_TELEMETRY_DISABLED: "1"
 jobs:
   checks:
     if: ${{ !inputs.e2e }}

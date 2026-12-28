@@ -1,6 +1,14 @@
 import { join } from "node:path";
 import { fromMcpServer } from "@agentclientprotocol/sdk/experimental/mcp-server";
-import { type AgentSession, QUIET_TOKEN, type Space, SpaceId, type SpaceNode, sitePath } from "@meatspace/shared";
+import {
+  type AgentSession,
+  QUIET_TOKEN,
+  type ReplyFormat,
+  type Space,
+  SpaceId,
+  type SpaceNode,
+  sitePath,
+} from "@meatspace/shared";
 import { InMemoryTransport, type JSONRPCMessage, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ApiCall, type AppApi, callApi } from "../agent-api/call";
@@ -30,6 +38,7 @@ import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
 import { remoteInstructions, remoteTools, TurnStopped } from "./remote-tools";
+import { FORMAT_INSTRUCTIONS } from "./reply-format";
 import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
 import type { ToolCalls } from "./tool-calls";
@@ -76,6 +85,8 @@ export type ToolsOptions = {
   api?: AppApi;
   /** The space whose agent handles problems with these tools (settings.supportSpaceId). */
   supportSpaceId?: string;
+  /** The format the user has chat replies in; left out by tests: today's. */
+  replyFormat?: () => ReplyFormat;
 };
 
 /**
@@ -120,6 +131,7 @@ export function makeTools(
     calls,
     api,
     supportSpaceId,
+    replyFormat,
   } = opts;
 
   const mine = () => {
@@ -189,8 +201,8 @@ export function makeTools(
       { name: "meatspace", version: "1" },
       {
         instructions: trusted
-          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined, levels.isOwn(placed))
-          : remoteInstructions(host, levels.of(placed), levels.isOwn(placed)),
+          ? instructions(supportSpaceId, isRemote({ host }) ? host : undefined, levels.isOwn(placed), replyFormat?.())
+          : remoteInstructions(host, levels.of(placed), levels.isOwn(placed), replyFormat?.()),
       },
     );
     const answer = async (run: () => unknown) => {
@@ -316,7 +328,7 @@ export function makeTools(
         "The user's workflows in Meatspace (not Claude Code's Workflow tool). With `workflow`, its name or id, returns the instructions for following it: follow them. Without, lists them; one with `autoStart: false` is for when the user asks.",
         { workflow: z.string().optional() },
         ({ workflow }) => {
-          const context = sessionContext({ agents, roles, flows });
+          const context = sessionContext({ agents, roles, flows, replyFormat });
           const seen = context.seenBy(self(), flows);
           if (!workflow) return seen.list().map(({ version: _, ...flow }) => flow);
           return fetchWorkflow(
@@ -366,7 +378,7 @@ export function makeTools(
       },
       "by id",
     );
-    const context = sessionContext({ agents, roles, flows, tracker, levels });
+    const context = sessionContext({ agents, roles, flows, tracker, levels, replyFormat });
     const hookContext = (hookEventName: string, parts: (string | undefined)[]) => {
       const additionalContext = parts.filter(Boolean).join("\n\n");
       return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -462,10 +474,6 @@ export function siteOf({ id, settings: { siteFolder, folder } }: Space, host: st
 /** How long branch_summary waits for a refresh before answering with the last summary, so the agent isn't kept waiting. */
 const BRANCH_SUMMARY_WAIT_MS = 25_000;
 
-/** What every agent's instructions say about styling its replies: that it can and how it's written. When and how is the user's to say. */
-export const STYLING_INSTRUCTIONS =
-  'Your replies in chat are Markdown and can have HTML with inline CSS in them, for any colors, fonts, sizes, boxes and layouts, e.g. <span style="color:teal">text</span>. <mark>, class="ok", "bad", "warn" or "muted", and in a style var(--ok), var(--danger), var(--accent), var(--muted), var(--panel), var(--border), var(--sc-red) (or amber, green, cyan, blue, violet, pink, slate) take their colors from the user\'s color scheme. Text colors are adjusted to stay readable; on a background of your own, text is black or white unless you give it a fixed color. Markdown inside a block tag needs a blank line before and after it. Scripts, pictures, positioning, transforms and animations are left out, and links keep their own look. It only shows in chat replies, not in messages to other agents.';
-
 /** What every agent's instructions say about who reads its replies. */
 export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents: what they must read or do goes in your reply, written to make sense without that talk. A reply with nothing for them starts with ${QUIET_TOKEN}, and Meatspace won't show it to them.`;
 
@@ -482,7 +490,7 @@ export const unanswered = (levels: MachineLevels, to: { host?: string | undefine
  * What every agent's system prompt says about Meatspace; the details stay in each tool's description. `host`: the
  * machine it's on, if that's another than Meatspace's.
  */
-export const instructions = (supportSpaceId?: string, host?: string, own = false) =>
+export const instructions = (supportSpaceId?: string, host?: string, own = false, format: ReplyFormat = "html") =>
   [
     ...(host
       ? [
@@ -494,9 +502,14 @@ export const instructions = (supportSpaceId?: string, host?: string, own = false
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. list_hosts: the machines you can make spaces and workers on. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     TRACKER_INSTRUCTIONS,
     HANDING_INSTRUCTIONS,
-    STYLING_INSTRUCTIONS,
-    "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces. Link a page of a space's Site as /site/<spaceId>/page.html (/site/<spaceId>/ for its index): tapped in the app, it opens the space on its Site tab, on that page.",
-    "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks, e.g. [topics.txt](/abs/space/folder/topics.txt); in chat it opens in the Files tab (a symlink in the folder works too). Only files in your space's folder open: for one outside it, copy or symlink it into the folder and link that, or give it as plain text, never as a link (a bare relative or outside path is a dead link).",
+    FORMAT_INSTRUCTIONS[format],
+    // Plain text has no links to point with.
+    ...(format === "text"
+      ? []
+      : [
+          "To point the user at a space in chat, write a Markdown link to /s/<spaceId>, e.g. [the docs space](/s/abc123): it opens that space in the app. Ids come from whoami and list_spaces. Link a page of a space's Site as /site/<spaceId>/page.html (/site/<spaceId>/ for its index): tapped in the app, it opens the space on its Site tab, on that page.",
+          "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks, e.g. [topics.txt](/abs/space/folder/topics.txt); in chat it opens in the Files tab (a symlink in the folder works too). Only files in your space's folder open: for one outside it, copy or symlink it into the folder and link that, or give it as plain text, never as a link (a bare relative or outside path is a dead link).",
+        ]),
     "When opening a space for a tangent or for work, put the goal and the context it needs from this chat (decisions so far, files, links), enough to stand alone, not a session history dump, in create_space's preamble: the new space's chat shows it right away, before anyone messages it. Tell it \"Don't start work; wait for the user.\" Then tell the user the space name in one line, and drop the tangent from this chat's open threads.",
     ...(supportSpaceId
       ? [

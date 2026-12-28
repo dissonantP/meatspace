@@ -54,6 +54,7 @@ import type { MachineSites } from "./machines/sites";
 import { spaceLevelRoutes } from "./machines/space-level-routes";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
+import { type RepliesSetting, repliesRoutes } from "./replies";
 import { requestRoutes } from "./requests/routes";
 import type { Tracker } from "./requests/tracker";
 import { roleRoutes } from "./roles/routes";
@@ -121,6 +122,7 @@ export function createApp({
   levels = chatOnly(),
   across,
   pins,
+  replies,
   machines,
   shared,
   machineSites,
@@ -188,6 +190,7 @@ export function createApp({
   levels?: MachineLevels;
   /** Left out by tests that don't use it. */
   pins?: PinsSetting;
+  replies?: RepliesSetting;
   /** Left out by tests that don't use them. */
   machines?: Machines;
   /** Keeps their instructions in step; without it, there are none of their own to edit. */
@@ -342,6 +345,7 @@ export function createApp({
     .route("/api/settings/skill-overrides", skillOverrides ? skillOverrideRoutes(skillOverrides) : new Hono())
     .route("/api/settings/resume-after-limit", resumeAfterLimit ? resumeAfterLimitRoutes(resumeAfterLimit) : new Hono())
     .route("/api/settings/agents-across-machines", agentsAcross ? agentsAcrossRoutes(agentsAcross) : new Hono())
+    .route("/api/settings/replies", replies ? repliesRoutes(replies) : new Hono())
     .route("/api/settings/pins", pins && spaces ? pinRoutes(pins, (id) => spaces.store.has(id)) : new Hono())
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())

@@ -75,6 +75,7 @@ import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
 import { sendAlerts } from "./notify/alerts";
+import { RepliesSetting } from "./replies";
 import { importOldTracker, stoppedAt } from "./requests/import";
 import { TaskStarter } from "./requests/starter";
 import { migrateRoles } from "./roles/migrate";
@@ -191,7 +192,9 @@ const spaceFolders = new SpaceFolders(spaces, {
   asleep: (host) => agents.asleep(host),
 });
 const summarizer = new SummarizerSetting(config.configDir, (chosen) => backgroundWork.cli(chosen));
-const codexInstructions = () => toolInstructions(settings.supportSpaceId);
+const replies = new RepliesSetting(config.configDir);
+const replyFormat = () => replies.get().format;
+const codexInstructions = () => toolInstructions(settings.supportSpaceId, undefined, false, replyFormat());
 const prompts = new ReportingPrompts(config.configDir);
 // Agents use the app's API as themselves, each session with its own token.
 // Host scripts post messages with the token in the config folder.
@@ -285,6 +288,7 @@ const {
   onHold,
   ...(heldSince && { heldSince }),
   supportSpaceId: settings.supportSpaceId,
+  replyFormat,
   spaces: { store: spaces, folders: spaceFolders },
   api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
 });
@@ -723,6 +727,7 @@ const app = createApp({
   across,
   levels,
   pins,
+  replies,
   activity,
   instructions,
   terminals,

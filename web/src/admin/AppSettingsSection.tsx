@@ -11,6 +11,7 @@ import { DayEndPanel } from "./DayEndPanel";
 import { EmbeddingPanel } from "./EmbeddingPanel";
 import { OtherMachinesPanel } from "./OtherMachinesPanel";
 import { Panel } from "./Panel";
+import { RepliesPanel } from "./RepliesPanel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
 import { UsageLimitPanel } from "./UsageLimitPanel";
@@ -22,6 +23,7 @@ export function AppSettingsSection() {
       <TextSizePanel />
       <FontPanel />
       <SchemePanel />
+      <RepliesPanel />
       <UsageLimitPanel />
       <OtherMachinesPanel />
       <DayEndPanel />

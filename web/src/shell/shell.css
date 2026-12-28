@@ -421,18 +421,28 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
     justify-content: center;
     padding: 0 var(--sp-2);
   }
-  .ms-statusbar-machine {
-    /* The whole row, margins and all, or the limits would be squeezed in beside it. */
+  /* The line between the rows, edge to edge, past the bar's own padding. */
+  .ms-statusbar::after {
+    content: "";
+    order: 1;
     flex-basis: calc(100% + 2 * var(--sp-2));
-    min-width: 0;
-    justify-content: space-between;
-    /* Its rule runs edge to edge, past the bar's own padding. */
     margin: 0 calc(-1 * var(--sp-2));
-    padding: 0 var(--sp-2);
-    border-left: none;
     border-top: var(--bw) solid var(--border);
   }
+  /* The reply theme's chip starts the second row, so the limits keep the first to themselves. */
+  .ms-statusbar .ms-statusbar-theme {
+    order: 2;
+    margin-left: 0;
+  }
+  .ms-statusbar-machine {
+    order: 3;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: space-between;
+    border-left: none;
+  }
   .ms-statusbar-load {
+    order: 3;
     margin-left: auto;
   }
 }
@@ -492,4 +502,17 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
 }
 .ms-embed > * {
   min-height: 0;
+}
+/* The reply theme's switch: a framed chip, so it's found among the bar's plain figures. */
+.ms-statusbar .ms-statusbar-theme {
+  flex-shrink: 0;
+  min-height: var(--control-h);
+  margin-left: auto;
+  color: var(--fg);
+  border: var(--bw) solid var(--border-strong);
+}
+@media (min-width: 801px) {
+  .ms-statusbar .ms-statusbar-theme ~ .ms-statusbar-load {
+    margin-left: 0;
+  }
 }

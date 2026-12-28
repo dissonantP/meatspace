@@ -13,11 +13,13 @@ import {
   type HostInfo,
   modelOf,
   type QuestionAnswer,
+  type ReplyFormat,
   type SessionState,
   type SkillOverrides,
 } from "@meatspace/shared";
 import type { z } from "zod";
 import type { ActivityInput, EventRef, RecordActivity } from "../activity/log";
+import type { ToldFormat } from "../chain/reply-format";
 import type { Following } from "../flows/context";
 import type { HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
@@ -123,6 +125,8 @@ export type AgentManagerOptions = {
   holder?: AgentsApart;
   /** The CLI new spaces on a host start on, which is the one tried first to reach it; Claude if left out. */
   defaultCli?: (host: string) => AgentCliId;
+  /** The format the user has chat replies in; left out by tests: today's. */
+  replyFormat?: () => ReplyFormat;
   /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
   context?: {
     /** The news and workflow instructions that go with `prompt`. */
@@ -471,7 +475,10 @@ export class AgentManager {
     const { loaded } = s;
     if (loaded?.live.session.state === "idle") {
       // The turn that failed never got its context through, so it's all told again.
-      if (this.cliFor(loaded.cli).needsContext) this.workflowsTold(id).set(undefined);
+      if (this.cliFor(loaded.cli).needsContext) {
+        this.workflowsTold(id).set(undefined);
+        if (this.replyFormatTold(id).get()) this.replyFormatTold(id).set("stale");
+      }
       const prompt: acp.ContentBlock[] = [
         ...this.contextFor(loaded, id, retry.text),
         ...(this.isCommand(id, retry.text) ? [] : this.holdBlocks(id, true)),
@@ -794,6 +801,7 @@ export class AgentManager {
       ...storedHost(host),
       ...(cli !== "claude" ? { cli } : {}),
       ...(handover ? { handover } : {}),
+      ...this.formatAtStart(),
     };
     this.opts.registry.add(record);
     this.opts.record(id, {
@@ -1793,9 +1801,25 @@ export class AgentManager {
   }
 
   /** Whether `text` runs one of the loaded session's slash commands: `/name`, then its arguments if any. */
+  /** A new session has the format in its instructions. */
+  private formatAtStart() {
+    const format = this.opts.replyFormat?.();
+    return format && format !== "html" ? { replyFormatTold: format } : {};
+  }
+
   private isCommand(id: string, text: string) {
     const own = isRemote(this.loaded(id).live.session) ? [] : (this.opts.workflowNames?.() ?? []);
     return commandOf(text, [...this.commands(id), ...own.map((name) => ({ name }))]) !== undefined;
+  }
+
+  /** The reply format the session was last told of, kept with it (see ../chain/reply-format.ts). */
+  replyFormatTold(id: string) {
+    return {
+      get: () => this.opts.registry.get(id)?.replyFormatTold,
+      set: (replyFormatTold: ToldFormat) => {
+        if (this.opts.registry.get(id)) this.opts.registry.update(id, { replyFormatTold });
+      },
+    };
   }
 
   /** The list of workflows the session was last told, kept with it. */

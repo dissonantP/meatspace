@@ -1,4 +1,4 @@
-import { type MachineLevel, SpaceId, type SpaceNode } from "@meatspace/shared";
+import { type MachineLevel, type ReplyFormat, SpaceId, type SpaceNode } from "@meatspace/shared";
 import { z } from "zod";
 import { ApiCall, callApi } from "../agent-api/call";
 import { ownSpaceOf, withinLimit } from "../agent-api/own-space";
@@ -7,15 +7,8 @@ import { agentName, RateLimit } from "../agents/off-machine";
 import { LEVEL_NAMES } from "../machines/levels";
 import { ChainError } from "./chain";
 import { manageTools } from "./manage-tools";
-import {
-  READER_INSTRUCTIONS,
-  reportDescription,
-  STYLING_INSTRUCTIONS,
-  siteOf,
-  type Tool,
-  type ToolsOptions,
-  unanswered,
-} from "./tools";
+import { FORMAT_INSTRUCTIONS, formatNews } from "./reply-format";
+import { READER_INSTRUCTIONS, reportDescription, siteOf, type Tool, type ToolsOptions, unanswered } from "./tools";
 import { TRACKER_INSTRUCTIONS, trackerNews, trackerTools } from "./tracker-tool";
 
 /** What the hooks send `turn_stopped`: the API error, from StopFailure. */
@@ -42,7 +35,7 @@ export function remoteTools(
   placed: { host: string; spaceId: string | undefined },
 ) {
   const { host } = placed;
-  const { chain, agents, spaces, spaceAgents, descriptions, prompts, tracker, levels, api, across } = opts;
+  const { chain, agents, spaces, spaceAgents, descriptions, prompts, tracker, levels, api, across, replyFormat } = opts;
   const limit = sent.get(chain) ?? new RateLimit();
   sent.set(chain, limit);
   const trackerLimit = tracked.get(chain) ?? new RateLimit(120);
@@ -175,14 +168,22 @@ export function remoteTools(
     );
   // Its space's tasks are all it's told beside its prompts: workflows are for this machine's sessions.
   const tasks = (hookEventName: string) => {
-    const additionalContext = trackerNews(tracker, levels, mine(), onceAnswered);
+    const told = agents.replyFormatTold(self());
+    const format =
+      replyFormat && formatNews(replyFormat(), { get: told.get, set: (to) => onceAnswered(() => told.set(to)) });
+    const additionalContext = [format, trackerNews(tracker, levels, mine(), onceAnswered)].filter(Boolean).join("\n\n");
     return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
   };
   tool(
     "after_compaction",
     "Called by Meatspace's own hook after a compaction, not by you.",
     {},
-    () => tasks("SessionStart"),
+    () => {
+      // A compaction may have lost a change it was told of.
+      const told = agents.replyFormatTold(self());
+      if (told.get()) told.set("stale");
+      return tasks("SessionStart");
+    },
     "freely",
   );
   tool(
@@ -223,7 +224,7 @@ const SENDING: Record<Exclude<MachineLevel, "full">, string> = {
     "message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself. report: tell your manager what you did when you finish or get stuck. You can't manage other spaces than your own and those below it on your machine, or do anything on other machines. Don't ask agents on other machines to do that, run commands or change files for you: ask the user.",
 };
 
-export const remoteInstructions = (host: string, level: MachineLevel, own = false) =>
+export const remoteInstructions = (host: string, level: MachineLevel, own = false, format: ReplyFormat = "html") =>
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not on the host, the machine Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
     READER_INSTRUCTIONS,
@@ -235,7 +236,11 @@ export const remoteInstructions = (host: string, level: MachineLevel, own = fals
         ]),
     "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
     TRACKER_INSTRUCTIONS,
-    STYLING_INSTRUCTIONS,
-    "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
-    "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",
+    FORMAT_INSTRUCTIONS[format],
+    ...(format === "text"
+      ? []
+      : [
+          "To point the user at a space in chat, write a Markdown link to /s/<spaceId>.",
+          "To point the user at a file, write its absolute path or its path from your space's folder as a Markdown link or in backticks.",
+        ]),
   ].join("\n");

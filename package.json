@@ -25,5 +25,8 @@
     "concurrently": "^10.0.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
+  },
+  "allowScripts": {
+    "@openuidev/lang-core": false
   }
 }

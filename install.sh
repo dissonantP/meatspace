@@ -140,7 +140,8 @@ install_deps() {
   [[ -d node_modules && $(cat node_modules/.manifest-sha 2>/dev/null) == "$want" ]] && return
   rm -rf "$stage" && mkdir "$stage"
   for f in package.json package-lock.json */package.json; do cp --parents "$f" "$stage"; done
-  (cd "$stage" && with_node npm ci)
+  # A dependency (@openuidev/lang-core) reports its installs unless told not to.
+  (cd "$stage" && OPENUI_TELEMETRY_DISABLED=1 with_node npm ci)
   echo "$want" > "$stage/node_modules/.manifest-sha"
   rm -rf node_modules.old
   [[ ! -e node_modules ]] || mv node_modules node_modules.old

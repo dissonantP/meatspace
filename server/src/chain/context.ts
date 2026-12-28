@@ -1,3 +1,4 @@
+import type { ReplyFormat } from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
@@ -7,6 +8,7 @@ import type { FlowStore } from "../flows/store";
 import { chatOnly, type MachineLevels } from "../machines/levels";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
+import { formatNews } from "./reply-format";
 import { trackerNews } from "./tracker-tool";
 
 export type ContextOptions = {
@@ -16,6 +18,8 @@ export type ContextOptions = {
   flows?: FlowStore | undefined;
   /** The user's tasks; left out by tests that don't use them. */
   tracker?: Tracker | undefined;
+  /** The format the user has replies in; left out by tests that don't use it. */
+  replyFormat?: (() => ReplyFormat) | undefined;
   /** What each other machine's agents may do; left out by tests that don't use it: chat only. */
   levels?: MachineLevels;
 };
@@ -39,7 +43,7 @@ function keptOnce<G, S extends G>(kept: { get: () => G; set: (value: S) => void 
  * its space's tasks, and after a compaction what it may have lost. Claude Code's hooks ask for these through our tools
  * (./tools.ts); an agent CLI without them is given them by the AgentManager.
  */
-export function sessionContext({ agents, roles, flows, tracker, levels = chatOnly() }: ContextOptions) {
+export function sessionContext({ agents, roles, flows, tracker, replyFormat, levels = chatOnly() }: ContextOptions) {
   // What a session is given, its space counts as using.
   const followed = (id: string, once: Once = atOnce) => {
     const following = agents.workflowFollowed(id);
@@ -61,30 +65,41 @@ export function sessionContext({ agents, roles, flows, tracker, levels = chatOnl
   const seenBy = (id: string, all: FlowStore) => new SessionFlows(all, isRemote(agents.get(id)));
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
   const tasks = (id: string, once: Once) => trackerNews(tracker, levels, agents.get(id), once);
+  const format = (id: string, once: Once) =>
+    replyFormat && formatNews(replyFormat(), keptOnce(agents.replyFormatTold(id), once));
+  /** A compaction may have lost a change the session was told of. */
+  const forgetFormat = (id: string, once: Once) => {
+    if (!replyFormat) return;
+    const told = keptOnce(agents.replyFormatTold(id), once);
+    if (told.get()) told.set("stale");
+  };
   return {
     followed,
     flowSession,
     seenBy,
     /** `once` runs what it's given when the agent has what this gives; so for `compacted`. */
     prompt(id: string, prompt: string, once: Once = atOnce): string | undefined {
-      if (!flows) return tasks(id, once);
+      if (!flows) return join([format(id, once), tasks(id, once)]);
       const following = followed(id, once);
       const seen = seenBy(id, flows);
       noteRun(seen, prompt, following);
       return join([
         workflowNews(seen, keptOnce(agents.workflowsTold(id), once), cliOf(id)),
         workflowCommand(seen, roles, prompt, agents.commands(id), following, flowSession(id)),
+        format(id, once),
         tasks(id, once),
       ]);
     },
     compacted(id: string, once: Once = atOnce): string | undefined {
-      if (!flows) return tasks(id, once);
+      forgetFormat(id, once);
+      if (!flows) return join([format(id, once), tasks(id, once)]);
       const told = keptOnce(agents.workflowsTold(id), once);
       told.set(undefined);
       const seen = seenBy(id, flows);
       return join([
         workflowNews(seen, told, cliOf(id)),
         workflowReminder(seen, keptOnce(agents.workflowFollowed(id), once), cliOf(id)),
+        format(id, once),
         tasks(id, once),
       ]);
     },

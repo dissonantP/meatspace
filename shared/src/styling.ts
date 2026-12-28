@@ -1,3 +1,5 @@
+import { partsAsText } from "./parts/text";
+
 /**
  * Styled messages: an agent's chat reply is Markdown with these HTML tags mixed in, and inline CSS on them. This is
  * the one list of tags: the chat renders them (the web's ui/styled), and everywhere else takes them out. Lowercase
@@ -25,9 +27,10 @@ const MARKER = /(?:^|\n)[ \t>]*(?:[-*+]|\d+[.)])[ \t]+$/;
 
 /**
  * A reply as plain Markdown, for wherever its styling doesn't show: without the tags, each block on lines of its own,
- * its links and list items as Markdown's. Code stays as it is.
+ * its links and list items as Markdown's, and its ready-made parts (./parts) written out. Code stays as it is.
  */
-export function withoutStyling(text: string): string {
+export function withoutStyling(reply: string): string {
+  const text = partsAsText(reply);
   if (!isStyled(text)) return text;
   /** The end of what's written so far, and what its last line starts with ("|" is a table's row). */
   let tail = "";

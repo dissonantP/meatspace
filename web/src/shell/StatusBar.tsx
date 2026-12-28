@@ -1,5 +1,6 @@
 import { Usage, type UsageLimit } from "@meatspace/shared";
 import { useState } from "react";
+import { ThemePicker } from "../replies/ThemePicker";
 import { clock } from "../ui/time";
 import { usePolled } from "../usePolled";
 import { MachineLoad, type Managed } from "./MachineLoad";
@@ -23,6 +24,7 @@ export function StatusBar() {
       <footer className="ms-statusbar">
         {usage?.fiveHour && <Limit label="5-hour" limit={usage.fiveHour} onClick={details} />}
         {usage?.weekly && <Limit label="Weekly" limit={usage.weekly} onClick={details} />}
+        <ThemePicker />
         <MachineLoad onOpen={setManaging} />
       </footer>
       {/* Outside the bar, so the dialogs don't take on the bar's small, unwrapped text. */}

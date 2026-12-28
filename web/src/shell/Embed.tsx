@@ -2,6 +2,7 @@ import "./shell.css";
 import { isDocName } from "@meatspace/shared";
 import { useMemo } from "react";
 import { Chat } from "../chat/Chat";
+import { useReplies } from "../replies/store";
 import { type FilesPlace, href } from "../route";
 import { OpenFileContext } from "../space/openFile";
 import { noSpaceMessage, useSpaces } from "../spaces/spaces";
@@ -19,6 +20,8 @@ export function Embed({ space: id, onError }: { space: string; onError: (e: unkn
   const spaces = useSpaces(onError);
   const notice = useServerNotice(spaces.lost);
   useSpaceLink({ view: "space", space: id, embed: true }, spaces);
+  // No bottom bar here to read the settings, and so the reply theme.
+  useReplies();
   const found = spaces.match(id);
   const space = spaces.space(found.found === "one" ? found.id : id);
   const openFile = useMemo(

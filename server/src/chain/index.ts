@@ -102,12 +102,14 @@ export function agentsWithChain(
     levels = chatOnly(),
     onHold,
     heldSince,
+    replyFormat,
     ...rest
   } = opts;
   const record = activity.record;
   const calls = new ToolCalls(dataDir);
   const agents: AgentManager = new AgentManager({
     ...rest,
+    ...(replyFormat && { replyFormat }),
     onHold,
     heldSince,
     // On hold, briefings are the plain facts: a summary would call a model.
@@ -141,6 +143,7 @@ export function agentsWithChain(
           calls,
           api,
           supportSpaceId,
+          ...(replyFormat && { replyFormat }),
         },
         id,
         host,
@@ -218,7 +221,7 @@ export function agentsWithChain(
   };
   const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
-  const context = sessionContext({ agents, roles: opts.roles, flows, tracker, levels });
+  const context = sessionContext({ agents, roles: opts.roles, flows, tracker, levels, replyFormat });
   const spaceAgents = new SpaceAgents({
     spaces: spaces.store,
     agents,

@@ -3,6 +3,7 @@ import { type ClipboardEvent, type ReactNode, useId, useRef, useState } from "re
 import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { useWorkflowCommands } from "../flows/commands";
+import { type DraftStore, useDraftText } from "../replies/draft";
 import { IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { ErrorState } from "../ui/StatePatterns";
@@ -12,7 +13,7 @@ import { withAttachments } from "./attachments";
 import { BriefingChip, BriefingDialog, usePendingBriefing } from "./BriefingChip";
 import { ContextMeter } from "./ContextMeter";
 import { useComposerFocus } from "./composerFocus";
-import { loadDraftText, saveDraftText, useKeptDraft } from "./drafts";
+import { saveDraftText, useKeptDraft } from "./drafts";
 import { MessageBox } from "./MessageBox";
 import { SlashPicker, useSlashPicker } from "./SlashPicker";
 import { isClearCommand } from "./slash";
@@ -21,6 +22,8 @@ import "./composer.css";
 
 type Props = {
   spaceId: string;
+  /** The box's text. */
+  draft: DraftStore;
   /** The space's name, for the placeholder. */
   name: string;
   /** The agent is taking a turn: an empty box offers Stop instead of Send. */
@@ -56,6 +59,7 @@ type Props = {
  */
 export function Composer({
   spaceId,
+  draft,
   name,
   busy,
   session,
@@ -70,7 +74,8 @@ export function Composer({
   children,
 }: Props) {
   // The unsent text is kept per space, so it survives switching away, closing the tab or a restart.
-  const [text, setText] = useState(() => loadDraftText(spaceId));
+  const text = useDraftText(draft);
+  const setText = draft.set;
   useKeptDraft(text, (t) => saveDraftText(spaceId, t));
   // A phone has no room for the name (in the title right above) or the chips' choices.
   const phone = usePhone();

@@ -13,7 +13,7 @@ Meatspace is a hierarchical harness for multitaskers. It runs on top of agent CL
 
 ## Run and check
 
-- Run: `npm ci && npm run build && npm start` (see [[docs/INSTALL|INSTALL]]; `npm run dev` for development, see [[docs/DEVELOPMENT|DEVELOPMENT]]).
+- Run: `OPENUI_TELEMETRY_DISABLED=1 npm ci && npm run build && npm start` (see [[docs/INSTALL|INSTALL]]; `npm run dev` for development, see [[docs/DEVELOPMENT|DEVELOPMENT]]).
 - Check: `npm run check` (lint, token lint, type check and the unit tests related to changed files).
 
 ## More

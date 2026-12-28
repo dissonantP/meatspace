@@ -105,6 +105,10 @@
   background: var(--sheet);
   border: var(--bw) solid var(--sheet-line);
 }
+/* Parts take the width there is, not their text's. */
+.ms-chat-turn > .ms-chat-answer.ms-has-parts {
+  width: 100%;
+}
 /* A highlight stays a light one on the sheet. */
 .ms-chat-answer mark {
   background: color-mix(in srgb, var(--sc-amber) 30%, var(--sheet));

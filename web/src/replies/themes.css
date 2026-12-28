@@ -1,0 +1,494 @@
+/*
+ * The reply themes (`data-reply-theme` on the page, set from the bottom bar): styles over the one markup of Parts.tsx,
+ * and nothing else. "now" is parts.css by itself. Each palette is given for a dark and a light color scheme with
+ * light-dark(), which follows the scheme's `color-scheme`; "board" takes the scheme's own colors.
+ * They come from site/proposals/reply-themes/, which the user picked from.
+ */
+
+/* What HTML and Markdown replies take from a theme: its type, and its color along the answer's edge. */
+[data-reply-theme="board"] {
+  --reply-font: "IBM Plex Sans Condensed", var(--font);
+  --reply-edge: var(--sc-blue);
+}
+[data-reply-theme="calm"] {
+  --reply-font: "Archivo Variable", var(--font);
+  --reply-edge: light-dark(#a8432a, #ffab91);
+}
+[data-reply-theme="zine"] {
+  --reply-font: "Archivo Variable", var(--font);
+  --reply-edge: light-dark(#2f4a85, #8aa0d6);
+}
+[data-reply-theme="terminal"] {
+  --reply-font: "JetBrains Mono Variable", var(--mono);
+  --reply-edge: light-dark(#0b6f8f, #4fc3e8);
+}
+[data-reply-theme="candy"] {
+  --reply-font: "Atkinson Hyperlegible Next Variable", var(--font);
+  --reply-edge: #ff9f7f;
+}
+[data-reply-theme="dials"] {
+  --reply-font: "IBM Plex Sans Variable", var(--font);
+  --reply-edge: light-dark(#a84b0a, #ff8a3d);
+}
+[data-reply-theme]:not([data-reply-theme="now"]) .ms-chat-turn > :is(.ms-chat-agent, .ms-parts) {
+  font-family: var(--reply-font);
+}
+/* The final answer, in the theme's colors, still apart from what was said along the way: a ground and an edge. */
+[data-reply-theme]:not([data-reply-theme="now"]) .ms .ms-chat-turn > .ms-chat-answer {
+  color: var(--fg);
+  background: var(--reply-back, var(--panel));
+  border: 0;
+  border-left: var(--bw-stripe) solid var(--reply-edge);
+}
+[data-reply-theme="calm"] .ms .ms-chat-turn > .ms-chat-answer {
+  --reply-back: transparent;
+}
+/* Paper is paper in a dark scheme and a light one; its ink is appearance/look.ts's. */
+[data-reply-theme="zine"] .ms .ms-chat-turn > .ms-chat-answer {
+  --reply-back: #c9c5b9;
+}
+[data-reply-theme="candy"] .ms .ms-chat-turn > .ms-chat-answer {
+  --reply-back: #ffd36e;
+}
+/* A reply with parts stands by itself: a ground around them would frame frames. */
+[data-reply-theme]:not([data-reply-theme="now"]) .ms .ms-chat-turn > .ms-chat-answer.ms-has-parts {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+/* Board: tiles without outlines, in the scheme's colors. */
+/* :where, so that each theme's own rules win over these. */
+:where([data-reply-theme]:not([data-reply-theme="now"])) .ms-parts {
+  --main: var(--sc-blue);
+  --rest: var(--sc-slate);
+  --opt-on: var(--sc-blue);
+  --opt-on-ink: var(--bg);
+  --gap: 3px;
+  --pad: 5px 12px;
+  --fig: calc(1.1875 * var(--u));
+  font-family: var(--reply-font);
+}
+[data-reply-theme]:not([data-reply-theme="now"]) :where(.ms-tile) {
+  border-color: transparent;
+}
+[data-reply-theme="board"] .ms-tile.good {
+  background: color-mix(in srgb, var(--ok) 28%, var(--bg));
+}
+[data-reply-theme="board"] .ms-tile.good .ms-part-figure {
+  color: inherit;
+}
+[data-reply-theme="board"] .ms-tile.warn {
+  background: color-mix(in srgb, var(--sc-amber) 22%, var(--bg));
+}
+[data-reply-theme="board"] .ms-tile.bad {
+  background: color-mix(in srgb, var(--danger) 20%, var(--bg));
+}
+
+/* Calm: no boxes. The headline says it, the rest is quiet. */
+[data-reply-theme="calm"] .ms-parts {
+  --tile: transparent;
+  --track: light-dark(#e2dfd6, #2a2a27);
+  --main: light-dark(#a8432a, #ffab91);
+  --rest: light-dark(#b9b5a8, #55534b);
+  --ok: var(--main);
+  --now: var(--main);
+  --bad: light-dark(#a8432a, #ffab91);
+  --opt: light-dark(#eeebe2, #191917);
+  --opt-on: var(--main);
+  --opt-on-ink: light-dark(#fff, #0a0a0a);
+  --gap: 8px;
+  --pad: 0;
+  --fig: calc(1.125 * var(--u));
+}
+[data-reply-theme="calm"] .ms-part-figure {
+  color: var(--main);
+}
+[data-reply-theme="calm"] .ms .ms-parts button.ms-part-option {
+  border-color: transparent;
+  border-radius: 8px;
+}
+[data-reply-theme="calm"] .ms-part-steps i {
+  height: 3px;
+  border-radius: 2px;
+}
+[data-reply-theme="calm"] .ms-part-share {
+  height: 3px;
+}
+[data-reply-theme="calm"] .ms .ms-parts button.ms-part-option em {
+  padding: 0;
+  background: none;
+  color: var(--main);
+}
+[data-reply-theme="calm"] [aria-pressed="true"] em {
+  color: inherit;
+}
+[data-reply-theme="calm"] .ms-tile:is(.warn, .bad) .ms-part-note {
+  color: light-dark(#8a5300, #ffcf8a);
+}
+
+/* Zine: black ink on newsprint, with a little blue and red. Frames, hatching and a sticker. */
+[data-reply-theme="zine"] .ms-parts {
+  --tile: light-dark(#e4e0d4, #c9c5b9);
+  --ink: #1b1a17;
+  --dim: #45423a;
+  --line: #1b1a1733;
+  --track: #1b1a172e;
+  --main: #2f4a85;
+  --rest: #6d685c;
+  --ok: #2f4a85;
+  --now: #2f4a85;
+  --bad: #86301f;
+  --opt: var(--tile);
+  --opt-on: light-dark(#fbf9f1, #dedacf);
+  --opt-on-ink: #1b1a17;
+  --gap: 4px;
+  --pad: 4px 10px;
+  padding: 4px;
+  background: var(--tile);
+}
+[data-reply-theme="zine"] .ms-tile {
+  border: 2px solid var(--ink);
+}
+[data-reply-theme="zine"] .ms-tile-figure {
+  background: var(--ink);
+  color: #dedacf;
+}
+[data-reply-theme="zine"] .ms-tile-figure .ms-part-figure {
+  color: inherit;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+[data-reply-theme="zine"] .ms-tile.warn,
+[data-reply-theme="zine"] .ms-tile.bad {
+  border-style: dashed;
+  border-color: var(--bad);
+}
+[data-reply-theme="zine"] .ms-tile-note:is(.warn, .bad) {
+  color: var(--bad);
+  font-weight: 650;
+}
+[data-reply-theme="zine"] .ms-part-mark:is(.done, .ok) svg {
+  box-sizing: content-box;
+  width: 0.75em;
+  height: 0.75em;
+  padding: 0.18em;
+  border-radius: 50%;
+  background: var(--main);
+  color: #dedacf;
+  rotate: -10deg;
+}
+[data-reply-theme="zine"] tr:nth-child(even) .ms-part-mark svg {
+  rotate: 8deg;
+}
+[data-reply-theme="zine"] .ms-part-share {
+  height: 10px;
+}
+[data-reply-theme="zine"] .ms-part-share::before {
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1.5px, #0000 1.5px 4px);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+[data-reply-theme="zine"] .pick .ms-part-share::before {
+  background: var(--main);
+  box-shadow: none;
+}
+[data-reply-theme="zine"] .ms .ms-parts button.ms-part-option {
+  border: 1.5px dashed var(--ink);
+}
+[data-reply-theme="zine"] .ms .ms-parts button.ms-part-option[aria-pressed="true"] {
+  border: 1.5px solid var(--main);
+}
+[data-reply-theme="zine"] .ms .ms-parts button.ms-part-option em {
+  background: var(--bad);
+  color: #f0ece1;
+  rotate: -4deg;
+}
+
+/* Terminal: a text screen. Frames with their title in the line, and everything drawn in characters or blocks. */
+[data-reply-theme="terminal"] .ms-parts {
+  --tile: var(--bg);
+  --ink: light-dark(#1c2126, #d6dbe0);
+  --dim: light-dark(#566470, #8b98a5);
+  --line: light-dark(#8d98a3, #56616c);
+  --track: light-dark(#d5dbe0, #29313a);
+  --main: light-dark(#0b6f8f, #4fc3e8);
+  --rest: light-dark(#8d98a3, #66727e);
+  --ok: light-dark(#2f7a22, #7ad06d);
+  --now: light-dark(#8a6300, #f0c24b);
+  --bad: light-dark(#b3283a, #ff7f8a);
+  --opt: var(--bg);
+  --opt-on: var(--main);
+  --opt-on-ink: light-dark(#fff, #0a0a0a);
+  --gap: 4px;
+  --pad: 4px 10px;
+  --fig: calc(0.9375 * var(--u));
+  font-size: var(--fs-s);
+}
+[data-reply-theme="terminal"] .ms-tile {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+/* The title sits in its frame's line, and wraps into the tile rather than over it. */
+[data-reply-theme="terminal"] .ms-tile:has(> h4) {
+  margin-top: 0.6em;
+  padding-top: 0;
+}
+[data-reply-theme="terminal"] .ms-md .ms-parts .ms-tile > h4 {
+  width: fit-content;
+  margin: -0.7em 0 var(--sp-2);
+  padding: 0 4px;
+  background: var(--bg);
+  color: var(--main);
+}
+[data-reply-theme="terminal"] .ms-part-figure {
+  color: var(--main);
+}
+[data-reply-theme="terminal"] .ms-part-figure::before {
+  content: "> ";
+  color: var(--dim);
+}
+[data-reply-theme="terminal"] .ms-tile.good {
+  border-color: var(--ok);
+}
+[data-reply-theme="terminal"] .ms-tile:is(.warn) {
+  border-color: var(--now);
+}
+[data-reply-theme="terminal"] .ms-tile.bad {
+  border-color: var(--bad);
+}
+[data-reply-theme="terminal"] .ms-part-note > svg {
+  display: none;
+}
+[data-reply-theme="terminal"] .ms-tile-note:is(.warn, .bad) .ms-part-note::before {
+  content: "[!]";
+  flex: none;
+  white-space: nowrap;
+  font-weight: 700;
+}
+[data-reply-theme="terminal"] .ms-md .ms-parts td.ms-part-mark {
+  width: 4ch;
+  white-space: nowrap;
+}
+[data-reply-theme="terminal"] .ms-part-mark > :is(svg, i) {
+  display: none;
+}
+[data-reply-theme="terminal"] .ms-part-mark:is(.done, .ok)::before {
+  content: "[x]";
+  color: var(--ok);
+}
+[data-reply-theme="terminal"] .ms-part-mark.now::before {
+  content: "[~]";
+  color: var(--now);
+}
+[data-reply-theme="terminal"] .ms-part-mark.next::before {
+  content: "[ ]";
+}
+[data-reply-theme="terminal"] .ms-part-mark.bad::before {
+  content: "[!]";
+  color: var(--bad);
+}
+[data-reply-theme="terminal"] :is(.ms-part-steps, .ms-part-share) {
+  mask: repeating-linear-gradient(90deg, #000 0 5px, #0000 5px 7px);
+}
+[data-reply-theme="terminal"] .ms-part-steps {
+  gap: 0;
+}
+[data-reply-theme="terminal"] .ms-part-share {
+  height: 9px;
+  background: var(--track);
+}
+[data-reply-theme="terminal"] .ms .ms-parts button.ms-part-option {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+[data-reply-theme="terminal"] .ms .ms-parts button.ms-part-option b::before {
+  content: "( ) ";
+}
+[data-reply-theme="terminal"] [aria-pressed="true"] b::before {
+  content: "(*) ";
+}
+
+/* Candy: every part its own flat color, all of it round. */
+[data-reply-theme="candy"] .ms-parts {
+  --tile: #ffd36e;
+  --ink: #1f1410;
+  --dim: #54402f;
+  --line: #1f141026;
+  --track: #1f141024;
+  --main: #1f1410;
+  --rest: #1f141066;
+  --ok: #1f1410;
+  --now: #1f1410;
+  --bad: #1f1410;
+  --opt: #ffffff8c;
+  --opt-on: #1f1410;
+  --opt-on-ink: #fff;
+  --pad: 5px 14px;
+}
+[data-reply-theme="candy"] .ms-tile {
+  border-radius: 15px;
+}
+[data-reply-theme="candy"] .ms-tile:is(.warn, .bad) {
+  --tile: #ff9f7f;
+}
+[data-reply-theme="candy"] .ms-tile:is(.good, .ms-tile-steps) {
+  --tile: #8fe0a6;
+}
+[data-reply-theme="candy"] .ms-tile:is(.ms-tile-table, .ms-tile-chart) {
+  --tile: #9fd0ff;
+}
+[data-reply-theme="candy"] .ms-tile-choice {
+  --tile: #ffb7d2;
+}
+[data-reply-theme="candy"] .ms-tile .ms-part-figure {
+  color: inherit;
+}
+[data-reply-theme="candy"] .ms-part-mark:is(.done, .ok, .bad) svg {
+  box-sizing: content-box;
+  width: 0.7em;
+  height: 0.7em;
+  padding: 0.2em;
+  border-radius: 50%;
+  background: #1f1410;
+  color: #fff;
+}
+[data-reply-theme="candy"] .ms-part-mark > i {
+  border: 3px solid #1f141066;
+}
+[data-reply-theme="candy"] .ms-part-mark.now > i {
+  border-color: #1f1410;
+}
+[data-reply-theme="candy"] .ms-part-steps {
+  gap: 5px;
+}
+[data-reply-theme="candy"] .ms-part-steps i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+[data-reply-theme="candy"] .ms-part-share {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+[data-reply-theme="candy"] .ms-part-share::before {
+  min-width: 10px;
+  border-radius: 5px;
+}
+[data-reply-theme="candy"] .ms .ms-parts button.ms-part-option {
+  border-color: transparent;
+  border-radius: 12px;
+}
+[data-reply-theme="candy"] .ms .ms-parts button.ms-part-option em {
+  border-radius: 1em;
+  padding: 0 8px;
+  background: #1f1410;
+  color: #fff;
+}
+[data-reply-theme="candy"] [aria-pressed="true"] em {
+  background: #fff;
+  color: #1f1410;
+}
+
+/* Dials: one instrument panel, shares drawn as gauges and progress as a ring. */
+[data-reply-theme="dials"] .ms-parts {
+  --tile: transparent;
+  --ink: light-dark(#211e19, #f2f0e8);
+  --dim: light-dark(#625d53, #aba69c);
+  --line: light-dark(#d5d0c4, #3b3833);
+  --track: light-dark(#d9d4c8, #45413b);
+  --main: light-dark(#a84b0a, #ff8a3d);
+  --rest: light-dark(#4d483f, #d8d3c7);
+  --ok: light-dark(#3c7523, #9bd07c);
+  --now: var(--main);
+  --bad: light-dark(#b0342a, #ff8b7d);
+  --opt: light-dark(#e3dfd3, #2b2824);
+  --opt-on: var(--main);
+  --opt-on-ink: light-dark(#fff, #120a04);
+  --gap: 0;
+  --pad: 3px 12px;
+  padding: 4px;
+  background: light-dark(#f0ede4, #1c1a17);
+  border-radius: 10px;
+}
+[data-reply-theme="dials"] .ms-tile-steps {
+  position: relative;
+  min-height: 62px;
+  padding-left: 66px;
+}
+[data-reply-theme="dials"] .ms-part-steps {
+  position: absolute;
+  top: 8px;
+  left: 14px;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ok) calc(var(--v) * 1%), var(--track) 0);
+  mask: radial-gradient(closest-side, #0000 62%, #000 65%);
+}
+[data-reply-theme="dials"] .ms-part-steps i {
+  display: none;
+}
+/* Gauges in a line with their names and values, not stretched across the reply. */
+[data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars {
+  width: auto;
+}
+[data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars :is(td, th) {
+  vertical-align: middle;
+}
+[data-reply-theme="dials"] .ms-part-bars .ms-part-share {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: conic-gradient(from 225deg, var(--rest) calc(var(--v) * 2.7deg), var(--track) 0 270deg, #0000 0);
+  mask: radial-gradient(closest-side, #0000 66%, #000 70%);
+}
+[data-reply-theme="dials"] .ms-part-bars .pick .ms-part-share {
+  background: conic-gradient(from 225deg, var(--main) calc(var(--v) * 2.7deg), var(--track) 0 270deg, #0000 0);
+}
+[data-reply-theme="dials"] .ms-part-bars .ms-part-share::before {
+  content: none;
+}
+[data-reply-theme="dials"] .ms .ms-parts button.ms-part-option {
+  border-radius: 7px;
+}
+[data-reply-theme="dials"] .ms .ms-parts button.ms-part-option em {
+  padding: 0;
+  background: none;
+  color: var(--main);
+}
+[data-reply-theme="dials"] [aria-pressed="true"] em {
+  color: inherit;
+}
+@container (max-width: 30rem) {
+  /* The ring stands beside the title only, and the rows take the whole width. */
+  [data-reply-theme="dials"] .ms-tile-steps {
+    padding-left: var(--sp-4);
+  }
+  [data-reply-theme="dials"] .ms-tile-steps > h4 {
+    min-height: 44px;
+    padding-left: 54px;
+  }
+  /* Each gauge beside its name and value. */
+  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars td:not(.ms-part-end) {
+    grid-area: 1 / 1;
+  }
+  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars th {
+    grid-area: 1 / 2;
+  }
+  [data-reply-theme="dials"] .ms-md .ms-parts .ms-part-bars td.ms-part-end {
+    grid-area: 1 / 3;
+  }
+  [data-reply-theme="dials"] .ms-tile-steps:not(:has(> h4)) {
+    padding-top: 54px;
+  }
+}
+/* Calm, Dials and Candy have no outlines, on a toned tile either. */
+:is([data-reply-theme="calm"], [data-reply-theme="dials"], [data-reply-theme="candy"]) .ms-tile:is(.warn, .bad) {
+  border-color: transparent;
+}

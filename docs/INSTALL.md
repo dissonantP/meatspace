@@ -22,7 +22,7 @@ Optional: herdr-core (`hc`, a separate program) holds the shells behind the Term
 ```
 git clone https://github.com/dissonantP/meatspace.git meatspace
 cd meatspace
-npm ci
+OPENUI_TELEMETRY_DISABLED=1 npm ci
 npm run build
 npm start
 ```
@@ -128,7 +128,7 @@ Everywhere else:
 
 ```
 git pull --ff-only
-npm ci
+OPENUI_TELEMETRY_DISABLED=1 npm ci
 npm run build
 ```
 

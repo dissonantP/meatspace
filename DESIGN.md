@@ -73,6 +73,10 @@ The UI is a debug interface for now, so the style is a plain base meant to be re
 - Colours: `--bg` page and inputs, `--panel` bars and boxed sections, `--raised` buttons and the active tab, `--border` and `--border-strong` (controls), `--fg`, `--muted` (labels, meta), `--accent` with `--accent-fg` on top of it, `--user` (the user's chat messages), `--thought` (agent thoughts, code), `--danger` (errors).
 - Terminal colours are the `--term-*` tokens; its background and text follow `--bg` and `--fg`.
 
+## Reply themes
+
+A chat reply's ready-made parts (`web/src/replies/`) are one markup; the theme picked in the bottom bar (Now, Board, Calm, Zine, Terminal, Candy, Dials) is only CSS over it, set as `data-reply-theme` on the page. Now is the App's own look, on its tokens. The others are the one place with palettes of their own, each with a dark and a light form (`light-dark()`), so `web/src/replies` is outside the token lint. A theme also gives HTML and Markdown replies its type, and their final answer a ground and an edge of its color. It says nothing to agents about writing.
+
 ## App-flow mockups
 
 The proposals under Debug → Mockups → App flows (`web/src/debug/mockups/app-flows/`) style these rules as a finished product would, in their own stylesheet scoped to `.af`. They add a few tokens there: `--sunk` (wells: chat logs, editors, terminals), `--hair` (dividers inside a bordered block), `--accent-wash` and `--accent-line` (a faint orange fill and border for selection and things that need you), `--fs-xs` 11px (small caps labels, timestamps), `--fs-xl` 20px (item titles) and `--fs-num` 28px (dashboard figures, in monospace). Icons are 12px square-cornered line icons. The one motion is a running agent's pulsing dot. A phone frame (`.af-phone`) uses the touch heights whatever the pointer, so the Phone preview on a desktop is faithful.

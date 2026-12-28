@@ -1,0 +1,432 @@
+/* A reply's ready-made parts (Parts.tsx): the board every theme styles, in the look "Now", the App's own. What a theme
+   may change is a variable here; themes.css has the rest. */
+.ms-parts {
+  --tile: var(--panel);
+  --ink: var(--fg);
+  --dim: var(--muted);
+  --line: var(--border);
+  --track: var(--border);
+  --main: var(--fg);
+  --rest: var(--muted);
+  --now: var(--sc-amber);
+  --bad: var(--danger);
+  --opt: var(--raised);
+  --opt-on: var(--hl);
+  --opt-on-ink: var(--hl-fg);
+  --pad: var(--sp-2) var(--sp-4);
+  --fig: var(--fs-l);
+  --gap: var(--sp-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  width: 100%;
+  margin: var(--sp-4) 0;
+  color: var(--ink);
+  line-height: var(--lh-tight);
+  text-align: left;
+}
+.ms-tile {
+  flex: 1 1 17rem;
+  min-width: 0;
+  padding: var(--pad);
+  background: var(--tile);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+}
+.ms-tile-figure,
+.ms-tile-note,
+.ms-tile.wide {
+  flex-basis: 100%;
+}
+/* Markdown in a part's string sits in its line. */
+.ms-parts .ms-md,
+.ms-parts .ms-md p {
+  margin: 0;
+}
+.ms-parts .ms-md {
+  display: inline;
+}
+.ms-parts .ms-md p + p {
+  display: block;
+}
+.ms-md .ms-parts .ms-tile > h4 {
+  margin: 0 0 var(--sp-2);
+  font: inherit;
+  font-weight: var(--fw-bold);
+}
+/* Over the look of a Markdown table (ui/markdown.css). */
+.ms-md .ms-parts table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+}
+.ms-md .ms-parts :is(td, th) {
+  white-space: normal;
+  padding: var(--sp-1) var(--sp-4) var(--sp-1) 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: inherit;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.ms-md .ms-parts tr > :last-child {
+  padding-right: 0;
+}
+
+/* The answer and why run on as one text. */
+.ms-parts .ms-part-figure,
+.ms-part-figure + div,
+.ms-parts .ms-part-figure p:only-child,
+.ms-part-figure + div p:only-child {
+  display: inline;
+}
+.ms-parts .ms-part-figure {
+  margin: 0 var(--sp-4) 0 0;
+  font-size: var(--fig);
+  font-weight: var(--fw-bold);
+}
+.ms-tile-figure.good .ms-part-figure {
+  color: var(--ok);
+}
+.ms-tile.warn {
+  border-color: var(--now);
+}
+.ms-tile.bad {
+  border-color: var(--bad);
+}
+.ms-tile.bad .ms-part-figure {
+  color: var(--bad);
+}
+.ms-part-note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+.ms-part-note > svg {
+  flex: none;
+  align-self: center;
+}
+
+.ms-md .ms-parts .ms-part-list th {
+  width: 1%;
+  min-width: 12em;
+}
+.ms-part-list tr.next {
+  color: var(--dim);
+}
+.ms-part-list tr.now {
+  font-weight: var(--fw-bold);
+}
+.ms-md .ms-parts td.ms-part-mark {
+  width: 1.7em;
+  padding-right: var(--sp-3);
+}
+.ms-part-mark svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+}
+.ms-part-mark:is(.done, .ok) svg {
+  color: var(--ok);
+}
+.ms-part-mark.bad svg {
+  color: var(--bad);
+}
+.ms-part-mark > i {
+  display: inline-block;
+  width: 0.65em;
+  height: 0.65em;
+  border: 2px solid var(--dim);
+  border-radius: 50%;
+}
+.ms-part-mark.now > i {
+  border-color: var(--now);
+  background: var(--now);
+}
+/* Read out, not seen. */
+.ms-part-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ms-part-steps {
+  display: flex;
+  gap: 3px;
+  margin-bottom: var(--sp-3);
+}
+.ms-part-steps i {
+  flex: 1;
+  height: 7px;
+  background: var(--track);
+}
+.ms-part-steps i:is(.done, .ok) {
+  background: var(--ok);
+}
+.ms-part-steps i.now {
+  background: var(--now);
+}
+.ms-part-steps i.bad {
+  background: var(--bad);
+}
+
+.ms-part-scroll {
+  overflow-x: auto;
+}
+.ms-md .ms-parts .ms-part-table td {
+  border-top: var(--bw) solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.ms .ms-parts .ms-part-table th button {
+  height: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-h);
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--dim);
+}
+.ms-part-table th button svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.ms-parts .ms-part-table th[aria-sort] button {
+  color: var(--ink);
+  font-weight: var(--fw-bold);
+}
+.ms-parts tr.pick > * {
+  font-weight: var(--fw-bold);
+}
+
+.ms-md .ms-parts .ms-part-bars {
+  max-width: 36rem;
+}
+.ms-md .ms-parts .ms-part-bars th {
+  width: 1%;
+  white-space: nowrap;
+}
+.ms-part-bars td {
+  vertical-align: middle;
+}
+.ms-md .ms-parts td.ms-part-end {
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ms-part-share {
+  display: block;
+  height: 7px;
+}
+.ms-part-share::before {
+  content: "";
+  display: block;
+  width: calc(var(--v) * 1%);
+  min-width: 2px;
+  height: 100%;
+  background: var(--rest);
+}
+.pick .ms-part-share::before {
+  background: var(--main);
+}
+.ms-part-line {
+  margin: 0;
+}
+.ms-part-line svg {
+  display: block;
+  width: 100%;
+  height: 4rem;
+  overflow: visible;
+}
+.ms-part-line polyline {
+  fill: none;
+  stroke: var(--main);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.ms-parts .ms-part-line ol {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  font-size: var(--fs-s);
+  color: var(--dim);
+}
+.ms-part-line li {
+  display: grid;
+  justify-items: center;
+}
+.ms-part-line b {
+  color: var(--ink);
+  font-weight: inherit;
+}
+
+/* A row each: the name, then its facts, wrapping under it where there's no room. */
+.ms-part-options {
+  display: grid;
+  gap: var(--sp-2);
+}
+.ms .ms-parts button.ms-part-option {
+  height: auto;
+  white-space: normal;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-5);
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--opt);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ms .ms-parts button.ms-part-option:disabled {
+  cursor: default;
+}
+.ms .ms-parts button.ms-part-option[aria-pressed="true"] {
+  background: var(--opt-on);
+  color: var(--opt-on-ink);
+}
+.ms-part-option b {
+  font-weight: var(--fw-bold);
+}
+.ms-part-option em {
+  padding: 0 var(--sp-2);
+  background: var(--sc-amber);
+  color: var(--bg);
+  font-style: normal;
+  font-size: var(--fs-s);
+}
+.ms-part-coming {
+  flex-basis: 100%;
+  min-height: 3rem;
+  color: var(--dim);
+}
+/* By the tile's own width: a list's names take what they need, a long one runs in two columns, and on a narrow tile
+   rows stack rather than squeeze. */
+.ms-tile-list,
+.ms-tile-steps,
+.ms-tile-table,
+.ms-tile-chart {
+  container-type: inline-size;
+}
+@container (min-width: 30rem) {
+  .ms-md .ms-parts .ms-part-list:not(.long) tbody {
+    display: grid;
+    grid-template-columns: fit-content(20rem) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .ms-md .ms-parts .ms-part-list.marked:not(.long) tbody {
+    grid-template-columns: auto fit-content(20rem) minmax(0, 1fr);
+  }
+  .ms-md .ms-parts .ms-part-list:not(.long) tr {
+    display: contents;
+  }
+  .ms-md .ms-parts .ms-part-list:not(.long) th {
+    width: auto;
+    min-width: 0;
+  }
+}
+@container (min-width: 42rem) {
+  .ms-md .ms-parts .ms-part-list.long tbody {
+    display: grid;
+    grid: repeat(var(--half), auto) / auto-flow minmax(0, 1fr);
+    column-gap: 2rem;
+  }
+  .ms-md .ms-parts .ms-part-list.long tr {
+    display: grid;
+    grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .ms-md .ms-parts .ms-part-list.long.marked tr {
+    grid-template-columns: 1.7em minmax(0, 12em) minmax(0, 1fr);
+  }
+  .ms-md .ms-parts .ms-part-list.long th {
+    width: auto;
+    min-width: 0;
+  }
+}
+@container (max-width: 30rem) {
+  /* The detail under its label. */
+  .ms-md .ms-parts .ms-part-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: var(--sp-2);
+  }
+  .ms-md .ms-parts .ms-part-list.marked tr {
+    grid-template-columns: 1.7em minmax(0, 1fr);
+  }
+  .ms-md .ms-parts .ms-part-list :is(td, th) {
+    width: auto;
+    min-width: 0;
+    padding-block: 0;
+  }
+  .ms-md .ms-parts .ms-part-list.marked th + td {
+    grid-column: 2;
+  }
+  /* A table's row is its first cell, then each other one by its column's name. The names on top still sort. */
+  .ms-md .ms-parts .ms-part-table,
+  .ms-md .ms-parts .ms-part-table :is(thead, tbody, tr, td) {
+    display: block;
+  }
+  .ms-md .ms-parts .ms-part-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--sp-4);
+  }
+  .ms-md .ms-parts .ms-part-table th {
+    display: block;
+    padding: 0;
+  }
+  .ms-md .ms-parts .ms-part-table tbody tr {
+    padding-block: var(--sp-2);
+    border-top: var(--bw) solid var(--line);
+  }
+  .ms-md .ms-parts .ms-part-table td {
+    padding: 0;
+    border: 0;
+  }
+  .ms-md .ms-parts .ms-part-table td:first-child {
+    font-weight: var(--fw-bold);
+  }
+  .ms-parts .ms-part-table td p:only-child {
+    display: inline;
+  }
+  .ms-part-table td:not(:first-child)::before {
+    content: attr(data-column) ": ";
+    color: var(--dim);
+  }
+  /* The bar under its name and value. */
+  .ms-md .ms-parts .ms-part-bars tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--sp-4);
+  }
+  .ms-md .ms-parts .ms-part-bars th {
+    width: auto;
+    white-space: normal;
+  }
+  .ms-md .ms-parts .ms-part-bars td:not(.ms-part-end) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .ms-md .ms-parts td.ms-part-end {
+    grid-area: 1 / 2;
+    width: auto;
+  }
+}

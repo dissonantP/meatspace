@@ -1,3 +1,4 @@
+import { type Part, readParts, segments } from "@meatspace/shared";
 import type { Element, ElementContent, Root, RootContent } from "hast";
 import {
   Component,
@@ -15,6 +16,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { FILE_PATH } from "../chat/imagePaths";
 import { Link } from "../Link";
+import { Parts, PartsComing } from "../replies/Parts";
 import { appRoute, siteRoute } from "../route";
 import { boxHandlers, remarkBoxMarkdown } from "./boxMarkdown";
 import { IconButton } from "./Icon";
@@ -156,9 +158,23 @@ function PathButton({ target, children }: { target: NonNullable<ReturnType<typeo
   );
 }
 
+/** What a reply is drawn from: Markdown, and blocks of parts (none yet while one is still coming in). */
+type Piece = { markdown: string } | { parts: Part[] | undefined };
+
+function piecesOf(reply: string, streaming: boolean): Piece[] {
+  if (!reply.includes("openui")) return [{ markdown: reply }];
+  return segments(reply).map((s) => {
+    if ("text" in s) return { markdown: s.text };
+    if (streaming && !s.closed) return { parts: undefined };
+    const parts = readParts(s.source);
+    // One that can't be read stays the code block it is.
+    return parts ? { parts } : { markdown: s.fence };
+  });
+}
+
 /**
  * An agent's text (a message, a summary) as markdown (GitHub flavour). With `styled`, a chat reply's, the HTML and
- * inline CSS in it are rendered too, within limits (./styled.ts); otherwise raw HTML shows as text. `streaming`: more
+ * inline CSS in it are rendered too, within limits (./styled.ts), and its `openui` blocks as ready-made parts (../replies); otherwise raw HTML shows as text. `streaming`: more
  * of it is still coming in.
  * Inside an `ImageViewer`, a path to an image in the space's folder (in backticks, a link or plain) opens it,
  * and one to another file that exists there opens it in the Files tab.
@@ -197,19 +213,39 @@ export const Markdown = memo(function Markdown({
     };
     return [[linkPaths(links)], withImages] as const;
   }, [links]);
-  const { shown, html } = styled ? styledText(text, streaming) : { shown: text, html: false };
-  const classes = ["ms-md", html && "ms-say", className].filter(Boolean).join(" ");
+  // Only an agent's chat reply has ready-made parts.
+  const pieces = styled ? piecesOf(text, streaming) : [{ markdown: text }];
+  const drawn = pieces.map((piece) =>
+    "markdown" in piece
+      ? { ...piece, ...(styled ? styledText(piece.markdown, streaming) : { shown: piece.markdown, html: false }) }
+      : piece,
+  );
+  const classes = ["ms-md", drawn.some((p) => "html" in p && p.html) && "ms-say", className].filter(Boolean).join(" ");
   return (
     <div className={classes}>
       <Drawn text={text}>
-        <ReactMarkdown
-          remarkPlugins={html ? STYLED_REMARK : REMARK}
-          remarkRehypeOptions={html ? BOX : undefined}
-          rehypePlugins={[...(html ? STYLED : []), rehypeShallow, ...plugins]}
-          components={parts}
-        >
-          {shown}
-        </ReactMarkdown>
+        {drawn.map((piece, i) => {
+          if ("parts" in piece)
+            return piece.parts ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a reply's pieces never move
+              <Parts key={i} parts={piece.parts} say={(said) => <Markdown text={said} />} />
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: as above
+              <PartsComing key={i} />
+            );
+          return (
+            <ReactMarkdown
+              // biome-ignore lint/suspicious/noArrayIndexKey: as above
+              key={i}
+              remarkPlugins={piece.html ? STYLED_REMARK : REMARK}
+              remarkRehypeOptions={piece.html ? BOX : undefined}
+              rehypePlugins={[...(piece.html ? STYLED : []), rehypeShallow, ...plugins]}
+              components={parts}
+            >
+              {piece.shown}
+            </ReactMarkdown>
+          );
+        })}
       </Drawn>
     </div>
   );

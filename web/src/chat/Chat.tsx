@@ -10,6 +10,7 @@ import {
   plainReply,
   QUIET_TOKEN,
   type QuestionItem,
+  segments,
   splitBriefings,
   withoutQuietToken,
 } from "@meatspace/shared";
@@ -30,6 +31,8 @@ import { ConversationMode } from "../conversation/ConversationMode";
 import { markOf as readFrom } from "../conversation/news";
 import { useSpeechAvailable } from "../conversation/useSpeechAvailable";
 import { hostOf, isMeatspaceHost } from "../meatspaceHost";
+import { DraftContext, draftStore } from "../replies/draft";
+import { useReplyTheme } from "../replies/store";
 import { useSessionStream } from "../sessionStream";
 import type { Space } from "../spaces/spaces";
 import { Glyph, IconButton } from "../ui/Icon";
@@ -41,6 +44,7 @@ import { attachmentsOf } from "./attachments";
 import { BackgroundWork } from "./BackgroundWork";
 import { Composer } from "./Composer";
 import { CrashCard } from "./CrashCard";
+import { loadDraftText } from "./drafts";
 import { ImageViewer, Thumb } from "./ImageViewer";
 import { BriefingRow, InboxRow } from "./InboxRow";
 import { senderName, senderSpace } from "./inboxEntries";
@@ -93,6 +97,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   const [stamps] = useShowTimestamps();
   // When a turn began: the time of its first item, by its position (`Run.at`); nothing while timestamps are off.
   const timeOf = (at: string) => (stamps ? items[Number.parseInt(at, 10)]?.at : undefined);
+  // The message box's text, which an option in a reply fills.
+  const [draft] = useState(() => draftStore(loadDraftText(space.id)));
   const [showing, setShowing] = useState(RUNS);
   const chatItems = useMemo(() => items.map(({ item }) => item), [items]);
   const all = useMemo(() => runsOf(shownItems(chatItems, delivered)), [chatItems, delivered]);
@@ -182,71 +188,76 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       }}
     >
       {/* Another space's chat opens at its bottom, wherever you were in this one. */}
-      <Log key={space.id} follow={followed} jump={sentCount} onFollowing={follows}>
-        {earlier > 0 && <Earlier onVisible={showMore} />}
-        {drawn.map((block) => {
-          const render = (run: Run, answer?: boolean) => (
-            <RunView
-              key={run.at}
-              run={run}
-              answer={answer}
-              streaming={state === "running" && run === all.at(-1)}
-              spaceId={space.id}
-              spaceOf={spaceOf}
+      <DraftContext value={draft}>
+        <Log key={space.id} follow={followed} jump={sentCount} onFollowing={follows}>
+          {earlier > 0 && <Earlier onVisible={showMore} />}
+          {drawn.map((block) => {
+            const render = (run: Run, answer?: boolean) => (
+              <RunView
+                key={run.at}
+                run={run}
+                answer={answer}
+                streaming={state === "running" && run === all.at(-1)}
+                spaceId={space.id}
+                spaceOf={spaceOf}
+              />
+            );
+            return (
+              <Fragment key={block.key}>
+                <section className={block.aside ? "ms-chat-turn ms-chat-turn-aside" : "ms-chat-turn"}>
+                  <Time at={timeOf(block.key)} />
+                  {block.parts.map((part) =>
+                    part.run ? (
+                      render(part.run, part.answer)
+                    ) : (
+                      <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
+                        {part.steps.map((run) => render(run))}
+                      </ToolGroup>
+                    ),
+                  )}
+                  {block === runningBlock && workingRow}
+                </section>
+              </Fragment>
+            );
+          })}
+          {inLog.map((m) => (
+            <PendingRow
+              key={m.key}
+              message={m}
+              // The line its time will be on, so it doesn't push the message down when it comes.
+              stamped={stamps}
+              onRetry={() => sent.retry(m)}
+              onDismiss={() => sent.dismiss(m.key)}
+            >
+              {m === sendingMessage && workingRow}
+            </PendingRow>
+          ))}
+          {firstContext && (
+            <div className="ms-chat-context">
+              <div className="ms-chat-context-label">Context, sent with your first message</div>
+              {firstContext}
+            </div>
+          )}
+          {url && !session && <LoadingState />}
+          {!runningBlock && !sendingMessage && workingRow}
+          {down && (
+            <CrashCard
+              cli={space.agentCli}
+              // The space's has the exit status, which follows after the stream has ended.
+              crash={crash}
+              restarting={restarting}
+              error={restart.error}
+              onRestart={() => void restart.start()}
             />
-          );
-          return (
-            <Fragment key={block.key}>
-              <section className={block.aside ? "ms-chat-turn ms-chat-turn-aside" : "ms-chat-turn"}>
-                <Time at={timeOf(block.key)} />
-                {block.parts.map((part) =>
-                  part.run ? (
-                    render(part.run, part.answer)
-                  ) : (
-                    <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
-                      {part.steps.map((run) => render(run))}
-                    </ToolGroup>
-                  ),
-                )}
-                {block === runningBlock && workingRow}
-              </section>
-            </Fragment>
-          );
-        })}
-        {inLog.map((m) => (
-          <PendingRow
-            key={m.key}
-            message={m}
-            // The line its time will be on, so it doesn't push the message down when it comes.
-            stamped={stamps}
-            onRetry={() => sent.retry(m)}
-            onDismiss={() => sent.dismiss(m.key)}
-          >
-            {m === sendingMessage && workingRow}
-          </PendingRow>
-        ))}
-        {firstContext && (
-          <div className="ms-chat-context">
-            <div className="ms-chat-context-label">Context, sent with your first message</div>
-            {firstContext}
-          </div>
-        )}
-        {url && !session && <LoadingState />}
-        {!runningBlock && !sendingMessage && workingRow}
-        {down && (
-          <CrashCard
-            cli={space.agentCli}
-            // The space's has the exit status, which follows after the stream has ended.
-            crash={crash}
-            restarting={restarting}
-            error={restart.error}
-            onRestart={() => void restart.start()}
-          />
-        )}
-        {space.loginRequired && <LoginCard cli={space.agentCli} spaceId={space.id} onChange={() => void onChange()} />}
-        {space.offlineHost && <OfflineNote host={space.offlineHost} />}
-      </Log>
+          )}
+          {space.loginRequired && (
+            <LoginCard cli={space.agentCli} spaceId={space.id} onChange={() => void onChange()} />
+          )}
+          {space.offlineHost && <OfflineNote host={space.offlineHost} />}
+        </Log>
+      </DraftContext>
       <Composer
+        draft={draft}
         spaceId={space.id}
         name={space.name}
         busy={busy}
@@ -688,8 +699,10 @@ export const Message = memo(function Message({
   answer?: boolean;
 }) {
   const links = useImageLinks();
+  const theme = useReplyTheme();
   if (by === "agent") {
     const said = withoutQuietToken(text);
+    const hasParts = said.includes("openui") && segments(said).some((s) => "source" in s);
     return (
       <>
         {!said && text.includes(QUIET_TOKEN) ? (
@@ -698,7 +711,15 @@ export const Message = memo(function Message({
           <Markdown
             text={said}
             // ms-sheet: the scheme's colors as they read on the sheet (appearance/look.ts).
-            className={answer ? "ms-chat-agent ms-chat-answer ms-sheet" : "ms-chat-agent"}
+            // The sheet is today's look; another theme gives the answer its own (replies/themes.css).
+            className={[
+              "ms-chat-agent",
+              answer && "ms-chat-answer",
+              answer && theme === "now" && "ms-sheet",
+              hasParts && "ms-has-parts",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             styled
             streaming={streaming}
           />
