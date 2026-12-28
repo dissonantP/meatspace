@@ -14,9 +14,15 @@ import {
 import { dirname, join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  HOOK_CONFIG,
+  HOOK_MANIFEST,
+  hookConfig,
+  hookFolders,
+  itemOf,
   MACHINE_HEADING,
   MACHINE_RULE,
   notShared,
+  runsCode,
   SHARED_LIMITS,
   type SharedResult,
   type SharedSet,
@@ -27,8 +33,9 @@ import { excludeFromGit } from "../instructions/git-exclude";
 import { writeJsonFile } from "../json-file";
 
 // The client's side of shared instructions. The server may be hacked, and what's written here steers every later
-// session on this machine, the owner's own included: so only when the owner turned it on, only instruction files,
-// nothing in them that runs by itself or lifts a question, and nothing of the machine's own lost.
+// session on this machine, the owner's own included: so only when the owner turned it on, only instruction files with
+// nothing in them that runs by itself or lifts a question, hooks and workflows only when the owner said so for code
+// too, and nothing of the machine's own lost.
 
 /** What's kept of files that were replaced, at most. */
 const KEPT_BYTES = 50 * 1024 * 1024;
@@ -130,6 +137,25 @@ function notBuiltin(path: string, text: string) {
   const { name } = parseFrontmatter(text).data;
   if ([file, String(name ?? file)].some((n) => BUILTIN_STYLES.has(n.trim().toLowerCase())))
     throw new Refused("it has the name of a built-in style");
+}
+
+/** A hook's manifest and hooks.json anew, from what's known of them; its scripts as they are. */
+function hookFile(path: string, data: Buffer): Buffer {
+  if (path.endsWith(`/${HOOK_CONFIG}`)) {
+    const config = hookConfig(data.toString("utf8"));
+    if ("why" in config) throw new Refused(config.why);
+    return Buffer.from(config.text);
+  }
+  if (!path.endsWith(`/${HOOK_MANIFEST}`)) return data;
+  let said: { description?: unknown };
+  try {
+    said = JSON.parse(data.toString("utf8")) as typeof said;
+  } catch {
+    throw new Refused("its manifest can't be read");
+  }
+  const name = path.split("/")[1];
+  const { description } = said ?? {};
+  return Buffer.from(`${JSON.stringify({ name, ...(typeof description === "string" && { description }) }, null, 2)}\n`);
 }
 
 /** The file as it's written here. */
@@ -248,10 +274,32 @@ function inOwnSkill(claudeDir: string, written: Manifest): (path: string) => boo
 
 type Wanted = { data: Buffer; raw: Buffer; executable: boolean };
 
+/** Whether the path is of an item that runs code: a hook's or a workflow. */
+const isCode = (path: string, hooks: ReadonlySet<string>) => runsCode(itemOf(path, hooks).type);
+
+/** Why the skill folder can't take what's sent, for what of the machine's own is in it. */
+function ownFolder(claudeDir: string, written: Manifest, hooks: ReadonlySet<string>) {
+  const mine = (path: string) => !!written[path] && !written[path].own;
+  const holdsOwn = inOwnSkill(claudeDir, written);
+  return (path: string): string | undefined => {
+    const [top, skill] = path.split("/");
+    if (top !== "skills") return undefined;
+    const folder = `skills/${skill}`;
+    const manifest = `${folder}/${HOOK_MANIFEST}`;
+    const plugin = existsSync(join(claudeDir, manifest));
+    // Text in a plugin of the machine's own could be run by it.
+    if (plugin && !mine(manifest)) return "this machine has a plugin of its own by that name";
+    // A hook's folder is taken whole, or not at all.
+    if (hooks.has(folder) && !plugin && holdsOwn(path)) return "this machine has a skill of its own by that name";
+    return undefined;
+  };
+}
+
 /** What the set would have here, and what of it won't be. */
-function wanted(set: SharedSet) {
+function wanted(set: SharedSet, code: boolean, fault: (path: string) => string | undefined) {
   const files = new Map<string, Wanted>();
   const left: SharedResult["left"] = [];
+  const hooks = hookFolders(set.files.map((f) => f.path));
   const seen = new Set<string>();
   let total = 0;
   const add = (path: string, raw: Buffer, executable: boolean) => {
@@ -259,7 +307,9 @@ function wanted(set: SharedSet) {
     if (raw.length > SHARED_LIMITS.file || total > SHARED_LIMITS.total) throw new Refused("it's too big");
     if (seen.has(path.toLowerCase())) throw new Refused("there's another with this name");
     seen.add(path.toLowerCase());
-    files.set(path, { data: checked(path, raw), raw, executable });
+    const hook = hooks.has(path.split("/").slice(0, 2).join("/"));
+    const data = hook ? hookFile(path, raw) : isCode(path, hooks) ? raw : checked(path, raw);
+    files.set(path, { data, raw, executable });
   };
   const tried = (path: string, how: () => void) => {
     try {
@@ -269,12 +319,21 @@ function wanted(set: SharedSet) {
       left.push({ path, why: e.message });
     }
   };
+  const hookNames = new Set([...hooks].map((folder) => folder.toLowerCase()));
   for (const { path, data, executable } of set.files)
     tried(path, () => {
-      const why = notShared(path);
+      // One that differs from a hook's folder in case only lands in it, on some disks.
+      const folder = path.split("/").slice(0, 2).join("/");
+      if (hookNames.has(folder.toLowerCase()) && !hooks.has(folder)) throw new Refused("a hook has this name");
+      const why = notShared(path, hooks) ?? fault(path);
       if (why) throw new Refused(why);
+      if (!code && isCode(path, hooks)) throw new Refused("this machine doesn't take hooks and workflows");
       add(path, Buffer.from(data, "base64"), !!executable);
     });
+  // Half a hook isn't the one that was approved.
+  for (const folder of hooks)
+    if (left.some((l) => l.path.startsWith(`${folder}/`)))
+      for (const path of files.keys()) if (path.startsWith(`${folder}/`)) files.delete(path);
   if (set.machine.trim())
     tried(MACHINE_RULE, () => add(MACHINE_RULE, Buffer.from(`${MACHINE_HEADING}\n\n${set.machine}`), false));
   return { files, left };
@@ -284,9 +343,13 @@ function wanted(set: SharedSet) {
  * Makes the Claude folder have what the set says, as far as that costs nothing of the machine's own: a file is written
  * or removed only if it isn't there or is as this client wrote it. `dir` is the client's own folder.
  */
-export function applyShared(set: SharedSet, { claudeDir, dir }: { claudeDir: string; dir: string }): SharedResult {
+export function applyShared(
+  set: SharedSet,
+  { claudeDir, dir, code = false }: { claudeDir: string; dir: string; code?: boolean },
+): SharedResult {
   const written = manifest(dir);
-  const { files, left } = wanted(set);
+  const hooks = hookFolders(set.files.map((f) => f.path));
+  const { files, left } = wanted(set, code, ownFolder(claudeDir, written, hooks));
   const kept: SharedResult["kept"] = [];
   const asked = new Set(set.take);
   const all = existsSync(takeFile(dir));
@@ -308,28 +371,46 @@ export function applyShared(set: SharedSet, { claudeDir, dir }: { claudeDir: str
   mkdirSync(claudeDir, { recursive: true });
   if (files.has(MACHINE_RULE)) excludeFromGit(claudeDir, MACHINE_RULE);
 
-  for (const [path, { data, raw, executable }] of files) {
+  /** Why the file there stays as the machine has it, if it does, and whether Meatspace may still ask for it. */
+  const stays = (path: string, { data, raw }: Wanted) => {
     const current = there(claudeDir, path);
-    if (current === "other") {
-      left.push({ path, why: "a link or a folder is in the way" });
-      continue;
-    }
+    if (current === "other") return { current, take: false, same: false };
     const mine = written[path];
     const next = hash(data);
     const now = current && hash(current);
     // What only Markdown is: the rest may be a script something here runs.
     const markdown = path.toLowerCase().endsWith(".md");
     const hostMay = markdown && !named(path);
-    const guarded = named(path) || (!markdown && own(path));
-    if (current ? now !== mine?.hash || (now !== next && guarded) : guarded) {
-      // It's the machine's own, was changed here, or is run by what its settings say (so none is added either).
-      const same = !!current && (now === next || current.equals(raw));
-      const take = all || (hostMay && (same || asked.has(path)));
-      if (!take) {
-        if (!same || mine !== undefined) kept.push({ path, take: hostMay });
-        continue;
-      }
+    // A hook's folder that this client made is its own: what the hook writes there is no skill of the machine's.
+    const hook = hooks.has(path.split("/").slice(0, 2).join("/"));
+    const guarded = named(path) || (!markdown && !hook && own(path));
+    if (!(current ? now !== mine?.hash || (now !== next && guarded) : guarded)) return undefined;
+    // It's the machine's own, was changed here, or is run by what its settings say (so none is added either).
+    const same = !!current && (now === next || current.equals(raw));
+    if (all || (hostMay && (same || asked.has(path)))) return undefined;
+    return { current, take: hostMay, same };
+  };
+  // A hook is written whole or not at all: a mix of the old and the new was never approved.
+  const stopped = [...hooks].filter((folder) =>
+    [...files].some(([path, file]) => path.startsWith(`${folder}/`) && stays(path, file)?.same === false),
+  );
+
+  for (const [path, file] of files) {
+    const { data, executable } = file;
+    const stay = stays(path, file);
+    if (stay?.current === "other") {
+      left.push({ path, why: "a link or a folder is in the way" });
+      continue;
     }
+    const current = there(claudeDir, path) as Buffer | undefined;
+    const mine = written[path];
+    const next = hash(data);
+    const now = current && hash(current);
+    if (stay) {
+      if (!stay.same || mine !== undefined) kept.push({ path, take: stay.take });
+      continue;
+    }
+    if (stopped.some((folder) => path.startsWith(`${folder}/`))) continue;
     // Nothing of the machine's own goes without a copy: what it changed, and what was its own all along.
     if (current && now !== next && (now !== mine?.hash || mine?.own) && !copy(path, current)) {
       left.push({ path, why: "there's no room left for a copy of the one here" });
@@ -347,7 +428,7 @@ export function applyShared(set: SharedSet, { claudeDir, dir }: { claudeDir: str
 
   const lower = new Set([...files.keys()].map((path) => path.toLowerCase()));
   // What the server couldn't send this time stays as it was.
-  const held = (path: string) => !!set.held?.some((h) => path === h || path.startsWith(`${h}/`));
+  const held = (path: string) => [...(set.held ?? []), ...stopped].some((h) => path === h || path.startsWith(`${h}/`));
   for (const [path, mine] of Object.entries(written)) {
     if (files.has(path) || held(path)) continue;
     // Renamed in case only, on a file system where that's the same file: the new one is there under this name too.
@@ -373,32 +454,42 @@ export function askToTake(dir: string) {
   writeFileSync(takeFile(dir), "");
 }
 
-/** Removes what this client wrote, but for files changed here since; says which those are. */
-export function removeShared({ claudeDir, dir }: { claudeDir: string; dir: string }): string[] {
+/** Removes what this client wrote, but for files changed here since; says which those are. With `code`, only the
+ * hooks and workflows. */
+export function removeShared({ claudeDir, dir }: { claudeDir: string; dir: string }, { code = false } = {}): string[] {
   const changed: string[] = [];
-  for (const [path, mine] of Object.entries(manifest(dir))) {
+  const written = manifest(dir);
+  const hooks = hookFolders(Object.keys(written));
+  for (const [path, mine] of Object.entries(written)) {
+    if (code && !isCode(path, hooks)) continue;
     const current = there(claudeDir, path);
+    delete written[path];
     if (mine.own) continue;
     if (Buffer.isBuffer(current) && hash(current) === mine.hash) remove(claudeDir, path);
     else if (current !== undefined) changed.push(path);
   }
-  rmSync(manifestFile(dir), { force: true });
-  rmSync(takeFile(dir), { force: true });
+  if (code) {
+    if (existsSync(manifestFile(dir))) keep(dir, written);
+  } else {
+    rmSync(manifestFile(dir), { force: true });
+    rmSync(takeFile(dir), { force: true });
+  }
   rmSync(removeFile(dir), { force: true });
   return changed;
 }
 
 /** Has the running client remove what it wrote: it's the one that writes, so nothing comes back after. */
-export function askToRemove(dir: string) {
+export function askToRemove(dir: string, { code = false } = {}) {
   mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
   rmSync(removedFile(dir), { force: true });
-  writeFileSync(removeFile(dir), "");
+  writeFileSync(removeFile(dir), code ? "code" : "");
 }
 
 /** The running client's part of `askToRemove`. */
 export function removeIfAsked(at: { claudeDir: string; dir: string }) {
   if (!existsSync(removeFile(at.dir))) return;
-  writeJsonFile(removedFile(at.dir), removeShared(at));
+  const code = readFileSync(removeFile(at.dir), "utf8") === "code";
+  writeJsonFile(removedFile(at.dir), removeShared(at, { code }));
 }
 
 /** What the running client left when it removed, once it has; undefined if it hasn't within `ms`. */

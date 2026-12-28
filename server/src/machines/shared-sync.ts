@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { SharedResult, type SharedSet, type SharedState } from "@meatspace/shared";
 import type { MachineInstructions } from "../instructions/machine-instructions";
-import { sharedFiles } from "../instructions/shared-set";
+import type { Sharing } from "../instructions/sharing";
 import type { Machines } from "./machines";
 
 /** How often the files are looked at again: agents edit them too, not only Admin. */
@@ -11,7 +11,6 @@ const ANSWER = { bytes: 1024 * 1024, ms: 60_000 };
 type Sent = {
   /** Of what the machine last got. */
   hash?: string;
-  state: SharedState;
   /** The send under way, which the next one waits for. */
   sending?: Promise<void>;
 };
@@ -26,7 +25,7 @@ export class SharedSync {
 
   constructor(
     private readonly machines: Machines,
-    private readonly claudeDir: string,
+    readonly sharing: Sharing,
     readonly own: MachineInstructions,
     every = LOOK_MS,
   ) {
@@ -40,9 +39,9 @@ export class SharedSync {
     this.machines.off("change", this.changed);
   }
 
-  /** How it went with the machine, while it's connected and takes them. */
+  /** How it went with the machine last, also while it's away. */
   state(name: string): SharedState | undefined {
-    return this.machines.shares(name) ? this.sent.get(name)?.state : undefined;
+    return this.sharing.state(name);
   }
 
   /** Resolves once what's being sent to the machine is. */
@@ -60,7 +59,7 @@ export class SharedSync {
   /** Sends to the machine if it takes them and what it's to have has changed; with `take`, in any case. */
   send(name: string, take?: string[]): Promise<void> {
     if (!this.machines.shares(name)) return Promise.resolve();
-    const sent = this.sent.get(name) ?? { state: {} };
+    const sent = this.sent.get(name) ?? {};
     this.sent.set(name, sent);
     const next = (sent.sending ?? Promise.resolve()).then(() => this.put(name, sent, take));
     sent.sending = next;
@@ -75,8 +74,8 @@ export class SharedSync {
 
   private async put(name: string, sent: Sent, take?: string[]) {
     try {
-      const { files, left } = sharedFiles(this.claudeDir);
-      const set: SharedSet = { files, machine: this.own.get(name).body, held: left.map((l) => l.path) };
+      const { set: shared, left } = this.sharing.setFor(name, this.machines.sharesCode(name));
+      const set: SharedSet = { ...shared, machine: this.own.get(name).body };
       const hash = createHash("sha256")
         .update(JSON.stringify([set, left]))
         .digest("hex");
@@ -93,11 +92,16 @@ export class SharedSync {
         ANSWER,
       );
       sent.hash = hash;
-      sent.state = { kept: result.kept, left: [...left, ...result.left] };
+      this.sharing.record(name, {
+        kept: result.kept,
+        left: [...left, ...result.left],
+        hooks: result.hooks,
+        at: new Date().toISOString(),
+      });
     } catch (e) {
       // Tried again at the next look.
       sent.hash = undefined;
-      sent.state = { ...sent.state, error: e instanceof Error ? e.message : String(e) };
+      this.sharing.record(name, { ...this.sharing.state(name), error: e instanceof Error ? e.message : String(e) });
     }
   }
 }

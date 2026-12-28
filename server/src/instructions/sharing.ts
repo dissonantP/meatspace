@@ -1,0 +1,262 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  HOOK_CONFIG,
+  hookConfig,
+  hookFolders,
+  itemOf,
+  runsCode,
+  SHARED_LIMITS,
+  SHARED_TYPES,
+  type SharedFile,
+  type SharedItem,
+  type SharedItemContent,
+  type SharedSet,
+  SharedState,
+  type SharedType,
+  SharedTypeId,
+  type Sharing as SharingInfo,
+} from "@meatspace/shared";
+import { z } from "zod";
+import { writeJsonFile } from "../json-file";
+import { moveHook, settingsHooks } from "./settings-hooks";
+import { type SharedFiles, sharedFiles } from "./shared-set";
+
+/** The item isn't as the user saw it, or isn't there. */
+export class ChangedItemError extends Error {}
+
+const Settings = z.object({
+  /** Whether a type waits for approval, where the user said otherwise than by default. */
+  review: z.partialRecord(SharedTypeId, z.boolean()).default({}),
+  /** By item, the machines it's unticked for. */
+  off: z.record(z.string(), z.array(z.string())).default({}),
+  /** By machine, how sharing with it went last. */
+  machines: z.record(z.string(), SharedState).default({}),
+});
+type Settings = z.infer<typeof Settings>;
+
+type Item = { id: string; type: SharedType; name: string; files: SharedFile[] };
+
+function items(files: SharedFile[]): Map<string, Item> {
+  const hooks = hookFolders(files.map((f) => f.path));
+  const found = new Map<string, Item>();
+  for (const file of files) {
+    const of = itemOf(file.path, hooks);
+    const item = found.get(of.id) ?? { ...of, files: [] };
+    item.files.push(file);
+    found.set(of.id, item);
+  }
+  return found;
+}
+
+/** Of everything a machine would be given of it; "" for one that isn't there. */
+const hashOf = (item: Item | undefined) =>
+  item
+    ? createHash("sha256")
+        .update(JSON.stringify(item.files.map((f) => [f.path, f.data, !!f.executable]).sort()))
+        .digest("hex")
+    : "";
+
+const textOf = (file: SharedFile | undefined) => file && Buffer.from(file.data, "base64").toString("utf8");
+
+/**
+ * What's shared and what of it the machines get: which types wait for the user's approval, the boxes unticked, and,
+ * in `<config>/approved/`, what was approved, laid out as in the Claude folder. Only the user changes any of it.
+ */
+export class Sharing {
+  private readonly file: string;
+  private readonly approvedDir: string;
+
+  constructor(
+    private readonly claudeDir: string,
+    configDir: string,
+  ) {
+    this.file = join(configDir, "sharing.json");
+    this.approvedDir = join(configDir, "approved");
+  }
+
+  /** Whether the type waits for approval: what runs code does, unless the user switched that off. */
+  reviewed(type: SharedType, settings = this.settings()): boolean {
+    return settings.review[type] ?? runsCode(type);
+  }
+
+  /** The set's files for a machine, and what of them it's to leave as it has it. */
+  setFor(machine: string, code: boolean): { set: Pick<SharedSet, "files" | "held">; left: SharedFiles["left"] } {
+    const settings = this.settings();
+    const { live, approved, left } = this.look();
+    const files: SharedFile[] = [];
+    /** The folders already taken, so that what's approved and what's there now don't end up in one. */
+    const taken = new Set<string>();
+    for (const [reviewed, from] of [
+      [true, approved],
+      [false, live],
+    ] as const)
+      for (const item of from.values()) {
+        if (this.reviewed(item.type, settings) !== reviewed) continue;
+        // Whatever their case: on some disks that's one folder.
+        const folder = item.type === "skills" || item.type === "hooks" ? `skills/${item.name.toLowerCase()}` : item.id;
+        if (taken.has(folder)) continue;
+        taken.add(folder);
+        if ((runsCode(item.type) && !code) || settings.off[item.id]?.includes(machine)) continue;
+        files.push(...item.files);
+      }
+    return { set: { files, held: left.map((l) => l.path) }, left };
+  }
+
+  /** Every item, there now or only approved, and whether it waits. */
+  list(): Pick<SharingInfo, "items" | "reviewed" | "left"> {
+    const settings = this.settings();
+    const { live, approved, left } = this.look();
+    const all = new Map([...approved, ...live]);
+    return {
+      reviewed: Object.fromEntries(
+        SHARED_TYPES.map((t) => [t.id, this.reviewed(t.id, settings)]),
+      ) as SharingInfo["reviewed"],
+      items: [...all.values()]
+        .map(({ id, type, name }): SharedItem => {
+          const waiting = this.reviewed(type, settings) && waitingOf(live.get(id), approved.get(id), left);
+          return { id, type, name, off: settings.off[id] ?? [], ...(waiting && { waiting }) };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      left,
+    };
+  }
+
+  /** The hooks of settings.json; none of one that can't be read, which mustn't take the rest down. */
+  settingsHooks() {
+    try {
+      return settingsHooks(this.claudeDir);
+    } catch {
+      return [];
+    }
+  }
+
+  moveHook(id: string, name: string) {
+    moveHook(this.claudeDir, id, name);
+  }
+
+  /** An item's files, now and as approved, for the user to judge. */
+  content(id: string): SharedItemContent {
+    const { live, approved } = this.look();
+    const now = live.get(id);
+    const before = approved.get(id);
+    if (!now && !before) throw new ChangedItemError(`no item ${id}`);
+    const paths = [...new Set([now, before].flatMap((i) => i?.files.map((f) => f.path) ?? []))].sort();
+    const at = (item: Item | undefined, path: string) => textOf(item?.files.find((f) => f.path === path));
+    const config = (now ?? before)?.type === "hooks" ? textOf((now ?? before)?.files.find(isHookConfig)) : undefined;
+    const hook = config === undefined ? undefined : hookConfig(config);
+    // What runs has to be readable to be judged.
+    const binary = now && runsCode(now.type) && now.files.some((f) => !isText(f));
+    const why = binary ? "a file of it isn't text" : hook && "why" in hook ? hook.why : undefined;
+    return {
+      id,
+      hash: hashOf(now),
+      files: paths.map((path) => {
+        const [text, was] = [at(now, path), at(before, path)];
+        const executable = now?.files.find((f) => f.path === path)?.executable;
+        return {
+          path,
+          ...(text !== undefined && { now: text }),
+          ...(was !== undefined && { approved: was }),
+          ...(executable && { executable }),
+        };
+      }),
+      ...(hook && "handlers" in hook && { events: [...new Set(hook.handlers.map((h) => h.event))] }),
+      ...(why && { why }),
+    };
+  }
+
+  /** Approves the item as the user saw it, by its `hash`; refused if it has changed since. */
+  approve(id: string, hash: string) {
+    const { live, approved } = this.look();
+    if (hashOf(live.get(id)) !== hash) throw new ChangedItemError("it has changed since you looked: look again");
+    // Approving what no machine takes would take away the one they have.
+    const { why } = this.content(id);
+    if (why) throw new ChangedItemError(`the machines won't take it: ${why}`);
+    this.keepApproved(live.get(id), approved.get(id));
+  }
+
+  tick(id: string, machine: string, on: boolean) {
+    const settings = this.settings();
+    const others = (settings.off[id] ?? []).filter((name) => name !== machine);
+    const off = on ? others : [...others, machine];
+    if (off.length) settings.off[id] = off;
+    else delete settings.off[id];
+    this.save(settings);
+  }
+
+  /** Has a type wait for approval, or not. What's there when review starts counts as approved. */
+  review(type: SharedType, on: boolean) {
+    const settings = this.settings();
+    if (this.reviewed(type, settings) === on) return;
+    const { live, approved } = this.look();
+    for (const item of new Set([...live.keys(), ...approved.keys()])) {
+      const [now, before] = [live.get(item), approved.get(item)];
+      if ((now ?? before)?.type === type) this.keepApproved(on ? now : undefined, before);
+    }
+    settings.review[type] = on;
+    this.save(settings);
+  }
+
+  /** How sharing with the machine went last. */
+  state(machine: string): SharedState | undefined {
+    return this.settings().machines[machine];
+  }
+
+  record(machine: string, { kept, left, hooks, ...state }: SharedState) {
+    const settings = this.settings();
+    // Cut to what's read back: a machine picks what's in these.
+    settings.machines[machine] = {
+      ...state,
+      ...(kept && { kept: kept.slice(0, SHARED_LIMITS.files * 2) }),
+      ...(left && { left: left.slice(0, SHARED_LIMITS.files * 2) }),
+      ...(hooks && { hooks: hooks.slice(0, SHARED_LIMITS.files) }),
+    };
+    this.save(settings);
+  }
+
+  private look() {
+    const here = sharedFiles(this.claudeDir);
+    return { live: items(here.files), approved: items(sharedFiles(this.approvedDir).files), left: here.left };
+  }
+
+  /** Makes `now` what's approved in place of `before`. */
+  private keepApproved(now: Item | undefined, before: Item | undefined) {
+    for (const { path } of before?.files ?? []) rmSync(join(this.approvedDir, path), { force: true });
+    for (const item of [before, now])
+      if (item?.type === "hooks" || item?.type === "skills")
+        rmSync(join(this.approvedDir, "skills", item.name), { recursive: true, force: true });
+    for (const { path, data, executable } of now?.files ?? []) {
+      const to = join(this.approvedDir, path);
+      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+      writeFileSync(to, Buffer.from(data, "base64"), { mode: executable ? 0o700 : 0o600 });
+    }
+  }
+
+  private settings(): Settings {
+    return Settings.parse(existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {});
+  }
+
+  private save(settings: Settings) {
+    mkdirSync(dirname(this.file), { recursive: true });
+    writeJsonFile(this.file, settings);
+  }
+}
+
+const isText = (file: SharedFile) => {
+  const bytes = Buffer.from(file.data, "base64");
+  return !bytes.includes(0) && Buffer.from(bytes.toString("utf8")).equals(bytes);
+};
+
+const isHookConfig = (file: SharedFile) => file.path.endsWith(`/${HOOK_CONFIG}`);
+
+function waitingOf(now: Item | undefined, approved: Item | undefined, left: SharedFiles["left"]) {
+  if (now && !approved) return "new" as const;
+  // One that can't be read now isn't one the user took away.
+  if (!now)
+    return approved?.files.some((f) => left.some((l) => f.path === l.path || f.path.startsWith(`${l.path}/`)))
+      ? undefined
+      : "removed";
+  return hashOf(now) !== hashOf(approved) ? ("changed" as const) : undefined;
+}

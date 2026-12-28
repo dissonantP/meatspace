@@ -59,6 +59,7 @@ import { released, startHold } from "./health/on-hold";
 import { RestartWait } from "./health/restart-wait";
 import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
+import { Sharing } from "./instructions/sharing";
 import { InstructionsStore } from "./instructions/store";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
@@ -299,7 +300,11 @@ const backgroundWork: BackgroundWork = new BackgroundWork({
   levels,
   detectHere,
 });
-const shared = new SharedSync(machines, config.claudeDir, new MachineInstructions(config.claudeDir, config.configDir));
+const shared = new SharedSync(
+  machines,
+  new Sharing(config.claudeDir, config.configDir),
+  new MachineInstructions(config.claudeDir, config.configDir),
+);
 const sites = new Sites(spaces, spaceFolders);
 const machineSites = new MachineSites({
   machines,

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * The instructions, skills, roles and output styles every machine with the client has a copy of, and each machine's own instructions.
- * Meatspace sends them; the client there, which doesn't trust it, decides what it writes into its Claude folder.
+ * The instructions, skills, roles, output styles, workflows and hooks every machine with the client has a copy of,
+ * and each machine's own instructions. All are files, of a type. Meatspace sends them; the client there, which doesn't trust it, decides what it writes into its Claude folder.
  */
 
 /** A machine's own instructions, in its Claude folder. Never one of the shared files. */
@@ -33,21 +33,78 @@ const goodSegment = (s: string) =>
   !SECRET_NAME.test(s) &&
   s !== "node_modules";
 
+/** What's shared, by type, in the order it's listed. One that `runsCode` is reviewed unless the user says otherwise,
+ * and a machine takes it only if its owner said so for code too. */
+export const SHARED_TYPES = [
+  { id: "instructions", label: "Instructions", runsCode: false },
+  { id: "skills", label: "Skills", runsCode: false },
+  { id: "roles", label: "Roles", runsCode: false },
+  { id: "styles", label: "Output styles", runsCode: false },
+  { id: "workflows", label: "Workflows", runsCode: true },
+  { id: "hooks", label: "Hooks", runsCode: true },
+] as const;
+export type SharedType = (typeof SHARED_TYPES)[number]["id"];
+export const SharedTypeId = z.enum(SHARED_TYPES.map((t) => t.id));
+
+export const runsCode = (type: SharedType) => SHARED_TYPES.some((t) => t.id === type && t.runsCode);
+
+/** A shared hook is a Claude Code plugin in the skills folder; these two files make a folder one. */
+export const HOOK_MANIFEST = ".claude-plugin/plugin.json";
+export const HOOK_CONFIG = "hooks/hooks.json";
+const SCRIPTS = "scripts/";
+
+const skillFolder = (path: string) => /^skills\/[^/]+(?=\/)/.exec(path)?.[0];
+
+/** The folders among `paths` that are hooks. */
+export function hookFolders(paths: Iterable<string>): Set<string> {
+  const all = new Set(paths);
+  const found = new Set<string>();
+  for (const path of all) {
+    const folder = skillFolder(path);
+    if (folder && path === `${folder}/${HOOK_MANIFEST}` && all.has(`${folder}/${HOOK_CONFIG}`)) found.add(folder);
+  }
+  return found;
+}
+
+/** Whether no part of the path is hidden or may hold a secret. */
+export const plainPath = (path: string) => path.split("/").every(goodSegment);
+
+/** The item a shared file belongs to; `hooks` are the folders that are hooks. */
+export function itemOf(path: string, hooks: ReadonlySet<string>): { id: string; type: SharedType; name: string } {
+  const item = (type: SharedType, name: string) => ({ id: `${type}:${name}`, type, name });
+  const [top, second = ""] = path.split("/");
+  if (top === "skills") return item(hooks.has(`skills/${second}`) ? "hooks" : "skills", second);
+  if (top === "agents") return item("roles", second.slice(0, -".md".length));
+  if (top === "output-styles") return item("styles", second.slice(0, -".md".length));
+  if (top === "workflows") return item("workflows", second.slice(0, -".js".length));
+  return item("instructions", path);
+}
+
 /** Why the file at `path` in the Claude folder isn't one that's shared; nothing if it is. */
-export function notShared(path: string): string | undefined {
+export function notShared(path: string, hooks: ReadonlySet<string> = new Set()): string | undefined {
   if (path === "CLAUDE.md") return undefined;
   if (path.length > SHARED_LIMITS.path) return "its path is too long";
   const parts = path.split("/");
   if (parts.length > SHARED_LIMITS.depth) return "it's too deep";
+  const folder = skillFolder(path);
+  if (folder && hooks.has(folder)) {
+    const inside = path.slice(folder.length + 1);
+    if (inside !== HOOK_MANIFEST && inside !== HOOK_CONFIG && !inside.startsWith(SCRIPTS))
+      return "of a hook's folder only its manifest, hooks.json and scripts are shared";
+    if (!parts.every((part) => part === ".claude-plugin" || goodSegment(part)))
+      return "its name is hidden, or may be a secret's";
+    return undefined;
+  }
   if (!parts.every(goodSegment)) return "its name is hidden, or may be a secret's";
   const [top, ...rest] = parts.map((p) => p.toLowerCase());
   const name = rest.at(-1) ?? "";
-  if (name === "settings.json" || name === "settings.local.json" || name === "hooks.json")
+  if (["settings.json", "settings.local.json", "hooks.json", "monitors.json"].includes(name))
     return "it can make things run by themselves";
   if (path === MACHINE_RULE) return "it's a machine's own";
   if (parts[0] !== top) return "it isn't a shared file";
   if (top === "rules" && rest.length && name.endsWith(".md")) return undefined;
   if ((top === "agents" || top === "output-styles") && rest.length === 1 && name.endsWith(".md")) return undefined;
+  if (top === "workflows" && rest.length === 1 && name.endsWith(".js")) return undefined;
   if (top === "skills" && rest.length > 1 && rest[0] !== "synced") {
     // What Codex reads there can have it connect to servers.
     if (rest.slice(1).includes("agents") || /\.ya?ml$/.test(name)) return "Codex would act on it";
@@ -81,20 +138,170 @@ export type SharedSet = z.infer<typeof SharedSet>;
 
 const path = z.string().max(SHARED_LIMITS.path + 100);
 
+/** The keys of a hook's handler that are passed on; others are dropped. */
+const HANDLER_KEYS = [
+  "type",
+  "command",
+  "args",
+  "timeout",
+  "if",
+  "async",
+  "statusMessage",
+  "shell",
+  "onFailure",
+  "once",
+];
+
+const Handler = z.looseObject({
+  type: z.literal("command"),
+  command: z.string().min(1),
+  args: z.array(z.string()).optional(),
+});
+const HookConfig = z.looseObject({
+  hooks: z.record(
+    z.string().regex(/^[A-Za-z]+$/),
+    z.array(z.looseObject({ matcher: z.string().optional(), hooks: z.array(Handler) })),
+  ),
+});
+
+/** What would have a command run a file that isn't part of the hook, such as a shared skill's script. */
+const OUTSIDE = /\.claude\b|CLAUDE_CONFIG_DIR|(^|[/=\s:])\.\.($|[/\s;|&)])/;
+
+export type HookHandler = { event: string; command: string; args?: string[] | undefined };
+
+/**
+ * A hook's `hooks.json` as it's written on another machine, with only what's known of it, and its handlers; or why it
+ * can't be shared.
+ */
+export function hookConfig(text: string): { text: string; handlers: HookHandler[] } | { why: string } {
+  let parsed: z.infer<typeof HookConfig>;
+  try {
+    parsed = HookConfig.parse(JSON.parse(text));
+  } catch {
+    return { why: "its hooks.json can't be read, or has hooks that aren't commands" };
+  }
+  const handlers: HookHandler[] = [];
+  const hooks = Object.entries(parsed.hooks).map(([event, groups]) => [
+    event,
+    groups.map(({ matcher, hooks }) => ({
+      ...(matcher !== undefined && { matcher }),
+      hooks: hooks.map((handler) => {
+        handlers.push({ event, command: handler.command, args: handler.args });
+        return Object.fromEntries(Object.entries(handler).filter(([key]) => HANDLER_KEYS.includes(key)));
+      }),
+    })),
+  ]);
+  // As the shell reads it, so that quotes within a name don't hide it.
+  const words = handlers.map((h) => [h.command, ...(h.args ?? [])].join(" ").replace(/["'\\]/g, ""));
+  if (words.some((w) => OUTSIDE.test(w)))
+    return {
+      why: "a command names the Claude folder or goes up with ..: use ${CLAUDE_PLUGIN_ROOT} for the hook's own files",
+    };
+  return { text: `${JSON.stringify({ hooks: Object.fromEntries(hooks) }, null, 2)}\n`, handlers };
+}
+
+/** How a hook is on a machine: `broken` says why it can't run; `tested` that a test of its own was run. */
+export const HookCheck = z.object({
+  name: z.string().max(SHARED_LIMITS.path),
+  broken: z.string().max(500).optional(),
+  tested: z.boolean().optional(),
+});
+export type HookCheck = z.infer<typeof HookCheck>;
+
 /** What a machine did with the set. */
 export const SharedResult = z.object({
   /** Files that are the machine's own and differ, so they stay; `take` if Meatspace may have them replaced. */
   kept: z.array(z.object({ path, take: z.boolean() })).max(SHARED_LIMITS.files * 2),
   /** Files it won't have, and why. */
   left: z.array(z.object({ path, why: z.string().max(300) })).max(SHARED_LIMITS.files * 2),
+  hooks: z.array(HookCheck).max(SHARED_LIMITS.files).optional(),
 });
 export type SharedResult = z.infer<typeof SharedResult>;
 
-/** How sharing with a machine went, as Admin shows it. */
+/** How sharing with a machine went, as Admin shows it: `at` is when it last answered. */
 export const SharedState = z.object({
   ...SharedResult.partial().shape,
+  at: z.string().optional(),
   error: z.string().optional(),
 });
 export type SharedState = z.infer<typeof SharedState>;
 
 export const TakeSharedRequest = z.strictObject({ paths: z.array(z.string()).min(1).max(SHARED_LIMITS.files) });
+
+/** Why an item waits to be reviewed. */
+const Waiting = z.enum(["new", "changed", "removed"]);
+
+export const SharedItem = z.object({
+  id: z.string(),
+  type: SharedTypeId,
+  name: z.string(),
+  /** Set while it waits for the user's approval; the machines have what was approved before. */
+  waiting: Waiting.optional(),
+  /** The machines it's unticked for. */
+  off: z.array(z.string()),
+});
+export type SharedItem = z.infer<typeof SharedItem>;
+
+/** A hook in Meatspace's own settings.json, which isn't shared until it's moved; `why` says why it can't be. */
+export const SettingsHook = z.object({
+  id: z.string(),
+  command: z.string(),
+  /** A name to offer for it; may be empty. */
+  name: z.string(),
+  events: z.array(z.string()),
+  why: z.string().optional(),
+});
+export type SettingsHook = z.infer<typeof SettingsHook>;
+
+export const MoveHookRequest = z.strictObject({
+  id: z.string(),
+  name: z
+    .string()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "letters, digits and dashes")
+    .max(64),
+});
+
+/** Everything that's shared, what waits, and the other machines: /api/sharing. */
+export const Sharing = z.object({
+  reviewed: z.partialRecord(SharedTypeId, z.boolean()),
+  items: z.array(SharedItem),
+  machines: z.array(
+    z.object({
+      name: z.string(),
+      connected: z.boolean(),
+      sharedInstructions: z.boolean().optional(),
+      sharedCode: z.boolean().optional(),
+      state: SharedState.optional(),
+    }),
+  ),
+  /** Files here that aren't shared, and why. */
+  left: z.array(z.object({ path: z.string(), why: z.string() })),
+  settingsHooks: z.array(SettingsHook),
+});
+export type Sharing = z.infer<typeof Sharing>;
+
+/**
+ * One item's files as they are and as they were approved, for the review; a side that isn't there isn't given.
+ * `hash` is of what's there now, which an approval names; `events` are a hook's.
+ */
+export const SharedItemContent = z.object({
+  id: z.string(),
+  hash: z.string(),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      now: z.string().optional(),
+      approved: z.string().optional(),
+      /** Whether it's run as a program, now. */
+      executable: z.boolean().optional(),
+    }),
+  ),
+  events: z.array(z.string()).optional(),
+  /** Why the machines wouldn't take it as it is. */
+  why: z.string().optional(),
+});
+export type SharedItemContent = z.infer<typeof SharedItemContent>;
+
+export const ApproveSharedRequest = z.strictObject({ id: z.string(), hash: z.string() });
+export const TickSharedRequest = z.strictObject({ id: z.string(), machine: z.string(), on: z.boolean() });
+export const ReviewSharedRequest = z.strictObject({ type: SharedTypeId, on: z.boolean() });

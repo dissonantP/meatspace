@@ -1,0 +1,104 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { saveClientConfig } from "../server/src/client/config";
+import { run } from "../server/src/client/run";
+import { fakeBox } from "../server/src/machines/testing/box";
+
+// Sharing with other machines, with review (task 517): a hook waits, is reviewed from the top bar, and runs there.
+
+/** The Claude folder of the server under test (playwright.config.ts). */
+const CLAUDE = join(tmpdir(), `meatspace-e2e-${process.env.MEATSPACE_E2E_PORT ?? 8197}`, "claude");
+
+const put = (root: string, path: string, text: string, mode = 0o644) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text, { mode });
+};
+
+test("a new hook waits for approval, and reaches the machine once it has it", async ({ page }, info) => {
+  const stamp = `${info.project.name}-${Date.now().toString(36).slice(-4)}`;
+  const [machine, hook] = [`box-${stamp}`, `guard-${stamp}`];
+  const box = fakeBox();
+  const there = mkdtempSync(join(realpathSync(tmpdir()), "box-claude-"));
+  process.env.CLAUDE_CONFIG_DIR = there;
+  const config = { folders: [box.home], terminals: false, sharedInstructions: true, sharedCode: true };
+  saveClientConfig(box.dir, config);
+  const stop = new AbortController();
+  const running = run(box.dir, { log: () => undefined, signal: stop.signal });
+  const folder = `skills/${hook}`;
+  try {
+    put(CLAUDE, `${folder}/.claude-plugin/plugin.json`, JSON.stringify({ name: hook }));
+    const command = '"${CLAUDE_PLUGIN_ROOT}/scripts/check"';
+    const handler = { type: "command", command };
+    put(CLAUDE, `${folder}/hooks/hooks.json`, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [handler] }] } }));
+    put(CLAUDE, `${folder}/scripts/check`, "#!/no/such/shell\nexit 0\n", 0o755);
+    await page.request.put(`/api/hosts/${machine}`, { data: { client: true, prefix: box.prefix } });
+
+    await page.goto("/");
+    const icon = page.getByRole("button", { name: /^Review \d+ shared/ });
+    await expect(icon).toBeVisible({ timeout: 30_000 });
+    await icon.click();
+    await expect(page.getByRole("heading", { name: "Sharing" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
+    expect(existsSync(join(there, folder))).toBe(false);
+
+    const waiting = page.getByRole("region", { name: "Waiting for your review" });
+    await waiting.getByRole("button", { name: new RegExp(hook) }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("can allow things without asking");
+    await expect(dialog).toContainText("/no/such/shell");
+    await page.screenshot({ path: info.outputPath("review.png") });
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect.poll(() => existsSync(join(there, folder, "hooks/hooks.json")), { timeout: 20_000 }).toBe(true);
+    expect(readFileSync(join(there, folder, "scripts/check"), "utf8")).toContain("exit 0");
+
+    // It can't run there, which the table says.
+    const hooks = page.getByRole("region", { name: "Hooks" });
+    if ((page.viewportSize()?.width ?? 0) <= 700) {
+      await expect(hooks.getByRole("button", { name: new RegExp(`${hook}.*broken`) })).toBeVisible({ timeout: 20_000 });
+      await hooks.getByRole("button", { name: new RegExp(hook) }).click();
+      await expect(dialog).toContainText("isn't installed");
+    } else {
+      await expect(hooks.getByRole("row", { name: new RegExp(hook) })).toContainText("broken", { timeout: 20_000 });
+      await hooks.getByRole("button", { name: hook }).click();
+      await expect(dialog).toContainText("isn't installed");
+    }
+    await page.screenshot({ path: info.outputPath("broken.png") });
+
+    // A hook of settings.json is offered, and moved. One width only: the file is the run's, not the test's.
+    if (info.project.name === "laptop") {
+      await dialog.getByRole("button", { name: "Close" }).click();
+      const moved = `moved-${stamp}`;
+      put(CLAUDE, `hooks/${moved}.sh`, "#!/bin/sh\nexit 0\n", 0o755);
+      const command = `$HOME/.claude/hooks/${moved}.sh`;
+      // The test's Claude folder stands for ~/.claude.
+      const settings = {
+        hooks: { Stop: [{ hooks: [{ type: "command", command: command.replace("$HOME/.claude", CLAUDE) }] }] },
+      };
+      put(CLAUDE, "settings.json", JSON.stringify(settings));
+      await hooks.getByRole("button", { name: new RegExp(`^${moved}`) }).click();
+      await page.screenshot({ path: info.outputPath("share.png") });
+      await dialog.getByRole("button", { name: "Share" }).click();
+      await expect(dialog).toBeHidden();
+      // Other tests write other settings there.
+      expect(JSON.parse(readFileSync(join(CLAUDE, "settings.json"), "utf8")).hooks).toEqual({});
+      await expect(hooks.getByRole("row", { name: new RegExp(moved) })).toContainText("waiting");
+      rmSync(join(CLAUDE, "skills", moved), { recursive: true, force: true });
+      await hooks.getByRole("button", { name: hook }).click();
+    }
+
+    // Unticked, it goes from the machine.
+    await dialog.getByRole("switch", { name: machine }).click();
+    await expect.poll(() => existsSync(join(there, folder)), { timeout: 20_000 }).toBe(false);
+  } finally {
+    await page.request.delete(`/api/hosts/${machine}`);
+    stop.abort();
+    await running;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    rmSync(join(CLAUDE, folder), { recursive: true, force: true });
+    rmSync(there, { recursive: true, force: true });
+  }
+});

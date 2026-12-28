@@ -2,9 +2,10 @@ import { cpSync, existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { claudeAccounts } from "../claude-accounts/here";
+import { claudeFolder } from "./app";
 import { loadClientConfig, saveClientConfig } from "./config";
 import { removeService } from "./service";
-import { keptFolder } from "./shared-instructions";
+import { keptFolder, removeShared } from "./shared-instructions";
 
 // What was installed by deploy/client/install.sh.
 
@@ -34,7 +35,9 @@ export async function uninstall(dir: string) {
   await removeService(dir);
   // One started by hand still runs.
   const config = loadClientConfig(dir);
-  if (config) saveClientConfig(dir, { ...config, claudeAccounts: false });
+  if (config) saveClientConfig(dir, { ...config, claudeAccounts: false, sharedCode: false });
+  // Hooks would go on running with nothing left that could withdraw them.
+  removeShared({ claudeDir: claudeFolder(), dir }, { code: true });
   // Once nothing can give it another; and before what says how goes.
   await claudeAccounts().giveBack();
   // The only copies of what shared instructions replaced: they stay, with the attachments.

@@ -1,0 +1,98 @@
+/* Admin › Sharing: the matrix of items against machines, and a reviewed file's lines. Only tokens. */
+.ms-admin-section > .ms-share {
+  max-width: var(--tasks-w);
+}
+/* The switch of a type is at its heading's far end. */
+.ms-share .ms-admin-panel > header > .ms-switch-row {
+  margin-left: auto;
+}
+/* A row's state or reason is read whole, on a phone too. */
+.ms-share .ms-row {
+  height: auto;
+  min-height: var(--row-h);
+}
+.ms-share .ms-row-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ms-share-matrix {
+  overflow-x: auto;
+}
+/* Every type's table has the same columns, so a machine is at the same place in each. */
+.ms-share-matrix table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  min-width: calc((16 + var(--machines) * 9) * var(--u));
+}
+.ms-share-matrix :is(th, td) {
+  height: var(--row-h);
+  padding: 0 var(--sp-4);
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw);
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-share-matrix :is(thead, tbody) tr > :first-child {
+  width: calc(16 * var(--u));
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+}
+.ms-share-matrix thead th {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-share-matrix tbody th button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.ms-share-matrix label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ms-share-bad {
+  color: var(--danger);
+}
+.ms-share-command {
+  padding: 0 var(--sp-4);
+}
+/* A review takes the width code needs. */
+.ms-dialog:has(.ms-share-file) {
+  --dialog-w: calc(56 * var(--u));
+}
+.ms-share-file summary {
+  cursor: pointer;
+}
+/* Only the dialog scrolls, not each file in it. */
+.ms-share-file pre {
+  max-height: none;
+  background: var(--sunk);
+}
+.ms-share-file :is(.ins, .del) {
+  display: block;
+}
+.ms-share-file .del {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.ms-share-file .ins {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.ms-share-code {
+  margin: 0;
+  max-height: calc(8 * var(--row-h));
+  padding: var(--sp-3) var(--sp-4);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--fs-s) / var(--lh) var(--mono);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sunk);
+}

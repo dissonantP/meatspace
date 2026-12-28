@@ -55,6 +55,9 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
                       keeping copies
   shared-instructions remove
                       turns it off and removes the files it wrote (uninstall leaves them)
+  shared-code on|off  with shared instructions on, let Meatspace keep hooks and workflows here too (off at first).
+                      These run code: whoever controls Meatspace's machine can then run anything on this one, as
+                      you. Off removes the ones it wrote
   sites-listen <address>:<port>
                       where Sites are served on this machine, for its web server to pass on
                       (127.0.0.1:8466 at first): one of its addresses, never all
@@ -169,6 +172,7 @@ async function main(argv: string[]) {
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
       console.log(`accounts:  ${config.claudeAccounts ? "set by Meatspace" : "off"}`);
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills, roles and output styles" : "off"}`);
+      console.log(`code:      ${config.sharedCode ? "hooks and workflows too" : "no hooks or workflows"}`);
       console.log(`Sites:     ${await sitesState(config)}`);
       const without = hasNoServiceManager() ? " (no service manager: Meatspace starts it when it connects)" : "";
       console.log(`service:   ${serviceState(dir)}${without}`);
@@ -199,13 +203,22 @@ async function main(argv: string[]) {
       const share = (sharedInstructions: boolean) => {
         // A take that wasn't done yet mustn't happen when it's turned on again.
         if (!sharedInstructions) rmSync(takeFile(dir), { force: true });
-        saveClientConfig(dir, { ...config, sharedInstructions });
+        // Code off with it: nothing could take a hook back from here any more.
+        saveClientConfig(dir, {
+          ...config,
+          sharedInstructions,
+          sharedCode: sharedInstructions && config.sharedCode,
+        });
       };
       switch (args[0]) {
         case "on":
         case "off":
-          if (args[0] === "on") rmSync(removeFile(dir), { force: true });
-          return share(args[0] === "on");
+          if (args[0] === "on") {
+            rmSync(removeFile(dir), { force: true });
+            return share(true);
+          }
+          share(false);
+          return removeSharedCode(dir);
         case "take":
           rmSync(removeFile(dir), { force: true });
           askToTake(dir);
@@ -227,6 +240,15 @@ async function main(argv: string[]) {
           throw new Error("shared-instructions on, off, take or remove");
       }
     }
+    case "shared-code": {
+      const config = settings(dir);
+      const sharedCode = isOn(command, args[0]);
+      if (sharedCode && !config.sharedInstructions) throw new Error("run shared-instructions on first");
+      saveClientConfig(dir, { ...config, sharedCode });
+      if (sharedCode) rmSync(removeFile(dir), { force: true });
+      else await removeSharedCode(dir);
+      return;
+    }
     case "sites-listen":
       return saveClientConfig(dir, { ...settings(dir), sitesListen: args[0] ?? "" });
     case "sites":
@@ -234,8 +256,10 @@ async function main(argv: string[]) {
     case "forget": {
       // What the next one sends isn't to be taken because the last one's was.
       const config = loadClientConfig(dir);
-      if (config) saveClientConfig(dir, { ...config, sharedInstructions: false, claudeAccounts: false });
+      if (config)
+        saveClientConfig(dir, { ...config, sharedInstructions: false, sharedCode: false, claudeAccounts: false });
       rmSync(takeFile(dir), { force: true });
+      await removeSharedCode(dir);
       await giveBackLogin();
       return forget(dir);
     }
@@ -291,6 +315,17 @@ const sitesState = ({ sitesListen }: ClientConfig) =>
     });
     socket.once("error", () => resolve(`none now (they'd be at http://${sitesListen})`));
   });
+
+/** Takes the shared hooks and workflows off this machine, by the running client if there is one. */
+async function removeSharedCode(dir: string) {
+  let changed: string[] | undefined;
+  if (await isRunning(dir)) {
+    askToRemove(dir, { code: true });
+    changed = await removed(dir);
+    if (!changed) return console.log("The running client hasn't removed the hooks and workflows yet.");
+  } else changed = removeShared({ claudeDir: claudeFolder(), dir }, { code: true });
+  if (changed.length) console.log(`Changed here, so left as they are:\n${changed.join("\n")}`);
+}
 
 main(process.argv.slice(2)).catch((e: Error) => {
   console.error(e.message);

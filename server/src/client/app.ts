@@ -19,6 +19,7 @@ import { claudeLoginRoutes } from "./claude-login";
 import { type Commands, commandRoutes } from "./commands";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { type HeldAgents, heldRoutes } from "./held-agents";
+import { checkHooks } from "./hook-check";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
 import { applyShared } from "./shared-instructions";
@@ -82,17 +83,21 @@ export const clientApp = (
         terminals: config.terminals,
         loosestMode: config.loosestMode,
         sharedInstructions: config.sharedInstructions,
+        sharedCode: config.sharedCode,
         claudeAccounts: config.claudeAccounts,
         borrowsClaude: claudeAccounts().borrows(),
         holdsAgents: true,
         writes: true,
       } satisfies ClientStatus),
     )
-    .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), (c) => {
+    .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), async (c) => {
       // As it is now: its owner may have just turned it off, and `config` is looked at only now and then.
-      if (!loadClientConfig(dir)?.sharedInstructions)
-        return c.json({ error: "this machine doesn't share instructions" }, 403);
-      return c.json(applyShared(c.var.body, { claudeDir: claudeFolder(), dir }) satisfies SharedResult);
+      const now = loadClientConfig(dir);
+      if (!now?.sharedInstructions) return c.json({ error: "this machine doesn't share instructions" }, 403);
+      const claudeDir = claudeFolder();
+      const result = applyShared(c.var.body, { claudeDir, dir, code: now.sharedCode });
+      const hooks = now.sharedCode ? await checkHooks(claudeDir, dir, c.var.body, result) : [];
+      return c.json({ ...result, hooks } satisfies SharedResult);
     })
     .route(
       "/claude-login",

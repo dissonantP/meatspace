@@ -41,6 +41,14 @@ const asBefore = (value: unknown) =>
         key === "anyOf" ? v.filter((one: { properties?: object }) => !one.properties?.hasOwnProperty("addAccount")) : v,
       );
 
+/** Without how hooks are on the machine, which a client that takes none doesn't say and the server does without. */
+const withoutHooks = (name: string, value: unknown) => {
+  if (name !== "shared result" || value === undefined) return value;
+  const { properties, ...rest } = value as { properties: Record<string, unknown> };
+  const { hooks: _, ...others } = properties;
+  return { ...rest, properties: others };
+};
+
 /** What passes only between the server and a client that it's the ACP client of. */
 const before = { "agent started": z.toJSONSchema(Started), "agent state": z.toJSONSchema(AgentState) };
 
@@ -81,7 +89,9 @@ test("the clients out there take what this server sends, with nothing lost that 
     const passes = methods ? { ...now, ...plain(before) } : now;
     for (const name of new Set([...Object.keys(passes), ...Object.keys(exchanged)]))
       if (exchanged[name] !== undefined || !DISPENSABLE.includes(name))
-        expect(asBefore(passes[name]), advice(name)).toEqual(asBefore(exchanged[name]));
+        expect(withoutHooks(name, asBefore(passes[name])), advice(name)).toEqual(
+          withoutHooks(name, asBefore(exchanged[name])),
+        );
     for (const [cli, schema] of Object.entries(sessions))
       for (const params of sent()[cli as keyof typeof sessions]) {
         // As JSON Schema it takes nothing it doesn't know, so what the client would drop shows here.

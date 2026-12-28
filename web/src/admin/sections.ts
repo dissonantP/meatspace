@@ -12,6 +12,7 @@ import { InstructionsSection } from "./InstructionsSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { ReportingSection } from "./ReportingSection";
 import { RolesSection } from "./RolesSection";
+import { SharingSection } from "./SharingSection";
 import { SpacesFolderSection } from "./SpacesFolderSection";
 
 /** One of Admin's sections: its id (in the URL), its name and icon in the list, and what it shows. */
@@ -23,6 +24,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: "workflows", label: "Workflows", icon: "layers", Body: FlowsSection },
   { id: "roles", label: "Roles", icon: "role", Body: RolesSection },
   { id: "instructions", label: "Instructions & skills", icon: "book", Body: InstructionsSection },
+  { id: "sharing", label: "Sharing", icon: "copy", Body: SharingSection },
   { id: "hosts", label: "Hosts", icon: "server", Body: HostsSection },
   { id: "reporting", label: "Reporting", icon: "layers", Body: ReportingSection },
   { id: "notifications", label: "Notifications", icon: "bell", Body: NotificationsSection },

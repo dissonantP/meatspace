@@ -49,6 +49,7 @@ import { chatOnly, type MachineLevels } from "./machines/levels";
 import type { Machines } from "./machines/machines";
 import { machineRoutes } from "./machines/routes";
 import type { SharedSync } from "./machines/shared-sync";
+import { sharingRoutes } from "./machines/sharing-routes";
 import type { MachineSites } from "./machines/sites";
 import { spaceLevelRoutes } from "./machines/space-level-routes";
 import type { Notifications } from "./notify";
@@ -345,6 +346,7 @@ export function createApp({
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())
     .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
+    .route("/api/sharing", machines && shared ? sharingRoutes(shared, machines) : new Hono())
     .route(
       "/api/machines",
       machines

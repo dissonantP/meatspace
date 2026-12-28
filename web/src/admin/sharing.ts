@@ -1,0 +1,60 @@
+import { SHARED_TYPES, type SharedItem, type SharedState, type SharedType, Sharing } from "@meatspace/shared";
+import { usePolled } from "../usePolled";
+
+/** How often what waits and how the machines stand is read again: on its own page, and elsewhere. */
+export const SHARING_POLL_MS = { page: 5000, elsewhere: 15_000 };
+
+const parse = (body: unknown) => Sharing.parse(body);
+
+/** What's shared with the other machines, kept up to date; undefined until it loads. */
+export const useSharing = (everyMs: number) => usePolled("/api/sharing", parse, everyMs);
+
+export type Machine = Sharing["machines"][number];
+
+/** What waits for the user's review; nothing with no other machine to send it to. */
+export const waitingItems = (sharing: Sharing | undefined) =>
+  sharing?.machines.length ? sharing.items.filter((i) => i.waiting) : [];
+
+const SINGULAR: Record<SharedType, string> = {
+  instructions: "Instructions",
+  skills: "Skill",
+  roles: "Role",
+  styles: "Output style",
+  workflows: "Workflow",
+  hooks: "Hook",
+};
+
+export const typeName = (type: SharedType) => SINGULAR[type];
+export const typeLabel = (type: SharedType) => SHARED_TYPES.find((t) => t.id === type)?.label ?? type;
+
+/** Where an item's files are, to match what a machine says of a path. */
+function pathsOf({ type, name }: SharedItem): (path: string) => boolean {
+  if (type === "skills" || type === "hooks") return (path) => path.startsWith(`skills/${name}/`);
+  const file = {
+    instructions: name,
+    roles: `agents/${name}.md`,
+    styles: `output-styles/${name}.md`,
+    workflows: `workflows/${name}.js`,
+  }[type];
+  return (path) => path === file;
+}
+
+/** How an item is on a machine, where that isn't simply "there": a word for the table, and why. */
+export function onMachine(
+  item: SharedItem,
+  machine: Machine,
+): { word: string; why?: string; bad?: boolean } | undefined {
+  if (item.off.includes(machine.name)) return undefined;
+  const runs = SHARED_TYPES.some((t) => t.id === item.type && t.runsCode);
+  if (machine.sharedInstructions === false || (runs && machine.connected && machine.sharedCode !== true))
+    return { word: "off there" };
+  const state: SharedState | undefined = machine.state;
+  const here = pathsOf(item);
+  const hook = item.type === "hooks" ? state?.hooks?.find((h) => h.name === item.name) : undefined;
+  if (hook?.broken) return { word: "broken", why: hook.broken, bad: true };
+  const left = state?.left?.find((l) => here(l.path));
+  if (left) return { word: "left out", why: left.why, bad: true };
+  if (state?.kept?.some((k) => here(k.path))) return { word: "its own", why: "It has its own version, kept as it is." };
+  if (hook) return { word: hook.tested ? "tested" : "checked", why: hook.tested ? undefined : "Checked, not run." };
+  return undefined;
+}

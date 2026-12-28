@@ -37,6 +37,7 @@ const Claims = z.object({
   terminals: claim(said.terminals),
   loosestMode: claim(said.loosestMode),
   sharedInstructions: claim(said.sharedInstructions),
+  sharedCode: claim(said.sharedCode),
   claudeAccounts: claim(said.claudeAccounts),
   borrowsClaude: claim(said.borrowsClaude),
   holdsAgents: claim(said.holdsAgents),
@@ -224,6 +225,11 @@ export class Machines extends EventEmitter<{ change: [name: string]; tried: [nam
   /** Whether its client can do background work, as it last said. */
   writes(name: string): boolean {
     return this.known[name]?.writes === true;
+  }
+
+  /** Whether the machine takes hooks and workflows too, as its client says now. */
+  sharesCode(name: string): boolean {
+    return this.shares(name) && this.known[name]?.sharedCode === true;
   }
 
   /** Whether the machine takes the shared instructions, as its client says now. */

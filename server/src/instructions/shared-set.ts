@@ -1,13 +1,22 @@
-import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { MACHINE_RULE, notShared, SHARED_LIMITS, type SharedFile, type SharedResult } from "@meatspace/shared";
+import {
+  HOOK_CONFIG,
+  HOOK_MANIFEST,
+  MACHINE_RULE,
+  notShared,
+  SHARED_LIMITS,
+  type SharedFile,
+  type SharedResult,
+} from "@meatspace/shared";
 
 /** What every machine is to have of the Claude folder, and what's left here. */
 export type SharedFiles = { files: SharedFile[]; left: SharedResult["left"] };
 
 /**
- * CLAUDE.md, the rules, the skills, the roles and the output styles, as they are now. A link is followed only as far as it stays in the
- * Claude folder, so nothing from elsewhere goes to another machine.
+ * CLAUDE.md, the rules, the skills and hooks, the roles, the output styles and the workflows, as they are now in a
+ * folder laid out as Claude's. A link is followed only as far as it stays in that
+ * folder, so nothing from elsewhere goes to another machine.
  */
 export function sharedFiles(claudeDir: string): SharedFiles {
   const files: SharedFile[] = [];
@@ -30,15 +39,18 @@ export function sharedFiles(claudeDir: string): SharedFiles {
     return { real, to: to.split(sep).join("/") };
   };
 
+  /** The skill folders that are hooks. */
+  const hooks = new Set<string>();
+
   const add = (path: string) => {
-    const why = notShared(path);
+    const why = notShared(path, hooks);
     // Its own file and Codex's are simply not of the set; the rest is said.
     if (why) {
       if (path !== MACHINE_RULE && !path.startsWith("skills/synced/")) left.push({ path, why });
       return;
     }
     const found = inside(path);
-    if (!found || (found.to !== path && notShared(found.to)))
+    if (!found || (found.to !== path && notShared(found.to, hooks)))
       return void left.push({ path, why: "it links to somewhere that isn't shared" });
     const stat = statSync(found.real);
     if (!stat.isFile()) return;
@@ -69,6 +81,11 @@ export function sharedFiles(claudeDir: string): SharedFiles {
     }
     if (depth > SHARED_LIMITS.depth || seen.has(real)) return;
     seen.add(real);
+    // Before what's in it: which rules its files go by.
+    if (/^skills\/[^/]+$/.test(path) && isHook(path)) {
+      hooks.add(path);
+      add(`${path}/${HOOK_MANIFEST}`);
+    }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const child = `${path}/${entry.name}`;
       if (entry.name.startsWith(".") || entry.name === "node_modules" || child === "skills/synced") continue;
@@ -84,6 +101,8 @@ export function sharedFiles(claudeDir: string): SharedFiles {
     seen.delete(real);
   };
 
+  const isHook = (folder: string) => [HOOK_MANIFEST, HOOK_CONFIG].every((file) => existsSync(join(root, folder, file)));
+
   try {
     add("CLAUDE.md");
   } catch (e) {
@@ -93,5 +112,6 @@ export function sharedFiles(claudeDir: string): SharedFiles {
   walk("skills", new Set(), 1);
   walk("agents", new Set(), 1);
   walk("output-styles", new Set(), 1);
+  walk("workflows", new Set(), 1);
   return { files, left };
 }

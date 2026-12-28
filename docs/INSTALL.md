@@ -187,7 +187,7 @@ On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 - `meatspace-client claude-accounts on|off`: whether Meatspace chooses the Claude account here ([below](#claude-accounts)). The command that Admin › Hosts shows for a new machine turns it on. `off` puts the machine's own login back.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
-- `meatspace-client shared-instructions on`: see [below](#shared-instructions).
+- `meatspace-client shared-instructions on` and `shared-code on`: see [below](#shared-instructions).
 - `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
 - `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
 
@@ -256,7 +256,7 @@ The files are copied over the same SSH command, so the key has to be allowed to 
 
 ### Shared instructions
 
-A machine can have the same instructions, skills, roles and output styles as Meatspace's: `CLAUDE.md`, `rules`, `skills`, `agents` and `output-styles` from the Claude folder. Which output style is active stays each machine's own setting. Settings, hooks and permission rules aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:
+A machine can have the same instructions, skills, roles and output styles as Meatspace's: `CLAUDE.md`, `rules`, `skills`, `agents` and `output-styles` from the Claude folder. Which output style is active stays each machine's own setting. Settings, permission rules and the hooks in `settings.json` aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:
 
 ```
 ~/.local/bin/meatspace-client shared-instructions on
@@ -265,6 +265,28 @@ A machine can have the same instructions, skills, roles and output styles as Mea
 Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin › Instructions lists these under the machine. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
 
 In Admin › Instructions each machine also has instructions of its own, added on top and never copied elsewhere.
+
+In Admin › Sharing you untick what a machine shouldn't get, and, per type, have changes wait for your review.
+
+#### Hooks and workflows
+
+These run code, so a machine takes them only after a second command there:
+
+```
+~/.local/bin/meatspace-client shared-code on
+```
+
+`shared-code off` removes what it wrote. A new or changed hook or workflow waits in Admin › Sharing (an icon appears at the top right) until you approve it. Read [what that does and doesn't protect against](SECURITY.md#shared-instructions) first.
+
+A hook in `settings.json` isn't shared: Admin › Sharing lists those under Hooks, and Share moves one into a shared folder.
+
+Saved workflows are the scripts in `~/.claude/workflows`. A shared hook is a folder of its own, a Claude Code plugin, on Meatspace's machine:
+
+```
+~/.claude/skills/<name>/.claude-plugin/plugin.json   {"name": "<name>"}
+~/.claude/skills/<name>/hooks/hooks.json             command hooks, their files named with ${CLAUDE_PLUGIN_ROOT}
+~/.claude/skills/<name>/scripts/                     their scripts; scripts/test, if there, checks the hook on each machine
+```
 
 ### Sites on the machine
 

@@ -31,6 +31,8 @@ export const ClientStatus = z.object({
   loosestMode: LoosestMode.optional(),
   /** Whether that machine takes the shared instructions, skills, roles and output styles, and its own. */
   sharedInstructions: z.boolean().optional(),
+  /** Whether it takes shared hooks and workflows too, which run code. */
+  sharedCode: z.boolean().optional(),
   /** Whether that machine lets Meatspace set which Claude account it's on. */
   claudeAccounts: z.boolean().optional(),
   /** Whether Claude there uses a login Meatspace lent it. */

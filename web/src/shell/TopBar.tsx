@@ -15,6 +15,7 @@ export function TopBar({
   onTracker,
   openPin,
   onOpenPin,
+  review,
 }: {
   /** The navigator: whether it's showing, and its toggle. */
   nav: { open: boolean; toggle: () => void; jumpToSearch?: () => void };
@@ -29,6 +30,8 @@ export function TopBar({
   /** The space and tab showing. */
   openPin?: Pin;
   onOpenPin: (pinned: ShownPin) => void;
+  /** How many shared items wait for the user's review, and the way to it. */
+  review: { waiting: number; open: () => void };
 }) {
   const waiting = spaces.whatsNew.length;
   const pinned = usePins().shown(spaces);
@@ -64,6 +67,16 @@ export function TopBar({
       )}
       {pins}
       <IconButton name="plus" label="New space" className="ghost" onClick={onNewSpace} />
+      {review.waiting > 0 && (
+        <IconButton
+          name="shield"
+          label={`Review ${review.waiting} shared ${review.waiting === 1 ? "change" : "changes"}`}
+          className="ghost ms-review-toggle"
+          onClick={review.open}
+        >
+          <Count n={review.waiting} />
+        </IconButton>
+      )}
     </header>
   );
 }

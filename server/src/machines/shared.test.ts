@@ -18,17 +18,21 @@ import { Hono } from "hono";
 import { afterEach, expect, test, vi } from "vitest";
 import { clientApp, SHARED_BODY_BYTES } from "../client/app";
 import { saveClientConfig } from "../client/config";
+import { checkHooks } from "../client/hook-check";
 import { run } from "../client/run";
 import { applyShared, askToRemove, askToTake, removed, removeShared } from "../client/shared-instructions";
 import { listen } from "../client/socket";
 import { parseFrontmatter } from "../frontmatter";
 import { MachineInstructions } from "../instructions/machine-instructions";
+import { moveHook, settingsHooks } from "../instructions/settings-hooks";
 import { sharedFiles } from "../instructions/shared-set";
+import { Sharing } from "../instructions/sharing";
 import { hearHost, PROTOCOL, sayClient } from "./hello";
 import { answer } from "./link";
 import { Machines } from "./machines";
 import { machineRoutes } from "./routes";
 import { SharedSync } from "./shared-sync";
+import { sharingRoutes } from "./sharing-routes";
 import { fakeBox } from "./testing/box";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -338,7 +342,7 @@ function server() {
   put(claudeDir, "CLAUDE.md", "shared");
   const machines = new Machines(configDir);
   const own = new MachineInstructions(claudeDir, configDir);
-  const sync = new SharedSync(machines, claudeDir, own, 100);
+  const sync = new SharedSync(machines, new Sharing(claudeDir, configDir), own, 100);
   cleanups.push(async () => {
     sync.close();
     await machines.close();
@@ -452,4 +456,205 @@ test("a machine's instructions are the user's alone", async () => {
   expect((await app.request("/local/instructions")).status).toBe(403);
   const save = await app.request("/local/instructions", { method: "PUT", body: "{}" });
   expect(save.status).toBe(403);
+});
+
+const hooksJson = (command: string, extra: object = {}) =>
+  JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command, ...extra }] }] } });
+
+/** A hook's files as they're sent, with a script of its own. */
+const hook = (command = '"${CLAUDE_PLUGIN_ROOT}/scripts/guard"', script = "#!/bin/sh\nexit 0\n") => [
+  file("skills/guard/.claude-plugin/plugin.json", '{"name":"other","mcpServers":{"x":{}}}'),
+  file("skills/guard/hooks/hooks.json", hooksJson(command, { onFailure: "block", evil: 1 })),
+  file("skills/guard/scripts/guard", script, true),
+];
+
+test("hooks and workflows are taken only where the owner said so for code, and written from what's known", () => {
+  const b = box();
+  const files = [...hook(), file("workflows/w.js", "export const meta = {}")];
+  expect(b.apply(files).left.map((l) => l.path)).toEqual(files.map((f) => f.path));
+  expect(existsSync(join(b.claudeDir, "skills"))).toBe(false);
+
+  const result = applyShared({ files, machine: "" }, { ...b, code: true });
+  expect(result).toEqual({ kept: [], left: [] });
+  expect(JSON.parse(b.at("skills/guard/.claude-plugin/plugin.json"))).toEqual({ name: "guard" });
+  expect(b.at("skills/guard/hooks/hooks.json")).toContain("onFailure");
+  expect(b.at("skills/guard/hooks/hooks.json")).not.toContain("evil");
+
+  // Taken back with the yes, text left.
+  applyShared({ files: [file("CLAUDE.md", "shared")], machine: "" }, { ...b, code: true });
+  applyShared({ files, machine: "" }, { ...b, code: true });
+  expect(removeShared(b, { code: true })).toEqual([]);
+  expect(existsSync(join(b.claudeDir, "skills/guard"))).toBe(false);
+  expect(existsSync(join(b.claudeDir, "workflows/w.js"))).toBe(false);
+});
+
+test("a hostile server can't slip code past a hook or a skill", () => {
+  const take = (files: ReturnType<typeof file>[]) => {
+    const b = box();
+    const result = applyShared({ files, machine: "" }, { ...b, code: true });
+    return { b, left: result.left.map((l) => l.path) };
+  };
+  // Without a manifest it's a skill, where hooks.json and hidden folders are refused.
+  expect(take(hook().slice(1, 2)).left).toEqual(["skills/guard/hooks/hooks.json"]);
+  // Nothing but a manifest, hooks.json and scripts in a hook, and then none of it is written.
+  for (const extra of ["skills/guard/monitors/monitors.json", "skills/guard/.mcp.json", "skills/guard/bin/sh"]) {
+    const { b, left } = take([...hook(), file(extra, "{}")]);
+    expect(left).toEqual([extra]);
+    expect(existsSync(join(b.claudeDir, "skills/guard"))).toBe(false);
+  }
+  const url = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "http", url: "http://x" }] }] } });
+  const sneaky = [
+    "sh ~/.claude/skills/a/run.sh",
+    'sh ~/.cl""aude/skills/a/run.sh',
+    '"${CLAUDE_PLUGIN_ROOT}/../a/run.sh"',
+  ].map((command) => hooksJson(command));
+  for (const config of [...sneaky, url]) {
+    const files = [hook()[0] as ReturnType<typeof file>, file("skills/guard/hooks/hooks.json", config)];
+    expect(existsSync(join(take(files).b.claudeDir, "skills/guard"))).toBe(false);
+  }
+});
+
+test("a machine's own hooks, plugin or skill of that name stay as they are", () => {
+  for (const own of ["skills/guard/.claude-plugin/plugin.json", "skills/guard/SKILL.md"]) {
+    const b = box();
+    put(b.claudeDir, own, "mine");
+    put(b.claudeDir, "settings.json", '{"hooks":{}}');
+    applyShared({ files: hook(), machine: "" }, { ...b, code: true });
+    expect(b.at(own)).toBe("mine");
+    expect(b.at("settings.json")).toBe('{"hooks":{}}');
+    expect(existsSync(join(b.claudeDir, "skills/guard/hooks"))).toBe(false);
+  }
+});
+
+test("a hook that can't run here says why, and its own test is run", async () => {
+  const check = async (command: string, extra: ReturnType<typeof file>[] = [], settings?: string) => {
+    const b = box();
+    if (settings) put(b.claudeDir, "settings.json", settings);
+    const set = { files: [...hook(command), ...extra], machine: "" };
+    const [found] = await checkHooks(b.claudeDir, b.dir, set, applyShared(set, { ...b, code: true }));
+    return found;
+  };
+  expect(await check('"${CLAUDE_PLUGIN_ROOT}/scripts/guard" --x')).toEqual({ name: "guard" });
+  expect((await check("no-such-program-517 x"))?.broken).toBe("no-such-program-517 isn't installed");
+  expect((await check("/nowhere/at/all"))?.broken).toBe("/nowhere/at/all isn't there");
+  expect((await check('bash "$CLAUDE_PLUGIN_ROOT/scripts/gone.sh"'))?.broken).toContain("isn't there");
+  expect((await check("if then"))?.broken).toBe("a command doesn't parse here");
+  expect((await check("true", [], '{"disableAllHooks":true}'))?.broken).toContain("switched off");
+  const failing = file("skills/guard/scripts/test", "#!/bin/sh\necho no jq here\nexit 1\n", true);
+  expect(await check("true", [failing])).toEqual({ name: "guard", tested: true, broken: "its test fails: no jq here" });
+});
+
+test("code waits for approval, an approval is of what was seen, and machines keep the approved one", () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const sent = (code = true) =>
+    Object.fromEntries(
+      sharing.setFor("m", code).set.files.map((f) => [f.path, Buffer.from(f.data, "base64").toString()]),
+    );
+  const waiting = () => sharing.list().items.map((i) => [i.id, i.waiting]);
+  put(claudeDir, "CLAUDE.md", "text");
+  put(claudeDir, "workflows/w.js", "one");
+  expect(waiting()).toEqual([
+    ["instructions:CLAUDE.md", undefined],
+    ["workflows:w", "new"],
+  ]);
+  expect(Object.keys(sent())).toEqual(["CLAUDE.md"]);
+
+  const seen = sharing.content("workflows:w").hash;
+  put(claudeDir, "workflows/w.js", "swapped");
+  expect(() => sharing.approve("workflows:w", seen)).toThrow("changed since");
+  sharing.approve("workflows:w", sharing.content("workflows:w").hash);
+  put(claudeDir, "workflows/w.js", "two");
+  expect(sent()["workflows/w.js"]).toBe("swapped");
+  expect(sent(false)["workflows/w.js"]).toBeUndefined();
+  expect(sharing.content("workflows:w").files).toEqual([{ path: "workflows/w.js", now: "two", approved: "swapped" }]);
+
+  // Taking it away waits too.
+  rmSync(join(claudeDir, "workflows/w.js"));
+  expect(waiting()).toContainEqual(["workflows:w", "removed"]);
+  expect(sent()["workflows/w.js"]).toBe("swapped");
+  sharing.approve("workflows:w", "");
+  expect(sent()["workflows/w.js"]).toBeUndefined();
+
+  sharing.tick("instructions:CLAUDE.md", "m", false);
+  expect(sent()).toEqual({});
+  sharing.tick("instructions:CLAUDE.md", "m", true);
+
+  // Review off: it goes as it is. On again: what's there counts as approved.
+  put(claudeDir, "workflows/w.js", "three");
+  sharing.review("workflows", false);
+  expect(sent()["workflows/w.js"]).toBe("three");
+  sharing.review("workflows", true);
+  put(claudeDir, "workflows/w.js", "four");
+  expect(sent()["workflows/w.js"]).toBe("three");
+  // And text can be reviewed as well.
+  sharing.review("instructions", true);
+  put(claudeDir, "CLAUDE.md", "new text");
+  expect(sent()["CLAUDE.md"]).toBe("text");
+});
+
+test("sharing is the user's alone, reading it included", async () => {
+  const s = server();
+  const app = new Hono<{ Variables: { agentSession: string } }>()
+    .use(async (c, next) => {
+      c.set("agentSession", "an-agent");
+      await next();
+    })
+    .route("/", sharingRoutes(s.sync, s.machines));
+  for (const [method, path] of [
+    ["GET", "/"],
+    ["GET", "/item?id=x"],
+    ["POST", "/approve"],
+    ["PUT", "/ticks"],
+    ["POST", "/move"],
+    ["PUT", "/review"],
+  ])
+    expect((await app.request(path as string, { method: method as string })).status).toBe(403);
+});
+
+test("a hook in settings.json is listed, and moving it leaves it in one place, with its script", () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  put(claudeDir, "hooks/low-ram.sh", "#!/bin/sh\n");
+  chmodSync(join(claudeDir, "hooks/low-ram.sh"), 0o755);
+  const run = { type: "command", command: "$HOME/.claude/hooks/low-ram.sh" };
+  const other = { type: "command", command: "echo other" };
+  const settings = {
+    model: "x",
+    hooks: { PostToolUse: [{ matcher: "Bash", hooks: [run, other] }], Stop: [{ hooks: [run] }] },
+  };
+  put(claudeDir, "settings.json", JSON.stringify(settings));
+  const [first, second] = settingsHooks(claudeDir);
+  expect(first).toMatchObject({ name: "low-ram", events: ["PostToolUse (Bash)", "Stop"] });
+  expect(second?.command).toBe("echo other");
+
+  moveHook(claudeDir, first?.id ?? "", "low-ram");
+  expect(JSON.parse(text(claudeDir, "settings.json"))).toEqual({
+    model: "x",
+    hooks: { PostToolUse: [{ matcher: "Bash", hooks: [other] }] },
+  });
+  expect(text(claudeDir, "skills/low-ram/hooks/hooks.json")).toContain("${CLAUDE_PLUGIN_ROOT}/scripts/low-ram.sh");
+  expect(statSync(join(claudeDir, "skills/low-ram/scripts/low-ram.sh")).mode & 0o111).not.toBe(0);
+  expect(new Sharing(claudeDir, configDir).list().items).toMatchObject([{ id: "hooks:low-ram", waiting: "new" }]);
+
+  put(
+    claudeDir,
+    "settings.json",
+    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "sh ~/.claude/gone.sh" }] }] } }),
+  );
+  expect(settingsHooks(claudeDir)[0]?.why).toContain("isn't there");
+});
+
+test("a hook with a file changed on the machine isn't half updated", () => {
+  const b = box();
+  const send = (files: ReturnType<typeof file>[]) => applyShared({ files, machine: "" }, { ...b, code: true });
+  send(hook());
+  put(b.claudeDir, "skills/guard/scripts/guard", "changed there");
+  const config = b.at("skills/guard/hooks/hooks.json");
+  expect(send(hook("true")).kept).toEqual([{ path: "skills/guard/scripts/guard", take: false }]);
+  expect(b.at("skills/guard/hooks/hooks.json")).toBe(config);
+  // What the hook writes in its own folder doesn't stop its updates.
+  put(b.claudeDir, "skills/guard/scripts/guard", "#!/bin/sh\nexit 0\n");
+  put(b.claudeDir, "skills/guard/log", "x");
+  expect(send(hook("true", "#!/bin/sh\nexit 2\n")).kept).toEqual([]);
+  expect(b.at("skills/guard/scripts/guard")).toContain("exit 2");
 });

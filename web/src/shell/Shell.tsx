@@ -1,3 +1,4 @@
+import { SHARING_POLL_MS, useSharing, waitingItems } from "../admin/sharing";
 import "./shell.css";
 import "./activity-toasts.css";
 import { HOME_SPACE_ID } from "@meatspace/shared";
@@ -44,6 +45,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const spaces = useMemo(() => withSeen(polled, reviewing), [polled, reviewing]);
   const tab = route.view === "space" ? route.tab : undefined;
   const pins = usePinList(onError);
+  const sharing = useSharing(SHARING_POLL_MS.elsewhere).value;
   const actions = useSpaceActions(spaces, nav);
   const admin = route.view === "admin";
   /** The space and tab showing, which a pin of them marks. */
@@ -69,6 +71,10 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           onTracker={() => nav.openPage("tracker")}
           openPin={openPin}
           onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
+          review={{
+            waiting: waitingItems(sharing).length,
+            open: () => navigate({ view: "admin", section: "sharing" }),
+          }}
         />
         {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
         <ConnectionLost notice={notice} routeTo={nav.routeTo} />
