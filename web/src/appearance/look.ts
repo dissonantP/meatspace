@@ -83,7 +83,7 @@ export function lookCss(look: Look): string {
     `--fw: ${STYLES[look.style].weight};`,
     `color-scheme: ${isLight(colors) ? "light" : "dark"};`,
   ];
-  return `.ms { ${vars.join(" ")} } ${sheetCss(colors.sheet)} ${paperCss()}`;
+  return `.ms { ${vars.join(" ")} } ${sheetCss(colors.sheet)}`;
 }
 
 /** The tokens a reply's content uses, as named in Swiss and Paper, that change on the sheet. */
@@ -115,22 +115,6 @@ function sheetCss(sheet: string): string {
   return (
     `.ms .ms-sheet { ${inkCss(light, backs)} } ` +
     `.ms .ms-sheet :is(.ms-md-code, pre) { ${inkCss(!light, block)} color: var(--fg); }`
-  );
-}
-
-/**
- * The same for the reply themes that put the answer on paper of their own (replies/themes.css): ink for a light ground,
- * whatever the scheme. A reply with parts has no paper, and keeps the scheme's.
- */
-function paperCss(): string {
-  const on = ["zine", "candy"]
-    .map((t) => `[data-reply-theme="${t}"] .ms .ms-chat-turn > .ms-chat-answer:not(.ms-has-parts)`)
-    .join(", ");
-  const backs = ["--bg: var(--reply-back);", ...["panel", "raised", "sunk"].map((t) => `--${t}: #1b1a1714;`)];
-  const code = (["bg", "panel", "raised", "sunk"] as const).map((t) => `--${t}: ${PRESETS.swiss.colors[t]};`);
-  return (
-    `:is(${on}) { ${inkCss(true, backs)} } ` +
-    `:is(${on}) :is(.ms-md-code, pre) { ${inkCss(false, code)} color: var(--fg); }`
   );
 }
 

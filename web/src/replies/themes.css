@@ -43,12 +43,11 @@
 [data-reply-theme="calm"] .ms .ms-chat-turn > .ms-chat-answer {
   --reply-back: transparent;
 }
-/* Paper is paper in a dark scheme and a light one; its ink is appearance/look.ts's. */
 [data-reply-theme="zine"] .ms .ms-chat-turn > .ms-chat-answer {
-  --reply-back: #c9c5b9;
+  --reply-back: light-dark(#ece8dc, var(--panel));
 }
 [data-reply-theme="candy"] .ms .ms-chat-turn > .ms-chat-answer {
-  --reply-back: #ffd36e;
+  --reply-back: light-dark(#ffe9b8, color-mix(in srgb, #ffd36e 12%, var(--bg)));
 }
 /* A reply with parts stands by itself: a ground around them would frame frames. */
 [data-reply-theme]:not([data-reply-theme="now"]) .ms .ms-chat-turn > .ms-chat-answer.ms-has-parts {
@@ -126,42 +125,43 @@
   color: light-dark(#8a5300, #ffcf8a);
 }
 
-/* Zine: black ink on newsprint, with a little blue and red. Frames, hatching and a sticker. */
+/* Zine: the scheme's own ground, with heavy type, pasted labels, hatching, stickers, a little blue and red. */
 [data-reply-theme="zine"] .ms-parts {
-  --tile: light-dark(#e4e0d4, #c9c5b9);
-  --ink: #1b1a17;
-  --dim: #45423a;
-  --line: #1b1a1733;
-  --track: #1b1a172e;
-  --main: #2f4a85;
-  --rest: #6d685c;
-  --ok: #2f4a85;
-  --now: #2f4a85;
-  --bad: #86301f;
-  --opt: var(--tile);
-  --opt-on: light-dark(#fbf9f1, #dedacf);
-  --opt-on-ink: #1b1a17;
-  --gap: 4px;
-  --pad: 4px 10px;
-  padding: 4px;
-  background: var(--tile);
+  --tile: transparent;
+  --ink: light-dark(#1b1a17, #e9e5d9);
+  --dim: light-dark(#575348, #a9a498);
+  --line: light-dark(#1b1a1733, #e9e5d947);
+  --track: light-dark(#1b1a1724, #e9e5d924);
+  --main: light-dark(#2f4a85, #93abe6);
+  --rest: light-dark(#6d685c, #8d887b);
+  --ok: var(--main);
+  --now: var(--main);
+  --bad: light-dark(#86301f, #f0907c);
+  --opt: transparent;
+  --opt-on: var(--main);
+  --opt-on-ink: var(--bg);
+  --gap: 10px;
+  --pad: 0;
 }
-[data-reply-theme="zine"] .ms-tile {
-  border: 2px solid var(--ink);
-}
-[data-reply-theme="zine"] .ms-tile-figure {
+/* A title is a strip of tape, the answer a sticker. */
+[data-reply-theme="zine"] .ms-md .ms-parts .ms-tile > h4,
+[data-reply-theme="zine"] .ms-parts .ms-part-figure {
+  width: fit-content;
+  padding: 0 7px;
   background: var(--ink);
-  color: #dedacf;
-}
-[data-reply-theme="zine"] .ms-tile-figure .ms-part-figure {
-  color: inherit;
+  color: var(--bg);
   font-weight: 850;
+  rotate: -0.6deg;
+}
+[data-reply-theme="zine"] .ms-parts .ms-part-figure {
+  display: inline-block;
   letter-spacing: -0.02em;
 }
-[data-reply-theme="zine"] .ms-tile.warn,
-[data-reply-theme="zine"] .ms-tile.bad {
-  border-style: dashed;
-  border-color: var(--bad);
+[data-reply-theme="zine"] .ms-tile:is(.warn, .bad) {
+  padding-left: 9px;
+  border: 0;
+  border-left: 3px solid var(--bad);
+  border-radius: 0;
 }
 [data-reply-theme="zine"] .ms-tile-note:is(.warn, .bad) {
   color: var(--bad);
@@ -174,11 +174,14 @@
   padding: 0.18em;
   border-radius: 50%;
   background: var(--main);
-  color: #dedacf;
+  color: var(--bg);
   rotate: -10deg;
 }
-[data-reply-theme="zine"] tr:nth-child(even) .ms-part-mark svg {
+[data-reply-theme="zine"] li:nth-child(even) .ms-part-mark svg {
   rotate: 8deg;
+}
+[data-reply-theme="zine"] .ms-md .ms-parts .ms-part-table th {
+  border-bottom: 2px solid var(--ink);
 }
 [data-reply-theme="zine"] .ms-part-share {
   height: 10px;
@@ -192,14 +195,14 @@
   box-shadow: none;
 }
 [data-reply-theme="zine"] .ms .ms-parts button.ms-part-option {
-  border: 1.5px dashed var(--ink);
+  border: 1.5px dashed var(--rest);
 }
 [data-reply-theme="zine"] .ms .ms-parts button.ms-part-option[aria-pressed="true"] {
   border: 1.5px solid var(--main);
 }
 [data-reply-theme="zine"] .ms .ms-parts button.ms-part-option em {
   background: var(--bad);
-  color: #f0ece1;
+  color: var(--bg);
   rotate: -4deg;
 }
 
@@ -264,8 +267,12 @@
   white-space: nowrap;
   font-weight: 700;
 }
-[data-reply-theme="terminal"] .ms-md .ms-parts td.ms-part-mark {
+[data-reply-theme="terminal"] .ms-md .ms-parts .ms-part-list.marked {
+  padding-left: 4ch;
+}
+[data-reply-theme="terminal"] .ms-part-mark {
   width: 4ch;
+  margin-left: -4ch;
   white-space: nowrap;
 }
 [data-reply-theme="terminal"] .ms-part-mark > :is(svg, i) {
@@ -309,35 +316,35 @@
 
 /* Candy: every part its own flat color, all of it round. */
 [data-reply-theme="candy"] .ms-parts {
-  --tile: #ffd36e;
-  --ink: #1f1410;
-  --dim: #54402f;
-  --line: #1f141026;
-  --track: #1f141024;
-  --main: #1f1410;
-  --rest: #1f141066;
-  --ok: #1f1410;
-  --now: #1f1410;
-  --bad: #1f1410;
-  --opt: #ffffff8c;
-  --opt-on: #1f1410;
-  --opt-on-ink: #fff;
+  --tile: light-dark(#ffd36e, #43340f);
+  --ink: light-dark(#1f1410, #f6efe9);
+  --dim: light-dark(#54402f, #cdbfb2);
+  --line: light-dark(#1f141026, #f6efe926);
+  --track: light-dark(#1f141024, #f6efe924);
+  --main: var(--ink);
+  --rest: light-dark(#1f141066, #f6efe966);
+  --ok: var(--ink);
+  --now: var(--ink);
+  --bad: var(--ink);
+  --opt: light-dark(#ffffff8c, #ffffff14);
+  --opt-on: var(--ink);
+  --opt-on-ink: light-dark(#fff, #1f1410);
   --pad: 5px 14px;
 }
 [data-reply-theme="candy"] .ms-tile {
   border-radius: 15px;
 }
 [data-reply-theme="candy"] .ms-tile:is(.warn, .bad) {
-  --tile: #ff9f7f;
+  --tile: light-dark(#ff9f7f, #52261a);
 }
 [data-reply-theme="candy"] .ms-tile:is(.good, .ms-tile-steps) {
-  --tile: #8fe0a6;
+  --tile: light-dark(#8fe0a6, #173f26);
 }
 [data-reply-theme="candy"] .ms-tile:is(.ms-tile-table, .ms-tile-chart) {
-  --tile: #9fd0ff;
+  --tile: light-dark(#9fd0ff, #16334f);
 }
 [data-reply-theme="candy"] .ms-tile-choice {
-  --tile: #ffb7d2;
+  --tile: light-dark(#ffb7d2, #4a1e31);
 }
 [data-reply-theme="candy"] .ms-tile .ms-part-figure {
   color: inherit;
@@ -348,14 +355,14 @@
   height: 0.7em;
   padding: 0.2em;
   border-radius: 50%;
-  background: #1f1410;
-  color: #fff;
+  background: var(--ink);
+  color: var(--opt-on-ink);
 }
 [data-reply-theme="candy"] .ms-part-mark > i {
-  border: 3px solid #1f141066;
+  border: 3px solid var(--rest);
 }
 [data-reply-theme="candy"] .ms-part-mark.now > i {
-  border-color: #1f1410;
+  border-color: var(--ink);
 }
 [data-reply-theme="candy"] .ms-part-steps {
   gap: 5px;
@@ -382,12 +389,12 @@
 [data-reply-theme="candy"] .ms .ms-parts button.ms-part-option em {
   border-radius: 1em;
   padding: 0 8px;
-  background: #1f1410;
-  color: #fff;
+  background: var(--ink);
+  color: var(--opt-on-ink);
 }
 [data-reply-theme="candy"] [aria-pressed="true"] em {
-  background: #fff;
-  color: #1f1410;
+  background: var(--opt-on-ink);
+  color: var(--ink);
 }
 
 /* Dials: one instrument panel, shares drawn as gauges and progress as a ring. */
@@ -491,4 +498,8 @@
 /* Calm, Dials and Candy have no outlines, on a toned tile either. */
 :is([data-reply-theme="calm"], [data-reply-theme="dials"], [data-reply-theme="candy"]) .ms-tile:is(.warn, .bad) {
   border-color: transparent;
+}
+/* A warning's sign is in color where its tile has no outline to say it. */
+[data-reply-theme="dials"] .ms-tile:is(.warn, .bad) .ms-part-note > svg {
+  color: var(--bad);
 }

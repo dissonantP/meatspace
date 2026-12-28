@@ -15,31 +15,27 @@ const share = (v: number) => ({ "--v": Math.round(v * 10) / 10 }) as CSSProperti
 
 function Mark({ state }: { state: Rows[number][2] }) {
   return (
-    <td className={`ms-part-mark ${state}`} title={state}>
+    <span className={`ms-part-mark ${state}`} title={state}>
       {state === "done" || state === "ok" ? <Glyph name="check" /> : state === "bad" ? <Glyph name="x" /> : <i />}
       <span className="ms-part-spoken">{state}</span>
-    </td>
+    </span>
   );
 }
 
+/** A list, not a table: each item's label and detail run on as one text, after its mark if it has a state. */
 function List({ rows, say }: { rows: Rows; say: Say }) {
   const marked = rows.some((r) => r[2]);
   return (
-    <table
-      className={["ms-part-list", marked && "marked", rows.length > 3 && "long"].filter(Boolean).join(" ")}
-      style={{ "--half": Math.ceil(rows.length / 2) } as CSSProperties}
-    >
-      <tbody>
-        {rows.map(([label, detail, state], i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a reply's rows never move
-          <tr key={i} className={state}>
-            {marked && (state ? <Mark state={state} /> : <td />)}
-            <th scope="row">{say(label)}</th>
-            <td>{detail && say(detail)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ul className={marked ? "ms-part-list marked" : "ms-part-list"}>
+      {rows.map(([label, detail, state], i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a reply's rows never move
+        <li key={i} className={state}>
+          {state && <Mark state={state} />}
+          <div className="ms-part-label">{say(label)}</div>{" "}
+          {detail && <div className="ms-part-detail">{say(detail)}</div>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -110,19 +110,36 @@
   align-self: center;
 }
 
-.ms-md .ms-parts .ms-part-list th {
-  width: 1%;
-  min-width: 12em;
+.ms-md .ms-parts .ms-part-list {
+  margin: 0;
+  padding: 0 0 0 1.2em;
 }
-.ms-part-list tr.next {
-  color: var(--dim);
+.ms-md .ms-parts .ms-part-list li {
+  margin: 0;
+  padding: var(--sp-1) 0;
 }
-.ms-part-list tr.now {
+/* The label, and the detail after it, in one line of text. */
+.ms-part-label,
+.ms-part-detail,
+.ms-parts :is(.ms-part-label, .ms-part-detail) p:only-child {
+  display: inline;
+}
+.ms-part-label {
+  margin-right: var(--sp-2);
   font-weight: var(--fw-bold);
 }
-.ms-md .ms-parts td.ms-part-mark {
+/* Marks stand where the bullets would. */
+.ms-md .ms-parts .ms-part-list.marked {
+  padding-left: 1.7em;
+  list-style: none;
+}
+.ms-part-mark {
+  display: inline-block;
   width: 1.7em;
-  padding-right: var(--sp-3);
+  margin-left: -1.7em;
+}
+.ms-part-list li.next {
+  color: var(--dim);
 }
 .ms-part-mark svg {
   width: 1em;
@@ -169,8 +186,9 @@
 .ms-part-steps i:is(.done, .ok) {
   background: var(--ok);
 }
+/* Hatched, so what's under way doesn't read as done, whatever the theme's colors. */
 .ms-part-steps i.now {
-  background: var(--now);
+  background: repeating-linear-gradient(135deg, var(--now) 0 2px, var(--track) 2px 5px);
 }
 .ms-part-steps i.bad {
   background: var(--bad);
@@ -194,6 +212,9 @@
   border: 0;
   font: inherit;
   color: var(--dim);
+}
+.ms-md .ms-parts .ms-part-table th {
+  border-bottom: var(--bw-mark) solid var(--line);
 }
 .ms-part-table th button svg {
   width: 0.9em;
@@ -283,6 +304,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  align-content: center;
   gap: 0 var(--sp-5);
   min-width: 0;
   min-height: var(--control-h);
@@ -318,68 +340,13 @@
   min-height: 3rem;
   color: var(--dim);
 }
-/* By the tile's own width: a list's names take what they need, a long one runs in two columns, and on a narrow tile
-   rows stack rather than squeeze. */
-.ms-tile-list,
+/* By the tile's own width: on a narrow tile rows stack rather than squeeze. */
 .ms-tile-steps,
 .ms-tile-table,
 .ms-tile-chart {
   container-type: inline-size;
 }
-@container (min-width: 30rem) {
-  .ms-md .ms-parts .ms-part-list:not(.long) tbody {
-    display: grid;
-    grid-template-columns: fit-content(20rem) minmax(0, 1fr);
-    align-items: baseline;
-  }
-  .ms-md .ms-parts .ms-part-list.marked:not(.long) tbody {
-    grid-template-columns: auto fit-content(20rem) minmax(0, 1fr);
-  }
-  .ms-md .ms-parts .ms-part-list:not(.long) tr {
-    display: contents;
-  }
-  .ms-md .ms-parts .ms-part-list:not(.long) th {
-    width: auto;
-    min-width: 0;
-  }
-}
-@container (min-width: 42rem) {
-  .ms-md .ms-parts .ms-part-list.long tbody {
-    display: grid;
-    grid: repeat(var(--half), auto) / auto-flow minmax(0, 1fr);
-    column-gap: 2rem;
-  }
-  .ms-md .ms-parts .ms-part-list.long tr {
-    display: grid;
-    grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
-    align-items: baseline;
-  }
-  .ms-md .ms-parts .ms-part-list.long.marked tr {
-    grid-template-columns: 1.7em minmax(0, 12em) minmax(0, 1fr);
-  }
-  .ms-md .ms-parts .ms-part-list.long th {
-    width: auto;
-    min-width: 0;
-  }
-}
 @container (max-width: 30rem) {
-  /* The detail under its label. */
-  .ms-md .ms-parts .ms-part-list tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding-bottom: var(--sp-2);
-  }
-  .ms-md .ms-parts .ms-part-list.marked tr {
-    grid-template-columns: 1.7em minmax(0, 1fr);
-  }
-  .ms-md .ms-parts .ms-part-list :is(td, th) {
-    width: auto;
-    min-width: 0;
-    padding-block: 0;
-  }
-  .ms-md .ms-parts .ms-part-list.marked th + td {
-    grid-column: 2;
-  }
   /* A table's row is its first cell, then each other one by its column's name. The names on top still sort. */
   .ms-md .ms-parts .ms-part-table,
   .ms-md .ms-parts .ms-part-table :is(thead, tbody, tr, td) {
@@ -390,9 +357,10 @@
     flex-wrap: wrap;
     gap: 0 var(--sp-4);
   }
-  .ms-md .ms-parts .ms-part-table th {
+  .ms .ms-md .ms-parts .ms-part-table thead tr th {
     display: block;
     padding: 0;
+    border-bottom: 0;
   }
   .ms-md .ms-parts .ms-part-table tbody tr {
     padding-block: var(--sp-2);
