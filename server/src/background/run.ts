@@ -4,10 +4,19 @@ import { setPriority } from "node:os";
 // Running an agent CLI headless to write one text, on whichever machine this is: the server's own background work, and
 // the same work a client does for it (../client/writer.ts).
 
+/**
+ * In place of Claude Code's own system prompt, which changes with its versions and has had the writer answer that it
+ * couldn't, having no tools to read with.
+ */
+const WRITER_SYSTEM_PROMPT =
+  "You write texts that a program saves and shows, such as summaries of logs. The user's message has everything you need: instructions, then the material, such as a log, as text. Parts marked as left out are normal: write from what is there. Your reply is the text itself, in the form the instructions ask for.";
+
 /** Claude as it writes: the prompt on stdin, the text on stdout, with no tool, MCP server, skill or setting. */
 export const CLAUDE_WRITER_COMMAND = [
   "claude",
   "-p",
+  "--system-prompt",
+  WRITER_SYSTEM_PROMPT,
   "--no-session-persistence",
   "--tools",
   "",

@@ -23,6 +23,7 @@ import { Chain } from "./chain";
 import { sessionContext } from "./context";
 import type { InboxStore } from "./inbox";
 import type { PromptSource } from "./prompts";
+import { dropRefused } from "./refused";
 import { SpaceDescriptions } from "./space-descriptions";
 import { SpaceSummaries } from "./space-summaries";
 import { Subscriptions } from "./subscriptions";
@@ -171,6 +172,17 @@ export function agentsWithChain(
     onHold,
     heldSince,
   });
+  // Before anything reads them.
+  const upFrom = (start: string | null | undefined) => {
+    const up: string[] = [];
+    for (let id = start; id && spaces.store.has(id); id = spaces.store.get(id).parentId) up.push(id);
+    return up;
+  };
+  dropRefused(
+    dataDir,
+    (sessionId) => upFrom(agents.get(sessionId)?.spaceId),
+    (spaceId) => upFrom(spaceId).slice(1),
+  );
   const summaries = new BranchSummaries({
     spaces: spaces.store,
     agents,

@@ -605,8 +605,10 @@ export class Briefings {
    * `forPeople`: without the ids agents message each other by, or the live state, which the App shows itself.
    */
   fact(c: Change, place = c.place, { forPeople = false } = {}): string | undefined {
+    // What closed isn't waiting on anyone.
+    const waiting = this.opts.agents.get(c.session.id) ? c.waiting : [];
     const parts = [
-      ...c.waiting.map((w) => `waiting on ${w}`),
+      ...waiting.map((w) => `waiting on ${w}`),
       ...c.failed.map((r) => `a turn failed (${r})`),
       ...c.crashed.map((r) => `crashed (${r})`),
     ];

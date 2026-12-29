@@ -100,6 +100,17 @@ test("failed, crashed and waiting agents and reports further down are in the fac
   );
 }, 30_000);
 
+test("what closed isn't waiting on anyone", async () => {
+  const s = makeServer();
+  const { lead: manager, worker } = await s.spaceTeam();
+  await s.ask(manager, "hi");
+  await s.ask(worker, "reply with keep going?");
+  await s.agents.end(worker);
+  const reply = await s.ask(manager, "status?");
+  expect(reply).toContain(`(agent ${worker}) closed (ended)`);
+  expect(reply).not.toContain("waiting on");
+}, 30_000);
+
 test("the cursor holds when the briefed prompt is refused", async () => {
   let hold: { started: () => void; release: Promise<void> } | undefined;
   const s = makeServer(undefined, undefined, async (p) => {
