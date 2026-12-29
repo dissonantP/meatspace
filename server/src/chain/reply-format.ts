@@ -10,9 +10,28 @@ export type FormatTold = { get: () => ToldFormat | undefined; set: (told: ToldFo
 
 type Told = Pick<ReplySettings, "format" | "prompt">;
 
-/** The format, and the prompt's hash if there is one: what tells a change. */
-export const toldKey = ({ format, prompt }: Told): ToldFormat =>
-  prompt ? `${format}:${createHash("sha256").update(prompt).digest("hex").slice(0, 12)}` : format;
+const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
+/**
+ * Hashes of what is told: of the format's instructions, and of the prompt after a ":" if there is one. A change of
+ * either is news, to running sessions too.
+ */
+export const toldKey = ({ format, prompt }: Told): ToldFormat => {
+  const key = `${format}@${hash(FORMAT_INSTRUCTIONS[format])}`;
+  return prompt ? `${key}:${hash(prompt)}` : key;
+};
+
+/**
+ * Keys stored before they covered the instructions have no "@". These formats' instructions were then as hashed here, so
+ * their sessions aren't told them again. `openui`'s have changed since. These are frozen: don't update one after a rewording.
+ */
+const FIRST_TEXT: Record<string, string> = { text: "6aa140fa5a91", markdown: "1aad6b6af913", html: "1c04b1b2f238" };
+
+const asKey = (told: ToldFormat) =>
+  told.replace(/^(text|markdown|html)(?=$|:)/, (format) => `${format}@${FIRST_TEXT[format]}`);
+
+/** A session with nothing stored has only had `html` without a prompt, as first worded. */
+export const UNTOLD: ToldFormat = asKey("html");
 
 /**
  * All a session is told about its chat replies: what the format can show, and the user's own prompt on how to write
@@ -25,7 +44,7 @@ export const replyInstructions = ({ format, prompt }: Told) =>
 
 /** Goes with a message once the user's format or prompt isn't what the session was told. */
 export function formatNews(settings: Told, told: FormatTold): string | undefined {
-  const last = told.get() ?? "html";
+  const last = asKey(told.get() ?? UNTOLD);
   const key = toldKey(settings);
   if (last === key) return undefined;
   told.set(key);
@@ -56,8 +75,8 @@ export const FORMAT_INSTRUCTIONS: Record<ReplyFormat, string> = {
 The block's first line is root = Board([...]) naming the parts, then one name = Part(...) line for each. Arguments go by position; write null to skip one. Strings are double-quoted and on one line. They may hold inline Markdown (**bold**, \`code\`, links), except titles, questions, option names and facts, and chart labels and units, which are plain text.
 Figure(value, note, tone): the answer, large, a few words ("Yes.", "4 of 6 done.", "Finch."), with one short sentence of why. tone: "good", "warn" or "bad".
 Note(text, tone): a sentence or two; "warn" or "bad" for a problem or bad news.
-List(rows, title): rows are [label, detail, state], state "done", "now", "next", "ok" or "bad". For checks, findings, changes, things in order of time; a state is only for a check or a step of work, so write null for plain items (places to look, ideas, facts).
-Steps(rows, title): the same rows with a progress bar, for work under way.
+List(rows, title): rows are [label, detail, state], for items you could count or tick off, such as checks, jobs or files touched, each detail a few words. Never for explaining, which includes what changes and what will happen: write that as sentences, in a Markdown list if it helps, without a made-up label on each. state is "done", "now", "next", "ok" or "bad" for a check or a step of work; otherwise null.
+Steps(rows, title): the same rows with a progress bar, for work already under way, not for a plan.
 Table(columns, rows, title, pick): only rows compared on the same columns, never labels beside remarks; as few columns as do it (8 at most); the user can sort it; pick is the first cell of the row you'd take.
 Chart(kind, labels, values, title, unit, pick): "bar" or "line", when the sizes themselves are the point.
 Choice(question, options, pick): whenever you ask the user to decide between options. options are [name, fact, fact]; clicking one puts its name in their message box, so make names answer the question by themselves.

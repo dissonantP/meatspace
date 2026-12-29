@@ -19,7 +19,7 @@ import {
 } from "@meatspace/shared";
 import type { z } from "zod";
 import type { ActivityInput, EventRef, RecordActivity } from "../activity/log";
-import { type ToldFormat, toldKey } from "../chain/reply-format";
+import { type ToldFormat, toldKey, UNTOLD } from "../chain/reply-format";
 import type { Following } from "../flows/context";
 import type { HostWork } from "../hosts/work";
 import type { MachineRecords } from "../machines/work-api";
@@ -1805,7 +1805,7 @@ export class AgentManager {
   private formatAtStart() {
     const settings = this.opts.replySettings?.();
     const told = settings && toldKey(settings);
-    return told && told !== "html" ? { replyFormatTold: told } : {};
+    return told && told !== UNTOLD ? { replyFormatTold: told } : {};
   }
 
   private isCommand(id: string, text: string) {

@@ -1,6 +1,6 @@
 import type { ReplyFormat } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { FORMAT_INSTRUCTIONS, formatNews, replyInstructions, type ToldFormat } from "./reply-format";
+import { FORMAT_INSTRUCTIONS, formatNews, replyInstructions, type ToldFormat, toldKey } from "./reply-format";
 
 const of = (format: ReplyFormat, prompt = "") => ({ format, prompt });
 
@@ -39,4 +39,19 @@ test("the user's prompt goes with any format, a change reaches the session once,
   expect(formatNews(of("openui", "Lead with the answer."), session)).toBeUndefined();
   expect(formatNews(of("openui", "Be terse."), session)).toContain("Be terse.");
   expect(formatNews(of("openui"), session)).toContain("no longer applies");
+});
+
+test("instructions reworded since a session was told them reach it, once", () => {
+  const session = told(toldKey(of("openui")).replace(/@.*/, "@000000000000"));
+  expect(formatNews(of("openui"), session)).toContain(FORMAT_INSTRUCTIONS.openui);
+  expect(formatNews(of("openui"), session)).toBeUndefined();
+});
+
+test("a key stored before it covered the instructions repeats only those reworded since", () => {
+  for (const format of ["text", "markdown", "html"] as const)
+    expect(formatNews(of(format), told(format))).toBeUndefined();
+  expect(formatNews(of("openui"), told("openui"))).toContain(FORMAT_INSTRUCTIONS.openui);
+  // sha256 of the prompt, as stored then
+  expect(formatNews(of("text", "Be terse."), told("text:28c7339ead79"))).toBeUndefined();
+  expect(formatNews(of("text"), told("text:28c7339ead79"))).toContain("no longer applies");
 });
