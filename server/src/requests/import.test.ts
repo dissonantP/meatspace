@@ -96,6 +96,16 @@ test("what a space was blocked on before still says what, for the card it was", 
   expect(tracker.workOf(work).needs).toMatchObject({ request: "page", ask: { text: "Pick a color" }, at });
 });
 
+test("a block kept beside a mark that's gone isn't brought back", () => {
+  const { dir, spaces, work } = old();
+  importOldTracker(dir, spaces);
+  const agents = { on: () => () => {}, get: () => undefined } as unknown as AgentManager;
+  const needsYou = new NeedsYou(dir, spaces, agents);
+  const inbox = new InboxStore(dir);
+  const tracker = new Tracker({ dataDir: dir, spaces, agents, inbox, needsYou, levels: chatOnly() });
+  expect(tracker.blockedIn(work)).toEqual([]);
+});
+
 test("it changes nothing the second time, and picks up where it was cut off", () => {
   const { dir, spaces, read, write } = old();
   const lists = read("task-lists.json");

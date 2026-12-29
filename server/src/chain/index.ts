@@ -234,7 +234,20 @@ export function agentsWithChain(
     const said = id && activity.events(id).findLast((e) => e.type === "message" && e.role === "agent");
     return said && said.type === "message" ? plainReply(said.text) : undefined;
   };
-  const needsYou = new NeedsYou(dataDir, spaces.store, agents, judge, lastReply, (id) => tracker.requestOf(id), onHold);
+  const needsYou = new NeedsYou(
+    dataDir,
+    spaces.store,
+    agents,
+    judge,
+    lastReply,
+    (id) => tracker.requestOf(id),
+    onHold,
+    {
+      blockedIn: (id) => tracker.blockedIn(id),
+      turnBegan: (id) => tracker.turnBegan(id),
+      unblock: (id) => tracker.unblock(id),
+    },
+  );
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
   const context = sessionContext({
     agents,

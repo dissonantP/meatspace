@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { Hono } from "hono";
 import { codexExec } from "../agents/cli/codex-exec";
 import { codexHome } from "../agents/cli/codex-home";
-import { CLAUDE_WRITER_COMMAND, onSubscription, RunError, runWriter } from "../background/run";
+import { CLAUDE_WRITER_COMMAND, forJudging, onSubscription, RunError, runWriter } from "../background/run";
 import {
   type Refusal,
   WRITER_BODY_BYTES,
@@ -81,10 +81,11 @@ export function writerRoutes(dir: string, codexFolders: () => Folders) {
     return { ready, ...(why && { why }) };
   }
 
-  async function write({ cli, model, prompt, timeoutSeconds }: WriteRequest, signal: AbortSignal) {
+  async function write({ cli, model, prompt, judging, timeoutSeconds }: WriteRequest, signal: AbortSignal) {
     const cwd = join(dir, "writer");
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    let how: { command: string[]; env: NodeJS.ProcessEnv } = { command: CLAUDE_WRITER_COMMAND, env: writerEnv() };
+    const claude = judging ? forJudging(CLAUDE_WRITER_COMMAND) : CLAUDE_WRITER_COMMAND;
+    let how: { command: string[]; env: NodeJS.ProcessEnv } = { command: claude, env: writerEnv() };
     if (cli === "codex") {
       const found = await codex();
       if (!found) return { unavailable: "not-logged-in" } satisfies WriteAnswer;

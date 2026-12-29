@@ -29,6 +29,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "meatspace-tracker-"))) {
       return () => {};
     },
     get: session,
+    asksUser: () => {},
     ofSpace: (spaceId: string) => session(Object.keys(ids).find((k) => ids[k] === spaceId) ?? ""),
   } as unknown as AgentManager;
   const inbox = new InboxStore(dir);
@@ -382,10 +383,8 @@ test("a restart keeps the requests and what the spaces are on; an agent can only
   s.tracker.block(s.work, page, "Pick a color", "agent");
   const again = setup(s.dir);
   expect(again.titles()).toEqual(["Make a page"]);
-  expect(again.tracker.workOf(s.work)).toMatchObject({
-    request: page,
-    needs: { request: page, ask: { text: "Pick a color" } },
-  });
+  expect(again.tracker.workOf(s.work)).toMatchObject({ request: page });
+  expect(again.tracker.blockedIn(s.work)).toMatchObject([{ id: page, what: "Pick a color" }]);
   for (let i = 0; i < 28; i++) again.add(`Task ${i}`);
   expect(again.tracker.isFull(s.work)).toBe(false);
   again.add("The last one");
@@ -415,7 +414,8 @@ test("on a real server: a request through its columns, and the marker with it", 
   });
 
   await tracker({ action: "block", id, needs: "Pick a color" });
-  expect(marked()).toBe(true);
+  // Nothing has been said to the user: the task waits for them, the space isn't marked.
+  expect(marked()).toBe(false);
   expect((await board()).blocked).toMatchObject([{ id, ask: { kind: "asked", text: "Pick a color" } }]);
   await s.prompt(agent, "wait");
   expect(marked()).toBe(false);
@@ -471,3 +471,34 @@ test("on a real server: a request through its columns, and the marker with it", 
   await tracker({ action: "remove", id });
   expect((await board()).done).toEqual([]);
 }, 30_000);
+
+test("a block stays through what the user writes, is told every turn, and ends by its agent's own calls", () => {
+  const s = setup();
+  s.write();
+  const page = s.add("Make a page");
+  s.tracker.block(s.work, page, "Pick a color", "agent");
+  s.end();
+  s.write();
+  s.add("Make a list");
+  expect(s.marked(s.work)).toBe(false);
+  expect(s.tracker.tell(s.work).blocked).toMatchObject([{ id: page, what: "Pick a color" }]);
+  expect(setup(s.dir).tracker.blockedIn(s.work)).toHaveLength(1);
+  const block = () => s.tracker.block(s.work, page, "Pick a color", "agent");
+  const list = s.tracker.add(s.work, "Order seed").id;
+  for (const over of [
+    () => s.tracker.resume(s.work, page),
+    () => s.tracker.wait(page, list),
+    () => s.tracker.finish(page, s.work),
+  ]) {
+    block();
+    over();
+    expect(s.tracker.blockedIn(s.work)).toEqual([]);
+  }
+  // Blocked while it waits for another task, that one's end changes nothing.
+  s.tracker.resume(s.work, page);
+  const seed = s.tracker.add(s.work, "Sow").id;
+  s.tracker.wait(page, seed);
+  block();
+  s.tracker.finish(seed, s.work);
+  expect(s.tracker.blockedIn(s.work)).toHaveLength(1);
+});

@@ -99,7 +99,8 @@ test("an agent on another machine has the message tools, and the API for its own
   );
 
   await s.result(peer, "set_needs_you", { needsYou: true });
-  expect(s.spaces.get(far.id).settings.needsYou).toBe(true);
+  // Only its reply marks it.
+  expect(s.spaces.get(far.id).settings.needsYou).toBeFalsy();
 
   const res = await s.app.request("/api/spaces", { headers: { authorization: `Bearer ${s.agentTokens.of(peer)}` } });
   expect(res.status).toBe(403);

@@ -26,6 +26,17 @@ export const CLAUDE_WRITER_COMMAND = [
   "",
 ];
 
+/**
+ * For the other kind of run: judging a reply (../spaces/needs-you.ts). Told that it writes texts, the model answered "no"
+ * to most replies that plainly asked the user for something.
+ */
+const JUDGE_SYSTEM_PROMPT =
+  "You judge a text for a program. The user's message has a question about it and the text itself. Answer exactly in the form it asks for, and nothing else.";
+
+/** `command` judging rather than writing. One the user set themselves stays as it is. */
+export const forJudging = (command: string[]) =>
+  command.map((part) => (part === WRITER_SYSTEM_PROMPT ? JUDGE_SYSTEM_PROMPT : part));
+
 /** What would have Claude run on something else than its own login: an API key, or another provider's account. */
 const NOT_SUBSCRIPTION = [
   "ANTHROPIC_API_KEY",

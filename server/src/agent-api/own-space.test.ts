@@ -56,7 +56,8 @@ test.each(BELOW_FULL)("%s: it makes, runs and deletes its schedules, flags itsel
   // The three calls a space's own scheduled prompts make, through the MCP tool.
   expect((await tool("GET", "/usage")).status).toBe(200);
   expect((await tool("PATCH", `/spaces/${far.id}`, { settings: { needsYou: true } })).status).toBe(200);
-  expect(s.spaces.get(far.id).settings.needsYou).toBe(true);
+  // Its own: only its reply marks it.
+  expect(s.spaces.get(far.id).settings.needsYou).toBeFalsy();
   const made = await tool("POST", "/tasks", schedule());
   expect(made.status).toBe(201);
   const { id } = made.body as Task;

@@ -75,15 +75,30 @@ const blockOf = (
   ...(since && { since }),
 });
 
+const blockedKey = (space: string, at = "", request: string) => askKey(space, "asked", `${at} ${request}`);
+
 /** What a space waits for the user for. What stops its agent outright goes first. */
-function blocksOf({ agents }: StandingOptions, s: SpaceNow): Block[] {
+function blocksOf({ agents, tracker }: StandingOptions, s: SpaceNow): Block[] {
   const { state, loginRequired, crash } = s.state;
   const waiting = state === "blocked" ? agents.ofSpace(s.id)?.waiting : undefined;
   return [
     ...(state === "crashed" ? [blockOf(s, { kind: "crash" }, crash?.at ?? s.endedAt, s.request)] : []),
     ...(waiting ? [blockOf(s, { kind: waiting.kind, text: waiting.text }, waiting.since, s.request)] : []),
     ...(state === "blocked" && !waiting && loginRequired ? [blockOf(s, { kind: "login" }, s.endedAt, s.request)] : []),
-    ...(s.needs ? [blockOf(s, s.needs.ask, s.needs.at, s.needs.request)] : []),
+    ...(s.needs
+      ? [
+          blockOf(
+            s,
+            s.needs.ask,
+            s.needs.at,
+            s.needs.request,
+            // The key it has once the flag is off, so that what's put aside stays so.
+            tracker.blockedIn(s.id).some((r) => r.id === s.needs?.request)
+              ? blockedKey(s.id, s.needs.at, s.needs.request as string)
+              : undefined,
+          ),
+        ]
+      : []),
   ];
 }
 
@@ -133,6 +148,18 @@ export function standingsNow(o: StandingOptions) {
     .filter((t) => t.enabled && !t.orphaned && t.nextRun && isOneTime(t.schedule))
     .map((t) => ({ ...t, request: t.request && tracker.landing(t.spaceId, t.request) }));
 
+  /**
+   * Blocked tasks whose space isn't flagged for them: they wait all the same, though not while an agent works on them.
+   * They don't keep their space's other tasks from starting, as `blocks` do.
+   */
+  const unflagged = now.flatMap((s) =>
+    tracker
+      .blockedIn(s.id)
+      .filter((r) => !blocks.some((b) => b.space === s.id && b.request === r.id))
+      .filter((r) => !now.some((other) => other.working && other.on === r.id))
+      .map((r) => blockOf(s, { kind: "asked", text: r.what }, r.at, r.id, blockedKey(s.id, r.at, r.id))),
+  );
+
   /** How the spaces on something, and what waits for the user in it, make it stand; nothing if none of that is going on. */
   const standings = (on: SpaceNow[], asked: Block[], isWorking = (s: SpaceNow) => s.working): Standing[] => {
     const running = on.filter(isWorking);
@@ -159,7 +186,7 @@ export function standingsNow(o: StandingOptions) {
     const on = now.filter((s) => s.on === r.id || (s.atWork && tracker.upFrom(s.on).some((up) => up.id === r.id)));
     const going = standings(
       on,
-      blocks.filter((b) => b.request === r.id),
+      [...blocks, ...unflagged].filter((b) => b.request === r.id),
       (s) => s.atWork,
     );
     const message = queued.find((q) => q.request === r.id);
@@ -222,7 +249,7 @@ export function standingsNow(o: StandingOptions) {
     const left = leftOf(r);
     return left && "block" in left ? [left.block] : [];
   });
-  const all = [...blocks, ...leftBlocks];
+  const all = [...blocks, ...unflagged, ...leftBlocks];
 
   return {
     now,

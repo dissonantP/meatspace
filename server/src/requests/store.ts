@@ -38,6 +38,8 @@ export const StoredRequest = z.object({
   stopped: at.optional(),
   /** The open request that has to be done before it goes on. */
   waits: z.string().optional(),
+  /** What `space`'s agent said it needs the user for. It can't go on without that. */
+  blocked: z.object({ what: z.string(), at, space: z.string() }).optional(),
 });
 export type StoredRequest = z.infer<typeof StoredRequest>;
 
@@ -54,7 +56,7 @@ export const SpaceWork = z.object({
   byUser: z.boolean().optional(),
   /** Its agent was stopped, by the user or an agent above it, and it had no turn since. */
   stopped: at.optional(),
-  /** What its agent said it needs the user for, and for which request. It only counts while the space is marked. */
+  /** As kept before a block was its request's (`blocked`); moved there when read. */
   needs: z.object({ request: z.string(), what: z.string(), at }).optional(),
   /** What the user put aside, of what the space waits for them for (see `askKey`). */
   aside: z.array(z.string()).optional(),
@@ -131,6 +133,7 @@ export class RequestStore {
     request.doneAt = at;
     request.end = end;
     request.waits = undefined;
+    request.blocked = undefined;
     this.release(request.id);
     const finished = this.data.requests
       .filter((r) => r.home === request.home && r.doneAt)
@@ -150,6 +153,7 @@ export class RequestStore {
     request.startedAt = undefined;
     request.stopped = undefined;
     request.waits = undefined;
+    request.blocked = undefined;
   }
 
   /** What waits for a request that's over goes on. */

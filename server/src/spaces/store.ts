@@ -45,7 +45,7 @@ export class SpaceStore {
   private readonly file: string;
   private spaces: Space[];
   private readonly hearingListeners = new Set<(space: Space) => void>();
-  private readonly needsYouListeners = new Set<(space: Space, needsYou: boolean, by: string) => void>();
+  private readonly needsYouListeners = new Set<(space: Space, needsYou: boolean, by: string, was: boolean) => void>();
   private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
   private readonly moveListeners = new Set<(id: string, to: string) => void>();
   private readonly placedListeners = new Set<() => void>();
@@ -147,7 +147,8 @@ export class SpaceStore {
     const changed = this.update({ ...space, name: name ?? space.name, settings: SpaceSettings.parse(merged) });
     if (settings.hearAboutSubspaces) for (const listener of this.hearingListeners) listener(changed);
     if (settings.needsYou !== undefined)
-      for (const listener of this.needsYouListeners) listener(changed, settings.needsYou ?? false, by);
+      for (const listener of this.needsYouListeners)
+        listener(changed, settings.needsYou ?? false, by, space.settings.needsYou ?? false);
     return changed;
   }
 
@@ -158,7 +159,7 @@ export class SpaceStore {
   }
 
   /** Calls `listener` when the user or an agent (`by`: its session) sets the needs-you marker, also to what it was. */
-  onNeedsYouSet(listener: (space: Space, needsYou: boolean, by: string) => void) {
+  onNeedsYouSet(listener: (space: Space, needsYou: boolean, by: string, was: boolean) => void) {
     this.needsYouListeners.add(listener);
   }
 

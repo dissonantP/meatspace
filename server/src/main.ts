@@ -39,6 +39,7 @@ import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
 import { Auth } from "./auth/store";
 import { BackgroundWork } from "./background/machine";
+import { forJudging } from "./background/run";
 import { agentsWithChain } from "./chain";
 import { InboxStore } from "./chain/inbox";
 import { ReportingPrompts } from "./chain/prompts";
@@ -202,7 +203,7 @@ const prompts = new ReportingPrompts(config.configDir);
 const scriptToken = new ScriptToken(config.configDir);
 const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
 /** Writes the background work's texts, on the machine that does it; `limits` over what Admin sets. Not on hold. */
-const writer = (limits: Partial<ReturnType<typeof summarizer.all>> = {}): Summarizer => {
+const writer = (limits: Partial<ReturnType<typeof summarizer.all>> = {}, judging = false): Summarizer => {
   if (onHold) return () => Promise.reject(new SummarizerError("Meatspace is on hold"));
   return commandSummarizer(
     () => ({ ...summarizer.all(), ...limits }),
@@ -210,14 +211,15 @@ const writer = (limits: Partial<ReturnType<typeof summarizer.all>> = {}): Summar
     async (s) => {
       const { cli, model } = await summarizer.current(s);
       if (!isMeatspaceHost(backgroundWork.host()))
-        return (prompt, timeoutSeconds) => backgroundWork.write({ cli, model, prompt, timeoutSeconds });
-      return cli === "codex" ? { ...(await codexExec(codexHomeDir)), model } : { command: s.command, model };
+        return (prompt, timeoutSeconds) => backgroundWork.write({ cli, model, prompt, timeoutSeconds, judging });
+      if (cli === "codex") return { ...(await codexExec(codexHomeDir)), model };
+      return { command: judging ? forJudging(s.command) : s.command, model };
     },
   );
 };
 const summarize = writer();
 // Short, and with a queue of its own so it doesn't wait behind briefings.
-const judge = writer({ timeoutSeconds: 30, concurrency: 1 });
+const judge = writer({ timeoutSeconds: 30, concurrency: 1 }, true);
 const noticingLogin =
   (run: Summarizer): Summarizer =>
   (prompt) =>

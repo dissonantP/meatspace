@@ -12,6 +12,8 @@ export const WriteRequest = z.object({
   // It goes in the CLI's arguments: never one that reads as an option.
   model: z.string().regex(/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/),
   prompt: z.string(),
+  /** The prompt asks to judge a text, not to write one. A client that doesn't know this writes all the same. */
+  judging: z.boolean().optional(),
   timeoutSeconds: z
     .number()
     .positive()

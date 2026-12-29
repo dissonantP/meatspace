@@ -34,6 +34,8 @@ function board(o: {
     tracker: {
       requests,
       landing: (_: string, about?: string) => about,
+      blockedIn: (space: string) =>
+        requests.flatMap((r) => (!r.doneAt && r.blocked?.space === space ? [{ id: r.id, ...r.blocked }] : [])),
       upFrom: (id?: string): StoredRequest[] => {
         const r = requests.find((x) => x.id === id);
         return r ? [r, ...options.tracker.upFrom(r.parent)] : [];
@@ -237,4 +239,21 @@ test("what nobody works on is queued with what it starts on, or waits for the us
   // Put aside, it's told apart from the space's other tasks.
   const [key] = left({ request: said })?.asks ?? [];
   expect(left({ request: said, aside: { home: [key as string] } })?.status).toBe("sleeping");
+});
+
+test("a blocked task waits for the user with what for, flag or not, until an agent works on it", () => {
+  const request = { createdAt: T(0), blocked: { what: "Pick a color", at: T(2), space: "home" } };
+  const asks = [askKey("home", "asked", `${T(2)} r`)];
+  const waits = { ...card, status: "blocked", ask: { kind: "asked", text: "Pick a color" }, asks, since: T(2) };
+  expect(board({ request })).toMatchObject({ ...none, blocked: [waits] });
+  // Flagged for it, it's the same one thing to put aside.
+  const needs = { home: { ask: { kind: "asked" as const, text: "Pick a color" }, at: T(2), request: "r" } };
+  expect(board({ request, needs })).toMatchObject({ ...none, blocked: [waits] });
+  expect(board({ request, aside: { home: asks } })).toMatchObject({ ...none, sleeping: [{ ...card, asks }] });
+  const working = { home: { state: { state: "working" } } };
+  expect(board({ request, on: working })).toMatchObject({ ...none, running: [card] });
+  // Without a flag it doesn't keep the space's other tasks from starting.
+  const more = [{ id: "other", title: "Order seed", createdAt: new Date(Date.now() - 30 * 60_000).toISOString() }];
+  const other = board({ request, more: more.map((m) => ({ ...m, blocked: undefined })) });
+  expect(other.queued).toMatchObject([{ id: "other", starts: { on: "agent_free" } }]);
 });

@@ -5,7 +5,7 @@ import { originOf } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
 import { askedIn, replyEnd, withoutCode } from "../chain/question";
 import type { MachineLevels } from "../machines/levels";
-import type { NeedsYou } from "../spaces/needs-you";
+import { type NeedsYou, TASK_OVER } from "../spaces/needs-you";
 import type { SpaceStore } from "../spaces/store";
 import { clip, oneLine, RequestStore, type SpaceWork, type StoredRequest } from "./store";
 
@@ -69,8 +69,26 @@ export class Tracker {
 
   constructor(private readonly opts: TrackerOptions) {
     this.store = new RequestStore(opts.dataDir);
+    this.moveBlocks();
     opts.agents.on((e) => this.heard(e));
     opts.spaces.onDelete((ids) => this.spacesDeleted(ids));
+  }
+
+  /** Blocks as they were kept beside a mark, which counted only while the space had it. */
+  private moveBlocks() {
+    for (const [spaceId, work] of Object.entries(this.store.data.spaces)) {
+      const { needs } = work;
+      if (!needs) continue;
+      work.needs = undefined;
+      const request = this.open(needs.request);
+      if (!request || !this.isMarked(spaceId)) continue;
+      request.blocked = { what: needs.what, at: needs.at, space: spaceId };
+      // What the user put aside stays so under its new key.
+      const before = askKey(spaceId, "asked", this.opts.needsYou.askOf(spaceId).at ?? needs.at);
+      const after = askKey(spaceId, "asked", `${needs.at} ${request.id}`);
+      work.aside = work.aside?.map((key) => (key === before ? after : key));
+    }
+    this.store.save();
   }
 
   get requests(): readonly StoredRequest[] {
@@ -116,20 +134,45 @@ export class Tracker {
   }
 
   private needsOf(spaceId: string): WorkOf["needs"] {
-    const { request, needs } = this.store.data.spaces[spaceId] ?? {};
+    const { request } = this.store.data.spaces[spaceId] ?? {};
     const said = this.opts.needsYou.askOf(spaceId);
-    // What it asked after that is something else.
-    const named = needs && needs.at >= (said.at ?? "") ? needs : undefined;
+    // Without a reply to go by, it's what it blocked last.
+    const last = this.blockedIn(spaceId).sort((a, b) => a.at.localeCompare(b.at));
+    const fallback = said.byHand ? request : (last.at(-1)?.id ?? request);
+    const about = this.open((said.about ?? { request: fallback }).request);
+    // What it said it needs for that is shorter and plainer than the end of its reply, unless it asked since.
+    const blocked = about?.blocked?.space === spaceId ? about.blocked : undefined;
+    const named = !said.byHand && blocked && blocked.at >= (said.at ?? "") ? blocked : undefined;
     const text = named?.what ?? said.text;
     return {
-      request: this.open((named ?? said.about ?? { request }).request)?.id,
+      request: about?.id,
       ask: {
         kind: said.byHand && !named ? "marked" : "asked",
         ...(text && { text }),
       },
       // Not known for one marked before this was kept; a time that changed would make it a new ask.
-      at: said.at ?? named?.at,
+      at: named?.at ?? said.at,
     };
+  }
+
+  /** The open requests the space's agent said it needs the user for. */
+  blockedIn(spaceId: string) {
+    return this.requests.flatMap((r) =>
+      !r.doneAt && r.blocked?.space === spaceId ? [{ id: r.id, ...r.blocked }] : [],
+    );
+  }
+
+  /** When the space's last turn began. */
+  turnBegan(spaceId: string): string | undefined {
+    return this.store.data.spaces[spaceId]?.startedAt;
+  }
+
+  /** What a request was blocked on is over. */
+  unblock(id: string) {
+    const request = this.store.request(id);
+    if (!request?.blocked) return;
+    request.blocked = undefined;
+    this.store.save();
   }
 
   /** The user puts these things their spaces wait for aside, or takes them back; `now`: all that each space waits for. */
@@ -226,19 +269,25 @@ export class Tracker {
     if (request.doneAt) this.store.reopen(request);
     request.stopped = undefined;
     request.waits = undefined;
+    request.blocked = undefined;
     putOn(this.store.space(spaceId), id);
     this.store.save();
   }
 
-  /** The agent `by` of the space needs the user for a request, which marks the space until they write or that's settled. */
+  /**
+   * The space's agent needs the user for a request. That marks nothing: whether they're needed is up to the reply they
+   * get (see NeedsYou), which `by`'s turn shows even if flagged as not worth it.
+   */
   block(spaceId: string, id: string, what: string, by: string) {
-    this.must(id);
-    this.opts.spaces.change(spaceId, { settings: { needsYou: true } }, by);
-    this.store.space(spaceId).needs = {
-      request: id,
+    const request = this.must(id);
+    // It waits for the user now, not for another task whose end would start it again.
+    request.waits = undefined;
+    request.blocked = {
       what: oneLine(withoutCode(what)) || oneLine(what),
       at: new Date().toISOString(),
+      space: spaceId,
     };
+    this.opts.agents.asksUser(by);
     this.store.save();
   }
 
@@ -250,6 +299,7 @@ export class Tracker {
     if (target.doneAt) throw new RequestRefusedError("the task it should wait for is done already: go on with it");
     if (this.store.needs(other, id)) throw new RequestRefusedError("they would wait for each other");
     request.waits = other;
+    request.blocked = undefined;
     request.wanted = true;
     this.store.save();
   }
@@ -318,8 +368,9 @@ export class Tracker {
   private settle(id: string, by?: string) {
     const { spaces } = this.opts;
     for (const { id: space } of spaces.list()) {
-      const over = by ? space === by && this.store.data.spaces[space]?.needs?.request === id : true;
-      if (over && this.workOf(space).needs?.request === id) spaces.change(space, { settings: { needsYou: false } });
+      const over = by ? space === by && this.store.request(id)?.blocked?.space === by : true;
+      if (!over || this.workOf(space).needs?.request !== id) continue;
+      spaces.change(space, { settings: { needsYou: false } }, TASK_OVER);
     }
   }
 
@@ -339,6 +390,8 @@ export class Tracker {
       // Another machine isn't told what a space elsewhere is asked for.
       current: current && (!host || current.home === spaceId) ? current : undefined,
       others: this.requests.filter((r) => r.home === spaceId && !r.doneAt && r !== current),
+      // Only in this space's agent's own words.
+      blocked: this.blockedIn(spaceId),
       userEdited: !!edits,
     };
   }
@@ -430,8 +483,6 @@ export class Tracker {
       if (on && e.type === "turn_end")
         on.said = (e.reply && clip(withoutQuietToken(askedIn(replyEnd(e.reply, SAID))), SAID)) || undefined;
     }
-    // Settled, so a later marker is about something else.
-    if (!this.isMarked(spaceId)) work.needs = undefined;
     this.store.save();
   }
 
@@ -444,7 +495,8 @@ export class Tracker {
       if (!agent) return [];
       const { request, needs } = this.workOf(id);
       const busy = agent.state === "running" || agent.background ? request : undefined;
-      return [busy, needs?.request, ...inbox.waiting(agent.id).map((e) => e.request)];
+      const blocked = this.blockedIn(id).map((r) => r.id);
+      return [busy, needs?.request, ...blocked, ...inbox.waiting(agent.id).map((e) => e.request)];
     };
     const helpers = spaces.list().filter((s) => !ids.has(s.id));
     for (const request of [...this.requests]) {
@@ -457,7 +509,11 @@ export class Tracker {
       Object.assign(request, { home: id, homeName: name, homeColor: color });
       if (!request.doneAt && !helper) this.store.close(request, now, "space_deleted");
     }
-    for (const id of ids) delete this.store.data.spaces[id];
+    for (const id of ids) {
+      // What it asked went with it.
+      for (const r of this.requests) if (r.blocked?.space === id) r.blocked = undefined;
+      delete this.store.data.spaces[id];
+    }
     this.store.save();
   }
 }

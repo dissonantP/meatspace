@@ -126,13 +126,13 @@ export function remoteTools(
   }
   tool(
     "set_needs_you",
-    "Mark your own space as needing the user (input or work from them), or clear the mark. Meatspace does this itself from your replies, so only for when it got it wrong.",
+    "Clear the mark that your own space needs the user, when that's wrong. Meatspace marks it itself from your replies: `true` only makes sure your next one is shown.",
     { needsYou: z.boolean() },
     ({ needsYou }) => {
       const space = ownSpace();
       if ((space.settings.needsYou ?? false) !== needsYou) within();
       spaces.change(space.id, { settings: { needsYou } }, self());
-      return { spaceId: space.id, needsYou };
+      return { spaceId: space.id, needsYou: spaces.get(space.id).settings.needsYou ?? false };
     },
     "freely",
   );
@@ -235,7 +235,7 @@ export const remoteInstructions = (host: string, level: MachineLevel, own = fals
           `The user's setting for your ${own ? "space" : "machine"} is "${LEVEL_NAMES[level]}". ${SENDING[level]}`,
           OWN_API,
         ]),
-    "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: correct whether your space is marked as needing the user, which Meatspace works out from your replies. Your own machine you use as usual.",
+    "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: clear your space's mark as needing the user, which Meatspace works out from your replies, if it's wrong. Your own machine you use as usual.",
     TRACKER_INSTRUCTIONS,
     replyInstructions(reply),
     ...(reply.format === "text"
