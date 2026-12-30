@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Autosaver, type SaveState } from "./autosaver";
+import { Autosaver, RETRY_MS, type SaveState } from "./autosaver";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -91,6 +91,21 @@ test("a failed save is the error until the next edit saves; reset starts over", 
   saver.edit("z", true);
   await vi.advanceTimersByTimeAsync(100);
   expect(saved).toEqual(["b"]);
+});
+
+test("a save that didn't get there is tried again by itself, a refused one isn't", async () => {
+  vi.useFakeTimers();
+  const save = vi.fn().mockRejectedValueOnce(new TypeError("down")).mockResolvedValue(undefined);
+  const saver = new Autosaver<string>(save, () => {});
+  saver.reset("a");
+  saver.edit("b", true);
+  await vi.advanceTimersByTimeAsync(600 + RETRY_MS);
+  expect(save).toHaveBeenCalledTimes(2);
+  save.mockRejectedValue(new Error("changed meanwhile"));
+  saver.edit("c", true);
+  await vi.advanceTimersByTimeAsync(600 + 3 * RETRY_MS);
+  expect(save).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
 });
 
 test("flush outlasts the save that follows one under way, and says whether an edit isn't stored", async () => {

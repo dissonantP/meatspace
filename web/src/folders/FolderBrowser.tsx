@@ -1,8 +1,8 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/Dialog";
-import { IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { type FolderSource, hostFolders, useFolders } from "./folders";
 import "../ui/crumbs.css";
 import "../ui/tree.css";
@@ -78,28 +78,27 @@ export function FolderBrowser({ source, label, choosable = () => true, onChoose,
 
   const row = (path: string, depth: number, raised = false) => (
     <Fragment key={path}>
-      <div className="ms-tree-item" style={{ "--depth": depth } as CSSProperties}>
+      <TreeKeys
+        open={raised ? undefined : expanded.has(path)}
+        onToggle={() => toggle(path)}
+        className="ms-tree-item"
+        style={{ "--depth": depth } as CSSProperties}
+      >
         <Row
           raised={raised}
           selected={path === picked && choosable(path)}
           onOpen={() => setPicked(path)}
           icons={
-            raised ? (
-              <span className="ms-icon" />
-            ) : (
-              <IconButton
-                name={expanded.has(path) ? "down" : "right"}
-                label={expanded.has(path) ? `Collapse ${nameOf(path)}` : `Expand ${nameOf(path)}`}
-                aria-expanded={expanded.has(path)}
-                className="ghost"
-                onClick={() => toggle(path)}
-              />
-            )
+            <TreeCaret
+              name={nameOf(path)}
+              open={raised ? undefined : expanded.has(path)}
+              onToggle={() => toggle(path)}
+            />
           }
         >
           <span title={path}>{nameOf(path)}</span>
         </Row>
-      </div>
+      </TreeKeys>
       {!raised && expanded.has(path) && subfolders(path, depth + 1)}
     </Fragment>
   );

@@ -1,13 +1,18 @@
 import { SpaceTree } from "@meatspace/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
-import type { Route } from "../route";
+import { ChatOptions } from "../chat/ChatOptions";
+import { Files } from "../files/Files";
+import { FILES_START, type FilesPlace, type Route } from "../route";
+import { OpenFileContext } from "../space/openFile";
+import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
 import { type Space, spacesFrom } from "../spaces/spaces";
 import { ForeignText } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Tabs, tabId } from "../ui/Tabs";
 import { usePolled } from "../usePolled";
 import { linkedId, linkedParts } from "./address";
 import { LinkedSpaceView } from "./LinkedSpaceView";
@@ -15,6 +20,12 @@ import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
 import { type Pending, PendingSent } from "./PendingSent";
 import "../space/space.css";
 import "../spaces/machine.css";
+
+/** What of a space there can be opened from here. */
+const PARTS: { value: "chat" | "files"; label: string }[] = [
+  { value: "chat", label: "Chat" },
+  { value: "files", label: "Files" },
+];
 
 /** How often its spaces are read again, as this Meatspace's own are. */
 const POLL_MS = 3000;
@@ -25,10 +36,10 @@ const parse = (body: unknown) => spacesFrom(SpaceTree.parse(body));
 type Operated = Space & { loggedOut?: true };
 
 /**
- * The other one's space as the chat takes one: under both ids, and without what only works on its own machine (its
- * folder's path here would mean another folder, and its CLI is logged in there).
+ * The other one's space as the chat takes one: under both ids, and with its CLI's login left to its own machine. Its
+ * folder's path is that machine's, which only names what's in it.
  */
-function operated(link: string, { folder: _, loginRequired, parent, children, ...space }: Space): Operated {
+function operated(link: string, { loginRequired, parent, children, ...space }: Space): Operated {
   return {
     ...space,
     ...(loginRequired && { loggedOut: true }),
@@ -74,8 +85,15 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   const spaces = value?.map((s) => operated(link, s));
   const space = spaces?.find((s) => s.id === linkedId(link, id));
   const unsent = useUnsent(link, id);
-  // Its controls would do nothing: what was last read, and a box that keeps what's written.
-  if (unsent.reachable === false || (!value && error)) return <LinkedSpaceView link={link} name={on} space={id} />;
+  const panel = useId();
+  const [tab, setTab] = useState<(typeof PARTS)[number]["value"]>("chat");
+  const [place, setPlace] = useState<FilesPlace>(FILES_START);
+  // Once opened, Files stays behind the chat: what's being written there isn't lost.
+  const [filesOpened, setFilesOpened] = useState(false);
+  if (tab === "files" && !filesOpened) setFilesOpened(true);
+  // With a space already shown, the tabs stay, and Files with them: what's being written there isn't lost.
+  const gone = unsent.reachable === false;
+  if ((gone && !space) || (!value && error)) return <LinkedSpaceView link={link} name={on} space={id} />;
   if (!space)
     return (
       <section className="ms-space">
@@ -89,31 +107,45 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   // Named by either id, as what's said there names its own.
   const spaceOf = (named: string) => spaces?.find((s) => s.id === named || linkedParts(s.id)?.space === named);
   const routeTo = (named: string): Route => ({ view: "linked", link, space: linkedParts(named)?.space ?? named });
+  const changed = async () => void (await refresh());
   return (
     <section className="ms-space" aria-label={space.name}>
       <header className="ms-space-head ms-linked-head">
         <div className="ms-space-titlebar">
-          <span className="ms-icon">
-            <StateIndicator state={space.state} dot />
-          </span>
+          <span className="ms-icon">{!gone && <StateIndicator state={space.state} dot />}</span>
           <div className="ms-space-heading">
             <h1 className="ms-space-title">
               <span className="ms-space-name">{space.name}</span>
             </h1>
-            <MachineChip space={{ host: on }} />
+            {gone ? <OfflineChip host={on} /> : <MachineChip space={{ host: on }} />}
           </div>
         </div>
       </header>
-      {error && <ErrorState message={error} />}
+      {error && !gone && <ErrorState message={error} />}
       {space.loggedOut && <ErrorState message={`Its agent CLI is logged out: log in on ${on}`} />}
+      <div className="ms-space-tabrow">
+        <Tabs label="Space" tabs={PARTS} value={tab} onChange={setTab} panel={panel} />
+        {tab === "chat" && !gone && <ChatOptions />}
+      </div>
       <ForeignText value>
-        <Chat
-          space={space}
-          onChange={async () => void (await refresh())}
-          spaceOf={spaceOf}
-          routeTo={routeTo}
-          tail={unsent.shown}
-        />
+        {/* A path in the chat opens in Files. */}
+        <OpenFileContext value={(_, file) => (setPlace({ view: "all", file }), setTab("files"))}>
+          <div className="ms-space-body" data-tab={tab} role="tabpanel" id={panel} aria-labelledby={tabId(panel, tab)}>
+            {tab === "chat" &&
+              (gone ? (
+                // Its controls would do nothing: what was last read, and a box that keeps what's written.
+                <LinkedSpaceView link={link} name={on} space={id} bare />
+              ) : (
+                <Chat space={space} onChange={changed} spaceOf={spaceOf} routeTo={routeTo} tail={unsent.shown} />
+              ))}
+            {(tab === "files" || filesOpened) && (
+              <div style={{ display: tab === "files" ? "contents" : "none" }}>
+                {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}
+                <Files space={space} place={place} onPlace={setPlace} openElsewhere={() => {}} onChange={changed} />
+              </div>
+            )}
+          </div>
+        </OpenFileContext>
       </ForeignText>
     </section>
   );

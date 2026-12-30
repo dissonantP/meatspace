@@ -1,7 +1,8 @@
 import type { LinkGives } from "@meatspace/shared";
-import { type CSSProperties, useRef } from "react";
+import { useRef } from "react";
 import { type Spaces, spaceOptions } from "../spaces/spaces";
-import { RadioOptions, Switch } from "../ui/Field";
+import { RadioOptions } from "../ui/Field";
+import { SwitchTree } from "../ui/SwitchTree";
 import "./linked.css";
 
 type SpacePickProps = {
@@ -26,6 +27,7 @@ export function SpacePick({ label: legend, data, spaces, onChange }: SpacePickPr
     }
     onChange([...next] as LinkGives["spaces"]);
   };
+  const items = spaceOptions(data).map(({ value, label, depth }) => ({ id: value, name: label, depth: depth ?? 0 }));
   return (
     <div className="ms-linked-pick">
       <RadioOptions
@@ -41,12 +43,15 @@ export function SpacePick({ label: legend, data, spaces, onChange }: SpacePickPr
         }}
         stacked
       />
-      {spaces !== "all" &&
-        spaceOptions(data).map(({ value, label, depth }) => (
-          <div key={value} style={{ "--depth": (depth ?? 0) + 1 } as CSSProperties}>
-            <Switch label={label} checked={picked.has(value)} onChange={(on) => set(value, on)} />
-          </div>
-        ))}
+      {spaces !== "all" && (
+        <SwitchTree
+          items={items}
+          checked={picked}
+          onChange={set}
+          // Where a space differs from the one above it: enough to see all that's picked.
+          reveal={items.filter((i) => picked.has(i.id) !== picked.has(data.space(i.id)?.parent ?? "")).map((i) => i.id)}
+        />
+      )}
     </div>
   );
 }

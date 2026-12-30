@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { linkedParts } from "../linked/address";
 import type { FilesPlace } from "../route";
 import { NoSite } from "../site/CreateSite";
 import type { Space } from "../spaces/spaces";
@@ -16,8 +17,11 @@ const VIEWS: { value: View; label: string }[] = [
 ];
 
 /** Which of the space's files the Files tab shows: Docs (markdown only), Site (the site folder) or All. */
-function FilesViewPicker({ place, onPlace }: { place: FilesPlace; onPlace: (p: FilesPlace) => void }) {
-  return <Segmented label="Files" segments={VIEWS} value={place.view} onChange={(view) => onPlace({ view })} small />;
+type PickerProps = { place: FilesPlace; onPlace: (p: FilesPlace) => void; noSite: boolean };
+
+function FilesViewPicker({ place, onPlace, noSite }: PickerProps) {
+  const views = noSite ? VIEWS.filter((v) => v.value !== "site") : VIEWS;
+  return <Segmented label="Files" segments={views} value={place.view} onChange={(view) => onPlace({ view })} small />;
 }
 
 /**
@@ -53,9 +57,11 @@ export function Files({
   useEffect(() => {
     if (!isFilesStart(place)) saveFilesPlace(space.id, place);
   }, [space.id, place]);
-  const picker = <FilesViewPicker place={place} onPlace={onPlace} />;
+  // A linked space's site is made on its own Meatspace.
+  const noSite = !!linkedParts(space.id) && !space.siteFolder;
+  const picker = <FilesViewPicker place={place} onPlace={onPlace} noSite={noSite} />;
   const rootName = space.folder?.split("/").pop() || space.name;
-  if (place.view === "site" && !space.siteFolder)
+  if (place.view === "site" && !space.siteFolder && !noSite)
     return (
       <div className="ms-files-none">
         <div className="ms-docs-head">{picker}</div>

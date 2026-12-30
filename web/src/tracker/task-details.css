@@ -78,6 +78,31 @@
 .ms-subtask > :not(.ms-mark) {
   grid-column: 2;
 }
+/* With subtasks under one, each has a slot for its arrow before its mark. */
+.ms-subtask-branching {
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+.ms-subtask-branching > :not(.ms-mark) {
+  grid-column: 3;
+}
+/* The arrow keeps its size to press but takes one line of height, on the title's first line. */
+.ms-subtask-branching > :is(span.ms-icon, button.icon) {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-block: calc((var(--fs) * var(--lh) - var(--row-h)) / 2);
+}
+.ms-subtask-branching > .ms-mark {
+  grid-column: 2;
+}
+.ms-subtasks .ms-subtasks:has(.ms-subtask-branching) {
+  margin-left: var(--row-h);
+}
+@media (max-width: 700px) {
+  .ms-subtasks .ms-subtasks:has(.ms-subtask-branching) {
+    margin-left: calc(var(--row-h) / 2);
+  }
+}
 .ms-subtask-title {
   white-space: pre-wrap;
   color: inherit;

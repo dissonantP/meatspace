@@ -6,6 +6,7 @@ import { InboxRow } from "../chat/InboxRow";
 import { MessageBox } from "../chat/MessageBox";
 import { DraftContext, draftStore, useDraftText } from "../replies/draft";
 import { useReplyTheme } from "../replies/store";
+import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
 import { IconButton } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
@@ -15,6 +16,7 @@ import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { linkedId } from "./address";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
 import { type Pending, PendingSent } from "./PendingSent";
+import { Said } from "./Said";
 import "../space/space.css";
 import "../chat/chat.css";
 import "../chat/composer.css";
@@ -44,12 +46,7 @@ function Turn({ items, ended }: { items: LinkChatItem[]; ended: boolean }) {
       {items.map((item, i) => {
         // The other side gives no ids, and a turn only grows at its end.
         const key = `${item.at} ${i}`;
-        if (item.kind === "you")
-          return (
-            <div key={key} className="ms-chat-user">
-              <div className="ms-chat-said">{item.text}</div>
-            </div>
-          );
+        if (item.kind === "you") return <Said key={key} text={item.text} />;
         if (item.kind === "from")
           return (
             <div key={key} className="ms-chat-rows">
@@ -85,9 +82,19 @@ function useStaysAtEnd(changes: unknown) {
   return { log, onScroll };
 }
 
+type ViewProps = {
+  link: string;
+  name?: string;
+  space: string;
+  /** Within another view of the space, which has the header. */
+  bare?: boolean;
+  /** Whether it can be written to from here. */
+  writes?: boolean;
+};
+
 /** A space of a linked Meatspace: its chat, and a box to write to its agent. */
-export function LinkedSpaceView(props: { link: string; name?: string; space: string; writes?: boolean }) {
-  const { link, name: linkName, space, writes = true } = props;
+export function LinkedSpaceView(props: ViewProps) {
+  const { link, name: linkName, space, bare, writes = true } = props;
   const { value: chat, error, refresh } = useLinkedChat(link, space);
   const on = linkName ?? "the other Meatspace";
   // The view is made anew for each space.
@@ -122,24 +129,10 @@ export function LinkedSpaceView(props: { link: string; name?: string; space: str
   const retry = (p: Pending) => act(sendLinked(link, space, p.text).then(() => dismissLinked(link, p.id)));
   if (!chat) return <section className="ms-space">{error ? <ErrorState message={error} /> : <LoadingState />}</section>;
   const { name, state } = chat.space;
-  return (
-    <section className="ms-space" aria-label={name}>
-      <header className="ms-space-head ms-linked-head">
-        <div className="ms-space-titlebar">
-          <span className="ms-icon">
-            <StateIndicator state={state} dot />
-          </span>
-          <div className="ms-space-heading">
-            <h1 className="ms-space-title">
-              <span className="ms-space-name">{name}</span>
-            </h1>
-            {linkName && <MachineChip space={{ host: linkName }} />}
-          </div>
-        </div>
-      </header>
-      {(error || chat.error || !chat.reachable) && (
-        <ErrorState message={error ?? chat.error ?? `${on} can't be reached`} />
-      )}
+  const wrong = error ?? chat.error ?? (chat.reachable ? undefined : `${on} can't be reached`);
+  const body = (
+    <>
+      {wrong && <ErrorState message={wrong} onRetry={() => void refresh()} />}
       <div className="ms-chat">
         <DraftContext value={draft}>
           <div className="ms-chat-log" ref={log} onScroll={onScroll}>
@@ -178,6 +171,24 @@ export function LinkedSpaceView(props: { link: string; name?: string; space: str
           )}
         </div>
       </div>
+    </>
+  );
+  if (bare) return body;
+  return (
+    <section className="ms-space" aria-label={name}>
+      <header className="ms-space-head ms-linked-head">
+        <div className="ms-space-titlebar">
+          <span className="ms-icon">{chat.reachable && <StateIndicator state={state} dot />}</span>
+          <div className="ms-space-heading">
+            <h1 className="ms-space-title">
+              <span className="ms-space-name">{name}</span>
+            </h1>
+            {linkName &&
+              (chat.reachable ? <MachineChip space={{ host: linkName }} /> : <OfflineChip host={linkName} />)}
+          </div>
+        </div>
+      </header>
+      {body}
     </section>
   );
 }

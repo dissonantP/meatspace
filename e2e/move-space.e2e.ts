@@ -65,8 +65,14 @@ test("Move puts a space under a cousin: the navigator and breadcrumb show it the
 
   // The space, its child and its current parent can't be picked; the rest can.
   await expect(picker(page, n.moved)).toBeVisible();
+  // Only the way to the space is open.
+  for (const name of [n.cousin, n.kid]) await expect(pickRow(page, n.moved, name)).toHaveCount(0);
+  for (const name of [n.aunt, n.moved])
+    await picker(page, n.moved)
+      .getByRole("button", { name: `Expand ${name}` })
+      .click();
   for (const name of [n.moved, n.kid, n.mom]) await expect(pickRow(page, n.moved, name)).toBeDisabled();
-  await expect(picker(page, n.moved).getByText("current parent")).toBeVisible();
+  await expect(picker(page, n.moved).getByText("current", { exact: true })).toBeVisible();
   for (const name of ["Home", n.top, n.aunt, n.cousin]) await expect(pickRow(page, n.moved, name)).toBeEnabled();
   const move = picker(page, n.moved).getByRole("button", { name: "Move", exact: true });
   await expect(move).toBeDisabled();

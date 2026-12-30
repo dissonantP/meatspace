@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, isUnreachable } from "./api";
 
-/** What `url` returns, read by `parse`: undefined until it loads, with the error if it fails, and `refresh`. */
-export function useList<T>(url: string, parse: (body: unknown) => T) {
+/**
+ * What `url` returns, read by `parse`: undefined until it loads (or with no `url`), with the error if it fails, and
+ * `refresh`.
+ */
+export function useList<T>(url: string | undefined, parse: (body: unknown) => T) {
   const [list, setList] = useState<T>();
   const [error, setError] = useState<string>();
   const reads = useRef({ sent: 0, shown: 0 });
+  const [unreached, setUnreached] = useState(0);
   const refresh = useCallback(() => {
+    if (url === undefined) return Promise.resolve(undefined);
     const read = ++reads.current.sent;
     return api(url)
       .then((res) => res.json())
@@ -22,9 +27,16 @@ export function useList<T>(url: string, parse: (body: unknown) => T) {
       })
       .catch((e) => {
         setError(errorText(e));
+        if (isUnreachable(e)) setUnreached((n) => n + 1);
         return undefined;
       });
   }, [url, parse]);
   useEffect(() => void refresh(), [refresh]);
+  // What couldn't be reached is asked again by itself.
+  useEffect(() => {
+    if (!unreached) return;
+    const timer = setTimeout(() => void refresh(), 5000);
+    return () => clearTimeout(timer);
+  }, [unreached, refresh]);
   return { list, error, refresh };
 }

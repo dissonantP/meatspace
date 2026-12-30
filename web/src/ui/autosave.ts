@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText } from "../api";
-import { Autosaver, type SaveState } from "./autosaver";
+import { errorText, isUnreachable } from "../api";
+import { Autosaver, RETRY_MS, type SaveState } from "./autosaver";
 
 export type { SaveState };
 
 /** The savers holding an edit that isn't stored (waiting, being saved, held back or failed): a reload would lose it. */
 export const unstored = new Set<object>();
+
+/** Those of them whose editor is gone, still trying: nothing on the page would ask before it's left. */
+const orphans = new Set<object>();
+const askFirst = (e: BeforeUnloadEvent) => orphans.size && e.preventDefault();
+const settled = (saver: object) => {
+  unstored.delete(saver);
+  orphans.delete(saver);
+  if (!orphans.size) window.removeEventListener("beforeunload", askFirst);
+};
+
+/** A draft's words: itself, or its text. */
+const textOf = (draft: unknown) =>
+  typeof draft === "string" ? draft : ((draft as { text?: string } | undefined)?.text ?? "");
 
 type Options<F, D> = {
   load: () => Promise<F>;
@@ -24,6 +37,7 @@ type Options<F, D> = {
 export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true }: Options<F, D>) {
   const [file, setFile] = useState<F>();
   const [loadError, setLoadError] = useState<string>();
+  const [unreached, setUnreached] = useState(0);
   const [draft, setDraftState] = useState<D>();
   const [state, setState] = useState<SaveState>({ saving: false, untouched: true });
   const [loads, setLoads] = useState(0);
@@ -40,7 +54,12 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
         setFile(f);
       },
       (s) => {
-        if (s.saving || s.held || s.error) unstored.add(saver);
+        if (orphans.has(saver)) {
+          if (saver.pending) return;
+          settled(saver);
+          // Refused after all, say as it changed there: with no editor left to show it, it's said here.
+          if (s.error) window.alert(`What you typed wasn't saved: ${s.error}\n\n${textOf(saver.value)}`);
+        } else if (s.saving || s.held || s.error) unstored.add(saver);
         else unstored.delete(saver);
         setState(s);
       },
@@ -59,12 +78,29 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
         saver.reset(d);
         setLoads((n) => n + 1);
       },
-      (e) => setLoadError(errorText(e)),
+      (e) => {
+        setLoadError(errorText(e));
+        if (isUnreachable(e)) setUnreached((n) => n + 1);
+      },
     );
   }, [saver]);
   useEffect(reload, [reload]);
-  // Once it's gone there's nothing left on the page to lose, after the last save.
-  useEffect(() => () => void saver.flush().finally(() => unstored.delete(saver)), [saver]);
+  // What couldn't be reached is asked again by itself.
+  useEffect(() => {
+    if (!unreached) return;
+    const timer = setTimeout(reload, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [unreached, reload]);
+  // Once it's gone there's nothing left on the page to lose, after the last save, unless that didn't get there.
+  useEffect(
+    () => () =>
+      void saver.flush().finally(() => {
+        if (!saver.pending) return settled(saver);
+        orphans.add(saver);
+        window.addEventListener("beforeunload", askFirst);
+      }),
+    [saver],
+  );
   // Leaving the page (reload, closing the tab) saves a waiting edit, and asks first while one is.
   const waiting = useRef(false);
   waiting.current = state.saving;

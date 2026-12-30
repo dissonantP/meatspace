@@ -1,6 +1,5 @@
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { fileUrl } from "../files/docs";
-import { linkedParts } from "../linked/address";
 import { OpenFileContext } from "../space/openFile";
 import { ImageLinksContext } from "../ui/imageLinks";
 import { filePathIn, imagePathIn } from "./imagePaths";
@@ -19,8 +18,7 @@ export function Thumb({
   onOpen: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  // A linked space's files can't be read from here yet.
-  if (failed || linkedParts(space)) return null;
+  if (failed) return null;
   return (
     <button type="button" className="ms-thumb" title={name} aria-label={`Open ${name}`} onClick={onOpen}>
       <img src={fileUrl(space, path)} alt="" loading="lazy" onError={() => setFailed(true)} />
@@ -48,7 +46,7 @@ export function ImageViewer({ space, folder, children }: { space: string; folder
   const links = useMemo(
     () => ({
       space,
-      pathOf: (raw: string) => (linkedParts(space) ? undefined : imagePathIn(folder, raw, space)),
+      pathOf: (raw: string) => imagePathIn(folder, raw, space),
       open: (path: string, src?: string) => setShown({ path, src }),
       fileOf: (raw: string) => {
         const path = filePathIn(folder, raw);
@@ -58,7 +56,7 @@ export function ImageViewer({ space, folder, children }: { space: string; folder
       check: (raws: string[]) => {
         for (const raw of raws) {
           const path = filePathIn(folder, raw);
-          if (!path || linkedParts(space) || asked.current.has(path)) continue;
+          if (!path || asked.current.has(path)) continue;
           asked.current.add(path);
           void hasFile(space, path).then((ok) => ok && setExisting((prev) => new Set(prev).add(path)));
         }

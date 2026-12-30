@@ -1,6 +1,7 @@
 import { ABSENT_VERSION, DocFile, DocFolderContents, DocIndex, DocRef, DocTree, FileEntry } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
 import { ATTACHED } from "../chat/imagePaths";
+import { atLink, linkedParts } from "../linked/address";
 import { useList } from "../useList";
 
 /** A space's docs API: the docs tree, each doc, docs folders, and any folder's entries for Files › All. */
@@ -11,9 +12,11 @@ const named = (name: string) => name.split("/").map(encodeURIComponent).join("/"
 const docUrl = (space: string, name: string) => `${base(space)}/docs/${named(name)}`;
 /** A file's bytes, for the plain viewer; one attached to a message (see `ATTACHED`) comes from its own folder. */
 export const fileUrl = (space: string, path: string) =>
-  path.startsWith(ATTACHED)
-    ? `${base(space)}/attachment/${named(path.slice(ATTACHED.length))}`
-    : `${base(space)}/file/${named(path)}`;
+  atLink(
+    path.startsWith(ATTACHED)
+      ? `${base(space)}/attachment/${named(path.slice(ATTACHED.length))}`
+      : `${base(space)}/file/${named(path)}`,
+  );
 /** The same file as a download (the browser saves it, whatever it is). */
 export const downloadUrl = (space: string, path: string) => `${fileUrl(space, path)}?download`;
 /** Has the browser save the file at `path`. */
@@ -32,12 +35,18 @@ const parseTree = (body: unknown) => DocTree.parse(body);
 export const useDocTree = (space: string) => useList(`${base(space)}/doc-tree`, parseTree);
 
 const parseIndex = (body: unknown) => DocIndex.parse(body);
+/** A linked Meatspace's space has no index of its own here: its links lead only within it. */
+const NO_INDEX: DocIndex = [];
 /** Every space's docs, which wiki links lead to, with `refresh`. */
-export const useDocIndex = () => useList("/api/spaces/doc-index", parseIndex);
+export function useDocIndex(space: string) {
+  const linked = !!linkedParts(space);
+  const index = useList(linked ? undefined : "/api/spaces/doc-index", parseIndex);
+  return linked ? { ...index, list: NO_INDEX } : index;
+}
 
 /** The docs that link to `name`, in any space. */
 export const getLinkedFrom = async (space: string, name: string) =>
-  DocRef.array().parse(await (await api(`${base(space)}/linked-from/${named(name)}`)).json());
+  linkedParts(space) ? [] : DocRef.array().parse(await (await api(`${base(space)}/linked-from/${named(name)}`)).json());
 
 const parseEntries = (body: unknown) => FileEntry.array().parse(body);
 /** The entries of `dir` in the space's folder ("" for the folder itself). */

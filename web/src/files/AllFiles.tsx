@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Icon, IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { Crumbs } from "./Crumbs";
 import { ancestors, downloadFile, join, useFolderEntries } from "./docs";
 import { FileView } from "./FileView";
@@ -124,22 +125,21 @@ function FolderEntries({ dir, depth, ...tree }: TreeProps & { dir: string; depth
     const doc = !e.folder && e.name.endsWith(".md") && isDocName(path.slice(0, -3));
     return (
       <div key={e.name}>
-        <div className="ms-tree-item" style={at}>
+        <TreeKeys
+          open={e.folder ? isOpen : undefined}
+          onToggle={() => onToggle(path)}
+          className="ms-tree-item"
+          style={at}
+        >
           <Row
             icons={
               <>
-                {e.folder ? (
-                  <IconButton
-                    name={isOpen ? "down" : "right"}
-                    label={`${isOpen ? "Collapse" : "Expand"} ${e.name}`}
-                    aria-expanded={isOpen}
-                    className="ghost"
-                    tabIndex={-1}
-                    onClick={() => onToggle(path)}
-                  />
-                ) : (
-                  <span className="ms-icon" />
-                )}
+                <TreeCaret
+                  name={e.name}
+                  open={e.folder ? isOpen : undefined}
+                  onToggle={() => onToggle(path)}
+                  tabIndex={-1}
+                />
                 <Icon name={e.folder ? "dir" : doc ? "page" : imageType(e.name) ? "image" : "code"} />
               </>
             }
@@ -155,7 +155,7 @@ function FolderEntries({ dir, depth, ...tree }: TreeProps & { dir: string; depth
           >
             {e.name}
           </Row>
-        </div>
+        </TreeKeys>
         {isOpen && <FolderEntries {...tree} dir={path} depth={depth + 1} />}
       </div>
     );

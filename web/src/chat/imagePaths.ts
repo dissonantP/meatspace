@@ -1,4 +1,5 @@
 import { imageType } from "@meatspace/shared";
+import { linkedParts } from "../linked/address";
 
 /** What a path from the space's folder starts with when the file is one attached to a message, kept outside the folder. */
 export const ATTACHED = "~attachments/";
@@ -12,7 +13,8 @@ export function imagePathIn(folder: string | undefined, raw: string, space?: str
   const path = raw.trim();
   if (!path || !imageType(path) || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return undefined;
   const [, id, name] = path.match(/\/attachments\/([^/]+)\/([^/]+)$/) ?? [];
-  if (space && id === space) return ATTACHED + name;
+  // A linked space's files are under the id it has on its own Meatspace.
+  if (space && id === (linkedParts(space)?.space ?? space)) return ATTACHED + name;
   return inFolder(folder, path);
 }
 

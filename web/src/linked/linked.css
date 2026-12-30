@@ -10,8 +10,9 @@
   font-size: var(--fs-s);
   color: var(--muted);
 }
-.ms-linked-pick > * {
-  padding-left: calc(var(--depth, 0) * var(--tree-step));
+/* The spaces sit under the switch that limits to them. */
+.ms-linked-pick > .ms-switch-tree {
+  padding-left: var(--tree-step);
 }
 .ms-linked-state {
   font-size: var(--fs-s);

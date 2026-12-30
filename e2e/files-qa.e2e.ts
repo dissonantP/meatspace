@@ -176,6 +176,7 @@ test("119: make a folder and a doc in it, rename it from its title, move it, the
   await notes.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Move to…" }).click();
   const moveFolder = page.getByRole("dialog", { name: "Move notes" });
+  await moveFolder.getByRole("button", { name: "Expand notes" }).click();
   await expect(moveFolder.getByRole("button", { name: "deep", exact: true })).toBeDisabled();
   await moveFolder.getByRole("button", { name: "Cancel" }).click();
 

@@ -5,6 +5,8 @@ import { Dialog } from "../ui/Dialog";
 import { Glyph, IconButton } from "../ui/Icon";
 import type { MenuItem } from "../ui/Menu";
 import { ErrorState } from "../ui/StatePatterns";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
+import { type TreeNode, useTree } from "../ui/tree";
 import { DoneBy, type Places, SpaceTag } from "./Card";
 import { lineOf, nameOf, subtasksOf } from "./cardText";
 import { COLUMNS } from "./columns";
@@ -89,7 +91,7 @@ export function TaskDetails({
         {subtasks && (
           <div>
             <h3>{subtasksOf(card, subtasks)}</h3>
-            <Subtasks cards={subtasks} places={places} asked={card.ask?.text} />
+            <SubtaskTree cards={subtasks} places={places} asked={card.ask?.text} />
           </div>
         )}
       </div>
@@ -97,17 +99,36 @@ export function TaskDetails({
   );
 }
 
+type SubtasksProps = { cards: TrackerCard[]; places: Places; asked: string | undefined };
+
+/** Each card and those under it, in tree order. */
+const nodesOf = (cards: TrackerCard[], depth = 0): TreeNode[] =>
+  cards.flatMap((c) => [{ id: c.key, depth }, ...nodesOf(c.subtasks ?? [], depth + 1)]);
+
+/** The subtasks as a tree, the deeper ones closed. */
+function SubtaskTree(props: SubtasksProps) {
+  const tree = useTree(nodesOf(props.cards));
+  return <Subtasks {...props} tree={tree} />;
+}
+
 /** Each with its mark, how it stands and its space; its title opens its chat. What's `asked` is above already. */
-function Subtasks({ cards, places, asked }: { cards: TrackerCard[]; places: Places; asked: string | undefined }) {
+function Subtasks({ cards, places, asked, tree }: SubtasksProps & { tree: ReturnType<typeof useTree> }) {
   return (
     <ul className="ms-subtasks">
       {cards.map((card) => {
         const to = places.chatOf(card);
         // With no title, what's asked is its name, and this is where all of it is read.
         const name = card.title ?? lineOf(card, Date.now(), card.ask?.text !== asked);
+        const open = tree.open(card.key);
+        const setOpen = (to: boolean) => tree.setOpen(card.key, to);
         return (
           <li key={card.key}>
-            <div className="ms-subtask">
+            <TreeKeys
+              open={open}
+              onToggle={setOpen}
+              className={tree.branches.size ? "ms-subtask ms-subtask-branching" : "ms-subtask"}
+            >
+              {tree.branches.size > 0 && <TreeCaret name={name} open={open} onToggle={setOpen} />}
               <StatusMark status={card.status} end={card.end} />
               {to ? (
                 <Link to={to} keepNav className="ms-subtask-title">
@@ -125,8 +146,8 @@ function Subtasks({ cards, places, asked }: { cards: TrackerCard[]; places: Plac
                 <SpaceTag space={card.space} to={places.tasksOf(card)} />
                 <DoneBy card={card} places={places} />
               </div>
-            </div>
-            {card.subtasks && <Subtasks cards={card.subtasks} places={places} asked={asked} />}
+            </TreeKeys>
+            {card.subtasks && open && <Subtasks cards={card.subtasks} places={places} asked={asked} tree={tree} />}
           </li>
         );
       })}

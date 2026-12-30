@@ -1,5 +1,6 @@
 import type { LinkedSpaceChat } from "@meatspace/shared";
 import { IconButton } from "../ui/Icon";
+import { Said } from "./Said";
 import "../chat/chat.css";
 import "./linked.css";
 
@@ -18,9 +19,7 @@ export function PendingSent({ message, onRetry, onDismiss }: PendingProps) {
   const { text, state, error } = message;
   return (
     <div className="ms-chat-pending" aria-busy={state !== "failed"}>
-      <div className="ms-chat-user">
-        <div className="ms-chat-said">{text}</div>
-      </div>
+      <Said text={text} />
       {state === "failed" ? (
         <div className="ms-chat-pending-failed" role="alert">
           <span>Not sent: {error}</span>

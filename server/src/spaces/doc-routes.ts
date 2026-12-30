@@ -3,9 +3,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { idParam, ifMatch, withBody, withEtag, withQuery } from "../http";
 import { DocNotFoundError } from "./docs";
-import { contentType } from "./files";
-
-const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+import { fileHeaders } from "./files";
 
 import type { SpaceFolders } from "./folders";
 import { readVersioned, writeVersioned } from "./space-files";
@@ -42,16 +40,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
     const path = c.req.param("path") as string;
     // `?download` serves it as a download of its raw bytes, whatever it is.
     const download = c.req.query("download") !== undefined;
-    return [
-      path,
-      c.req.method,
-      {
-        ...(download && { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(leaf(path))}` }),
-        "content-type": download ? "application/octet-stream" : contentType(path),
-        "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
-        "cache-control": "no-store",
-      },
-    ] as const;
+    return [path, c.req.method, fileHeaders(path, download)] as const;
   };
   const done = (c: Context) => c.body(null, 204);
   return (

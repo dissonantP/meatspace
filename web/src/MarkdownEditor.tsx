@@ -12,20 +12,30 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { Plugin } from "@milkdown/kit/prose/state";
 import { $prose } from "@milkdown/kit/utils";
-import { type MouseEvent, useEffect, useRef } from "react";
+import { type MouseEvent, useContext, useEffect, useRef } from "react";
 import { checkboxPlugin } from "./checkboxPlugin";
 import { isPlainClick, keepingNav, navigate, siteRoute } from "./route";
+import { ForeignText } from "./ui/Markdown";
 import { redrawWikiLinks, type WikiLinks, wikiLinkPlugin } from "./wikiLinkPlugin";
 import "@milkdown/kit/prose/view/style/prosemirror.css";
 
 /** A click on a link to a Site page opens it in the App. */
-function openSiteLink(e: MouseEvent) {
-  if (!isPlainClick(e)) return;
+function openSiteLink(e: MouseEvent, foreign: boolean) {
   const link = (e.target as Element).closest("a[href]");
+  // Another Meatspace's doc: a link that isn't a web address would be read as a place in this one.
+  if (foreign && link && !/^https?:\/\//i.test(link.getAttribute("href") ?? "")) return e.preventDefault();
+  if (!isPlainClick(e)) return;
   const to = link && siteRoute(link.getAttribute("href") ?? "");
   if (!to) return;
   e.preventDefault();
   navigate(keepingNav(to));
+}
+
+/** An image shown by its name, the doc keeping it as it is. */
+function imageAsText(node: { attrs: Record<string, unknown> }) {
+  const dom = document.createElement("span");
+  dom.textContent = String(node.attrs.alt || node.attrs.src);
+  return { dom };
 }
 
 /**
@@ -55,10 +65,11 @@ export function MarkdownEditor({
   className?: string;
   wikiLinks?: WikiLinks;
 }) {
+  const foreign = useContext(ForeignText);
   const root = useRef<HTMLDivElement>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
-  const start = useRef({ initial, readOnly, label, wiki: !!wikiLinks });
+  const start = useRef({ initial, readOnly, label, wiki: !!wikiLinks, foreign });
   const links = useRef(wikiLinks as WikiLinks);
   if (wikiLinks) links.current = wikiLinks;
   const editor = useRef<Promise<Editor>>(undefined);
@@ -75,6 +86,8 @@ export function MarkdownEditor({
           ...options,
           editable: () => !start.current.readOnly,
           ...(label && { attributes: { "aria-label": label } }),
+          // Another Meatspace's images aren't fetched: from wherever they name, that would tell who's reading.
+          ...(start.current.foreign && { nodeViews: { image: imageAsText } }),
         }));
         // "-" bullets, as most hand-written markdown has, rather than remark's "*".
         ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, bullet: "-" as const }));
@@ -113,6 +126,10 @@ export function MarkdownEditor({
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a link's own click, Enter included
-    <div ref={root} onClick={openSiteLink} className={className ? `markdown-editor ${className}` : "markdown-editor"} />
+    <div
+      ref={root}
+      onClick={(e) => openSiteLink(e, foreign)}
+      className={className ? `markdown-editor ${className}` : "markdown-editor"}
+    />
   );
 }

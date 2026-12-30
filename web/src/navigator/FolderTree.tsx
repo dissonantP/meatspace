@@ -4,6 +4,7 @@ import { moveSpace, type Space, type Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
 import { IconButton } from "../ui/Icon";
 import { EmptyState, ErrorState } from "../ui/StatePatterns";
+import { treeKey } from "../ui/tree";
 import type { Expansion } from "./expansion";
 import { isFiltering, type NavFilter, shownBy } from "./filter";
 import { type Line, SpaceRow } from "./SpaceRow";
@@ -202,11 +203,7 @@ export function FolderTree({
     const r = rows[at];
     if (!r) return;
     // Right on a closed space expands it, Left on an open one collapses it.
-    if ((e.key === "ArrowRight" && r.hasChildren && !isOpen(r)) || (e.key === "ArrowLeft" && isOpen(r))) {
-      e.preventDefault();
-      setOpen(r.space.id, e.key === "ArrowRight");
-      return;
-    }
+    if (treeKey(e, r.hasChildren ? isOpen(r) : undefined, (to) => setOpen(r.space.id, to))) return;
     const to = {
       ArrowDown: at + 1,
       ArrowUp: at - 1,

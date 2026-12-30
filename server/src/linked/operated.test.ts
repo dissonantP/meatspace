@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { InboxEntry, LinkGives, SessionEvent } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import { Operated, type OperatedOptions } from "./operated";
@@ -7,7 +10,7 @@ import type { LinkRecord } from "./store";
 const entry = (id: string, text: string) => ({ id, to: "agent", kind: "user", text }) as InboxEntry;
 const entries = [entry("linked.other.1", "their secret"), entry("mine", "typed here")];
 
-function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = []) {
+function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = [], root?: string) {
   const asked: { path: string; body: string }[] = [];
   const listeners: ((id: string) => void)[] = [];
   const link = { id: "l1", gives: { spaces: "all", level: "full", loosestMode: "auto", ...gives } } as LinkRecord;
@@ -28,6 +31,7 @@ function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = []) {
       return new Response(new Response(sse).body);
     },
     agentOf: () => "agent",
+    folderOf: () => root,
     full: () => link.gives.level === "full",
     another: (_, e) => e.id.startsWith("linked.other."),
     anotherTurn: () => false,
@@ -143,4 +147,31 @@ test("only the modes and answers the link may pick are offered", async () => {
 test("a route's 204 is passed on as a 202, which every client can pass on", async () => {
   const { ops } = operated();
   expect((await ops.call("l1", { method: "POST", path: `${agent}/cancel` })).status).toBe(202);
+});
+
+const write = (path: string, root?: string) =>
+  operated({}, [], root).ops.call("l1", { method: "PUT", path: `spaces/s1/${path}`, body: '{"text":"x"}' });
+
+test("a move into what has programs run is refused, and a name with a % isn't", async () => {
+  const move = (to: string) =>
+    operated().ops.call("l1", {
+      method: "POST",
+      path: "spaces/s1/move-doc",
+      body: JSON.stringify({ from: "100% done", to }),
+    });
+  await expect(move(".claude/x")).rejects.toThrow();
+  await expect(move("50% done")).resolves.toBeDefined();
+  await expect(write("text/%2Egit/config")).rejects.toThrow();
+});
+
+test("where a file really is counts: a link into settings, a folder that is one", async () => {
+  const root = mkdtempSync(join(tmpdir(), "operated-"));
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git/config"), "");
+  symlinkSync(join(root, ".git/config"), join(root, "innocent.md"));
+  await expect(write("text/innocent.md", root)).rejects.toThrow();
+  await expect(write("docs/innocent", root)).rejects.toThrow();
+  await expect(write("text/fine.md", root)).resolves.toBeDefined();
+  await expect(write("text/settings.json", "/home/x/.claude")).rejects.toThrow();
+  rmSync(root, { recursive: true, force: true });
 });

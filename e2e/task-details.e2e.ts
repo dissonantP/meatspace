@@ -70,6 +70,9 @@ test("a card opens its details from every board, and Escape closes them", async 
     await board.getByRole("button", { name: LONG }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("do you want a second controller?").first()).toBeVisible();
+    // Subtasks under a subtask are closed until its arrow is pressed.
+    await expect(dialog.getByText("Count the hoses", { exact: false })).toHaveCount(0);
+    await dialog.getByRole("button", { name: /^Expand Label every hose/ }).click();
     await expect(dialog.getByText("Count the hoses", { exact: false })).toBeVisible();
     // Over its own chat there is none to open.
     await expect(dialog.getByRole("button", { name: "Open chat" })).toBeVisible({ visible: where !== "drop" });

@@ -9,6 +9,14 @@ export const linkedParts = (id: string) => {
   return link && space ? { link, space } : undefined;
 };
 
-/** `url`, sent to the linked Meatspace when it's for one of its spaces. */
-export const atLink = (url: string) =>
-  url.replace(/^\/api\/spaces\/([^/?~]+)~([^/?]+)/, "/api/linked/$1/api/spaces/$2");
+/** A part of a path that a browser takes as a step up or none at all, however its dots are written. */
+const STEP = /\/(\.|%2e){1,2}(\/|$)/i;
+
+/**
+ * `url`, sent to the linked Meatspace when it's for one of its spaces. Names from there are in it, so one that would
+ * step out of its address, to this Meatspace's own API, is asked of nothing instead.
+ */
+export const atLink = (url: string) => {
+  const to = url.replace(/^\/api\/spaces\/([^/?~]+)~([^/?]+)/, "/api/linked/$1/api/spaces/$2");
+  return to !== url && STEP.test(to.split("?")[0] as string) ? "/api/linked/unaddressable" : to;
+};

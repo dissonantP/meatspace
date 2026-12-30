@@ -3,7 +3,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ApiError, api } from "../api";
 import { CodeEditor } from "../CodeEditor";
 import { languageOf } from "../codeHighlight";
+import { linkedParts } from "../linked/address";
 import { useVersionedFile } from "../ui/autosave";
+import { RETRY_MS } from "../ui/autosaver";
 import { IconButton } from "../ui/Icon";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -100,10 +102,17 @@ function BinaryFile({ space, path }: { space: string; path: string }) {
 }
 
 function ImageFile({ space, path }: { space: string; path: string }) {
-  const size = useHeadSize(space, path);
   const [dims, setDims] = useState<string>();
+  // Asked again once the image is in, as it may not have been reachable before.
+  const size = useHeadSize(space, path, dims);
   const [failed, setFailed] = useState(false);
   const name = leaf(path);
+  // A linked space's may only be out of reach: tried again.
+  useEffect(() => {
+    if (!failed || !linkedParts(space)) return;
+    const timer = setTimeout(() => setFailed(false), RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [failed, space]);
   if (failed) return <ErrorState message={`${name} couldn't be shown as an image`} />;
   // Straight from its URL, never as a blob of this page's: opened on its own (an SVG, say), it's
   // the server's sandboxed response, so nothing in it runs as the app.
@@ -124,19 +133,23 @@ function ImageFile({ space, path }: { space: string; path: string }) {
 }
 
 /** The file's size in bytes, from a HEAD request; undefined until it's known (or if that fails). */
-function useHeadSize(space: string, path: string) {
+function useHeadSize(space: string, path: string, again?: string) {
   const [size, setSize] = useState<number>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` is when to ask again.
   useEffect(() => {
     let live = true;
     setSize(undefined);
     api(fileUrl(space, path), { method: "HEAD" }).then(
-      (head) => live && setSize(Number(head.headers.get("content-length"))),
+      (head) => {
+        const length = head.headers.get("content-length");
+        if (live && length !== null) setSize(Number(length));
+      },
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [space, path]);
+  }, [space, path, again]);
   return size;
 }
 

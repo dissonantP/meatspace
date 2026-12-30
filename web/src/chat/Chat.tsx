@@ -42,7 +42,7 @@ import { Markdown } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { LoadingState } from "../ui/StatePatterns";
 import { AgentTurn, useCollapseAgentCalls } from "./AgentTurn";
-import { attachmentsOf } from "./attachments";
+import { attachmentsOf, IMAGE } from "./attachments";
 import { BackgroundWork } from "./BackgroundWork";
 import { Composer } from "./Composer";
 import { CrashCard } from "./CrashCard";
@@ -915,8 +915,6 @@ function PendingRow({
     </div>
   );
 }
-
-const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|heic)$/i;
 
 function OfflineNote({ host }: { host: string }) {
   return (

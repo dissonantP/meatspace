@@ -401,7 +401,7 @@ function TaskFields({
             />
             <Select
               label="Send the result to"
-              options={[{ value: NO_OUTPUT, label: "None" }, ...options]}
+              options={[{ value: NO_OUTPUT, label: "None", apart: true }, ...options]}
               value={draft.output}
               onChange={(output) => set({ output })}
             />

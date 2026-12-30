@@ -143,11 +143,13 @@ export class Others {
     if (!link.operate) throw new LinkedError(`${name} doesn't let you operate its spaces`, 403);
     await this.wake(link);
     const fetch = this.fetcher(link);
-    if (!fetch) throw new LinkedError(needsApproval(link) ?? `${name} can't be reached`, 409);
+    const approval = needsApproval(link);
+    // 503: the App asks again by itself for what didn't get there.
+    if (!fetch) throw new LinkedError(approval ?? `${name} can't be reached`, approval ? 409 : 503);
     const { path, init } = callInit(call, signal);
     const answer = await fetch(path, init).catch((e) => {
       if (signal?.aborted) throw e;
-      throw new LinkedError(`${name} can't be reached`, 409);
+      throw new LinkedError(`${name} can't be reached`, 503);
     });
     return { answer, name };
   }

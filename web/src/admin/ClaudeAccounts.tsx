@@ -19,6 +19,7 @@ import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { StatusMark, type StatusTone } from "../ui/StatusMark";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { useList } from "../useList";
 import { usePolled } from "../usePolled";
 import { ToCopy } from "./MachineStatus";
@@ -232,19 +233,24 @@ function sharing({ machines, notGiven }: MachineAccounts): string {
 /** A machine that isn't on this one's account: why, or its own accounts if the user keeps it on those. */
 function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: () => void }) {
   const { name, own, why } = machine;
+  const [open, setOpen] = useState(false);
+  const accounts = own && !why;
   const said = reason(machine);
   if (!own && !said) return null;
   const detail = said?.text ?? `kept on its own account${(why && OWN_WHY[why]) ?? ""}`;
   return (
     <>
-      <Row
-        icons={said ? <StatusMark tone={said.tone} label={said.text} /> : <Icon name="server" />}
-        title={`${name} · ${detail}`}
-        onOpen={onOpen}
-      >
-        <span className="ms-account">{name}</span> <span className="ms-row-detail">· {detail}</span>
-      </Row>
-      {own && !why && <HostAccounts host={name} depth={1} />}
+      <TreeKeys open={accounts ? open : undefined} onToggle={setOpen}>
+        <Row
+          icons={said ? <StatusMark tone={said.tone} label={said.text} /> : <Icon name="server" />}
+          title={`${name} · ${detail}`}
+          onOpen={onOpen}
+          actions={accounts && <TreeCaret name={name} open={open} onToggle={setOpen} />}
+        >
+          <span className="ms-account">{name}</span> <span className="ms-row-detail">· {detail}</span>
+        </Row>
+      </TreeKeys>
+      {accounts && open && <HostAccounts host={name} depth={1} />}
     </>
   );
 }

@@ -99,6 +99,8 @@ test("a switch takes the other machines along, but for one kept on its own accou
     await dialog.getByRole("switch", { name: "devbox-1" }).click();
     await expect.poll(() => tokens().refreshToken).toBe("r-studio");
     await dialog.getByRole("button", { name: "Close" }).click();
+    // A machine's own accounts are under it, closed until opened.
+    await panel.getByRole("button", { name: "Expand devbox-1" }).click();
     await expect(panel.getByText("studio@example.com")).toBeVisible();
     await shoot(page, "own");
   } finally {

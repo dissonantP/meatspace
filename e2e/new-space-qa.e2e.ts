@@ -50,7 +50,7 @@ async function openFromTopBar(page: Page) {
 
 async function choose(page: Page, label: "Parent" | "Host" | "Role", option: RegExp | string) {
   await form(page).getByRole("combobox", { name: label }).click();
-  await page.getByRole("option", { name: option }).click();
+  await page.getByRole(label === "Parent" ? "treeitem" : "option", { name: option }).click();
 }
 
 /** Picks `root/folder` in the folder browser. */

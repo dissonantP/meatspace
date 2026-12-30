@@ -31,12 +31,12 @@ const levels = (name: string, itAsks: boolean): { value: MachineLevel; label: st
   {
     value: "replies-only",
     label: "Replies only",
-    about: `${itAsks ? name : `Agents on ${name}`} can only answer messages sent from here.`,
+    about: `${itAsks ? name : `Agents on ${name}`} can only answer messages sent from here. Agents here handle those answers in Ask mode.`,
   },
   {
     value: "chat-only",
     label: "Chat only",
-    about: `${itAsks ? name : `Agents on ${name}`} can send messages, marked as from ${name}, but can't make anything happen here: agents here won't act until you confirm it with them here, on this Meatspace.`,
+    about: `${itAsks ? name : `Agents on ${name}`} can send messages, marked as from ${name}. Agents here are told to check with you, on this Meatspace, before acting on one, and run in Ask mode until you write there or change the mode. Agents here can still read files, which ${name} may see in the reply, and do what you've already allowed.`,
   },
   {
     value: "full",

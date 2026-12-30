@@ -359,6 +359,7 @@ const served = new Served({
   levels,
   offering,
   api: (request, link) => app.fetch(request, { linkUser: link }),
+  folderOf: (id) => (spaceFolders.onAnotherHost(id) ? undefined : spaceFolders.pathOf(id)),
   lend: async () => {
     const lent = await claudeAccounts().lend();
     if (!("not" in lent) || lent.not !== "ran-out") return lent;

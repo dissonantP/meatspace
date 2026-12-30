@@ -1,4 +1,5 @@
 import {
+  DocFile,
   LINK_API_BODY,
   LINK_PATH,
   type LinkAnswer,
@@ -9,7 +10,9 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import { plain, readAnswer } from "../machines/link";
+import { fileHeaders } from "../spaces/files";
 import { LinkedError } from "./links";
 import type { Others } from "./others";
 import { changedEvents, type Event } from "./sse";
@@ -49,7 +52,7 @@ const cleanEvent = ({ data, id }: Event): Event | undefined => {
 };
 
 /** An answer of the other side's as this one gives it to its own web app: checked, and with a type of its own saying. */
-async function checked(answer: Response, expected: LinkAnswer, name: string): Promise<Response> {
+async function checked(answer: Response, expected: LinkAnswer, name: string, asked: Asked): Promise<Response> {
   const status = answer.status;
   if (!answer.ok) {
     const said = await readAnswer(answer, "a call", 64 * 1024).then(
@@ -60,6 +63,7 @@ async function checked(answer: Response, expected: LinkAnswer, name: string): Pr
     const given = status >= 400 && status < 600 && status !== 401 ? status : 502;
     return Response.json({ error: said ?? `${name} answered with ${status}` }, { status: given });
   }
+  if (expected === "bytes") return bytes(answer, asked);
   if (expected === "events") {
     if (!answer.body) throw new LinkedError(`${name} sent no stream`, 409);
     return changedEvents(answer.body, cleanEvent);
@@ -68,10 +72,35 @@ async function checked(answer: Response, expected: LinkAnswer, name: string): Pr
     await answer.body?.cancel();
     return new Response(null, { status: status === 204 ? 204 : 202 });
   }
-  const text = await readAnswer(answer, "a call", MOST);
-  const read = expected.safeParse(text ? JSON.parse(text) : null);
+  const text = await readAnswer(answer, "a call", MOST).catch(() => {
+    throw new LinkedError("that's too big to open over a link: download it instead", 413);
+  });
+  const said = text ? JSON.parse(text) : null;
+  const read = expected.safeParse(said);
   if (!read.success) throw new LinkedError(`update needed: ${name} answered in a way this one can't read`, 409);
-  return Response.json(clean(read.data), { status: status as ContentfulStatusCode });
+  // A file's text is kept as it is: saved again without some of its characters it would be changed.
+  const given = expected === DocFile ? read.data : clean(read.data);
+  return Response.json(given, { status: status as ContentfulStatusCode });
+}
+
+type Asked = { path: string; download: boolean; head: boolean };
+
+/** A HEAD's length is in what the other side answers, as the file's own headers aren't passed on. */
+const Length = z.object({ length: z.number().int().nonnegative() });
+
+/**
+ * A file's bytes from the other side, typed by this one from its name (an image, or else text), sandboxed like this
+ * one's own files.
+ */
+async function bytes(answer: Response, { path, download, head }: Asked): Promise<Response> {
+  const headers = new Headers({
+    ...fileHeaders(decodeURIComponent(path), download),
+    "x-content-type-options": "nosniff",
+  });
+  if (!head) return new Response(answer.body, { status: 200, headers });
+  const said = Length.safeParse(JSON.parse((await readAnswer(answer, "a call", MOST)) || "null"));
+  if (said.success) headers.set("content-length", String(said.data.length));
+  return new Response(null, { status: 200, headers });
 }
 
 /** The API of a linked Meatspace for this one's user, under /api/linked/:id/api: the listed routes and no others. */
@@ -83,11 +112,15 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn">) =>
     const method = c.req.method as LinkApiCall["method"];
     const route = linkApiRoute(method, path);
     if (!route) return c.json({ error: "that can't be done over a link" }, 404);
-    const body = method === "GET" || method === "DELETE" ? undefined : await c.req.text();
-    const { answer, name } = await others.call(id, { method, path, ...(body && { body }) }, c.req.raw.signal);
+    const bare = method === "GET" || method === "HEAD" || method === "DELETE";
+    const body = bare ? undefined : await c.req.text();
+    const ifMatch = c.req.header("if-match");
+    const call = { method, path: `${path}${url.search}`, ...(body && { body }), ...(ifMatch && { ifMatch }) };
+    const { answer, name } = await others.call(id, call, c.req.raw.signal);
     const entry = method === "DELETE" && answer.ok ? route.params.entry : undefined;
     if (entry) others.withdrawn(id, decodeURIComponent(entry));
-    return checked(answer, route.answer, name);
+    const download = url.searchParams.has("download");
+    return checked(answer, route.answer, name, { path, download, head: method === "HEAD" });
   });
 
 export const callInit = (call: LinkApiCall, signal?: AbortSignal) => ({

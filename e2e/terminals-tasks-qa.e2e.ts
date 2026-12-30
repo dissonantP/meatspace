@@ -315,7 +315,7 @@ test("Admin › All tasks: New task adds one in a chosen space; a failed run sho
   const dialog = page.getByRole("dialog", { name: "New schedule" });
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByRole("combobox", { name: "Space" }).click();
-  await page.getByRole("option", { name: space.name }).click();
+  await page.getByRole("treeitem", { name: space.name }).click();
   await dialog.getByRole("radio", { name: "Command" }).check();
   await dialog.getByRole("textbox", { name: "Command" }).fill("echo oops-qa >&2; exit 3");
   await shot(page, "tasks-5-new-in-admin");
@@ -394,7 +394,7 @@ test("a command task with Result to another space delivers its output to that sp
   await dialog.getByRole("textbox", { name: "Command" }).fill("echo delivered-$((8*8)); pwd");
   await expect(dialog.getByRole("textbox", { name: "Prompt" })).toHaveCount(0);
   await dialog.getByRole("combobox", { name: "Send the result to" }).click();
-  await page.getByRole("option", { name: inbox.name }).click();
+  await page.getByRole("treeitem", { name: inbox.name }).click();
   await shot(page, "dialog-2-command-result-to");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();

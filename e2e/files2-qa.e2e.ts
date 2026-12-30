@@ -308,7 +308,7 @@ test.describe("121 Linked from and links to other spaces", () => {
     await page.getByRole("banner").getByRole("button", { name: "New space", exact: true }).click();
     const form = page.getByRole("dialog", { name: "New space" });
     await form.getByRole("combobox", { name: "Parent" }).click();
-    await page.getByRole("option", { name: top }).click();
+    await page.getByRole("treeitem", { name: top }).click();
     await form.getByRole("textbox", { name: "Name" }).fill(taken);
     await form.getByRole("button", { name: "Create" }).click();
     await expect(form.getByText(`${top} already has a space named ${taken}`)).toBeVisible();

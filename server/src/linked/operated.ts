@@ -1,8 +1,10 @@
+import { join } from "node:path";
 import {
   AgentSession,
   type ChatItem,
   type InboxEntry,
   inboxEntryOf,
+  LINK_QUERY,
   type LinkApiCall,
   type LinkGuard,
   type LoosestMode,
@@ -17,6 +19,8 @@ import {
 import { allowsAnswer, allowsMode } from "../agents/cli/loosest";
 import { RateLimit } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
+import { notSettings } from "../client/work";
+import { followed } from "../spaces/docs";
 import { LinkedError, type Links } from "./links";
 import { changedEvents, type Event } from "./sse";
 import type { LinkRecord } from "./store";
@@ -29,6 +33,8 @@ export type OperatedOptions = {
   /** This Meatspace's own API, asked as its user: the one at the other end of `link`. */
   api: (request: Request, link: string) => Response | Promise<Response>;
   agentOf: (space: string) => string | undefined;
+  /** The space's folder if it's on this machine; one elsewhere is guarded by that machine's client. */
+  folderOf: (space: string) => string | undefined;
   /** Whether the entry holds what came over a link other than `link`, which isn't passed on to it. */
   another: (link: string, entry: InboxEntry) => boolean;
   /** Whether the turn the space's agent is on was begun by such words. */
@@ -68,6 +74,34 @@ function offeredSession(cap: LoosestMode, all: AgentSession, hidden: () => boole
     ...(modes && { modes: { ...modes, availableModes: modes.availableModes.filter((m) => allowsMode(cap, m.id)) } }),
     ...(waiting && { waiting: { ...waiting, request: offered(cap, waiting.request) } }),
   };
+}
+
+/** A HEAD answer's length in a body, as a header of it isn't passed on by a machine's client. */
+function lengthAside({ status, headers }: Response): Response {
+  const length = headers.get("content-length");
+  return Response.json(length === null ? {} : { length: Number(length) }, { status });
+}
+
+/**
+ * Refuses a change to what has programs run without anyone being asked (settings, hooks and tools of git and the agent
+ * CLIs), which would get round the loosest mode: the same as a machine's client refuses the server.
+ */
+function writable(params: Record<string, string>, body: unknown, root: string | undefined) {
+  const { name, from, to } = (body ?? {}) as Record<string, unknown>;
+  try {
+    // Only what's in the URL is encoded.
+    for (const path of [...Object.values(params).map(decodeURIComponent), name, from, to]) {
+      if (typeof path !== "string") continue;
+      notSettings(path);
+      // Where it really is: the folder itself may be in a settings folder, and a link may lead into one.
+      for (const at of root === undefined ? [] : [join(root, path), join(root, `${path}.md`)]) {
+        notSettings(at);
+        notSettings(followed(at));
+      }
+    }
+  } catch (e) {
+    throw new LinkedError(e instanceof URIError ? "that path can't be read" : (e as Error).message, 403);
+  }
 }
 
 const passedTree = (cap: LoosestMode, tree: SpaceTree, hidden: (space: string) => boolean): SpaceTree => {
@@ -114,16 +148,16 @@ export class Operated {
     opts.links.on("removed", ({ id }) => look(id));
   }
 
-  async call(linkId: string, { method, path, body }: LinkApiCall, gone?: AbortSignal): Promise<Response> {
+  async call(linkId: string, { method, path, body, ifMatch }: LinkApiCall, gone?: AbortSignal): Promise<Response> {
     const link = this.opts.links.must(linkId);
     if (!this.opts.links.live(link)) throw new LinkedError("this link is off there", 403);
     if (!this.opts.full(linkId)) throw new LinkedError("the user there hasn't let you operate its spaces", 403);
     // What's matched is what's asked: the path as a URL has it, with no query of the asker's (a resumed stream would
     // start in the middle, without the prompts that say whose each turn is).
-    const { pathname } = new URL(`http://link/api/${path}`);
+    const { pathname, searchParams } = new URL(`http://link/api/${path}`);
     const route = linkApiRoute(method, pathname.slice("/api/".length));
     if (!route) throw new LinkedError("update needed: that can't be done over a link on the Meatspace there", 403);
-    if (method !== "GET" && !this.limit.allow(linkId))
+    if (method !== "GET" && method !== "HEAD" && !this.limit.allow(linkId))
       throw new LinkedError("too much at once: try a little later", 429);
     const space = route.params.space;
     if (space !== undefined && !this.opts.links.shows(link, decodeURIComponent(space)))
@@ -131,13 +165,21 @@ export class Operated {
     // What's checked is what's passed on, written anew, so the route can't read it another way.
     const said = body === undefined ? undefined : read(body);
     this.guard(link, route, said);
-    const request = new Request(`http://link${pathname}`, {
+    const query = new URLSearchParams([...searchParams].filter(([name]) => LINK_QUERY.includes(name))).toString();
+    const headers = {
+      ...(said !== undefined && { "content-type": "application/json" }),
+      ...(ifMatch !== undefined && { "if-match": ifMatch }),
+    };
+    const request = new Request(`http://link${pathname}${query && `?${query}`}`, {
       method,
-      ...(said !== undefined && { body: JSON.stringify(said), headers: { "content-type": "application/json" } }),
+      headers,
+      ...(said !== undefined && { body: JSON.stringify(said) }),
       ...(gone && { signal: gone }),
     });
     const answer = await this.opts.api(request, linkId);
     if (!answer.ok) return answer;
+    // With no body to go with it, the length would read as one cut short.
+    if (method === "HEAD") return lengthAside(answer);
     // The client on a machine, which passes this on, can't build an answer with a 204: it takes the client down.
     if (answer.status === 204) return new Response(null, { status: 202 });
     if (route.answer === "events") return this.stream(linkId, route, answer, gone);
@@ -155,6 +197,7 @@ export class Operated {
       const asked = PermissionAnswer.safeParse(body);
       if (!asked.success || !allowsAnswer(cap, asked.data.optionId)) throw loose();
     }
+    if (guard === "write") writable(params, body, this.opts.folderOf(params.space ?? params.id ?? ""));
     if (guard === "entry" || guard === "own") this.guardEntry(link.id, guard, decodeURIComponent(params.entry ?? ""));
   }
 

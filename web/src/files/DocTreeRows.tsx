@@ -1,8 +1,9 @@
 import type { DocTree } from "@meatspace/shared";
 import { Fragment, type ReactNode } from "react";
-import { Icon, IconButton } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import type { MenuItem } from "../ui/Menu";
 import { Row } from "../ui/Row";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { type DocKind, leaf, parentOf } from "./docs";
 import { NameInput } from "./NameInput";
 
@@ -103,25 +104,21 @@ export function DocTreeRows({
     const hasChildren = e.kind === "folder" && !!byFolder.get(e.name)?.length;
     return (
       <Fragment key={`${e.kind}:${e.name}`}>
-        <EntryRow
-          {...row}
-          entry={e}
-          depth={depth}
-          lead={
-            hasChildren ? (
-              <IconButton
-                name={isOpen ? "down" : "right"}
-                label={`${isOpen ? "Collapse" : "Expand"} ${leaf(e.name)}`}
-                aria-expanded={isOpen}
-                className="ghost"
+        <TreeKeys open={hasChildren ? isOpen : undefined} onToggle={(to) => onToggle(e.name, to)}>
+          <EntryRow
+            {...row}
+            entry={e}
+            depth={depth}
+            lead={
+              <TreeCaret
+                name={leaf(e.name)}
+                open={hasChildren ? isOpen : undefined}
+                onToggle={(to) => onToggle(e.name, to)}
                 tabIndex={-1}
-                onClick={() => onToggle(e.name, !isOpen)}
               />
-            ) : (
-              <span className="ms-icon" />
-            )
-          }
-        />
+            }
+          />
+        </TreeKeys>
         {isOpen && (
           <DocTreeRows
             {...row}

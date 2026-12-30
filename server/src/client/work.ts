@@ -38,7 +38,7 @@ const SETTINGS = [".git", ".claude", ".codex", ".mcp.json", "commands.json", "me
 
 // What some file systems leave out of a name, `.git` with one in it being `.git` to them, is taken out first.
 /** Refuses to change what can have a program run without anyone being asked: settings, hooks and tools of git and the agent CLIs, and a Site's commands. */
-function notSettings(path: string) {
+export function notSettings(path: string) {
   const parts = path.split("/").map((part) => part.replace(IGNORED_IN_NAMES, "").toLowerCase());
   const own = parts.findIndex(
     (part, i) => SETTINGS.includes(part) && !(part === ".claude" && parts[i + 1] === "worktrees"),

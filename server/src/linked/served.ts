@@ -60,6 +60,8 @@ export type ServedOptions = {
   lend?: () => Promise<{ login: unknown } | { not: string }>;
   /** This one's API, asked as its user by a link that may operate it (see operated.ts). */
   api?: (request: Request, link: string) => Response | Promise<Response>;
+  /** See `OperatedOptions`. */
+  folderOf?: (space: string) => string | undefined;
 };
 
 /**
@@ -84,6 +86,7 @@ export class Served {
         links,
         inbox,
         api,
+        folderOf: (space) => opts.folderOf?.(space),
         full: (link) => this.levelOf(link) === "full",
         agentOf: (space) => opts.spaceAgents.of(space)?.id,
         another: (link, entry) => this.fromAnotherLink(link, entry),

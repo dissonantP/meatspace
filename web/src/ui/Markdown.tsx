@@ -222,14 +222,15 @@ export const Markdown = memo(function Markdown({
   const links = useImageLinks();
   useEffect(() => links?.check(text.match(FILE_PATH) ?? []), [links, text]);
   const [plugins, parts] = useMemo(() => {
-    if (foreign) return [[], foreignComponents] as const;
-    if (!links) return [[], components] as const;
+    const base = foreign ? foreignComponents : components;
+    if (!links) return [[], base] as const;
+    const OtherLink = foreign ? ForeignAnchor : Anchor;
     const withImages: Components = {
-      ...components,
+      ...base,
       a: ({ node: _, ...props }) => {
         const href = props.href ?? "";
         const target = targetOf(links, href.startsWith(MARK) ? decodeURIComponent(href.slice(MARK.length)) : href);
-        return target ? <PathButton target={target}>{props.children}</PathButton> : <Anchor {...props} />;
+        return target ? <PathButton target={target}>{props.children}</PathButton> : <OtherLink {...props} />;
       },
       code: ({ node: _, ...props }) => {
         const target = !props.className ? targetOf(links, textOf(props.children)) : undefined;
@@ -238,7 +239,9 @@ export const Markdown = memo(function Markdown({
       },
       img: ({ src, alt }) => {
         const target = typeof src === "string" ? targetOf(links, src) : undefined;
-        return target ? <PathButton target={target}>{alt || src}</PathButton> : <ImageAsLink src={src} alt={alt} />;
+        if (target) return <PathButton target={target}>{alt || src}</PathButton>;
+        if (!foreign) return <ImageAsLink src={src} alt={alt} />;
+        return <ForeignAnchor href={typeof src === "string" ? src : ""}>{alt || String(src)}</ForeignAnchor>;
       },
     };
     return [[linkPaths(links)], withImages] as const;

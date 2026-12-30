@@ -7,6 +7,7 @@ import { InfoCard } from "../ui/InfoCard";
 import { SaveStatus } from "../ui/SaveStatus";
 import { type Segment, Segmented } from "../ui/Segmented";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { SwitchTree } from "../ui/SwitchTree";
 import { changeNotifications, getNotifications, testPushover } from "./notifications";
 import { Panel } from "./Panel";
 import { PushPanels } from "./PushPanels";
@@ -125,13 +126,13 @@ export function NotificationsSection() {
   );
 }
 
-/** Every space by name, indented under its parent, Home first. */
+/** Every space by name, in tree order with its depth, Home first. */
 const flatten = (n: SpaceTree, depth = 0): { id: string; name: string; depth: number }[] => [
   { id: n.id, name: n.name, depth },
   ...n.children.flatMap((c) => flatten(c, depth + 1)),
 ];
 
-/** A switch per space: which agents may push a notification of their own (none until you allow one). */
+/** A switch per space, as a tree: which agents may push a notification of their own (none until you allow one). */
 function SpacePicker({ chosen, onChange }: { chosen: string[]; onChange: (ids: string[]) => void }) {
   const [spaces, setSpaces] = useState<ReturnType<typeof flatten>>([]);
   useEffect(() => {
@@ -139,18 +140,15 @@ function SpacePicker({ chosen, onChange }: { chosen: string[]; onChange: (ids: s
       .then((r) => r.json())
       .then((t) => setSpaces(flatten(SpaceTree.parse(t))));
   }, []);
+  // Nothing until they're here, so the chosen ones are in view from the start.
+  if (!spaces.length) return null;
   return (
-    <div className="ms-switches">
-      {spaces.map(({ id, name, depth }) => (
-        <div key={id} style={{ paddingLeft: `${depth}rem` }}>
-          <Switch
-            label={name}
-            checked={chosen.includes(id)}
-            onChange={(on) => onChange(on ? [...chosen, id] : chosen.filter((x) => x !== id))}
-          />
-        </div>
-      ))}
-    </div>
+    <SwitchTree
+      items={spaces}
+      checked={new Set(chosen)}
+      reveal={chosen}
+      onChange={(id, on) => onChange(on ? [...chosen, id] : chosen.filter((x) => x !== id))}
+    />
   );
 }
 

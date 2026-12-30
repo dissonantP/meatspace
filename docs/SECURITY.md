@@ -150,6 +150,7 @@ A link from before there was one level has the stricter of what its people and i
 
 - Only the routes listed in `shared/src/linked-api.ts` are answered (`linked/operated.ts`), asked of this server's own API as a link's user. That kind of session is made inside the server, never from anything on the network, and is checked against the list a second time.
 - Modes, and answers that switch the mode or hold for good, stay within the link's loosest permission mode (Auto unless changed). What's checked is what's passed on, written anew. That limits what the link can set, not what a space is already set to: a space running looser is operated as it is.
+- Its files too (Docs and All): read, written, moved and deleted as its user can there, files of secrets in the folder included. Writing is refused for what has programs run or is settings (`.git`, `.claude`, `.codex`, `.mcp.json`, `commands.json`, `meatspace-client`), by the name asked and by where it really is; a folder holding one can still be moved. Reads aren't rate limited. A file's bytes are handed on as an image or plain text, sandboxed, never as a page.
 - A turn begun by another link's words is left out of what's shown, its waiting messages can't be touched, and only messages sent from that link can be edited. An answer to a question counts as that Meatspace's user's words.
 - The asking side checks every answer against the shared schemas, sets the content type itself, strips control characters and follows only web links in the text. An agent there is refused these routes.
 

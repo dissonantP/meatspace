@@ -189,7 +189,7 @@ test("the task dialog: a new prompt task, edits saved as you type, a command's r
   await edit.getByRole("radio", { name: "Command" }).check();
   await edit.getByRole("textbox", { name: "Command" }).fill("echo meat42stick");
   await edit.getByRole("combobox", { name: "Send the result to" }).click();
-  await page.getByRole("option", { name: inboxName }).click();
+  await page.getByRole("treeitem", { name: inboxName }).click();
   await expect(edit.getByText("Saved")).toBeVisible();
   await edit.getByRole("button", { name: "Close" }).click();
 

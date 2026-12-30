@@ -162,3 +162,13 @@ export function fileResponse(
 
 /** What a file is served as: an image as itself, anything else as plain text, so nothing runs. */
 export const contentType = (path: string) => imageType(path) ?? "text/plain; charset=utf-8";
+
+/** How a file's bytes are served: typed from its name, and sandboxed so that opening it runs nothing. */
+export const fileHeaders = (path: string, download: boolean) => ({
+  ...(download && {
+    "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.slice(path.lastIndexOf("/") + 1))}`,
+  }),
+  "content-type": download ? "application/octet-stream" : contentType(path),
+  "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+  "cache-control": "no-store",
+});

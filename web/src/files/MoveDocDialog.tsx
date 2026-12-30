@@ -1,9 +1,11 @@
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, useState } from "react";
 import { errorText } from "../api";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
+import { useTree } from "../ui/tree";
 import type { Entry } from "./DocTreeRows";
 import { join, leaf, parentOf } from "./docs";
 import "../ui/tree.css";
@@ -45,24 +47,45 @@ export function MoveDocDialog({
     }
   };
 
-  const row = (folder: string, depth: number): ReactNode => (
-    <div key={folder} className="ms-tree-item" style={{ "--depth": depth } as CSSProperties}>
-      <Row
-        disabled={folder === from || inMoved(folder)}
-        selected={folder === picked}
-        onOpen={() => setPicked(folder)}
-        icons={<Icon name="dir" />}
-        actions={folder === from && <span className="ms-tree-current">current</span>}
-      >
-        {folder ? leaf(folder) : rootName}
-      </Row>
-    </div>
-  );
-  const below = (folder: string, depth: number): ReactNode[] =>
-    folders
-      .filter((f) => parentOf(f) === folder)
+  const below = (folder: string, depth: number): { id: string; depth: number }[] => [
+    { id: folder, depth },
+    ...folders
+      .filter((f) => f && parentOf(f) === folder)
       .sort((a, b) => leaf(a).localeCompare(leaf(b)))
-      .flatMap((f) => [row(f, depth), ...below(f, depth + 1)]);
+      .flatMap((f) => below(f, depth + 1)),
+  ];
+  const all = below("", 0);
+  const tree = useTree(all, { reveal: [from] });
+
+  const row = ({ id: folder, depth }: (typeof all)[number]) => {
+    const name = folder ? leaf(folder) : rootName;
+    const open = tree.open(folder);
+    const setOpen = (to: boolean) => tree.setOpen(folder, to);
+    return (
+      <TreeKeys
+        key={folder}
+        open={open}
+        onToggle={setOpen}
+        className="ms-tree-item"
+        style={{ "--depth": depth } as CSSProperties}
+      >
+        <Row
+          disabled={folder === from || inMoved(folder)}
+          selected={folder === picked}
+          onOpen={() => setPicked(folder)}
+          icons={
+            <>
+              <TreeCaret name={name} open={open} onToggle={setOpen} />
+              <Icon name="dir" />
+            </>
+          }
+          actions={folder === from && <span className="ms-tree-current">current</span>}
+        >
+          {name}
+        </Row>
+      </TreeKeys>
+    );
+  };
 
   return (
     <Dialog
@@ -73,10 +96,7 @@ export function MoveDocDialog({
       onPrimary={() => picked !== undefined && void submit(picked)}
       onClose={onClose}
     >
-      <div className="ms-tree">
-        {row("", 0)}
-        {below("", 1)}
-      </div>
+      <div className="ms-tree">{all.filter(({ id }) => tree.shown.has(id)).map(row)}</div>
       {error && <ErrorState message={error} />}
     </Dialog>
   );

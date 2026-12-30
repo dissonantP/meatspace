@@ -1,4 +1,4 @@
-import { errorText } from "../api";
+import { errorText, isUnreachable } from "../api";
 /**
  * Where an autosaved value is: saved, being saved (an edit waiting to go counts), held back as
  * invalid, or not saved and why. `untouched` is before any edit since it loaded.
@@ -7,6 +7,8 @@ export type SaveState = { saving: boolean; held?: boolean; error?: string; untou
 
 /** How long typing pauses before an edit is saved. */
 const PAUSE_MS = 600;
+/** How long after a save that didn't get there it's tried again. */
+export const RETRY_MS = 5000;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -27,6 +29,16 @@ export class Autosaver<T> {
     private readonly onState: (state: SaveState) => void,
     private readonly pauseMs = PAUSE_MS,
   ) {}
+
+  /** Whether a save is under way or one is still to be tried. */
+  get pending() {
+    return !!this.timer || !!this.inFlight;
+  }
+
+  /** The latest edit. */
+  get value() {
+    return this.latest?.value;
+  }
 
   /** `value` is what's stored now (just loaded): nothing is waiting. */
   reset(value: T) {
@@ -84,6 +96,8 @@ export class Autosaver<T> {
       },
       (e) => {
         this.error = errorText(e);
+        // Also with the editor gone meanwhile, so what was typed isn't lost.
+        if (isUnreachable(e) && !this.timer) this.timer = setTimeout(() => void this.run(), RETRY_MS);
       },
     );
     await this.inFlight;

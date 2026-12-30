@@ -38,14 +38,16 @@ const firstDoc = (docs: string[]) =>
  */
 export function Docs({ space, rootName, picker, place, onPlace, openElsewhere }: Props) {
   const { list: tree, error, refresh: refreshTree } = useDocTree(space);
-  const docIndex = useDocIndex();
+  const docIndex = useDocIndex(space);
   const refreshIndex = docIndex.refresh;
   const refresh = useCallback(() => Promise.all([refreshTree(), refreshIndex()]), [refreshTree, refreshIndex]);
   // This space's docs as the tree has them, which is fresher (and there before the index is).
   const withOwn = useCallback(
     (all: DocIndex | undefined) => {
       const own = { id: space, name: "", path: "", docs: tree?.docs ?? [] };
-      return (all ?? [own]).map((s) => (s.id === space ? { ...s, docs: own.docs } : s));
+      const others = all ?? [];
+      if (!others.some((s) => s.id === space)) return [own, ...others];
+      return others.map((s) => (s.id === space ? { ...s, docs: own.docs } : s));
     },
     [space, tree],
   );

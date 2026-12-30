@@ -1,10 +1,12 @@
 import type { LinkInfo } from "@meatspace/shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
 import { useStoredFlag } from "../ui/storedFlag";
+import { TreeCaret, TreeKeys } from "../ui/TreeItem";
+import { useTree } from "../ui/tree";
 import { ShareDialog } from "./ShareDialog";
 import "./linked.css";
 
@@ -42,6 +44,20 @@ function Link({
   const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${id}`);
   const [sharing, setSharing] = useState(false);
   const unread = spaces.some((s) => s.unread);
+  const rows = inTreeOrder(spaces);
+  const tree = useTree(
+    rows.map(({ space, depth }) => ({ id: space.id, depth })),
+    { reveal: open?.link === id ? [open.space] : [], storageKey: `meatspace.linkedOpen.${id}` },
+  );
+  // A space opened from elsewhere (a link, the URL) shows in the list.
+  const picked = open?.link === id ? open.space : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only another pick opens it, so closing it again stays.
+  useEffect(() => {
+    if (picked) tree.show(picked);
+  }, [picked]);
+  /** Whether something closed away inside `space` has updates. */
+  const unreadInside = (space: string) =>
+    tree.open(space) === false && spaces.some((s) => s.unread && tree.ancestors(s.id).includes(space));
   return (
     <section aria-label={`Spaces on ${name}`}>
       <Row
@@ -72,24 +88,37 @@ function Link({
         {name}
       </Row>
       {!closed &&
-        inTreeOrder(spaces).map(({ space, depth }) => (
-          <Row
-            key={space.id}
-            depth={depth}
-            // Muted grey can't be read on the selection's fill.
-            muted={!reachable && !(open?.link === id && open.space === space.id)}
-            icons={
-              <span className="ms-icon">
-                {/* What it was doing when last heard isn't what it's doing now. */}
-                <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
-              </span>
-            }
-            selected={open?.link === id && open.space === space.id}
-            onOpen={() => onOpen({ link: id, space: space.id })}
-          >
-            {space.name}
-          </Row>
-        ))}
+        rows
+          .filter(({ space }) => tree.shown.has(space.id))
+          .map(({ space, depth }) => (
+            <TreeKeys key={space.id} open={tree.open(space.id)} onToggle={(to) => tree.setOpen(space.id, to)}>
+              <Row
+                depth={depth}
+                // Muted grey can't be read on the selection's fill.
+                muted={!reachable && !(open?.link === id && open.space === space.id)}
+                icons={
+                  <>
+                    {tree.branches.size > 0 && (
+                      <TreeCaret
+                        name={space.name}
+                        open={tree.open(space.id)}
+                        onToggle={(to) => tree.setOpen(space.id, to)}
+                      />
+                    )}
+                    <span className="ms-icon">
+                      {/* What it was doing when last heard isn't what it's doing now. */}
+                      <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
+                    </span>
+                  </>
+                }
+                actions={unreadInside(space.id) && <StateIndicator state="new" dot />}
+                selected={open?.link === id && open.space === space.id}
+                onOpen={() => onOpen({ link: id, space: space.id })}
+              >
+                {space.name}
+              </Row>
+            </TreeKeys>
+          ))}
       {sharing && <ShareDialog link={linked} data={data} onClose={() => setSharing(false)} />}
     </section>
   );

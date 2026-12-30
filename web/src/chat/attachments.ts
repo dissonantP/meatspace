@@ -1,6 +1,9 @@
 /** How a saved attachment is written into a message: a link to the file the agent reads, on a line of its own. */
 export const linkTo = (path: string) => `[${path.split("/").at(-1)}](<${path}>)`;
 
+/** An attached file's name that's an image's. */
+export const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|heic)$/i;
+
 const LINK = /^\[([^\]\n]+)\]\(<([^>\n]+)>\)$/;
 
 /** A sent message's text, and the attachments linked on the lines at its end (see `linkTo`). */

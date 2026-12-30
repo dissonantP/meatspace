@@ -79,6 +79,8 @@ test("moving a space under a cousin from its title: every space listed, its subt
   await openTitleMove(page, n.moved);
   const dialog = picker(page, n.moved);
 
+  // Only the way to the space is open; the rest opens by its arrows.
+  for (const name of [n.aunt, n.moved, n.kid]) await dialog.getByRole("button", { name: `Expand ${name}` }).click();
   // Every space is a row in the picker. Only this test's own, since other tests make spaces meanwhile
   // that a picker opened before them doesn't list.
   for (const name of ["Home", ...Object.values(n)])
@@ -169,6 +171,10 @@ test("moving a space that isn't the open one, from its row: the open space stays
   await row.hover();
   await row.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Move to…" }).click();
+  for (const name of [n.aunt, n.moved, n.kid])
+    await picker(page, n.moved)
+      .getByRole("button", { name: `Expand ${name}` })
+      .click();
   for (const name of [n.moved, n.kid, n.grandkid, n.mom]) await expect(pickRow(page, n.moved, name)).toBeDisabled();
   await pickRow(page, n.moved, n.cousin).click();
   await picker(page, n.moved)

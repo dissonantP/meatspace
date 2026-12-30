@@ -41,3 +41,7 @@ test("any file in the folder, without its line number", () => {
   expect(filePathIn(folder, "/etc/a.md")).toBeUndefined();
   expect(filePathIn(folder, "../a.md")).toBeUndefined();
 });
+
+test("a linked space's attached file is under the id the space has on its own Meatspace", () => {
+  expect(imagePathIn(folder, "/x/attachments/abc/Shot.png", "laaaaaaaaaa~abc")).toBe("~attachments/Shot.png");
+});

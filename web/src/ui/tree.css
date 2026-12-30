@@ -13,6 +13,18 @@
 .ms-tree-item > .ms-row {
   padding-right: var(--sp-3);
 }
+/* A name too long for the picker wraps, since there's nowhere else to read it. */
+.ms-tree-item > .ms-row {
+  height: auto;
+  min-height: var(--row-h);
+}
+.ms-tree-item > .ms-row > .ms-row-text {
+  height: auto;
+  padding-block: var(--row-wrap-pad);
+  line-height: var(--lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* A state (loading, empty, error) lines up with the names at its depth: past the indent and the first icon's slot. */
 .ms-tree-item > .ms-state {
   padding-left: calc(var(--depth) * var(--tree-step) + var(--row-h) + var(--sp-2));
@@ -28,4 +40,17 @@
   flex: none;
   padding-left: var(--sp-2);
   font-size: var(--fs-s);
+}
+/* A tree of switches (SwitchTree). */
+.ms-switch-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ms-switch-tree > div {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  padding-left: calc(var(--depth) * var(--tree-step));
 }
