@@ -1,0 +1,21 @@
+/* Another agent's turn as one row (AgentTurn.tsx). Only tokens. */
+.ms-chat-turn > .ms-agent-turn {
+  grid-column: 1 / -1;
+}
+/* Gray, so what's written to you leads. */
+.ms-chat-turn > .ms-agent-turn > .ms-row .ms-xrow-name {
+  color: var(--muted);
+}
+/* A long sender's name is read whole once open. */
+.ms-agent-turn > .ms-row .ms-row-open[aria-expanded="true"] {
+  height: auto;
+  min-height: var(--row-h);
+  white-space: normal;
+}
+.ms-chat-column .ms-agent-turn > .ms-xrow-out {
+  /* What's inside sits as it does outside, which leaves a phone its width. */
+  margin-left: 0;
+  max-height: none;
+  overflow: visible;
+  font-size: inherit;
+}

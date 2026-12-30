@@ -2,6 +2,7 @@ import { type ToggleEvent, useId, useRef, useState } from "react";
 import { useAnchored } from "../ui/anchor";
 import { Switch } from "../ui/Field";
 import { IconButton } from "../ui/Icon";
+import { useCollapseAgentCalls } from "./AgentTurn";
 import { useCollapseToolCalls } from "./ToolGroup";
 import { useShowTimestamps } from "./timestamps";
 import "./chat-options.css";
@@ -9,10 +10,12 @@ import "./chat-options.css";
 /** The chat's view options as switch rows, as the Options popover shows them. */
 export function ChatOptionRows() {
   const [collapse, setCollapse] = useCollapseToolCalls();
+  const [agents, setAgents] = useCollapseAgentCalls();
   const [stamps, setStamps] = useShowTimestamps();
   return (
     <>
       <Switch label="Collapse tool calls" checked={collapse} onChange={setCollapse} />
+      <Switch label="Collapse agent-to-agent calls" checked={agents} onChange={setAgents} />
       <Switch label="Show timestamps" checked={stamps} onChange={setStamps} />
     </>
   );

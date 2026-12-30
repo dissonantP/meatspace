@@ -40,6 +40,7 @@ import { useImageLinks } from "../ui/imageLinks";
 import { Markdown } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { LoadingState } from "../ui/StatePatterns";
+import { AgentTurn, useCollapseAgentCalls } from "./AgentTurn";
 import { attachmentsOf } from "./attachments";
 import { BackgroundWork } from "./BackgroundWork";
 import { Composer } from "./Composer";
@@ -47,7 +48,7 @@ import { CrashCard } from "./CrashCard";
 import { loadDraftText } from "./drafts";
 import { ImageViewer, Thumb } from "./ImageViewer";
 import { BriefingRow, InboxRow } from "./InboxRow";
-import { senderName, senderSpace } from "./inboxEntries";
+import { nameInPrompt, senderName, senderSpace } from "./inboxEntries";
 import { LoginCard } from "./LoginCard";
 import { isOpen, markOf, PermissionCard } from "./PermissionCard";
 import { Plan } from "./Plan";
@@ -95,6 +96,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
   // Only the newest runs are drawn at first; the rest come as you scroll up to them.
   const [collapse] = useCollapseToolCalls();
   const [stamps] = useShowTimestamps();
+  const [collapseAgents] = useCollapseAgentCalls();
   // When a turn began: the time of its first item, by its position (`Run.at`); nothing while timestamps are off.
   const timeOf = (at: string) => (stamps ? items[Number.parseInt(at, 10)]?.at : undefined);
   // The message box's text, which an option in a reply fills.
@@ -163,7 +165,10 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
     !space.loginRequired;
   const busy = session?.state === "running" || !!session?.background;
   const running = state === "running";
-  const blocks = useMemo(() => blocksOf(turnsOf(all), collapse, working, running), [all, collapse, working, running]);
+  const blocks = useMemo(
+    () => blocksOf(turnsOf(all), collapse, working, running, collapseAgents),
+    [all, collapse, working, running, collapseAgents],
+  );
   const drawn = drawnBlocks(blocks, earlier ? positionOf(all[earlier] as Run) : 0);
   // The wait ends the turn it's for: the running one, or your message still on its way.
   const runningBlock = state === "running" ? drawn.at(-1) : undefined;
@@ -190,7 +195,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
       {/* Another space's chat opens at its bottom, wherever you were in this one. */}
       <DraftContext value={draft}>
         <Log key={space.id} follow={followed} jump={sentCount} onFollowing={follows}>
-          {earlier > 0 && <Earlier onVisible={showMore} />}
+          {/* Turns as one row are short: a new one each time, to ask again if what came in left it in view. */}
+          {earlier > 0 && <Earlier key={collapseAgents ? earlier : "earlier"} onVisible={showMore} />}
           {drawn.map((block) => {
             const render = (run: Run, answer?: boolean) => (
               <RunView
@@ -202,19 +208,27 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
                 spaceOf={spaceOf}
               />
             );
+            const renderPart = (part: Part): ReactNode => {
+              if (part.run) return render(part.run, part.answer);
+              if (part.received) {
+                const { opener, parts } = part.received;
+                return (
+                  <AgentTurn key={part.key} from={fromName(opener, spaceOf)} muted={partRuns(parts).some(isQuietRun)}>
+                    {parts.map(renderPart)}
+                  </AgentTurn>
+                );
+              }
+              return (
+                <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
+                  {part.steps.map((run) => render(run))}
+                </ToolGroup>
+              );
+            };
             return (
               <Fragment key={block.key}>
                 <section className={block.aside ? "ms-chat-turn ms-chat-turn-aside" : "ms-chat-turn"}>
                   <Time at={timeOf(block.key)} />
-                  {block.parts.map((part) =>
-                    part.run ? (
-                      render(part.run, part.answer)
-                    ) : (
-                      <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
-                        {part.steps.map((run) => render(run))}
-                      </ToolGroup>
-                    ),
-                  )}
+                  {block.parts.map(renderPart)}
                   {block === runningBlock && workingRow}
                 </section>
               </Fragment>
@@ -349,7 +363,14 @@ function useRestart(spaceId: string, crash: AgentCrash | undefined, onChange: ()
 type Message = Extract<ChatItem, { kind: "message" }> & { role: "user" | "agent" };
 
 /** A prompt that delivered an inbox entry, as who it's from (once the stream has sent it) and its text. */
-type InboxItem = { kind: "inbox"; entry?: DeliveredEntry; text: string; midTurn?: boolean };
+type InboxItem = {
+  kind: "inbox";
+  entry?: DeliveredEntry;
+  text: string;
+  midTurn?: boolean;
+  /** Who the prompt it went as says it's from, for when its space isn't listed. */
+  from?: string | undefined;
+};
 /** A briefing that went on top of a prompt. */
 type BriefingItem = { kind: "briefing"; text: string };
 type Shown = ChatItem | InboxItem | BriefingItem;
@@ -406,6 +427,7 @@ function shownItems(items: ChatItem[], delivered: DeliveredEntry[]): { at: strin
           kind: "inbox",
           entry: delivered.find((e) => e.id === entryId),
           midTurn: item.steering,
+          from: nameInPrompt(text),
           // Its text is what follows the line on top, about who it's from.
           text: text.slice(text.indexOf("\n\n") + 2),
         }
@@ -436,13 +458,20 @@ function openerOf(turn: Run[]) {
 const isFromAgent = (turn: Run[]) => FROM_AGENTS.has(openerOf(turn)?.entry?.kind);
 
 /**
- * A piece of a turn: a run, or the turn's steps as one row. `apart` if it's the agents' business rather than written
+ * A piece of a turn: a run, the turn's steps as one row, or another agent's turn as one row (`received`). `apart` if it's the agents' business rather than written
  * to you; `answer` if it's the last thing written to you in a turn that has ended.
  */
 type Part = { at: string; apart: boolean; answer?: boolean } & (
-  | { run: Run; key?: never; steps?: never }
-  | { key: string; steps: Run[]; run?: never }
+  | { run: Run; key?: never; steps?: never; received?: never }
+  | { key: string; steps: Run[]; run?: never; received?: never }
+  | { key: string; received: Received; run?: never; steps?: never }
 );
+
+/** Another agent's turn as one row: the entry that started it, and what's inside. */
+type Received = { opener: InboxItem; parts: Part[] };
+
+/** The runs a turn's pieces hold. */
+const partRuns = (parts: Part[]): Run[] => parts.flatMap((p) => (p.run ? [p.run] : (p.steps ?? [])));
 
 /**
  * A turn, or several agent-to-agent turns with nothing written to you between them (task 471). `aside` if something
@@ -486,22 +515,24 @@ const cutsIn = (turn: Run[] | undefined) =>
 
 /**
  * The turns as drawn: one that starts apart joins the block before it if that one ends apart. While the agent is
- * `running`, the last turn has no answer yet: nobody knows which of its texts is the last.
+ * `running`, the last turn has no answer yet: nobody knows which of its texts is the last. With `collapseAgents`,
+ * a turn another agent started is one row, with what's for you after it.
  */
-export function blocksOf(turns: Run[][], collapse: boolean, working: boolean, running = working): Block[] {
+export function blocksOf(
+  turns: Run[][],
+  collapse: boolean,
+  working: boolean,
+  running = working,
+  collapseAgents = false,
+): Block[] {
   const blocks: Block[] = [];
   for (const [n, turn] of turns.entries()) {
     const fromAgent = isFromAgent(turn);
     const opener = openerOf(turn);
-    const { head, body } = collapse
-      ? foldTurn(turn, fromAgent, working && n === turns.length - 1)
-      : foldQuiet(turn, fromAgent);
-    const part = (run: Run): Part => ({ at: run.at, apart: fromAgent && isStep(run), run });
-    const parts = head.map(part);
-    for (const piece of body) {
-      if (!Array.isArray(piece)) parts.push(part(piece));
-      else if (piece[0]) parts.push({ at: piece[0].at, apart: fromAgent, key: `steps-${piece[0].at}`, steps: piece });
-    }
+    const live = working && n === turns.length - 1;
+    const fold = (runs: Run[]) => (collapse ? foldTurn(runs, fromAgent, live) : foldQuiet(runs, fromAgent));
+    const parts =
+      collapseAgents && fromAgent && opener ? receivedParts(turn, opener, fold) : partsOf(fold(turn), fromAgent);
     const ended = n === turns.length - 1 ? !running : !cutsIn(turns[n + 1]);
     const answer = ended && parts.findLast((p) => p.run && isAgentText(p.run) && !isQuietRun(p.run));
     if (answer) answer.answer = true;
@@ -512,6 +543,43 @@ export function blocksOf(turns: Run[][], collapse: boolean, working: boolean, ru
   return blocks;
 }
 
+/** A folded turn as its pieces. */
+function partsOf({ head, body }: Folded, fromAgent: boolean): Part[] {
+  const part = (run: Run): Part => ({ at: run.at, apart: fromAgent && isStep(run), run });
+  const parts = head.map(part);
+  for (const piece of body) {
+    if (!Array.isArray(piece)) parts.push(part(piece));
+    else if (piece[0]) parts.push({ at: piece[0].at, apart: fromAgent, key: `steps-${piece[0].at}`, steps: piece });
+  }
+  return parts;
+}
+
+/**
+ * Another agent's turn as one row, then what's for you, each in its order: what the agent wrote that isn't
+ * flagged, cards waiting on you and notices. Inside the row is the rest, folded as any turn is.
+ */
+function receivedParts(turn: Run[], opener: InboxItem, fold: (runs: Run[]) => Folded): Part[] {
+  const head = headOf(turn);
+  const after = turn.slice(head.length);
+  const aside = asideIn(after, true);
+  const forYou = (run: Run) => !aside(run) && (isAgentText(run) || isCard(run));
+  const rest = after.flatMap((run): Run[] => {
+    if (!run.rows) return forYou(run) ? [] : [run];
+    const rows = run.rows.filter((row) => !isWarning(row.item));
+    return rows.length ? [{ ...run, rows }] : [];
+  });
+  const outside = rowByRow(after).filter((run) => forYou(run) || (run.rows && isWarning(run.rows[0]?.item)));
+  const at = `${turn[0]?.at}`;
+  const received = { opener, parts: partsOf(fold([...head, ...rest]), true) };
+  return [
+    { at, apart: true, key: `received-${at}`, received },
+    ...outside.map((run): Part => ({ at: run.at, apart: false, run })),
+  ];
+}
+
+/** A notice you should see, e.g. that the turn was cut off; a finished compaction is only a step. */
+const isWarning = (item: RowItem | undefined) => item?.kind === "notice" && item.notice.title !== "Compacted";
+
 /** Where a run is in the chat. Briefings and the entry they were on top of share one. */
 const positionOf = (run: Run) => Number.parseInt(run.at, 10);
 
@@ -521,6 +589,8 @@ export function drawnBlocks(blocks: Block[], from: number): Block[] {
   return blocks.flatMap((block) => {
     const parts = block.parts.flatMap((part): Part[] => {
       if (part.run) return isDrawn(part.run) ? [part] : [];
+      // Another agent's turn is one thing, drawn whole.
+      if (part.received) return partRuns(part.received.parts).some(isDrawn) ? [part] : [];
       const steps = part.steps.filter(isDrawn);
       return steps[0] ? [{ ...part, at: steps[0].at, steps }] : [];
     });
@@ -538,9 +608,7 @@ type Folded = { head: Run[]; body: (Run | Run[])[] };
  */
 function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   const head = headOf(turn);
-  const after = turn
-    .slice(head.length)
-    .flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
+  const after = rowByRow(turn.slice(head.length));
   const aside = asideIn(after, fromAgent);
   const body: Folded["body"] = [];
   for (const [i, run] of after.entries()) {
@@ -552,6 +620,10 @@ function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
   }
   return { head, body };
 }
+
+/** Runs of rows split into one per row. */
+const rowByRow = (runs: Run[]): Run[] =>
+  runs.flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
 
 const isQuietRun = (run: Run) => !!run.message?.quiet;
 
@@ -678,6 +750,10 @@ function nameOf(entry: DeliveredEntry | undefined, spaceOf: QueueProps["spaceOf"
   if (!FROM_AGENTS.has(entry.kind)) return senderName(entry, spaceOf);
   return `From ${senderSpace(entry, spaceOf)?.name ?? "another agent"}`;
 }
+
+/** Who another agent's turn is from: its space, or once that's gone, what the prompt called it. */
+const fromName = ({ entry, from }: InboxItem, spaceOf: QueueProps["spaceOf"]) =>
+  (entry && senderSpace(entry, spaceOf)?.name) ?? from ?? "another agent";
 
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 

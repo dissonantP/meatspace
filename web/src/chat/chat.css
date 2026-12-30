@@ -49,17 +49,26 @@
 .ms-chat-turn > .ms-tool-group > .ms-row {
   font-size: var(--fs-s);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-turn)
+  > .ms-row
+  > .ms-icon {
   display: none;
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-turn)
+  > .ms-row
+  .ms-xrow-chev {
   display: flex;
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-xrow-chev > .ms-icon {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-turn)
+  > .ms-row
+  .ms-xrow-chev
+  > .ms-icon {
   width: var(--icon);
 }
-:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row) > .ms-row .ms-row-text {
+:is(.ms-chat-turn > .ms-tool-group, .ms-chat-turn > .ms-chat-rows > .ms-inbox-row, .ms-chat-turn > .ms-agent-turn)
+  > .ms-row
+  .ms-row-text {
   padding-left: var(--sp-2);
 }
 .ms-chat-turn > .ms-tool-group > .ms-row .ms-xrow-name {
@@ -134,7 +143,7 @@
    background with a striped band down the left side (tasks 465, 506). A message between agents in a turn of yours
    has the same look (task 509). */
 .ms-chat-turn-aside,
-.ms-chat-turn:not(.ms-chat-turn-aside) .ms-agent-msg {
+.ms-chat-turn:not(.ms-chat-turn-aside, .ms-agent-turn-body) .ms-agent-msg {
   --band: calc(var(--sp-3) + var(--sp-2));
   --flat: light-dark(
     color-mix(in srgb, var(--sc-slate) 8%, var(--bg)),

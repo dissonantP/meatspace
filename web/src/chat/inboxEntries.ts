@@ -28,6 +28,15 @@ export const senderName = (entry: DeliveredEntry, spaceOf: (id: string) => Space
   (entry.sender && `Script: ${entry.sender}`) ??
   KIND_LABELS[entry.kind];
 
+/**
+ * Who the prompt an entry went as says it's from, from its first line (the server's `promptFor`): an agent's title,
+ * or for one on another machine, which machine. None if the sender was already gone.
+ */
+export const nameInPrompt = (prompt: string) =>
+  /^\[Meatspace inbox, entry [^\]]*\] (?:A (?:brief|message|report) from (?:your manager, )?|Meatspace reports on )(.+?) \(agent [^)\s]+\)/.exec(
+    prompt,
+  )?.[1];
+
 /** The kinds that aren't an agent's words, so what looks like styling in them was meant as it's written. */
 const NOT_BY_AGENTS = new Set<InboxKind | undefined>([
   undefined,
