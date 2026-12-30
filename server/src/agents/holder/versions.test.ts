@@ -7,7 +7,7 @@ import { OLDEST_PROTOCOL, PROTOCOL, speaks } from "./versions";
 /** What the two go by when they talk: what they say, how it gets across, and what a server has an adapter started with. */
 const FILES = ["protocol.ts", "serve.ts", "places.ts", "adapters.ts"];
 /** Those as they were last looked at, without their comments, and the version it is. */
-const LOOKED_AT = { protocol: 1, hash: "ed8f5e7888cc8a77" };
+const LOOKED_AT = { protocol: 1, hash: "32b483469102467e" };
 
 // A holder of the version before goes on with a new server, which nothing else here would notice breaking.
 test("what the server and the holder say to each other hasn't changed without a look at its version", () => {

@@ -353,18 +353,23 @@ acp
       await say(text);
       return { stopReason: "end_turn" };
     }
+    // Like the adapter, which names a call's tool only once: not in the later updates, with its input and its end.
+    const report = async (toolName: string, title: string, end: object) => {
+      const toolCallId = `${toolName}-${Date.now()}`;
+      const _meta = { claudeCode: { toolName } };
+      const start = { sessionUpdate: "tool_call" as const, toolCallId, title, status: "pending" as const, _meta };
+      await client.notify(acp.methods.client.session.update, { sessionId, update: start });
+      const update = { sessionUpdate: "tool_call_update" as const, toolCallId, status: "completed" as const, ...end };
+      await client.notify(acp.methods.client.session.update, { sessionId, update });
+    };
     if (text.startsWith("wake me in ")) {
-      await client.notify(acp.methods.client.session.update, {
-        sessionId,
-        update: {
-          sessionUpdate: "tool_call",
-          toolCallId: `wakeup-${Date.now()}`,
-          title: "ScheduleWakeup",
-          status: "completed",
-          rawInput: { delaySeconds: Number(text.split(" ").at(-1)) },
-          _meta: { claudeCode: { toolName: "ScheduleWakeup" } },
-        },
-      });
+      await report("ScheduleWakeup", "ScheduleWakeup", { rawInput: { delaySeconds: Number(text.split(" ").at(-1)) } });
+      await say(text);
+      return { stopReason: "end_turn" };
+    }
+    // Claude Code runs an Agent call in the background by itself, which only the call's result says.
+    if (text === "subagent unasked") {
+      await report("Agent", "Review it", { rawOutput: "Async agent launched successfully.\nagentId: a1" });
       await say(text);
       return { stopReason: "end_turn" };
     }

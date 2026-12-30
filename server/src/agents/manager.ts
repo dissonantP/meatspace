@@ -56,6 +56,7 @@ import {
 import { LiveSession, type TurnEnd } from "./session";
 import { withFreshModels } from "./shared-models";
 import { lastLogged, neverSent, openSteers, readyIn, type SteerSent, showAsLogged, untoldEnd } from "./take-over";
+import { withToolName } from "./toolName";
 import { copyTranscript } from "./transcripts";
 import { type OwnTurn, type PromptedFor, type PromptedTurn, type RepliesTo, TurnTracker } from "./turn";
 import { pendingWakeup } from "./wakeups";
@@ -2986,9 +2987,11 @@ export class AgentManager {
     live.setSession({ ...live.session, handover: undefined });
   }
 
-  private onUpdate(host: string, cli: AgentCliId, sessionId: string, update: acp.SessionUpdate) {
+  private onUpdate(host: string, cli: AgentCliId, sessionId: string, received: acp.SessionUpdate) {
     const live = this.liveOn(host, cli, sessionId);
     if (!live) return;
+    const tool = received.sessionUpdate === "tool_call_update" ? live.toolName(received.toolCallId) : undefined;
+    const update = tool ? withToolName(received, tool) : received;
     const s = this.managed(sessionId);
     if (!live.isReplaying && isCompacted(update) && this.cliFor(cli).needsContext) {
       const text = this.opts.context?.compacted(sessionId);

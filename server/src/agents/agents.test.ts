@@ -1100,6 +1100,17 @@ test("a session with a background subagent running shows as waiting and isn't pu
   await chat.close();
 });
 
+test("a subagent that Claude Code puts in the background by itself counts too", async () => {
+  const server = makeServer();
+  const session = await createSession(server);
+  const chat = await watch(server, session.id);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent unasked" });
+  await chat.until((v) => texts(v).includes("agent: subagent unasked") && idle(v) && v.session?.background === 1);
+  await server.post(`/sessions/${session.id}/prompt`, { text: "subagent ends" });
+  await chat.until((v) => texts(v).includes("agent: subagent ends") && idle(v) && v.session?.background === undefined);
+  await chat.close();
+});
+
 test("a subagent whose turn doesn't name it is ended at the turn's end by the notice in the transcript (task 386)", async () => {
   // A real case: the turn that took the report was described "Claude Code started a turn without a prompt.",
   // so no update named the subagent; its completed notice (tool-use-id = the launch call id) was in the transcript.

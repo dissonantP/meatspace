@@ -200,6 +200,13 @@ export class LiveSession {
     return undefined;
   }
 
+  /** The agent's own name for the tool behind a call. */
+  toolName(toolCallId: string): string | undefined {
+    const index = this.toolCalls.get(toolCallId);
+    const item = index === undefined ? undefined : this.entries[index]?.item;
+    return item?.kind === "tool_call" ? item.name : undefined;
+  }
+
   /** The title a tool call shows, if it's in the chat. */
   toolTitle(toolCallId: string): string | undefined {
     const index = this.toolCalls.get(toolCallId);
