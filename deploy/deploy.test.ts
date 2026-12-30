@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { DEPLOY_MARK } from "../server/src/updates/updates";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "../deploy.sh?raw";
 
 // deploy.sh in a folder of its own: git, install.sh and sleep are stand-ins, and so is the server on the script socket.
 

@@ -4,6 +4,8 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "./update.ts?raw";
 
 // The updater against a throwaway checkout, a stand-in for the server's script socket, and an install.sh that does
 // what the new version's VERSION file says.

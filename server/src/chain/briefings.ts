@@ -856,7 +856,7 @@ function changeOf(
     // enough has changed counts turns that crash), and is still among the facts.
     const covered = covering.some((at) => at >= from && (to === undefined || at < to));
     // A turn that only took a briefing isn't news, unless it went wrong: so watchers of each other
-    // don't wake each other for ever.
+    // don't brief each other for ever.
     const tookBriefing = turn.some((e) => e.type === "inbox_delivered" && e.kind === "briefing");
     const quiet = tookBriefing && turn.some((e) => e.type === "turn_end" && ok(e.stopReason));
     const briefed = turn.some((e) => e.type === "prompt" && splitBriefing(e.text).briefing !== undefined);

@@ -7,6 +7,8 @@ import { speechRoutes } from "./routes";
 import { fakeSpeech } from "./testing";
 import { TimingLog } from "./timings";
 import { Transcriber } from "./transcriber";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "../../speech-worker.mjs?raw";
 
 const dir = mkdtempSync(join(tmpdir(), "speech-"));
 const worker = resolve(import.meta.dirname, "../../speech-worker.mjs");

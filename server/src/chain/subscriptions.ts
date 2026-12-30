@@ -52,12 +52,12 @@ const jobId = (id: string) => `subscription:${id}`;
  * - On the next prompt: the briefing goes on top of the watcher's next prompt (any, but a slash
  *   command), and the cursor moves only once the prompt is taken.
  * - On a schedule, or once a number of turns have ended (or crashed) in scope: the briefing goes to
- *   the watcher's inbox, which wakes it, and the cursor moves as it's posted. Nothing is posted
- *   when nothing changed.
+ *   the watcher's inbox and the cursor moves as it's posted. It never wakes the watcher: it waits
+ *   there for its next prompt. Nothing is posted when nothing changed.
  *
  * A subscription's cursor starts when it's made, so it hears about what happens after. A built-in
  * one's starts with the agent's first prompt (which has no briefing), or as the space is set to a
- * mode that wakes it. A space set to Never hears nothing, and its cursor is dropped as it's set, so
+ * mode that posts to the inbox. A space set to Never hears nothing, and its cursor is dropped as it's set, so
  * a space set back starts afresh. Cursors are kept in `<data>/briefings.json`.
  */
 export class Subscriptions {
@@ -263,7 +263,7 @@ export class Subscriptions {
   }
 
   /**
-   * A space's "Hear about subspaces" changed: Never drops its cursor; a mode that wakes its agent
+   * A space's "Hear about subspaces" changed: Never drops its cursor; a mode that posts to the inbox
    * starts the cursor if there isn't one, and the schedule afresh.
    */
   private hearingChanged(spaceId: string) {

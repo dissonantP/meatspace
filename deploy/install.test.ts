@@ -13,6 +13,13 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "./meatspace.service?raw";
+import "./meatspace-agents.service?raw";
+import "../install.sh?raw";
+import "../scripts/pack-holder.ts?raw";
+import "./run.sh?raw";
+import "../server/src/agents/holder/versions.ts?raw";
 
 const script = resolve(import.meta.dirname, "../install.sh");
 const dir = mkdtempSync(join(tmpdir(), "meatspace-install-"));

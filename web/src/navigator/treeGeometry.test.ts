@@ -1,8 +1,9 @@
 /// <reference types="node" />
-// navigator.css read as a file (CSS imports are empty under the tests): the left offsets of each part of a tree row, in
+// navigator.css read as a file (CSS imports are empty under the tests; the import has a change to it run this): the left offsets of each part of a tree row, in
 // --icon units, at depths 0-2, in the normal and the dragged-narrow navigator.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import "./navigator.css";
 
 const css = readFileSync(new URL("./navigator.css", import.meta.url), "utf8");
 const factor = (block: string) => {

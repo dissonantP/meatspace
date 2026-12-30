@@ -31,6 +31,8 @@ const report = (text: string) => `mcp report ${JSON.stringify({ text })}`;
 
 async function family(page: Page) {
   const parent = await newSpace(page, "Parent");
+  // The fake host counts as another machine, so the parent gets briefings only with full access.
+  expect((await page.request.put(`/api/space-levels/${parent.id}`, { data: { level: "full" } })).ok()).toBe(true);
   const child = await newSpace(page, "Child", parent.id);
   await prompt(page, child.id, "hi");
   await settled(page, child.id);

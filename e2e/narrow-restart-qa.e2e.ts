@@ -64,6 +64,10 @@ for (const touch of [false, true])
       const child = await newSpace(page, C, { parentId: parent });
       await openNarrow(page, child, "folders");
       const width = (await navigator(page).boundingBox())?.width ?? 0;
+      // Opening a space doesn't unfold its folded parent, so the test does.
+      // A finger taps where the chevron is; a click hovers first, which brings ⋯ in and moves it.
+      const expand = row(page, P).getByRole("button", { name: `Expand ${P}` });
+      await (touch ? expand.tap() : expand.click());
       // Other tests' spaces may push the pair down the list.
       await row(page, C).scrollIntoViewIfNeeded();
       expect(width).toBeLessThan(120);
@@ -90,7 +94,7 @@ for (const touch of [false, true])
       await expect(row(page, C)).toBeVisible();
 
       const chevron = row(page, P).getByRole("button", { name: `Collapse ${P}` });
-      await chevron.click();
+      await (touch ? chevron.tap() : chevron.click());
       await expect(row(page, C)).toHaveCount(0);
       if (touch) {
         // On touch the chevron's target reaches into the indent left of it.

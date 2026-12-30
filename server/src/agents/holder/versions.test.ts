@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { OLDEST_PROTOCOL, PROTOCOL, speaks } from "./versions";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "./adapters.ts?raw";
+import "./places.ts?raw";
+import "./protocol.ts?raw";
+import "./serve.ts?raw";
 
 /** What the two go by when they talk: what they say, how it gets across, and what a server has an adapter started with. */
 const FILES = ["protocol.ts", "serve.ts", "places.ts", "adapters.ts"];

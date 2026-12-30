@@ -26,9 +26,13 @@ const stateOf = async (page: Page, id: string) =>
 /** Waits for the space's agent to be between turns, having started. */
 const settled = (page: Page, id: string) => expect.poll(() => stateOf(page, id)).toBe("idle");
 
-/** A parent and a child, both with agents; the parent's first turn, after the child's, starts its bookmark. */
-async function family(page: Page) {
+/**
+ * A parent and a child, both with agents; the parent's first turn, after the child's, starts its bookmark.
+ * The fake host counts as another machine, so the parent gets briefings only with full access (`level`).
+ */
+async function family(page: Page, level?: "full") {
   const parent = await newSpace(page, "Parent");
+  if (level) expect((await page.request.put(`/api/space-levels/${parent.id}`, { data: { level } })).ok()).toBe(true);
   const child = await newSpace(page, "Child", parent.id);
   await prompt(page, child.id, "hi");
   await settled(page, child.id);
@@ -78,7 +82,7 @@ test("a child's report and a scheduled task's turn are compact rows in the paren
 test("the briefing chip shows what goes with your next message; skipped, it's back for the one after", async ({
   page,
 }, info) => {
-  const { parent, child } = await family(page);
+  const { parent, child } = await family(page, "full");
   await page.goto(`/s/${parent.id}`);
   await expect(box(page)).toBeVisible();
   await expect(chip(page)).toHaveCount(0);
@@ -95,7 +99,7 @@ test("the briefing chip shows what goes with your next message; skipped, it's ba
   await expect(briefing).toHaveCount(1);
   await expect(chat(page).locator(".ms-chat-user").last()).toHaveText("first");
   await briefing.getByRole("button").click();
-  await expect(briefing).toContainText("Facts:");
+  await expect(briefing).toContainText("said: echo: work");
   await settled(page, parent.id);
 
   // Skipped: the message goes alone, and the chip stays for the next with the same content.
@@ -110,7 +114,7 @@ test("the briefing chip shows what goes with your next message; skipped, it's ba
   await expect(chip(page).getByRole("button", { name: "Skip the briefing" })).toBeVisible();
 });
 
-// The fake host counts as another machine, which gets no briefings, so the two briefing reads are stood in for.
+// The two briefing reads are stood in for, to hold the writing and make it fail.
 test("clicking the briefing chip shows the briefing: being written, then its text, or that it failed", async ({
   page,
 }, info) => {
@@ -172,9 +176,5 @@ test("a blocked subspace's permission is answered from the parent's chat", async
   await page.screenshot({ path: info.outputPath("parent-chat.png") });
   await blocked.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(blocked).toHaveCount(0);
-  // Meatspace's report that the child's turn (on the question) ended unreported names it, not its agent's id.
-  const auto = chat(page).locator(".ms-inbox-row", { hasText: "Ended its turn without reporting" }).first();
-  await expect(auto).toContainText(child.name);
-  await expect(auto).not.toContainText("(agent ");
   await expect.poll(() => stateOf(page, child.id)).not.toBe("blocked");
 });

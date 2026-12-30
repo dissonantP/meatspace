@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { pin, unpinAll } from "./pins";
 
 // The navigator dragged narrow (194): names keep the room, its modes are icons.
 
@@ -98,3 +99,68 @@ test("as narrow as it goes, names have most of the row", async ({ page }, info) 
   // Its name has most of the row, not the slots around it.
   expect((down?.width ?? 0) / width).toBeGreaterThan(0.5);
 });
+
+for (const touch of [false, true])
+  test.describe(`a pin in a narrow navigator, ${touch ? "touch" : "mouse"}`, () => {
+    test.use({ hasTouch: touch });
+    test.afterEach(({ page }) => unpinAll(page));
+
+    for (const width of [20, 144, 200])
+      test(`at ${width}px its name has the row, over its tab and controls`, async ({ page }, info) => {
+        const name = `Newspaper delivery ${Date.now().toString(36).slice(-3)}`;
+        const res = await page.request.post("/api/spaces", { data: { name } });
+        const { id } = (await res.json()) as { id: string };
+        await pin(page, id);
+        await page.evaluate((w) => localStorage.setItem("meatspace.navigatorWidth", String(w)), width);
+        await page.goto(`/s/${id}?mode=pinned`);
+        const nav = navigator(page);
+        const text = nav.getByRole("button", { name, exact: true });
+        const row = nav.locator(".ms-nav-pins > .ms-row", { has: page.getByRole("button", { name, exact: true }) });
+        const box = async (el: typeof row) => {
+          const b = await el.boundingBox();
+          if (!b) throw new Error("not shown");
+          return b;
+        };
+        const [panel, title] = [await box(nav), await box(text)];
+        await page.screenshot({ path: info.outputPath("pinned.png") });
+        expect(title.width / panel.width).toBeGreaterThan(0.6);
+        await expect(text).toHaveAttribute("title", name);
+        // The tab and the controls are under the name, inside the sidebar; narrowest under a mouse, the controls show
+        // over the name's end instead.
+        const unpin = row.getByRole("button", { name: `Unpin ${name}, Chat` });
+        const over = !touch && panel.width <= 144;
+        if (over) await row.hover();
+        for (const el of [row.locator(".ms-nav-pin-tab"), unpin]) {
+          const b = await box(el);
+          if (el !== unpin || !over) expect(b.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+          expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width);
+        }
+        if (touch) {
+          const more = await box(row.getByRole("button", { name: "More" }));
+          expect(more.x + more.width).toBeLessThanOrEqual(panel.x + panel.width);
+        }
+      });
+
+    for (const width of [20, 144, 200])
+      test(`at ${width}px two pins with one name show their parents inside the sidebar`, async ({ page }) => {
+        const stamp = Date.now().toString(36).slice(-3);
+        const post = async (name: string, parentId?: string) => {
+          const res = await page.request.post("/api/spaces", { data: { name, ...(parentId && { parentId }) } });
+          return ((await res.json()) as { id: string }).id;
+        };
+        const notes = `Notes ${stamp}`;
+        for (const parent of [`Home renovation plans ${stamp}`, `Newsletter drafts ${stamp}`])
+          await pin(page, await post(notes, await post(parent)), "terminals");
+        await page.evaluate((w) => localStorage.setItem("meatspace.navigatorWidth", String(w)), width);
+        await page.goto("/?mode=pinned");
+        const nav = navigator(page);
+        const tabs = nav.locator(".ms-nav-pin-tab").filter({ hasText: stamp });
+        await expect(tabs).toHaveCount(2);
+        const panel = await nav.boundingBox();
+        for (const tab of await tabs.all()) {
+          const b = await tab.boundingBox();
+          expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual((panel?.x ?? 0) + (panel?.width ?? 0));
+          expect(await tab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+      });
+  });

@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { agentsUnit, launchAgent, RELOAD, servicePath, shellEnv, systemdUnit } from "./service";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "../../../deploy/client/install.sh?raw";
+import "../../../deploy/client/package.json?raw";
+import "../../package.json?raw";
 
 const root = resolve(import.meta.dirname, "../../..");
 const settings = {

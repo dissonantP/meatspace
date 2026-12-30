@@ -6,6 +6,8 @@ import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { beforeAll, expect, test } from "vitest";
 import { makeTestConfig, TEST_PASSWORD } from "./auth/testing";
+// Read or run by path below: imported so that a change to one runs these (`vitest run --changed`).
+import "../../deploy/run.sh?raw";
 
 const server = resolve(import.meta.dirname, "..");
 

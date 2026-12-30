@@ -396,8 +396,16 @@
     width: var(--icon);
     height: var(--icon);
   }
-  .ms-nav-list .ms-row .ms-row-more,
-  .ms-nav-list .ms-row:focus-within .ms-row-more {
+  /* With ⋯ hidden a cut name pushes the caret to the edge, under the resize grab; it takes the tap over the grab. */
+  .ms-nav-list .ms-row > .ms-nav-caret {
+    z-index: 3;
+  }
+  .ms-nav-error {
+    z-index: 4;
+  }
+  /* :hover too: a tap leaves it on a touch screen, and ⋯ coming in under the finger loses the tap. */
+  .ms-nav-list .ms-row:is(:hover, :focus-within) .ms-row-more,
+  .ms-nav-list .ms-row .ms-row-more {
     display: none;
   }
   .ms-nav-list .ms-row:has(:focus-visible) .ms-row-more,
@@ -427,4 +435,86 @@
 }
 .ms-row.selected .ms-nav-pin-tab {
   color: inherit;
+}
+
+/* A pin in a narrow navigator: its name has the first line to itself, and its tab and controls go under it, wrapping
+   again when they don't fit beside each other. */
+@container nav (max-width: 16rem) {
+  .ms-nav-pins > .ms-row {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  /* Breaks the line after the name; what follows the name is ordered after it. */
+  .ms-nav-pins > .ms-row::before {
+    content: "";
+    order: 1;
+    width: 100%;
+  }
+  .ms-nav-pins > .ms-row > .ms-row-open {
+    flex: 1 1 0;
+  }
+  .ms-nav-pins > .ms-row > :not(.ms-icon, .ms-needs-you, .ms-machine, .ms-row-open) {
+    order: 2;
+  }
+  /* A space's color chip stays as wide as its name. */
+  .ms-nav-pins > .ms-row.colored > .ms-row-open {
+    max-width: max-content;
+  }
+  /* A machine's letter stays on the name's line. */
+  .ms-nav-pins > .ms-row > .ms-machine[role="img"] {
+    bottom: auto;
+    height: var(--row-h);
+  }
+  .ms-nav-pins .ms-nav-pin-tab {
+    flex: 1 1 calc(var(--icon) * 5);
+    min-width: 0;
+    min-height: var(--row-h);
+    padding: 0 var(--sp-1);
+    margin-left: var(--state-w);
+  }
+  .ms-nav-pin-tab > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+/* Narrower still, the tab takes its own line without its glyph; under a mouse the controls show over the name's end, so
+   hovering a row doesn't move the ones below. */
+@container nav (max-width: 9rem) {
+  .ms-nav-pins .ms-nav-pin-tab {
+    flex-basis: calc(100% - var(--state-w));
+  }
+  .ms-nav-pins .ms-nav-pin-tab > .i {
+    display: none;
+  }
+  @media (hover: hover) {
+    .ms-nav-list.ms-nav-pins > .ms-row > button.icon {
+      position: absolute;
+      top: 0;
+      right: calc(var(--grab) / 2);
+      margin: 0;
+      background: var(--panel);
+      opacity: 0;
+    }
+    .ms-nav-list.ms-nav-pins > .ms-row > button.icon.ms-row-more {
+      display: inline-flex;
+      right: calc(var(--grab) / 2 + var(--icon));
+    }
+    .ms-nav-list.ms-nav-pins > .ms-row:is(:hover, :focus-within) > button.icon {
+      opacity: 1;
+    }
+    .ms-nav-list.ms-nav-pins > .ms-row.selected > button.icon {
+      background: var(--hl);
+    }
+  }
+}
+/* A finger's controls don't fit beside the tab: they go under it, together. */
+@media (pointer: coarse) {
+  @container nav (max-width: 16rem) {
+    .ms-nav-pins .ms-nav-pin-tab {
+      flex-basis: calc(100% - var(--state-w));
+    }
+    .ms-nav-pins > .ms-row > button.icon:not(.ms-row-more) {
+      margin-left: var(--state-w);
+    }
+  }
 }

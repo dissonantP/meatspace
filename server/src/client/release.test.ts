@@ -10,6 +10,9 @@ import { PROTOCOL } from "../machines/hello";
 import { RELEASE } from "./release";
 import { type ReleaseRecord, recordFile, releaseRecord } from "./release-record";
 
+// Not called: a change to a release's record runs these (`vitest run --changed`).
+import.meta.glob("./releases/*.json");
+
 const read = (release: number) => JSON.parse(readFileSync(recordFile(release), "utf8")) as ReleaseRecord;
 const releases = readdirSync(new URL("./releases", import.meta.url)).map((name) => Number.parseInt(name, 10));
 

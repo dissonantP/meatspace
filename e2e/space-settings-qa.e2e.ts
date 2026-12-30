@@ -295,13 +295,15 @@ test.describe("114 Space settings dialog", () => {
 });
 
 test.describe("115 Hear about subspaces", () => {
-  test("Once enough has changed after 2 turns wakes the parent with a briefing; Never attaches nothing; the info card", async ({
+  test("Once enough has changed after 2 turns holds a briefing for your next message; Never attaches nothing; the info card", async ({
     page,
   }, info) => {
     const folder = fixtureFolder("hear");
     const at = { host: FAKE_HOST, folder: { kind: "existing", path: folder } };
     const name = unique("Parent");
     const parent = await makeSpace(page, name, at);
+    // The fake host counts as another machine, so the parent gets briefings only with full access.
+    expect((await page.request.put(`/api/space-levels/${parent}`, { data: { level: "full" } })).ok()).toBe(true);
     const kids = [await makeSpace(page, unique("Kid"), at, parent), await makeSpace(page, unique("Kid"), at, parent)];
     await page.goto(`/s/${parent}`);
     await say(page, "hello", "echo: hello");
@@ -324,12 +326,20 @@ test.describe("115 Hear about subspaces", () => {
     await prompt(page, kids[0], "one");
     await settled(page, kids[0]);
     await page.waitForTimeout(1500);
+    await say(page, "so far?", "echo: so far?");
     await expect(briefings(page)).toHaveCount(0);
     await prompt(page, kids[1], "two");
     await settled(page, kids[1]);
-    // The parent wakes with a briefing that covers both turns.
+    // Posted now, but it starts no turn (task 278): it goes with your next message, covering both turns.
+    await page.waitForTimeout(1500);
+    await expect(briefings(page)).toHaveCount(0);
+    await expect(replies(page).last()).toHaveText("echo: so far?");
+    // The scripted agent echoes all it was sent, briefing included.
+    await say(page, "now?", /now\?$/);
     await expect(briefings(page)).toHaveCount(1);
-    await expect(replies(page).last()).toContainText("echo: two");
+    await briefings(page).getByRole("button").click();
+    await expect(briefings(page)).toContainText("said: echo: one");
+    await expect(briefings(page)).toContainText("said: echo: two");
     await settled(page, parent);
 
     dialog = await openSettings(page, name);

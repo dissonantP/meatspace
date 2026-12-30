@@ -81,7 +81,7 @@ test("a session subscription briefs on that session only", async () => {
   expect(reply).not.toContain(o.b1);
 }, 30_000);
 
-test("a threshold subscription wakes its watcher through the inbox once enough changes pile up", async () => {
+test("a threshold subscription posts to its watcher's inbox once enough changes pile up", async () => {
   const s = makeServer();
   const o = await org(s);
   const sub = await subscribe(s, {
@@ -240,7 +240,7 @@ test("bad subscriptions are refused, and a built-in one can't be removed", async
   expect((await s.call("/subscriptions/nope", { method: "DELETE" })).status).toBe(404);
 }, 30_000);
 
-test("watchers of each other don't wake each other for ever", async () => {
+test("watchers of each other don't brief each other for ever", async () => {
   const s = makeServer();
   const o = await org(s);
   const threshold = { mode: "threshold", turns: 1 };

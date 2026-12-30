@@ -53,9 +53,11 @@ export function PinnedList({
             afterName={
               <span className="ms-nav-pin-tab">
                 <Glyph name={icon} />
-                {label}
-                {/* Two pinned spaces with one name: the parent tells them apart. */}
-                {full !== space.name && ` · ${full.slice(0, -space.name.length - " / ".length)}`}
+                <span>
+                  {label}
+                  {/* Two pinned spaces with one name: the parent tells them apart. */}
+                  {full !== space.name && ` · ${full.slice(0, -space.name.length - " / ".length)}`}
+                </span>
               </span>
             }
             trailing={

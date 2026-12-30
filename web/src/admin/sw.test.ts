@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
+import sw from "../../public/sw.js?raw";
 
 // The service worker (public/sw.js) on its own: what a push shows and what a tap on it opens.
 
@@ -17,7 +16,7 @@ function worker(windows: unknown[]) {
     clients: { matchAll: vi.fn(async () => windows), openWindow: vi.fn(async () => null) },
     registration: { showNotification: vi.fn(async (_title: string, _options: { data: { url: string } }) => {}) },
   };
-  runInNewContext(readFileSync(join(import.meta.dirname, "../../public/sw.js"), "utf8"), { self, URL, crypto });
+  runInNewContext(sw, { self, URL, crypto });
   const fire = async (type: string, event: object) => {
     let done: unknown;
     on[type]?.({ ...event, waitUntil: (p: unknown) => (done = p) });

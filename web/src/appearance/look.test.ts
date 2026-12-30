@@ -1,7 +1,8 @@
 /// <reference types="node" />
-// tokens.css read as a file: CSS imports are empty under the tests.
+// tokens.css read as a file: CSS imports are empty under the tests. The import has a change to it run this.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import "../ui/tokens.css";
 import { DEFAULT_LOOK, lookCss, readLook } from "./look";
 import { COLOR_TOKENS, isLight, PRESETS } from "./schemes";
 

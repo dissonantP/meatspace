@@ -18,7 +18,7 @@ export type SubscriptionScope = z.infer<typeof SubscriptionScope>;
 /**
  * When the watcher gets its briefing: on top of its next prompt, on a cron schedule, or once this
  * many turns have ended (or crashed) in its scope. The last two put the briefing in the watcher's
- * inbox, which wakes it.
+ * inbox, where it waits for that prompt.
  */
 export const SubscriptionDelivery = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("next_prompt") }),

@@ -4,6 +4,7 @@ import { ChatOptions } from "../../chat/ChatOptions";
 import { HostFolderBrowser } from "../../folders/FolderBrowser";
 import { meatspaceHost } from "../../meatspaceHost";
 import { Lines } from "../../navigator/SpaceRow";
+import { HEAR_INFO } from "../../spaces/hearing";
 import { MachineChip, MachineMark } from "../../spaces/MachineMark";
 import { Count } from "../../ui/Count";
 import { Dialog } from "../../ui/Dialog";
@@ -289,8 +290,6 @@ function StatePatterns() {
   );
 }
 
-const HEAR =
-  "Sets when this space's agent hears what changed in its subspaces. “With next message” waits for you: it adds what's new since the last briefing to your next message (each space keeps a bookmark), or nothing if nothing changed. “On a schedule” and “Once enough has changed” put a briefing in the agent's queue and wake it: on the schedule, or after the set number of turns end (or crash) in its subspaces. Nothing is sent twice.";
 const SUMMARY =
   "A space summary is a short note on where a space stands: what it's doing, what changed, and anything blocked. The summarizer writes it from the space's session log and updates it as the session goes on. It shows on the space's Summary tab and is what briefings are built from.";
 
@@ -299,7 +298,7 @@ function InfoCards() {
   return (
     <div className="cp-line cp-spread">
       <span className="cp-line">
-        Hear about subspaces <InfoCard label="Hear about subspaces">{HEAR}</InfoCard>
+        Hear about subspaces <InfoCard label="Hear about subspaces">{HEAR_INFO}</InfoCard>
       </span>
       <span className="cp-line">
         Summary prompt <InfoCard label="Summary prompt">{SUMMARY}</InfoCard>

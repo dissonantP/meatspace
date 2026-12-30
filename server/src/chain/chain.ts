@@ -54,8 +54,8 @@ export type ChainOptions = {
  * - A brief or message from a session's manager leaves it owing the manager a report (kept in
  *   the inbox, so it survives a restart) until it reports, or messages its manager. A session that
  *   ends a turn still owing, with no sub-agent of its own still owing it (it may have delegated and
- *   be waiting) and no background work of its own running, gets an automatic report to its manager. So does any turn that fails or crashes
- *   without a report, and an owed turn cut off by a restart.
+ *   be waiting) and no background work of its own running, has what it owed settled, as has any turn that fails or crashes
+ *   without a report, and an owed turn cut off by a restart. No inbox entry goes to the manager: its briefing has it.
  */
 export class Chain {
   /** Sessions that have reported since their turn started. */

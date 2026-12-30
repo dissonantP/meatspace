@@ -20,6 +20,8 @@ const port = Number(process.env.MEATSPACE_E2E_PORT ?? 8197);
 const config = join(tmpdir(), `meatspace-e2e-${port}`);
 // The local host's projects root; e2e/folder-browser.e2e.ts fills it with fixture folders.
 export const projectsFixture = join(tmpdir(), `meatspace-e2e-fixture-${port}`, "projects");
+// The run's temp root starts empty, and tests make folders inside this one.
+mkdirSync(projectsFixture, { recursive: true });
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
 /**
  * A herdr-core of the run's own, so its terminals never land in the user's live one; e2e/teardown.ts

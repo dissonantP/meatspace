@@ -9,7 +9,7 @@ export const HEAR_MODES: Record<HearAboutSubspaces["mode"], string> = {
 };
 
 export const HEAR_INFO =
-  "Sets when a space's agent hears what changed in its subspaces. “With next message” waits for you: it adds what's new since the last briefing to your next message (each space keeps a bookmark), or nothing if nothing changed. “On a schedule” and “Once enough has changed” put a briefing in the agent's queue and wake it: on the schedule, or after the set number of turns end (or crash) in its subspaces. Nothing is sent twice.";
+  "Sets when a space's agent hears what changed in its subspaces. It never starts a turn: the news goes with the agent's next one. “With next message” writes it then, with everything since the last briefing (each space keeps a bookmark). “On a schedule” writes it on the schedule, and “Once enough has changed” after the set number of turns end (or crash) in the subspaces; what's written waits for the next turn and has nothing newer. Nothing is sent twice.";
 
 /** "Hear about subspaces" as it's edited: the schedule and turn count as typed, kept while another mode is picked. */
 export type HearDraft = { hear: HearAboutSubspaces["mode"]; schedule: string; turns: string };
