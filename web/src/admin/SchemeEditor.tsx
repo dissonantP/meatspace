@@ -32,10 +32,10 @@ export function SchemeEditor({
         onClose={onClose}
         footer={
           <>
+            <DeleteButton onClick={() => setDeleting(true)} />
             <button type="button" onClick={onDuplicate}>
               Duplicate
             </button>
-            <DeleteButton onClick={() => setDeleting(true)} />
           </>
         }
       >

@@ -1,38 +1,39 @@
 import type { LinkInfo } from "@meatspace/shared";
 import { useState } from "react";
-import { Panel } from "../admin/Panel";
+import { ListRow } from "../admin/ListRow";
+import { NewButton, Panel } from "../admin/Panel";
 import type { Spaces } from "../spaces/spaces";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { StatusMark } from "../ui/StatusMark";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Status, type StatusKind } from "../ui/Status";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { LinkDialog } from "./LinkDialog";
 import { useLinked, useLinkRequests } from "./linked";
 import { RequestDialog } from "./RequestDialog";
 
+function linkStatus(link: LinkInfo): { kind: StatusKind; word: string } {
+  if (!link.on) return { kind: "off", word: "Off" };
+  if (link.changed || (link.joined && link.error)) return { kind: "bad", word: "Failed" };
+  if (link.reachable) return { kind: "ok", word: "Connected" };
+  return { kind: "off", word: link.joined ? "Offline" : "Not connected yet" };
+}
+
 function LinkRow({ link, onOpen }: { link: LinkInfo; onOpen: () => void }) {
   const asked = link.ask && { waiting: "waiting for approval there", gone: "not approved", failed: undefined };
   const said = !link.on
-    ? "off"
+    ? undefined
     : link.ask && asked?.[link.ask.state]
       ? asked[link.ask.state]
       : link.joined || link.changed
         ? link.error
-        : link.reachable
-          ? undefined
-          : "not connected yet";
-  const failed = link.on && link.joined && link.error;
-  const tone = link.changed || failed ? "bad" : link.reachable ? "ok" : "unknown";
+        : undefined;
   return (
-    <Row
-      icons={<StatusMark tone={tone} label={link.reachable ? "Connected" : "Not connected"} />}
+    <ListRow
       title={link.name}
       onOpen={onOpen}
-    >
-      {link.name}
-      {said && <span className="ms-row-detail"> · {said}</span>}
-    </Row>
+      name={link.name}
+      detail={said}
+      status={<Status {...linkStatus(link)} />}
+    />
   );
 }
 
@@ -53,15 +54,16 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
   if (!links) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   return (
     <>
-      <Panel>
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
-          Add link
-        </Row>
+      <Panel title="Your links" action={<NewButton label="Add link" onClick={() => setAdding(true)} />}>
+        {links.length === 0 && !requests.value?.length && <EmptyState label="No links yet" />}
         {requests.value?.map((r) => (
-          <Row key={r.id} icons={<StatusMark tone="unknown" label="Asking" />} onOpen={() => setAnswering(r.id)}>
-            {r.name}
-            <span className="ms-row-detail"> · wants to link</span>
-          </Row>
+          <ListRow
+            key={r.id}
+            onOpen={() => setAnswering(r.id)}
+            name={r.name}
+            detail="wants to link"
+            status={<Status kind="review" word="Needs your OK" />}
+          />
         ))}
         {links.map((link) => (
           <LinkRow key={link.id} link={link} onOpen={() => setOpen(link.id)} />

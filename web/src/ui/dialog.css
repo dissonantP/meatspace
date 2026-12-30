@@ -59,9 +59,25 @@
   align-items: center;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--sp-3);
   padding-top: var(--sp-4);
   border-top: var(--bw) solid var(--border);
+}
+/* Delete or Remove alone at the far left; then whatever else there is (a Saved mark), and Cancel or Close before the
+   primary at the right. */
+.ms-dialog footer > * {
+  order: -1;
+}
+.ms-dialog footer > :is(.ms-dialog-close, button[type="submit"]) {
+  order: 0;
+}
+.ms-dialog footer > .ms-delete {
+  order: -2;
+  margin-right: auto;
+}
+.ms .ms-delete {
+  color: var(--danger);
 }
 /* A long text field grows to its text, so the dialog's body is the one scroll area and not a second one inside it. */
 .ms-dialog-body > .ms-field > textarea:not(.ms-lines) {

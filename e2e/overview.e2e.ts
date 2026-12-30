@@ -61,7 +61,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await expect(own).toContainText(`brief-${stamp}.md differs from your shared one`);
     // Also from the machine's row in Instructions, in place of its dialog.
     await page.goto("/admin/instructions");
-    await page.getByRole("button", { name: new RegExp(`^${machine} ·`) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${machine}( |$)`) }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Show differences" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(page.getByRole("dialog")).toContainText("+ shared", { timeout: 20_000 });

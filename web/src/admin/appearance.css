@@ -12,11 +12,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The three font choices side by side, stacking where they don't fit. */
+/* The font choices, a setting each. */
 .ms-fonts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--font-pick-w), 1fr));
-  gap: var(--sp-5);
+  display: flex;
+  flex-direction: column;
 }
 
 /* The schemes: radio-style cards, the picked one outlined, with a bar down its left. */

@@ -9,7 +9,7 @@ import { type Segment, Segmented } from "../ui/Segmented";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { SwitchTree } from "../ui/SwitchTree";
 import { changeNotifications, getNotifications, testPushover } from "./notifications";
-import { Panel } from "./Panel";
+import { Panel, Setting } from "./Panel";
 import { PushPanels } from "./PushPanels";
 import { TestRow } from "./TestRow";
 
@@ -69,12 +69,14 @@ export function NotificationsSection() {
   return (
     <>
       <Panel title="Send alerts with" aside={<SaveStatus state={form.state} />}>
-        <Segmented
-          label="Send alerts with"
-          segments={notifiers}
-          value={draft.notifier}
-          onChange={(notifier) => set({ notifier })}
-        />
+        <Setting name="Send with">
+          <Segmented
+            label="Send alerts with"
+            segments={notifiers}
+            value={draft.notifier}
+            onChange={(notifier) => set({ notifier })}
+          />
+        </Setting>
         {draft.notifier === "device" && !file.pushDevices && (
           <p className="ms-notify-warning">
             No device has push on, so alerts go nowhere: turn it on below, or pick Pushover.
@@ -114,12 +116,14 @@ export function NotificationsSection() {
         title="Spaces that may send their own notification"
         about="Their agents can alert you with a message of their own, when they choose."
       >
-        <Segmented
-          label="Which spaces may send"
-          segments={SEND_MODES}
-          value={draft.sendMode}
-          onChange={(sendMode) => set({ sendMode })}
-        />
+        <Setting name="Which spaces">
+          <Segmented
+            label="Which spaces may send"
+            segments={SEND_MODES}
+            value={draft.sendMode}
+            onChange={(sendMode) => set({ sendMode })}
+          />
+        </Setting>
         {draft.sendMode === "some" && <SpacePicker chosen={draft.senders} onChange={(senders) => set({ senders })} />}
       </Panel>
     </>

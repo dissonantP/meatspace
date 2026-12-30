@@ -13,13 +13,14 @@ ul.ms-needs > .ms-need {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-3) var(--sp-4);
-  padding: var(--sp-4);
+  padding: var(--sp-4) 0;
   border-bottom: var(--bw) solid var(--hair);
 }
 ul.ms-needs > .ms-need:last-child {
   border-bottom: 0;
 }
 ul.ms-needs > .ms-need[data-linked] {
+  padding-inline: var(--sp-4);
   background: var(--raised);
   box-shadow: inset var(--sp-1) 0 0 var(--accent);
 }
@@ -51,12 +52,24 @@ ul.ms-needs > .ms-need[data-linked] {
 }
 ul.ms-working > li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  column-gap: var(--sp-5);
   min-height: var(--row-h);
-  padding: 0 var(--sp-4) 0 0;
+  padding: var(--row-wrap-pad) 0;
   border-bottom: var(--bw) solid var(--hair);
   overflow-wrap: anywhere;
 }
+ul.ms-working > li > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
 ul.ms-working > li:last-child {
   border-bottom: 0;
+}
+@media (max-width: 700px) {
+  ul.ms-working > li > span:first-child {
+    flex-basis: 100%;
+  }
 }

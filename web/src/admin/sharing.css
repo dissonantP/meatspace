@@ -1,10 +1,12 @@
 /* Admin › Sharing: the matrix of items against machines, and a reviewed file's lines. Only tokens. */
-.ms-admin-section > .ms-share {
-  max-width: var(--tasks-w);
+/* Its tables take the page's width, so each heading stays over its rows. */
+.ms-share .ms-panel-grid.ms-panel-grid {
+  display: block;
+  border-top: 0;
 }
-/* The switch of a type is at its heading's far end. */
-.ms-share .ms-admin-panel > header > .ms-switch-row {
-  margin-left: auto;
+.ms-share .ms-panel-head.ms-panel-head.ms-panel-head > header {
+  padding-bottom: var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
 }
 /* A row's state or reason is read whole, on a phone too. */
 .ms-share .ms-row {

@@ -40,17 +40,7 @@ export function AgentCliList({
           />
         ))
       )}
-      <Row
-        icons={
-          <>
-            <Icon name="reset" />
-            {mark && <span className="ms-icon" />}
-          </>
-        }
-        muted
-        disabled={checking || !clis}
-        onOpen={checkAgain}
-      >
+      <Row icons={<Icon name="reset" />} muted disabled={checking || !clis} onOpen={checkAgain}>
         {checking ? "Checking…" : "Check again"}
       </Row>
       {loggingIn && (

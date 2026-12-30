@@ -6,15 +6,14 @@ import { HearField } from "../spaces/HearField";
 import { type HearDraft, hearingOf, toHearDraft } from "../spaces/hearing";
 import { useAutosavedFile } from "../ui/autosave";
 import { Select, TextField } from "../ui/Field";
-import { Icon } from "../ui/Icon";
 import { InfoCard } from "../ui/InfoCard";
-import { Row } from "../ui/Row";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
 import { usePolled } from "../usePolled";
 import { BackgroundMachinePanel } from "./BackgroundMachine";
-import { Panel } from "./Panel";
+import { ListRow } from "./ListRow";
+import { Panel, Setting } from "./Panel";
 import { PromptDialog } from "./PromptDialog";
 import { RewriteDialog } from "./RewriteDialog";
 import {
@@ -42,14 +41,19 @@ export function ReportingSection() {
       <BackgroundPanel />
       <SummarizerPanel />
       <PromptsPanel />
-      <Panel>
-        <Row
-          icons={<Icon name="reset" />}
-          onOpen={() => setRewriting(true)}
-          actions={<InfoCard label="Rewrite summaries">{REWRITE_INFO}</InfoCard>}
+      <Panel title="Existing summaries">
+        <Setting
+          name={
+            <span className="ms-field-label">
+              Write them again
+              <InfoCard label="Rewrite summaries">{REWRITE_INFO}</InfoCard>
+            </span>
+          }
         >
-          Rewrite summaries
-        </Row>
+          <button type="button" onClick={() => setRewriting(true)}>
+            Rewrite summaries
+          </button>
+        </Setting>
       </Panel>
       {rewriting && <RewriteDialog onClose={() => setRewriting(false)} />}
     </>
@@ -201,19 +205,13 @@ function PromptsPanel() {
           <LoadingState />
         ) : (
           prompts.map((p) => (
-            <Row
+            <ListRow
               key={p.id}
-              icons={<Icon name="page" />}
               onOpen={() => setOpen(p.id)}
-              actions={
-                <>
-                  <InfoCard label={PROMPT_INFO[p.id].name}>{PROMPT_INFO[p.id].info}</InfoCard>
-                  {p.edited && <span className="ms-row-detail">edited</span>}
-                </>
-              }
-            >
-              {PROMPT_INFO[p.id].name}
-            </Row>
+              name={PROMPT_INFO[p.id].name}
+              detail={p.edited && "edited"}
+              actions={<InfoCard label={PROMPT_INFO[p.id].name}>{PROMPT_INFO[p.id].info}</InfoCard>}
+            />
           ))
         )}
       </Panel>

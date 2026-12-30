@@ -1,9 +1,8 @@
-import { Panel } from "../admin/Panel";
+import { ListRow } from "../admin/ListRow";
+import { NewButton, Panel } from "../admin/Panel";
 import { navigate } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { useTasks } from "../tasks/tasks";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useFlows } from "./api";
 import { FlowMarks, useFlowActions } from "./FlowActions";
@@ -18,10 +17,7 @@ export function FlowsSection({ spaces }: { spaces: Spaces }) {
 
   return (
     <>
-      <Panel>
-        <Row icons={<Icon name="plus" />} muted onOpen={actions.create}>
-          New workflow
-        </Row>
+      <Panel title="Your workflows" action={<NewButton label="New workflow" onClick={actions.create} />}>
         {!flows ? (
           error ? (
             <ErrorState message={error} onRetry={refresh} />
@@ -32,15 +28,14 @@ export function FlowsSection({ spaces }: { spaces: Spaces }) {
           <>
             {flows.length === 0 && <EmptyState label="No workflows yet" />}
             {flows.map((f) => (
-              <Row
+              <ListRow
                 key={f.id}
-                icons={<Icon name="layers" />}
+                title={f.name}
                 onOpen={() => open(f.id)}
                 menu={actions.menu(f)}
                 actions={<FlowMarks flow={f} tasks={tasks} />}
-              >
-                {f.name}
-              </Row>
+                name={f.name}
+              />
             ))}
           </>
         )}

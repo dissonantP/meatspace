@@ -1,8 +1,9 @@
-import { SpaceTree } from "@meatspace/shared";
-import { useEffect, useId, useState } from "react";
+import { type ChatItem, type SpaceInboxEntry, SpaceTree } from "@meatspace/shared";
+import { useEffect, useId, useRef, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
+import { arrived } from "../chat/pendingMessages";
 import { Files } from "../files/Files";
 import { FILES_START, type FilesPlace, type Route } from "../route";
 import { OpenFileContext } from "../space/openFile";
@@ -49,6 +50,9 @@ function operated(link: string, { loginRequired, parent, children, ...space }: S
   };
 }
 
+/** Only for the shape of a message looked for: it's never posted. */
+const never = () => Promise.reject<Response>();
+
 /** What was sent from here that isn't there yet, or never got there: the chat only shows what has. */
 function useUnsent(link: string, space: string) {
   const { value: chat, refresh } = useLinkedChat(link, space);
@@ -68,11 +72,21 @@ function useUnsent(link: string, space: string) {
     const timer = setInterval(() => void refresh(), 500);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const shown = (
+  // How many items the chat had when each waiting one was first seen: it arrives after them.
+  const bases = useRef(new Map<string, number>());
+  const there = ({ id, text, state }: Pending, items: ChatItem[], queue: SpaceInboxEntry[]) => {
+    if (state !== "waiting" || !items.length) return false;
+    const base = bases.current.get(id) ?? items.length;
+    bases.current.set(id, base);
+    return arrived({ key: 0, status: "sending", post: never, text, base, entryId: id }, items, queue);
+  };
+  const shown = (items: ChatItem[] = [], queue: SpaceInboxEntry[] = []) => (
     <>
-      {unsent.map((p) => (
-        <PendingSent key={p.id} message={p} onRetry={() => retry(p)} onDismiss={() => dismiss(p)} />
-      ))}
+      {unsent
+        .filter((p) => !there(p, items, queue))
+        .map((p) => (
+          <PendingSent key={p.id} message={p} onRetry={() => retry(p)} onDismiss={() => dismiss(p)} />
+        ))}
       {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
     </>
   );

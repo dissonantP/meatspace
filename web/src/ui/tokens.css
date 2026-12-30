@@ -131,13 +131,17 @@
   --content-w: 72ch;
   /* A table stops here, columns at set widths, left-aligned. */
   --table-w: 820px;
-  /* Admin: its section list, and a section's content, capped at about 44rem. */
+  /* Admin: its section list; every page's one width; the column a section's heading takes beside its rows, the
+     column a row's status has, and a setting's typed fields; the space over a page's first section and between
+     sections. */
   --admin-list-w: calc(14 * var(--u));
-  --admin-w: calc(44 * var(--u));
-  /* Admin › All schedules, a table, gets more. */
-  --tasks-w: calc(72 * var(--u));
-  /* App settings: the least width of a font choice and of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
-  --font-pick-w: calc(12 * var(--u));
+  --admin-w: calc(60 * var(--u));
+  --admin-head-w: calc(14 * var(--u));
+  --admin-status-w: calc(10 * var(--u));
+  --admin-field-w: calc(18 * var(--u));
+  --admin-gap-first: 32px;
+  --admin-gap: 40px;
+  /* App settings: the least width of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
   --scheme-card-w: calc(8 * var(--u));
   --swatch-h: calc(1.25 * var(--u));
   --hex-w: calc(7.5 * var(--u));

@@ -5,10 +5,9 @@ import { FolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
 import { homeFolders } from "../folders/folders";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
+import { ListRow } from "./ListRow";
 import { Panel } from "./Panel";
 
 const URL = "/api/settings/allowed-folders";
@@ -33,7 +32,7 @@ export function AllowedFoldersSection() {
   };
   const add = (path: string) => list && path && void save([...list.folders, path]);
   return (
-    <Panel>
+    <Panel title="Extra folders">
       {error ? (
         <ErrorState message={error} onRetry={refresh} />
       ) : !list ? (
@@ -51,9 +50,7 @@ export function AllowedFoldersSection() {
           />
           <div className="ms-whole-rows">
             {list.folders.map((f) => (
-              <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
-                {f}
-              </Row>
+              <ListRow key={f} title={f} onOpen={() => setRemoving(f)} name={f} />
             ))}
           </div>
           {removing && (

@@ -7,7 +7,7 @@ import {
   MachineAccounts,
   type NotShared,
 } from "@meatspace/shared";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorText, postJson, putJson } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
 import { LoginDialog } from "../terminals/CliLoginDialog";
@@ -18,12 +18,13 @@ import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { StatusMark, type StatusTone } from "../ui/StatusMark";
+import { Status, type StatusKind } from "../ui/Status";
 import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { useList } from "../useList";
 import { usePolled } from "../usePolled";
+import { ListRow } from "./ListRow";
 import { ToCopy } from "./MachineStatus";
-import { Panel } from "./Panel";
+import { NewButton, Panel } from "./Panel";
 
 const parseAccounts = (body: unknown) => ClaudeAccountList.parse(body);
 const MACHINES = "/api/claude-accounts/machines";
@@ -51,12 +52,27 @@ function detail({ email, plan, organization, signInEnds }: ClaudeAccount) {
 }
 
 /** One machine's accounts: the one in use ticked, Switch and Remove on the others, and Add account. */
-function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: number; onSwitched?: () => unknown }) {
+function HostAccounts({
+  host,
+  depth,
+  onSwitched,
+  addingState,
+  onAble,
+}: {
+  host: string;
+  depth?: number;
+  onSwitched?: () => unknown;
+  /** Add account's button is outside, e.g. in the section's heading. */
+  addingState?: [boolean, (adding: boolean) => void];
+  /** Whether an account can be added, for that button. */
+  onAble?: (able: boolean) => void;
+}) {
   const { list, error, refresh } = useList(url(host), parseAccounts);
   const [switching, setSwitching] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [removing, setRemoving] = useState<ClaudeAccount>();
-  const [adding, setAdding] = useState(false);
+  const own = useState(false);
+  const [adding, setAdding] = addingState ?? own;
   const start = useCallback(() => postJson(url(host, "/add"), {}), [host]);
 
   const switchTo = async ({ id }: ClaudeAccount) => {
@@ -71,28 +87,28 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
     setSwitching(undefined);
   };
 
+  const able = !!list && !list.unsupported && !error;
+  useEffect(() => onAble?.(able), [onAble, able]);
+
   if (error) return <ErrorState message={error} onRetry={() => void refresh()} />;
   if (!list) return <LoadingState />;
   if (list.unsupported) return <Row muted>{list.unsupported}</Row>;
   return (
     <>
-      <Row depth={depth} icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
-        Add account
-      </Row>
+      {!addingState && (
+        <Row depth={depth} icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
+          Add account
+        </Row>
+      )}
       {list.accounts.map((account) => (
-        <Row
+        <ListRow
           key={account.id}
           depth={depth}
           icons={<RowMark on={account.live} glyph="check" label="In use" />}
           title={[account.email, detail(account)].filter(Boolean).join(" · ")}
           actions={
             !account.live && (
-              <button
-                type="button"
-                className="ms-account-switch"
-                disabled={!!switching}
-                onClick={() => void switchTo(account)}
-              >
+              <button type="button" disabled={!!switching} onClick={() => void switchTo(account)}>
                 {switching === account.id ? "Switching…" : "Switch"}
               </button>
             )
@@ -102,10 +118,9 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
               ? undefined
               : [{ label: "Remove", icon: "trash", danger: true, onSelect: () => setRemoving(account) }]
           }
-        >
-          <span className="ms-account">{account.email}</span>{" "}
-          <span className="ms-row-detail">{detail(account) && `· ${detail(account)}`}</span>
-        </Row>
+          name={account.email}
+          detail={detail(account)}
+        />
       ))}
       {failed && <ErrorState message={failed} />}
       {adding && (
@@ -135,16 +150,16 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
 }
 
 /** Why a machine isn't on the account, and how that reads: it comes right by itself, needs the user, or can't be. */
-const WHY: Record<Exclude<NotShared, "no-client">, { text: string; tone: StatusTone }> = {
-  offline: { text: "Offline. Changes when it's back", tone: "unknown" },
-  asleep: { text: "Asleep. Changes when it wakes", tone: "unknown" },
-  busy: { text: "Claude is busy there. Trying again", tone: "unknown" },
-  update: { text: "Needs a client update, in Hosts", tone: "bad" },
-  off: { text: "Needs turning on there", tone: "bad" },
-  unsaved: { text: "Couldn't save its own login, so it wasn't switched", tone: "bad" },
-  failed: { text: "Couldn't switch. Trying again", tone: "bad" },
-  unsupported: { text: "Not supported on macOS", tone: "off" },
-  "api-key": { text: "Uses an API key", tone: "off" },
+const WHY: Record<Exclude<NotShared, "no-client">, { text: string; kind: StatusKind; word: string }> = {
+  offline: { text: "Offline. Changes when it's back", kind: "off", word: "Offline" },
+  asleep: { text: "Asleep. Changes when it wakes", kind: "off", word: "Asleep" },
+  busy: { text: "Claude is busy there. Trying again", kind: "off", word: "Waiting" },
+  update: { text: "Needs a client update, in Hosts", kind: "setup", word: "Needs setup" },
+  off: { text: "Needs turning on there", kind: "setup", word: "Needs setup" },
+  unsaved: { text: "Couldn't save its own login, so it wasn't switched", kind: "bad", word: "Failed" },
+  failed: { text: "Couldn't switch. Trying again", kind: "bad", word: "Failed" },
+  unsupported: { text: "Not supported on macOS", kind: "off", word: "Off" },
+  "api-key": { text: "Uses an API key", kind: "off", word: "Off" },
 };
 
 /** Why none of the other machines gets this one's login. */
@@ -241,14 +256,14 @@ function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: ()
   return (
     <>
       <TreeKeys open={accounts ? open : undefined} onToggle={setOpen}>
-        <Row
-          icons={said ? <StatusMark tone={said.tone} label={said.text} /> : <Icon name="server" />}
+        <ListRow
           title={`${name} · ${detail}`}
           onOpen={onOpen}
+          name={name}
+          detail={detail}
+          status={said && <Status kind={said.kind} word={said.word} />}
           actions={accounts && <TreeCaret name={name} open={open} onToggle={setOpen} />}
-        >
-          <span className="ms-account">{name}</span> <span className="ms-row-detail">· {detail}</span>
-        </Row>
+        />
       </TreeKeys>
       {accounts && open && <HostAccounts host={name} depth={1} />}
     </>
@@ -262,18 +277,24 @@ function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: ()
 export function ClaudeAccounts() {
   const { value, error, refresh } = usePolled(MACHINES, parseMachines, POLL_MS);
   const [open, setOpen] = useState(false);
+  const adding = useState(false);
+  const [able, setAble] = useState(false);
   return (
     <Panel
       title="Claude accounts"
       about="Your Claude agents run on the account in use, including on other machines that share it."
+      action={able && <NewButton label="Add account" onClick={() => adding[1](true)} />}
     >
-      <HostAccounts host={meatspaceHost()} onSwitched={refresh} />
+      <HostAccounts host={meatspaceHost()} onSwitched={refresh} addingState={adding} onAble={setAble} />
       {error && <ErrorState message={error} onRetry={() => void refresh()} />}
       {value && value.machines.length > 0 && (
         <>
-          <Row icons={<Icon name="server" />} onOpen={() => setOpen(true)} title={`Other machines · ${sharing(value)}`}>
-            <span className="ms-account">Other machines</span> <span className="ms-row-detail">· {sharing(value)}</span>
-          </Row>
+          <ListRow
+            onOpen={() => setOpen(true)}
+            title={`Other machines · ${sharing(value)}`}
+            name="Other machines"
+            detail={sharing(value)}
+          />
           {value.machines.map((machine) => (
             <OtherMachine key={machine.name} machine={machine} onOpen={() => setOpen(true)} />
           ))}

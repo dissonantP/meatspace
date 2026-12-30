@@ -10,6 +10,7 @@ import {
   plainReply,
   type QuestionItem,
   REPLACES_EARLIER,
+  type SpaceInboxEntry,
   segments,
   splitBriefings,
   withoutMarkers,
@@ -91,8 +92,8 @@ export function Chat(props: ChatProps) {
 type ChatProps = {
   space: Space;
   onChange: () => Promise<void>;
-  /** What shows at the end of the log, after what's in the chat. */
-  tail?: ReactNode;
+  /** What shows at the end of the log, after what's in the chat, which it's given so as not to repeat it. */
+  tail?: (items: ChatItem[], queue: SpaceInboxEntry[]) => ReactNode;
 } & Pick<QueueProps, "spaceOf" | "routeTo">;
 
 function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
@@ -265,7 +266,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
               {m === sendingMessage && workingRow}
             </PendingRow>
           ))}
-          {tail}
+          {tail?.(chatItems, queue)}
           {firstContext && (
             <div className="ms-chat-context">
               <div className="ms-chat-context-label">Context, sent with your first message</div>

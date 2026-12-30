@@ -99,7 +99,7 @@ test("144 qa: a wrong setup link, a reload mid first run, a second browser, the 
 
   // Not found: Codex isn't on the fake PATH.
   await setPassword(page);
-  await expect(page.locator(".ms-row", { hasText: "Codex" })).toContainText("not found");
+  await expect(page.locator(".ms-row", { hasText: "Codex" })).toContainText("Not found");
   await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
 
   // Reloading keeps first run, logged in, past the password.

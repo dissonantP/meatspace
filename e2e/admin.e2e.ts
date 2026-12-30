@@ -150,7 +150,7 @@ test("output styles: create one and make it active, edit it", async ({ page }, i
     // New agents read it from the Claude folder's settings.
     expect(JSON.parse(readFileSync(join(claude, "settings.json"), "utf8")).outputStyle).toBe(name);
     await expect(page.locator(".ms-row", { has: page.getByRole("img", { name: "Active" }) })).toHaveText(
-      `${name} · Short replies`,
+      `${name} Short replies`,
     );
   }
 

@@ -129,7 +129,7 @@ test("same-named devices are told apart by date; bad ids and no session are refu
   await page.goto("/admin/notifications");
   const same = rows(page).filter({ hasText: "Firefox on Android" });
   await expect(same).toHaveCount(2);
-  for (const r of await same.all()) await expect(r).toContainText(/· [A-Z][a-z]{2} \d+/);
+  for (const r of await same.all()) await expect(r).toContainText(/ [A-Z][a-z]{2} \d+/);
 
   // An unknown or odd id removes nothing.
   for (const id of ["0000000000000000", "nope", "..%2F..", "%00"])
@@ -249,7 +249,7 @@ test("a lost device is removed from another one and stops getting alerts", async
   const row = rows(page).filter({ hasText: "Firefox on Android" });
   await expect(row).toHaveCount(1);
   await expect(row).not.toContainText("this device");
-  await expect(row).toContainText(/· [A-Z][a-z]{2} \d+/);
+  await expect(row).toContainText(/ [A-Z][a-z]{2} \d+/);
   await page.screenshot({ path: info.outputPath("devices.png"), fullPage: true });
   await removeRow(page, "Firefox on Android");
   await expect(row).toHaveCount(0);

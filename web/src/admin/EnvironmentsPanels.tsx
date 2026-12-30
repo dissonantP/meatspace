@@ -5,11 +5,11 @@ import { Link } from "../Link";
 import { EnvironmentProgress, stepText } from "../spaces/EnvironmentStatus";
 import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
-import { ErrorState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState } from "../ui/StatePatterns";
+import { Status } from "../ui/Status";
 import { KindDialog } from "./KindDialog";
-import { Panel } from "./Panel";
+import { ListRow } from "./ListRow";
+import { NewButton, Panel } from "./Panel";
 
 type Kind = EnvironmentList["kinds"][number];
 /** What's open over the lists: a kind's dialog, an environment's, or the question before deleting one. */
@@ -32,35 +32,28 @@ export function EnvironmentsPanels() {
       <Panel
         title="Kinds of ephemeral environment"
         about="Machines made for a space; you can delete one along with its space. Add a kind with your vendor's commands, then pick it as a new space's Host."
+        action={<NewButton label="Add kind" onClick={() => setOpen({ kind: "new" })} />}
       >
         {error && <ErrorState message={error} onRetry={() => void refresh()} />}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ kind: "new" })}>
-          Add kind
-        </Row>
+        {value?.kinds.length === 0 && <EmptyState label="No kinds yet" />}
         {value?.kinds.map((k) => (
-          <Row key={k.name} icons={<Icon name="layers" />} title={k.name} onOpen={() => setOpen({ kind: k })}>
-            {k.name}
-          </Row>
+          <ListRow key={k.name} title={k.name} onOpen={() => setOpen({ kind: k })} name={k.name} />
         ))}
       </Panel>
       {value && value.environments.length > 0 && (
         <Panel title="Ephemeral environments">
-          <div className="ms-whole-rows">
-            {value.environments.map((e) => (
-              <Row
-                key={e.name}
-                icons={<Icon name="server" />}
-                title={e.name}
-                onOpen={() => setOpen({ environment: e.name })}
-              >
-                {e.name}
-                <span className={e.state === "failed" ? "ms-row-error" : undefined}>
-                  {" "}
-                  · {stepText(e)} · {spacesOf(e)}
-                </span>
-              </Row>
-            ))}
-          </div>
+          {value.environments.map((e) => (
+            <ListRow
+              key={e.name}
+              title={e.name}
+              onOpen={() => setOpen({ environment: e.name })}
+              name={e.name}
+              detail={spacesOf(e)}
+              status={
+                <Status kind={e.state === "failed" ? "bad" : e.state === "ready" ? "ok" : "off"} word={stepText(e)} />
+              }
+            />
+          ))}
         </Panel>
       )}
       {open && "kind" in open && <KindDialog kind={open.kind === "new" ? undefined : open.kind} onClose={close} />}

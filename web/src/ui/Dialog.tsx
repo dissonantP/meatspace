@@ -116,7 +116,7 @@ export function Dialog({
         <h2 id={titleId}>{title}</h2>
         <div className="ms-dialog-body">{children}</div>
         <footer>
-          <button type="button" onClick={onClose}>
+          <button type="button" className="ms-dialog-close" onClick={onClose}>
             {primary ? "Cancel" : "Close"}
           </button>
           {primary && (

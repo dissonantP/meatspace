@@ -40,65 +40,333 @@
   font-size: var(--fs-l);
   font-weight: 600;
 }
-/* The section's title lines up with the rows' text under it. */
-.ms-admin-section > .ms-admin-head h1:first-child {
-  padding-left: var(--sp-4);
+/* The space under the title, then before the first section and between sections, carries the hierarchy. */
+.ms-admin-section > .ms-admin-head {
+  margin-bottom: var(--sp-4);
 }
 
-/* What a panel's settings are for, under its heading: the size of a field's hint, below the page's line. */
-.ms-panel-about {
-  margin: 0;
-  font-size: var(--fs-s);
-  color: var(--muted);
-}
-.ms-admin-panel > .ms-panel-about {
-  margin-block: var(--sp-3) var(--sp-4);
-}
-
-/* What the page is for, lined up with the rows' text under it. */
+/* What the page is for. */
 .ms-admin-about {
-  margin-block: 0 var(--sp-4);
-  padding-inline: var(--sp-4);
+  margin-block: 0;
   color: var(--muted);
 }
-
-/* A panel: its heading, then its rows on the panel background. */
-.ms-admin-panel {
-  margin-bottom: var(--sp-5);
-  padding: var(--sp-2) 0;
-  border: var(--bw) solid var(--border);
-  border-radius: var(--radius);
+.ms-admin-section > .ms-admin-panel {
+  margin-top: var(--admin-gap);
 }
-.ms-admin-panel > header {
+.ms-admin-section > :is(.ms-admin-head, .ms-admin-about) + .ms-admin-panel {
+  margin-top: var(--admin-gap-first);
+}
+
+/* A section (Panel.tsx): not a box. Its heading and line over a hairline, then its rows; from a wide enough
+   section, the heading in a column left of them, one hairline over both. */
+.ms-admin-panel {
+  container-type: inline-size;
+  /* Over the old pages' box around a section in a section (styles.css). */
+  padding: 0;
+  border: 0;
+  background: none;
+  margin-bottom: var(--admin-gap);
+}
+.ms-panel-head {
+  min-width: 0;
+}
+/* Its own heading only: a dialog opened from inside has one too. */
+.ms-panel-head > header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  min-height: var(--row-h);
-  gap: var(--sp-4);
-  min-width: 0;
-  padding: var(--sp-2) var(--sp-4);
+  column-gap: var(--sp-4);
+  min-height: var(--control-h);
+  padding-bottom: var(--sp-4);
   border-bottom: var(--bw) solid var(--border);
 }
-/* Its own heading only: a dialog opened from inside has one too. */
-.ms-admin-panel > header h2 {
-  flex: none;
+.ms-panel-head > header h2 {
+  flex: 1;
   margin: 0;
-  font-size: var(--fs-s);
+  font-size: var(--fs);
   font-weight: 600;
-  color: var(--muted);
+  color: var(--fg);
 }
-.ms-admin-panel > header code {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A file's path, after the heading, on a line of its own. */
+.ms-panel-head > header code {
+  flex: 0 0 100%;
+  overflow-wrap: anywhere;
   font: var(--fs-s) var(--mono);
   color: var(--muted);
 }
-/* Anything in a panel that isn't a row (a field, an editor) keeps the rows' text inset; a dialog keeps its own place. */
-.ms-admin-panel > :not(header, .ms-row, .ms-whole-rows, dialog) {
-  margin: var(--sp-2) var(--sp-4);
+.ms-new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* An info button beside a section's heading doesn't make the heading taller. */
+.ms-panel-head > header .ms-info {
+  margin-block: calc(-1 * var(--sp-2));
+}
+/* What the section's settings are for: one muted line. */
+.ms-panel-about {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-panel-body {
+  min-width: 0;
+}
+@container (min-width: 56rem) {
+  .ms-admin-panel:not(.wide) > .ms-panel-grid {
+    display: grid;
+    grid-template-columns: var(--admin-head-w) minmax(0, 1fr);
+    column-gap: var(--sp-5);
+    border-top: var(--bw) solid var(--border);
+  }
+  .ms-admin-panel:not(.wide) > .ms-panel-grid > .ms-panel-head {
+    padding-top: var(--sp-4);
+  }
+  .ms-admin-panel:not(.wide) > .ms-panel-grid > .ms-panel-head > header {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .ms-admin-panel:not(.wide) > .ms-panel-grid > .ms-panel-body {
+    padding-top: var(--sp-2);
+  }
+}
+
+/* A leading slot's rows start at the edge; a name without one does too, in line with the headings. */
+.ms-panel-body .ms-row-text:first-child {
+  padding-left: 0;
+}
+/* Anything in a section that isn't a row or a setting keeps a little room; a dialog keeps its own place. */
+.ms-panel-body
+  > :not(
+    .ms-row,
+    .ms-whole-rows,
+    .ms-setting,
+    .ms-field,
+    .ms-switch-row,
+    .ms-settings,
+    .ms-switches,
+    .ms-switch-tree,
+    .ms-defaults,
+    form,
+    dialog
+  ) {
+  margin-block: var(--sp-3);
+}
+
+/* A list's row (ListRow.tsx): name over its description, its status in a column, then its actions. */
+.ms-row:has(> .ms-row-text > .ms-item-name) {
+  height: auto;
+  min-height: var(--row-h);
+  gap: var(--sp-3);
+}
+.ms-row > .ms-row-text:has(> .ms-item-name) {
+  flex: 1 1 0;
+  height: auto;
+  min-height: var(--row-h);
+  padding-block: var(--row-wrap-pad);
+  line-height: var(--lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ms-item-name,
+.ms-item-detail {
+  display: block;
+}
+.ms-item-detail {
+  color: var(--muted);
+}
+/* Two lines of it where the row opens to all of it; all of it where it doesn't. */
+.ms-row-open > .ms-item-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ms-item-status {
+  flex: none;
+  width: var(--admin-status-w);
+}
+.ms-item-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.ms-row.selected .ms-item-detail {
+  color: inherit;
+}
+/* On a phone the status goes under the name, in line with it. */
+@media (max-width: 700px) {
+  .ms-row:has(> .ms-row-text > .ms-item-name) {
+    flex-wrap: wrap;
+  }
+  .ms-row > .ms-item-status {
+    order: 1;
+    width: 100%;
+    margin-top: calc(-1 * var(--sp-4));
+    padding-bottom: var(--sp-3);
+  }
+  .ms-row > .ms-icon ~ .ms-item-status {
+    padding-left: calc(var(--row-h) + var(--sp-3) + var(--chip-pad));
+  }
+}
+
+/* A setting: its name, a line under it where one's needed, and its control at its own width at the right; under it
+   on a phone. A labelled field reads the same way. */
+.ms-setting,
+.ms-panel-body .ms-field:has(> :is(.ms-select, input, .ms-hear)):not(dialog *) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-5);
+  min-height: var(--row-h);
+  padding-block: var(--sp-3);
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-panel-body .ms-field:not(dialog *) > :is(label, .ms-field-label) {
+  grid-column: 1;
+  grid-row: 1;
+}
+.ms .ms-panel-body .ms-field:not(dialog *) > label,
+.ms .ms-panel-body .ms-field-label:not(dialog *) > label {
+  font-size: var(--fs);
+  color: var(--fg);
+}
+.ms-panel-body .ms-field:not(dialog *) > :is(.ms-select, input, .ms-hear) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: var(--admin-field-w);
+}
+.ms .ms-panel-body .ms-field:not(dialog *) > .ms-select {
+  width: auto;
+  min-width: calc(var(--admin-field-w) / 2);
+}
+.ms .ms-panel-body .ms-field:not(dialog *) > input[type="number"] {
+  width: calc(var(--admin-field-w) / 2);
+}
+.ms-panel-body .ms-field:not(dialog *) .ms-hear > .ms-select {
+  flex: none;
+  width: auto;
+  min-width: calc(var(--admin-field-w) / 2);
+}
+.ms-panel-body .ms-field:not(dialog *) > .ms-select-list {
+  position-area: bottom span-left;
+  min-width: anchor-size(width);
+  max-width: var(--admin-field-w);
+}
+.ms-panel-body .ms-field:not(dialog *) > .ms-field-hint {
+  grid-column: 1;
+  grid-row: 2;
+}
+.ms-panel-body .ms-field:not(dialog *) > .ms-field-error {
+  grid-column: 1 / -1;
+}
+/* Room for an error comes with the error. */
+.ms-admin .ms-field-error:empty {
+  display: none;
+}
+.ms-panel-body .ms-field-pair:not(dialog *) {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+.ms-setting-name {
+  min-width: 0;
+}
+.ms-setting-name small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ms-setting-control {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--sp-3);
+}
+/* A switch is at the right of its name, like every other control. */
+.ms .ms-panel-body .ms-switch-row:not(dialog *) {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: var(--sp-5);
+  min-height: var(--row-h);
+  margin: 0;
+  padding-block: var(--sp-3);
+  border-bottom: var(--bw) solid var(--hair);
+}
+.ms-panel-body .ms-switch-text:not(dialog *) {
+  flex: 1;
+}
+@media (max-width: 700px) {
+  .ms-setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-setting-control {
+    justify-content: flex-start;
+  }
+  .ms-panel-body .ms-field:has(> :is(.ms-select, input, .ms-hear)):not(dialog *) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-panel-body .ms-field:not(dialog *) > :is(.ms-select, input, .ms-hear) {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .ms-panel-body .ms-field:not(dialog *) > .ms-field-hint {
+    grid-row: auto;
+  }
+  .ms-panel-body .ms-field:not(dialog *) .ms-hear > .ms-select {
+    flex: none;
+    width: auto;
+    min-width: calc(var(--admin-field-w) / 2);
+  }
+  .ms-panel-body .ms-field:not(dialog *) > .ms-select-list {
+    position-area: bottom span-right;
+  }
+}
+/* The tree of spaces: the arrow's slot, then the space's switch across the rest. */
+.ms-switch-tree > div > .ms-switch-row {
+  flex: 1;
+}
+.ms-panel-body > :is(.ms-switches, .ms-switch-tree) {
+  gap: 0;
+}
+
+/* A section in a dialog: the page's heading, without the column. */
+.ms-admin .ms-dialog h3 {
+  font-size: var(--fs);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* A table's names and cells are read whole. */
+.ms-admin .ms-table td:is(.ms-tcol-main, .ms-tcol-secondary) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A form's button under its fields, at its own width. */
+.ms-panel-body > form {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+}
+.ms-panel-body > form > button {
+  align-self: flex-end;
+  margin-top: var(--sp-4);
+}
+.ms-panel-body > form.ms-add-row {
+  flex-direction: row;
+  gap: var(--sp-3);
+}
+.ms-panel-body > form.ms-add-row > button {
+  align-self: flex-start;
+  margin-top: var(--sp-3);
 }
 
 @media (max-width: 700px) {
@@ -114,20 +382,6 @@
   .ms-admin[data-show="list"] .ms-admin-section {
     display: none;
   }
-}
-
-/* An edit dialog's footer: Close, Delete, then the Saved mark at the far end. */
-.ms-dialog footer .ms-save-status {
-  margin-left: auto;
-}
-
-/* Delete in an edit dialog's footer: a plain button in the danger color, apart from Close. */
-.ms .ms-delete {
-  color: var(--danger);
-}
-/* Away from a Save beside it. */
-.ms-dialog footer > button[type="submit"] ~ .ms-delete {
-  margin-left: auto;
 }
 
 /* The tool groups, one per row. */
@@ -151,25 +405,18 @@
   font-size: var(--fs);
   color: var(--fg);
 }
-.ms-admin-panel > header .ms-save-status {
+.ms-panel-head > header .ms-save-status {
   flex: none;
-  margin-left: auto;
 }
 
 /* A row's detail after its name, e.g. a skill's description. */
 .ms-row-detail {
   color: var(--muted);
 }
-/* A detail after the name that the name gives way to, e.g. a device's date, which tells same-named ones apart. */
-.ms-row-tail {
-  flex: none;
-  padding-right: var(--sp-2);
-}
-
 /* The global CLAUDE.md, edited in place: as tall as its text, up to most of the screen. */
 .ms-claude-md {
   display: block;
-  width: calc(100% - 2 * var(--sp-4));
+  width: 100%;
   field-sizing: content;
   min-height: calc(12lh + 2 * var(--sp-2));
   max-height: var(--editor-max-h);
@@ -299,7 +546,6 @@
 .ms-defaults {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
 }
 
 /* Why a host failed, after its name. */
@@ -375,43 +621,15 @@
   color: var(--st-blocked);
   font-size: var(--fs-s);
 }
-/* An info button beside a panel's heading doesn't make the heading row taller. */
-.ms-admin-panel > header .ms-info {
-  margin-block: calc(-1 * var(--sp-2));
-}
-/* Log in on an agent CLI's row (CliRow.tsx): a bordered button, apart from the status it acts on. */
-.ms-cli-login-button,
-.ms-account-switch {
-  flex: none;
-  margin-left: var(--sp-3);
-}
-/* On a phone the name and Log in fill the row: the red mark (labelled Not logged in) and Log in say the rest. */
-@media (max-width: 700px) {
-  .ms-row:has(.ms-cli-login-button) .ms-row-detail {
-    display: none;
-  }
-}
-
-/* A skill's row: the name and description take the room, and every row's visibility select is the same width at the right edge,
-   muted while it's the Default. On a phone the description gives way so the name stays whole. */
-.ms-row:has(.ms-skill-vis) > .ms-row-text {
-  flex: 1;
-}
+/* Every skill row's visibility select is the same width, so they line up; muted while it's the Default. */
 .ms-skill-vis {
   flex: none;
   width: calc(8 * var(--u));
-  margin-right: var(--sp-3);
 }
 .ms-skill-vis.default .ms-select {
   color: var(--muted);
 }
 @media (max-width: 700px) {
-  .ms-row:has(.ms-skill-vis) .ms-row-detail {
-    display: none;
-  }
-  .ms-row:has(.ms-skill-vis) > .ms-icon {
-    display: none;
-  }
   .ms-skill-vis {
     width: calc(6 * var(--u));
   }
@@ -433,44 +651,16 @@
 }
 
 /* Addresses and folders, whole: which one it is can be in the last letters. */
-.ms-whole-rows > .ms-row,
-.ms-row:has(.ms-account),
-.ms-row:has(.ms-account) .ms-row-open {
+.ms-whole-rows > .ms-row {
   height: auto;
   min-height: var(--row-h);
 }
-.ms-whole-rows .ms-row > .ms-row-text,
-.ms-row:has(.ms-account) > .ms-row-text {
+.ms-whole-rows .ms-row > .ms-row-text {
   height: auto;
   padding-block: var(--row-wrap-pad);
   line-height: var(--lh);
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-/* On a phone a long name takes a second line rather than losing its end. */
-@media (max-width: 700px) {
-  .ms-admin-panel > header code {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .ms-admin-panel > .ms-row {
-    height: auto;
-    min-height: var(--row-h);
-  }
-  /* An account's row says when its sign-in ends, so all of it shows. */
-  .ms-admin-panel > .ms-row:not(:has(.ms-account)) > .ms-row-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    height: auto;
-    /* A margin, not padding, which the cut-off third line would show through. */
-    margin-block: var(--row-wrap-pad);
-    padding-block: 0;
-    line-height: var(--lh);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }
 
 /* Under a machine's level: the spaces there with their own. */
@@ -498,4 +688,14 @@
 
 .ms-own-levels span {
   color: var(--muted);
+}
+
+/* A password form is narrow: each name stays over its field. */
+.ms-admin .ms-panel-body form .ms-field:has(> input[type="password"]):not(dialog *) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ms-admin .ms-panel-body form .ms-field:not(dialog *) > input[type="password"] {
+  grid-column: 1;
+  grid-row: auto;
+  width: 100%;
 }

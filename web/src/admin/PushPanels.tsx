@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { errorText } from "../api";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Switch } from "../ui/Field";
-import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { day } from "../ui/time";
+import { ListRow } from "./ListRow";
 import { Panel } from "./Panel";
 import {
   type OwnDevice,
@@ -89,14 +89,13 @@ export function PushPanels({ onChange }: { onChange: () => void }) {
           <LoadingState />
         ) : devices.length ? (
           byOwnThenNewest(devices, own?.id).map((d) => (
-            <Row
+            <ListRow
               key={d.id}
               title={d.name}
-              actions={<DeviceTail device={d} own={own?.id === d.id} />}
               menu={[{ label: "Remove", icon: "trash", danger: true, onSelect: () => setRemoving(d) }]}
-            >
-              {d.name}
-            </Row>
+              name={d.name}
+              detail={deviceTail(d, own?.id === d.id)}
+            />
           ))
         ) : (
           <EmptyState label="No device has push on" />
@@ -124,8 +123,5 @@ const byOwnThenNewest = (devices: PushDevice[], ownId?: string) =>
     (a, b) => Number(b.id === ownId) - Number(a.id === ownId) || (b.added ?? "").localeCompare(a.added ?? ""),
   );
 
-/** After a device's name: this device, or when it was added, which tells same-named ones apart. */
-function DeviceTail({ device, own }: { device: PushDevice; own: boolean }) {
-  const tail = own ? "this device" : device.added && day(device.added);
-  return tail ? <span className="ms-row-detail ms-row-tail">· {tail}</span> : null;
-}
+/** Under a device's name: this device, or when it was added, which tells same-named ones apart. */
+const deviceTail = (device: PushDevice, own: boolean) => (own ? "this device" : device.added && day(device.added));

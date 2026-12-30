@@ -16,7 +16,7 @@ export const SPACES_FOLDER_ABOUT = "New spaces get their own folders here. Exist
 /** Admin › Spaces folder. */
 export function SpacesFolderSection() {
   return (
-    <Panel>
+    <Panel title="New spaces">
       <SpacesFolderField />
     </Panel>
   );

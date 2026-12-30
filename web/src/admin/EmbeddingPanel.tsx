@@ -3,11 +3,10 @@ import { useState } from "react";
 import { errorText, putJson } from "../api";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Switch, TextField } from "../ui/Field";
-import { Icon } from "../ui/Icon";
 import { InfoCard } from "../ui/InfoCard";
-import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
+import { ListRow } from "./ListRow";
 import { Panel } from "./Panel";
 
 const URL = "/api/settings/may-embed";
@@ -55,14 +54,12 @@ export function EmbeddingPanel() {
             {!list.anyone && !list.origins.length && <EmptyState label="No other websites" />}
             <div className="ms-whole-rows">
               {list.origins.map((origin) => (
-                <Row
+                <ListRow
                   key={origin}
-                  icons={<Icon name="globe" />}
                   title={origin}
                   menu={[{ label: "Remove", icon: "trash", danger: true, onSelect: () => setRemoving(origin) }]}
-                >
-                  {origin}
-                </Row>
+                  name={origin}
+                />
               ))}
             </div>
           </>

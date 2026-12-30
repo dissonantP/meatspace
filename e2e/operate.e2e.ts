@@ -128,7 +128,9 @@ test("an image pasted into its chat shows as one here and there", async ({ page 
   await logIn(page, a);
   await quietly(page);
   await page.goto(`${a.base}/linked/${onA}/${support}`);
-  const box = page.getByRole("textbox", { name: "Message" });
+  // The operated chat's box, which takes files: not the plain one shown until the other side has answered.
+  await expect(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Message", exact: true });
   await box.evaluate((el) => {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DAwMDAwAAAAP//AwBSxwP9AAAAAElFTkSuQmCC";
     const data = new DataTransfer();

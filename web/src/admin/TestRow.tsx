@@ -1,8 +1,9 @@
 import { useState } from "react";
+import "../ui/save-status.css";
 import { errorText } from "../api";
-import { Glyph, Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
+import { Glyph } from "../ui/Icon";
 import { ErrorState } from "../ui/StatePatterns";
+import { Setting } from "./Panel";
 
 /** Send a test, then whether it went or why not, under it. */
 export function TestRow({ send, disabled }: { send: () => Promise<unknown>; disabled?: boolean }) {
@@ -18,23 +19,17 @@ export function TestRow({ send, disabled }: { send: () => Promise<unknown>; disa
   };
   return (
     <>
-      <Row
-        icons={<Icon name="bellring" />}
-        onOpen={() => void run()}
-        disabled={disabled || result?.sending}
-        actions={
-          result &&
-          !result.sending &&
-          !result.error && (
-            <span className="ms-save-status" role="status">
-              <Glyph name="check" />
-              Sent
-            </span>
-          )
-        }
-      >
-        Send a test
-      </Row>
+      <Setting name="Test">
+        {result && !result.sending && !result.error && (
+          <span className="ms-save-status" role="status">
+            <Glyph name="check" />
+            Sent
+          </span>
+        )}
+        <button type="button" onClick={() => void run()} disabled={disabled || result?.sending}>
+          Send a test
+        </button>
+      </Setting>
       {result?.error && <ErrorState message={result.error} />}
     </>
   );

@@ -5,12 +5,11 @@ import { copyScheme, setLook, useLook } from "../appearance/look";
 import { isPreset, PRESETS } from "../appearance/schemes";
 import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, useTextSize } from "../textSize";
 import { Select } from "../ui/Field";
-import { Icon, IconButton } from "../ui/Icon";
-import { Row } from "../ui/Row";
+import { IconButton } from "../ui/Icon";
 import { DayEndPanel } from "./DayEndPanel";
 import { EmbeddingPanel } from "./EmbeddingPanel";
 import { OtherMachinesPanel } from "./OtherMachinesPanel";
-import { Panel } from "./Panel";
+import { NewButton, Panel, Setting } from "./Panel";
 import { RepliesPanel } from "./RepliesPanel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
@@ -40,34 +39,36 @@ function TextSizePanel() {
   const share = Math.round((size / DEFAULT_TEXT_SIZE) * 100);
   return (
     <Panel title="Text size">
-      <div className="ms-text-size">
-        <button
-          type="button"
-          title="Smaller text (Ctrl −)"
-          aria-label="Smaller text"
-          disabled={smaller === size}
-          onClick={() => setTextSize(smaller)}
-        >
-          A−
-        </button>
-        <output aria-label="Text size">{share}%</output>
-        <button
-          type="button"
-          title="Larger text (Ctrl +)"
-          aria-label="Larger text"
-          disabled={larger === size}
-          onClick={() => setTextSize(larger)}
-        >
-          A+
-        </button>
-        <IconButton
-          name="reset"
-          label="Reset to 100% (Ctrl 0)"
-          className="ghost"
-          disabled={size === DEFAULT_TEXT_SIZE}
-          onClick={() => setTextSize(DEFAULT_TEXT_SIZE)}
-        />
-      </div>
+      <Setting name="Size">
+        <div className="ms-text-size">
+          <button
+            type="button"
+            title="Smaller text (Ctrl −)"
+            aria-label="Smaller text"
+            disabled={smaller === size}
+            onClick={() => setTextSize(smaller)}
+          >
+            A−
+          </button>
+          <output aria-label="Text size">{share}%</output>
+          <button
+            type="button"
+            title="Larger text (Ctrl +)"
+            aria-label="Larger text"
+            disabled={larger === size}
+            onClick={() => setTextSize(larger)}
+          >
+            A+
+          </button>
+          <IconButton
+            name="reset"
+            label="Reset to 100% (Ctrl 0)"
+            className="ghost"
+            disabled={size === DEFAULT_TEXT_SIZE}
+            onClick={() => setTextSize(DEFAULT_TEXT_SIZE)}
+          />
+        </div>
+      </Setting>
     </Panel>
   );
 }
@@ -113,10 +114,7 @@ function SchemePanel() {
   const schemes = [...Object.entries(PRESETS), ...Object.entries(look.custom)];
   return (
     <>
-      <Panel title="Color scheme">
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setEditing(copyScheme())}>
-          Custom scheme
-        </Row>
+      <Panel title="Color scheme" action={<NewButton label="Custom scheme" onClick={() => setEditing(copyScheme())} />}>
         <div className="ms-schemes" role="radiogroup" aria-label="Color scheme">
           {schemes.map(([id, scheme]) => (
             <SchemeCard

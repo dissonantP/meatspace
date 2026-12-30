@@ -120,12 +120,12 @@
 }
 
 /*
- * Admin › All schedules: wider than Admin's other sections. Space and Schedule are columns only where the name
+ * Admin › All schedules: as wide as Admin's pages. Space and Schedule are columns only where the name
  * still has room beside them; else they're under it.
  */
 .ms-tasks.ms-tasks-all,
 .ms-tasks-all .ms-table {
-  max-width: var(--tasks-w);
+  max-width: var(--admin-w);
 }
 .ms-tasks-all .ms-table :is(th, td).ms-tcol-secondary {
   width: calc(14 * var(--u));
@@ -136,12 +136,12 @@
   width: calc(18 * var(--u));
   max-width: calc(18 * var(--u));
 }
-@container (width < 60rem) {
+@container (width < 52rem) {
   .ms-tasks-all .ms-table .ms-tcol-secondary {
     display: none;
   }
 }
-@container (width >= 60rem) {
+@container (width >= 52rem) {
   .ms-task-narrow {
     display: none;
   }

@@ -333,7 +333,7 @@ test.describe("131 Agent CLIs", () => {
     await expect(claude).toContainText("2.1.0");
     await expect(claude.getByRole("img", { name: "Ready" })).toBeVisible();
     await expect(claude.getByRole("img", { name: "Default for new spaces" })).toBeVisible();
-    await expect(codexRow).toContainText("not found");
+    await expect(codexRow).toContainText("Not found");
     await expect(codexRow.getByRole("img", { name: "Not found" })).toBeVisible();
     await expect(section(page).getByRole("img", { name: "Default for new spaces" })).toHaveCount(1);
     // Only a CLI Meatspace can run and that's ready can be the default.
@@ -369,7 +369,7 @@ test.describe("131 Agent CLIs", () => {
     rmSync(join(bin, "codex"));
     claudeReady();
     await page.reload();
-    await expect(codexRow).toContainText("not found");
+    await expect(codexRow).toContainText("Not found");
     await expect(claude.getByRole("img", { name: "Ready" })).toBeVisible();
   });
 });

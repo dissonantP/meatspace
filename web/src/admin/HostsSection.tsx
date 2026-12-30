@@ -3,15 +3,14 @@ import { type ReactNode, useState } from "react";
 import { isMeatspaceHost } from "../meatspaceHost";
 import { useMachineNeeds } from "../overview/overview";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { EnvironmentsPanels } from "./EnvironmentsPanels";
 import { HostDialog } from "./HostDialog";
-import { HostStatus } from "./HostStatus";
+import { HostStatusWord } from "./HostStatus";
 import { deleteHost, useHosts } from "./hosts";
+import { ListRow } from "./ListRow";
 import { useMachines } from "./machines";
-import { Panel } from "./Panel";
+import { NewButton, Panel } from "./Panel";
 
 /** What's open over the list: a host's dialog (or Add host's), or the question before removing one. */
 type Open = { edit: HostInfo | "new" } | { remove: HostInfo };
@@ -62,12 +61,18 @@ export function HostsSection() {
 
 function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
   const { short } = useMachineNeeds(host.name);
-  const said = host.error ?? short;
+  const machine = useMachines().value?.machines.find((m) => m.name === host.name);
+  // What the status already says isn't said again after it.
+  const error = host.error && !host.error.endsWith("client isn't connected") ? host.error : undefined;
   return (
-    <Row icons={<HostStatus host={host} />} title={host.name} onOpen={onOpen}>
-      {host.name}
-      {said && <span className="ms-row-error"> · {said}</span>}
-    </Row>
+    <ListRow
+      title={host.name}
+      onOpen={onOpen}
+      name={host.name}
+      detail={error ?? short}
+      detailClass={error && "ms-row-error"}
+      status={<HostStatusWord host={host} seen={machine && !!machine.lastSeen} />}
+    />
   );
 }
 
@@ -86,10 +91,10 @@ export function HostsList({ title, othersOnly, children }: Props) {
 
   return (
     <>
-      <Panel title={title}>
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          Add host
-        </Row>
+      <Panel
+        title={title ?? "Machines"}
+        action={<NewButton label="Add host" onClick={() => setOpen({ edit: "new" })} />}
+      >
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !hosts ? (

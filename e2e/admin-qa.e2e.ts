@@ -25,6 +25,9 @@ const onScreen = (el: ReturnType<Page["locator"]>) =>
     return r.left >= 0 && r.right <= window.innerWidth;
   });
 
+/** A list row's button: named by its name, then its description. */
+const named = (name: string) => new RegExp(`^${name}( |$)`);
+
 test.describe("123 Admin shell", () => {
   test("the gear opens Admin; sections switch; back and close return", async ({ page }, info) => {
     const space = await (await page.request.post("/api/spaces", { data: { name: unique("QA shell") } })).json();
@@ -119,7 +122,7 @@ test.describe("124 Admin › Roles", () => {
     await create.getByRole("button", { name: "Cancel" }).click();
 
     // The dialog shows name, instructions, description, model, permission mode and tools.
-    await page.getByRole("button", { name, exact: true }).click();
+    await page.getByRole("button", { name: named(name) }).click();
     const edit = page.getByRole("dialog", { name });
     for (const field of ["Name", "Description", "Instructions"])
       await expect(edit.getByRole("textbox", { name: field })).toBeVisible();
@@ -155,10 +158,10 @@ test.describe("124 Admin › Roles", () => {
     }
     await confirm.getByRole("button", { name: "Cancel" }).click();
     expect(existsSync(file)).toBe(true);
-    await page.getByRole("button", { name, exact: true }).click();
+    await page.getByRole("button", { name: named(name) }).click();
     await edit.getByRole("button", { name: "Delete" }).click();
     await confirm.getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("button", { name, exact: true })).toBeHidden();
+    await expect(page.getByRole("button", { name: named(name) })).toBeHidden();
     expect(existsSync(file)).toBe(false);
   });
 
@@ -171,7 +174,7 @@ test.describe("124 Admin › Roles", () => {
       `---\nname: ${id}\ndescription: Keeps\ncolor: blue\nmodel: opus\ntools: Read, Grep\n---\n\nOld.\n`,
     );
     await page.goto("/admin/roles");
-    await page.getByRole("button", { name: id, exact: true }).click();
+    await page.getByRole("button", { name: named(id) }).click();
     const edit = page.getByRole("dialog", { name: id });
     await edit.getByRole("textbox", { name: "Instructions" }).fill("New.");
     await expect(edit.getByRole("status")).toHaveText("Saved");
@@ -189,7 +192,7 @@ test.describe("124 Admin › Roles", () => {
     writeFileSync(file, "---\nname: [oops\n---\n");
     await page.goto("/admin/roles");
     const row = page.locator(".ms-row", { hasText: id });
-    await expect(row.getByRole("img", { name: "Doesn't parse" })).toBeVisible();
+    await expect(row.getByRole("img", { name: "Broken" })).toBeVisible();
     await row.click();
     const dialog = page.getByRole("dialog", { name: id });
     await expect(dialog).toContainText("doesn't parse");
@@ -210,7 +213,7 @@ test.describe("124 Admin › Roles", () => {
       await page.request.post("/api/roles", { data: { id: idOf(n), name: n, prompt: "" } });
     await page.goto("/admin/roles");
     const makeDefault = async (name: string) => {
-      await page.getByRole("button", { name, exact: true }).click();
+      await page.getByRole("button", { name: named(name) }).click();
       const d = page.getByRole("dialog", { name });
       await d.getByRole("switch", { name: "Default role for new spaces" }).check();
       await d.getByRole("button", { name: "Close" }).click();
@@ -225,7 +228,7 @@ test.describe("124 Admin › Roles", () => {
     expect(space.settings.role).toBe(idOf(second));
 
     // Deleting the default role leaves no star, and new spaces get no role.
-    await page.getByRole("button", { name: second, exact: true }).click();
+    await page.getByRole("button", { name: named(second) }).click();
     await page.getByRole("dialog", { name: second }).getByRole("button", { name: "Delete" }).click();
     await page
       .getByRole("dialog", { name: `Delete ${second}?` })
@@ -350,7 +353,7 @@ test.describe("126 Output styles", () => {
     writeFileSync(join(claude, "output-styles", `${broken}.md`), "---\nname: [oops\n---\nbody\n");
     await page.reload();
     const row = page.locator(".ms-row", { hasText: broken });
-    await expect(row.getByRole("img", { name: "Doesn't parse" })).toBeVisible();
+    await expect(row.getByRole("img", { name: "Broken" })).toBeVisible();
     await expect(row).toContainText("doesn't parse");
   });
 

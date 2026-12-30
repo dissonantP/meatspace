@@ -2,12 +2,12 @@ import type { BadRole, Role } from "@meatspace/shared";
 import { useState } from "react";
 import { deleteRole, useRoles } from "../roles";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Status } from "../ui/Status";
 import { useClaudeFolder } from "./api";
-import { Panel } from "./Panel";
+import { ListRow } from "./ListRow";
+import { NewButton, Panel } from "./Panel";
 import { RoleDialog } from "./RoleDialog";
 
 /** What's open over the list: a role's dialog (or New role's), or the question before deleting one. */
@@ -25,10 +25,11 @@ export function RolesSection() {
 
   return (
     <>
-      <Panel path={folder && `${folder}/agents/`}>
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New role
-        </Row>
+      <Panel
+        title="Your roles"
+        path={folder && `${folder}/agents/`}
+        action={<NewButton label="New role" onClick={() => setOpen({ edit: "new" })} />}
+      >
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !roles ? (
@@ -37,20 +38,16 @@ export function RolesSection() {
           <>
             {roles.length === 0 && <EmptyState label="No roles" />}
             {roles.map((r) => (
-              <Row
+              <ListRow
                 key={r.id}
-                icons={
-                  "error" in r ? (
-                    <Icon name="alert" label="Doesn't parse" />
-                  ) : (
-                    <RowMark on={!!r.default} glyph="star" label="Default role" />
-                  )
-                }
+                icons={<RowMark on={!("error" in r) && !!r.default} glyph="star" label="Default role" />}
+                title={"error" in r ? r.id : r.name}
                 muted={"error" in r}
                 onOpen={() => setOpen({ edit: r })}
-              >
-                {"error" in r ? r.id : r.name}
-              </Row>
+                name={"error" in r ? r.id : r.name}
+                detail={"error" in r ? undefined : r.description}
+                status={"error" in r && <Status kind="bad" word="Broken" />}
+              />
             ))}
           </>
         )}

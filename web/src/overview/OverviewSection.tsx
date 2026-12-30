@@ -1,11 +1,21 @@
+import type { Overview } from "@meatspace/shared";
 import { useRef } from "react";
 import { Panel } from "../admin/Panel";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
-import { StatusMark } from "../ui/StatusMark";
+import { Status } from "../ui/Status";
 import { useUpdateInfo, VersionPanel } from "../updates/VersionPanel";
 import { NeedRow } from "./NeedRow";
 import { active, useOverview } from "./overview";
 import "./overview.css";
+
+/** A line's status, in the words every page uses. */
+function working({ ok, label, detail }: Overview["working"][number]): { kind: "ok" | "off"; word: string } {
+  // Asleep ones don't count against the machines' tick.
+  if (ok && label === "Machines" && detail.startsWith("0 of")) return { kind: "off", word: "Asleep" };
+  if (ok)
+    return { kind: "ok", word: label === "Machines" ? "Connected" : label === "Agent CLIs" ? "Logged in" : "Ready" };
+  return { kind: "off", word: detail.includes("offline") ? "Some offline" : "Not tested" };
+}
 
 /** Admin › Overview: what needs the user, each with its button, then what was looked at and works. */
 export function OverviewSection({ item }: { item?: string | undefined }) {
@@ -42,9 +52,12 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
           <ul className="ms-working">
             {value.working.map((line) => (
               <li key={line.label}>
-                <StatusMark tone={line.ok ? "ok" : "unknown"} label={line.ok ? "Works" : "Not all checked"} />
                 <span>
-                  {line.label} <span className="ms-row-detail">· {line.detail}</span>
+                  <span className="ms-item-name">{line.label}</span>{" "}
+                  <span className="ms-item-detail">{line.detail}</span>
+                </span>
+                <span className="ms-item-status">
+                  <Status {...working(line)} />
                 </span>
               </li>
             ))}

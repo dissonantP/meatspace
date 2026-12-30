@@ -1,5 +1,6 @@
 import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from "@meatspace/shared";
 import { useState } from "react";
+import { NewButton, Panel } from "../admin/Panel";
 import { errorText } from "../api";
 import { useFlows } from "../flows/api";
 import { FlowLink } from "../flows/FlowLink";
@@ -10,7 +11,7 @@ import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon, IconButton } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Row } from "../ui/Row";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type Column, Table } from "../ui/Table";
 import { when } from "../ui/time";
 import { HeartbeatDialog, isHeartbeat } from "./HeartbeatDialog";
@@ -144,16 +145,19 @@ export function TasksTable({
   const openTask =
     typeof open === "object" && "task" in open ? (tasks?.find((t) => t.id === open.task.id) ?? open.task) : undefined;
   if (!tasks) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
-  return (
+  const content = (
     <div className={spaceId ? "ms-tasks" : "ms-tasks ms-tasks-all"}>
       {spaceId && (
         <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("heartbeat")}>
           New heartbeat
         </Row>
       )}
-      <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("new")}>
-        New schedule
-      </Row>
+      {spaceId && (
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("new")}>
+          New schedule
+        </Row>
+      )}
+      {!spaceId && tasks.length === 0 && <EmptyState label="No schedules yet" />}
       {tasks.length > 0 && (
         <Table
           columns={columns}
@@ -193,6 +197,12 @@ export function TasksTable({
         />
       )}
     </div>
+  );
+  if (spaceId) return content;
+  return (
+    <Panel title="Your schedules" wide action={<NewButton label="New schedule" onClick={() => setOpen("new")} />}>
+      {content}
+    </Panel>
   );
 }
 

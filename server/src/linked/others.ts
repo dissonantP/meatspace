@@ -443,25 +443,37 @@ export class Others {
     const key = `${linkId}/${id}`;
     let chat: LinkChat = { items: this.chats.get(key)?.items ?? [] };
     let error: string | undefined;
-    try {
-      const channel = this.channel(link);
-      if (!channel) throw new DisconnectedError(needsApproval(link) ?? `${link.name} can't be reached`);
-      chat = await channel(`${LINK_PATH}/spaces/${id}/chat`, LinkChat, {}, ANSWER);
-      this.chats.delete(key);
-      this.chats.set(key, chat);
-      const oldest = this.chats.keys().next().value;
-      if (this.chats.size > CHATS_KEPT && oldest !== undefined) this.chats.delete(oldest);
-      if (space.repliedAt && space.repliedAt !== link.seen[id]) {
-        link.seen[id] = space.repliedAt;
-        this.opts.links.save();
+    const onItsWay = () =>
+      link.sent.filter((s) => s.space === id && (s.state === "waiting" || s.state === "queued")).map((s) => s.id);
+    // What got there while the chat was read may be in neither it nor what's pending, and what got there after the
+    // other side was asked how it stands may be in both: read again until nothing did, a few times at most.
+    for (let tries = 0; tries < 3; tries++) {
+      const before = onItsWay();
+      try {
+        const channel = this.channel(link);
+        if (!channel) throw new DisconnectedError(needsApproval(link) ?? `${link.name} can't be reached`);
+        chat = await channel(`${LINK_PATH}/spaces/${id}/chat`, LinkChat, {}, ANSWER);
+        this.chats.delete(key);
+        this.chats.set(key, chat);
+        const oldest = this.chats.keys().next().value;
+        if (this.chats.size > CHATS_KEPT && oldest !== undefined) this.chats.delete(oldest);
+        if (space.repliedAt && space.repliedAt !== link.seen[id]) {
+          link.seen[id] = space.repliedAt;
+          this.opts.links.save();
+        }
+        error = undefined;
+      } catch (e) {
+        error = (e as Error).message;
       }
-    } catch (e) {
-      error = (e as Error).message;
-    }
-    // Asked after the chat was read, so what's in it isn't still shown as on its way.
-    if (!error && link.sent.some((s) => s.space === id && s.state === "queued")) {
-      await this.asked.get(linkId)?.busy;
-      await this.sync(linkId);
+      if (error) break;
+      // Asked after the chat was read, so what's in it isn't still shown as on its way.
+      if (link.sent.some((s) => s.space === id && s.state === "queued")) {
+        await this.asked.get(linkId)?.busy;
+        await this.sync(linkId);
+      }
+      const still = new Set(onItsWay());
+      if (before.every((sent) => still.has(sent) || link.sent.some((s) => s.id === sent && s.state === "failed")))
+        break;
     }
     // An agent's message isn't the user's, to be shown as theirs.
     const mine = link.sent.filter((s) => s.space === id && s.by.kind === "user");

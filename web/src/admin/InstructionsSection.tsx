@@ -6,17 +6,17 @@ import { idFrom } from "../roles";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { SelectControl, Switch } from "../ui/Field";
-import { Icon } from "../ui/Icon";
 import { InfoCard } from "../ui/InfoCard";
-import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Status } from "../ui/Status";
 import { useList } from "../useList";
 import { createStyle, deleteDescribed, setActiveStyle, styleUrl, useClaudeFolder, useStyleList } from "./api";
 import { ClaudeMd } from "./ClaudeMd";
 import { EditDescribed, NewDescribed } from "./DescribedDialog";
+import { ListRow } from "./ListRow";
 import { MachineInstructions } from "./MachineInstructions";
-import { Panel } from "./Panel";
+import { NewButton, Panel } from "./Panel";
 
 /** Admin › Instructions & skills: the files in the Claude folder that every agent reads. */
 export function InstructionsSection() {
@@ -30,16 +30,6 @@ export function InstructionsSection() {
     </>
   );
 }
-
-/** A row's name, then its description muted after it. */
-const described = (name: string, description?: string) =>
-  description ? (
-    <>
-      {name} <span className="ms-row-detail">· {description}</span>
-    </>
-  ) : (
-    name
-  );
 
 const OVERRIDES_URL = "/api/settings/skill-overrides";
 const parseOverrides = (body: unknown) => SkillOverrides.parse(body);
@@ -85,15 +75,14 @@ function Skills({ folder }: { folder?: string }) {
           </InfoCard>
         }
         about="Instructions an agent loads only when a task needs them."
+        action={<NewButton label="New skill" onClick={() => setOpen({ edit: "new" })} />}
       >
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New skill
-        </Row>
         <Listed list={list} error={error} refresh={refresh} empty="No skills">
           {(s) => (
-            <Row
+            <ListRow
               key={s.name}
-              icons={<span className="ms-icon" />}
+              name={s.name}
+              detail={s.description}
               title={s.description ? `${s.name}: ${s.description}` : s.name}
               onOpen={() => setOpen({ edit: s })}
               actions={
@@ -106,9 +95,7 @@ function Skills({ folder }: { folder?: string }) {
                   />
                 </span>
               }
-            >
-              {described(s.name, s.description)}
-            </Row>
+            />
           )}
         </Listed>
         {(overrideError ?? overrides.error) && <ErrorState message={overrideError ?? overrides.error ?? ""} />}
@@ -184,26 +171,19 @@ function OutputStyles({ folder }: { folder?: string }) {
         title="Output styles"
         path={folder && `${folder}/output-styles/`}
         about="Each changes how Claude behaves and writes. Only one can be active."
+        action={<NewButton label="New output style" onClick={() => setOpen({ edit: "new" })} />}
       >
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New output style
-        </Row>
         <Listed list={list?.styles} error={error} refresh={refresh} empty="No output styles">
           {(s) => (
-            <Row
+            <ListRow
               key={s.id}
-              icons={
-                s.error ? (
-                  <Icon name="alert" label="Doesn't parse" />
-                ) : (
-                  <RowMark on={isActive(s)} glyph="check" label="Active" />
-                )
-              }
+              icons={<RowMark on={isActive(s)} glyph="check" label="Active" />}
               title={s.description ? `${s.name}: ${s.description}` : s.name}
               onOpen={() => setOpen({ edit: s })}
-            >
-              {described(s.name, s.error ?? s.description)}
-            </Row>
+              name={s.name}
+              detail={s.error ?? s.description}
+              status={s.error && <Status kind="bad" word="Broken" />}
+            />
           )}
         </Listed>
       </Panel>

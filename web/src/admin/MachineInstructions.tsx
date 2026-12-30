@@ -7,11 +7,10 @@ import { TurnOn } from "../overview/TurnOn";
 import { UseShared } from "../overview/UseShared";
 import { useAutosavedFile } from "../ui/autosave";
 import { Dialog } from "../ui/Dialog";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { DifferencesDialog } from "./DifferencesDialog";
+import { ListRow } from "./ListRow";
 import { useMachines } from "./machines";
 import { Panel } from "./Panel";
 
@@ -54,9 +53,7 @@ export function MachineInstructions() {
         about="Extra instructions only agents on that machine read, after the shared ones. Another machine gets them once sharing is on for it."
       >
         {rows.map(({ name, detail }) => (
-          <Row key={name} icons={<Icon name="file" />} title={`${name}: ${detail}`} onOpen={() => setOpen(name)}>
-            {name} <span className="ms-row-detail">· {detail}</span>
-          </Row>
+          <ListRow key={name} title={`${name}: ${detail}`} onOpen={() => setOpen(name)} name={name} detail={detail} />
         ))}
       </Panel>
       {open && (

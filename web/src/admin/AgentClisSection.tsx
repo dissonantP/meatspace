@@ -54,7 +54,7 @@ export function AgentClisSection() {
 
   return (
     <>
-      <Panel>
+      <Panel title="Installed">
         <AgentCliList
           clis={clis}
           mark={(cli) => <RowMark on={draft?.agentCli === cli.id} glyph="star" label="Default for new spaces" />}

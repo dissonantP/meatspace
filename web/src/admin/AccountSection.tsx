@@ -4,10 +4,8 @@ import { ApiError, errorText, postJson } from "../api";
 import { NewPassword } from "../auth/NewPassword";
 import { forgetBoards } from "../tracker/lastBoard";
 import { TextField } from "../ui/Field";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { SaveStatus } from "../ui/SaveStatus";
-import { Panel } from "./Panel";
+import { Panel, Setting } from "./Panel";
 
 /**
  * Admin › Account: change the password (which logs out every other browser), marked Saved once
@@ -24,10 +22,12 @@ export function AccountSection() {
       >
         <ChangePassword key={changes} onChanged={() => setChanges((n) => n + 1)} />
       </Panel>
-      <Panel>
-        <Row icons={<Icon name="logout" />} onOpen={() => void logOut()}>
-          Log out
-        </Row>
+      <Panel title="This browser">
+        <Setting name="Logged in">
+          <button type="button" onClick={() => void logOut()}>
+            Log out
+          </button>
+        </Setting>
       </Panel>
     </>
   );

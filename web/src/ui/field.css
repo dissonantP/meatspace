@@ -235,8 +235,10 @@
   background: var(--muted);
   transition: left var(--switch-slide);
 }
+/* On is a filled track, off an empty one: told apart at a glance, not only by where the knob is. */
 .ms .ms-switch:checked {
   border-color: var(--hl);
+  background: var(--hl);
 }
 .ms .ms-switch:focus-visible {
   outline: var(--bw-mark) solid var(--accent);
@@ -244,7 +246,7 @@
 }
 .ms-switch:checked::before {
   left: calc(var(--switch-w) - var(--switch-h) + var(--sp-1) - 2 * var(--bw));
-  background: var(--hl);
+  background: var(--hl-fg);
 }
 .ms .ms-switch-row {
   align-self: flex-start;

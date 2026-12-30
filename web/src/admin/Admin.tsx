@@ -1,8 +1,9 @@
 import "./admin.css";
 import { FlowEditor } from "../flows/FlowEditor";
-import { OverviewSection } from "../overview/OverviewSection";
+import { active, useOverview } from "../overview/overview";
 import { goBack, navigate, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
+import { Count } from "../ui/Count";
 import { Icon, IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
@@ -26,6 +27,7 @@ export function Admin({
   close: () => void;
 }) {
   const phone = usePhone();
+  const needs = active(useOverview().value?.needs).length;
   const given = ADMIN_SECTIONS.find((s) => s.id === id);
   // On a wide screen Admin always shows a section: the first when none is named.
   const shown = given ?? (phone ? undefined : ADMIN_SECTIONS[0]);
@@ -49,10 +51,15 @@ export function Admin({
           <IconButton name="back" label="Close admin" className="ghost" onClick={close} />
           <h1>Admin</h1>
         </div>
-        {/* On a phone the list is where Admin opens, so what Overview says is over it. */}
-        {phone && !given && <OverviewSection />}
-        {ADMIN_SECTIONS.filter((s) => !phone || s.id !== "overview").map((s) => (
-          <Row key={s.id} icons={<Icon name={s.icon} />} selected={s === shown} onOpen={() => open(s.id)}>
+        {ADMIN_SECTIONS.map((s) => (
+          <Row
+            key={s.id}
+            icons={<Icon name={s.icon} />}
+            selected={s === shown}
+            onOpen={() => open(s.id)}
+            // On a phone the list is where Admin opens, so it says how much Overview has.
+            actions={phone && s.id === "overview" && needs > 0 && <Count n={needs} />}
+          >
             {s.label}
           </Row>
         ))}
