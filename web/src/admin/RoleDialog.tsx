@@ -21,6 +21,7 @@ import { Dialog } from "../ui/Dialog";
 import { Select, Switch, TextArea, TextField } from "../ui/Field";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { TickAll } from "../ui/TickAll";
 
 type Props = {
   /** The role to edit, or none for New role. */
@@ -182,17 +183,15 @@ function ToolsField({ tools, onChange }: { tools: string[] | null; onChange: (t:
           {TOOL_GROUPS.map((g) => {
             const n = count(g.tools);
             return (
-              <label key={g.label}>
-                <input
-                  type="checkbox"
-                  checked={n === g.tools.length}
-                  ref={(box) => {
-                    if (box) box.indeterminate = n > 0 && n < g.tools.length;
-                  }}
-                  onChange={(e) => toggle(g.tools, e.currentTarget.checked)}
-                />
+              <TickAll
+                key={g.label}
+                label={g.label}
+                ticked={n}
+                of={g.tools.length}
+                onChange={(on) => toggle(g.tools, on)}
+              >
                 {g.label}
-              </label>
+              </TickAll>
             );
           })}
         </div>

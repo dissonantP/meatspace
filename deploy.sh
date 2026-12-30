@@ -43,6 +43,8 @@ script_api() {
 
 # One deploy at a time. Until it restarts the server, the file names the one that has the lock and says whether it has
 # still to pull ("waiting") or not ("built"): --now takes over from either, and any other deploy leaves it to the first.
+# The lock's file stays, and tells the server that this install is updated by this script, not by its Update button
+# (server/src/updates).
 mine=$conf/deploy-waiting
 exec 9>>"$conf/deploy.lock"
 told=''

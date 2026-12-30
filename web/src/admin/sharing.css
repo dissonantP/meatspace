@@ -116,6 +116,19 @@
   background: var(--sunk);
 }
 
+.ms-share-kind > .ms-share-taken:first-child {
+  width: fit-content;
+  font-weight: 600;
+}
+
+.ms-share-kind .ms-row-detail {
+  font-weight: var(--fw, normal);
+}
+
+.ms-share-kind > .ms-share-taken:not(:first-child) {
+  padding-left: calc(var(--sp-5) + var(--sp-4));
+}
+
 .ms-share-taken {
   display: flex;
   align-items: center;

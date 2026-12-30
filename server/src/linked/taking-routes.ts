@@ -22,7 +22,7 @@ export const takingRoutes = (taking: Taking) =>
     .get("/", async (c) => c.json(await taking.info()))
     .get("/item", withQuery(z.object({ id: z.string() })), async (c) => c.json(await taking.content(c.var.query.id)))
     .post("/items", withBody(TakeItemRequest), async (c) => {
-      await taking.take(c.var.body.link, c.var.body.id);
+      await taking.take(c.var.body.link, ...c.var.body.ids);
       return c.body(null, 204);
     })
     .delete("/items", withQuery(z.object({ id: z.string() })), async (c) => {

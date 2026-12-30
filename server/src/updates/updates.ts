@@ -10,6 +10,8 @@ import { Checkout } from "./checkout";
 
 const run = promisify(execFile);
 const UNIT = "meatspace-update.service";
+/** deploy.sh makes this in the config folder and leaves it there, so an install that has it is deployed by that. */
+export const DEPLOY_MARK = "deploy.lock";
 /** How often it looks for a newer version, and how often it sees whether that's due. */
 const CHECK_MS = 24 * 3600_000;
 const DUE_MS = 3600_000;
@@ -61,7 +63,7 @@ export class Updates {
   private readonly file: string;
   private readonly dir: string;
   private starting = false;
-  /** Neither changes while the server runs, and the list is read every few seconds. */
+  /** Whether it's a checkout and a service doesn't change while the server runs, and the list is read every few seconds. */
   private known?: Promise<UpdateInfo["kind"]>;
 
   constructor(private readonly opts: Options) {
@@ -81,7 +83,13 @@ export class Updates {
     writeJsonFile(this.file, { ...this.stored(), ...change });
   }
 
-  private kind() {
+  private async kind(): Promise<UpdateInfo["kind"]> {
+    const kind = await this.installKind();
+    // Looked at every time: the first deploy.sh may run while this server does.
+    return kind !== "none" && existsSync(join(this.opts.configDir, DEPLOY_MARK)) ? "developed" : kind;
+  }
+
+  private installKind() {
     this.known ??= this.findKind().catch((e) => {
       this.known = undefined;
       throw e;
@@ -91,7 +99,6 @@ export class Updates {
 
   private async findKind(): Promise<UpdateInfo["kind"]> {
     if (!(await this.running)) return "none";
-    if (await this.checkout.developedHere()) return "developed";
     return (await this.opts.isService()) ? "button" : "by-hand";
   }
 

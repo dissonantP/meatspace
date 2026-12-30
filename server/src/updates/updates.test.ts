@@ -3,9 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
-import { DEVELOPMENT_ONLY } from "./checkout";
 import { updateRoutes } from "./routes";
-import { Updates } from "./updates";
+import { DEPLOY_MARK, Updates } from "./updates";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8" });
@@ -67,15 +66,22 @@ test.each<[string, (root: string) => void, RegExp]>([
   await expect(updates.start()).rejects.toThrow(why);
 });
 
-test("isn't offered where Meatspace is developed, which the public snapshot can't be taken for", async () => {
+test("is offered on a clone of the repo Meatspace is developed in", async () => {
   const { source, root, updates } = setup();
-  commit(root, DEVELOPMENT_ONLY);
+  commit(source, "scripts/publish.sh");
+  git(root, "pull", "-q");
+  expect((await updates.info()).kind).toBe("button");
+});
+
+test("isn't offered on an install deployed with deploy.sh, from its first deploy on", async () => {
+  const { source, configDir, updates } = setup();
   commit(source, "two");
   await updates.check();
+  expect((await updates.info()).kind).toBe("button");
+  writeFileSync(join(configDir, DEPLOY_MARK), "");
   expect(await updates.info()).toMatchObject({ kind: "developed" });
   expect((await updates.info()).newer).toBeUndefined();
-  const publish = readFileSync(join(import.meta.dirname, "../../..", DEVELOPMENT_ONLY), "utf8");
-  expect(publish.slice(publish.indexOf("EXCLUDE=("), publish.indexOf("\n)"))).toContain(DEVELOPMENT_ONLY);
+  await expect(updates.start()).rejects.toThrow("can't update itself");
 });
 
 test("without a service to restart, shows that it's by hand", async () => {

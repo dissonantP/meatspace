@@ -26,7 +26,7 @@ export const UpdateInfo = z.object({
   running: Version.optional(),
   /**
    * `button`: it can update itself. `by-hand`: nothing here can restart it, so the commands are shown. `developed`:
-   * Meatspace is developed in this checkout. `none`: not a git checkout.
+   * it's deployed with deploy.sh, as where Meatspace is developed. `none`: not a git checkout.
    */
   kind: z.enum(["button", "by-hand", "developed", "none"]),
   /** Whether it looks for a newer version by itself. */

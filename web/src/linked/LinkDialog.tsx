@@ -231,6 +231,11 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         {itAsks && (
           <fieldset className="ms-field ms-linked-spaces">
             <legend>What it can take</legend>
+            <p className="ms-dialog-text ms-linked-note">
+              Only an offer: nothing is copied until it's picked on {link.name}, under Admin › Sharing. Both sides can
+              tick everything: what one takes from the other isn't offered back while it follows. Items you add later
+              aren't ticked.
+            </p>
             {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
             <Switch
               label="This machine's Claude login"

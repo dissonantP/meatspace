@@ -30,6 +30,7 @@ test.beforeAll(async () => {
   laptop = await started(port);
   server = await started(port + 1);
   write(laptop, "skills/notes/SKILL.md", skill("Write it down."));
+  write(laptop, "skills/tidy/SKILL.md", "---\nname: tidy\ndescription: How to tidy\n---\nPut it back.\n");
   write(laptop, "CLAUDE.md", "Be brief.\n");
   write(laptop, "workflows/ship.js", "export default 'ship';\n");
   write(
@@ -71,6 +72,9 @@ test("what may be taken is picked in the link's settings, one by one", async ({ 
   await page.goto(`${laptop.base}/admin/links`);
   await page.getByRole("button", { name: "server" }).click();
   const dialog = page.getByRole("dialog", { name: "server" });
+  await dialog.getByRole("checkbox", { name: "All skills" }).check();
+  await shot(page, "closed");
+  await dialog.getByRole("checkbox", { name: "All skills" }).uncheck();
   for (const [group, name] of [
     ["Instructions", "CLAUDE.md"],
     ["Skills", "notes"],
@@ -79,6 +83,13 @@ test("what may be taken is picked in the link's settings, one by one", async ({ 
     await dialog.locator("summary", { hasText: group }).click();
     await dialog.getByRole("checkbox", { name, exact: true }).check();
   }
+  const all = dialog.getByRole("checkbox", { name: "All skills" });
+  await expect(all).toBeChecked({ indeterminate: true });
+  await all.check();
+  await expect(dialog.getByRole("checkbox", { name: "tidy", exact: true })).toBeChecked();
+  await all.uncheck();
+  await expect(dialog.getByRole("checkbox", { name: "notes", exact: true })).not.toBeChecked();
+  await all.check();
   await dialog.getByRole("switch", { name: "This machine's Claude login" }).check();
   await shot(page, "offer");
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -91,8 +102,17 @@ test("the other takes what it picks, reviews code and what would replace its own
   await page.goto(`${server.base}/admin/sharing`);
   await expect(item(page, "notes")).toBeVisible({ timeout: 45_000 });
   await shot(page, "offered");
-  await item(page, "notes").click();
+  const skills = page.getByRole("checkbox", { name: "All skills" });
+  await skills.click();
   await expect.poll(() => read(server, "skills/notes/SKILL.md")).toContain("Write it down.");
+  await expect(item(page, "notes")).toBeChecked();
+  await skills.click();
+  await expect(item(page, "notes")).not.toBeChecked();
+  await skills.click();
+  await expect(skills).toBeChecked();
+  await item(page, "tidy").click();
+  await expect(skills).toBeChecked({ indeterminate: true });
+  await shot(page, "partial");
 
   await item(page, "CLAUDE.md").click();
   await item(page, "ship").click();

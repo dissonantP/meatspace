@@ -57,6 +57,37 @@
   align-self: flex-end;
 }
 
+.ms-linked-spaces > .ms-linked-note {
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  font-size: var(--fs-s);
+}
+
+.ms-linked-kind + .ms-switch-row {
+  margin-top: var(--sp-4);
+}
+
+/* The box that ticks a whole kind, beside what opens to single ones. */
+.ms-linked-kind {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.ms-linked-kind > label,
+main form .ms-linked-kind > label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: var(--row-h);
+  min-height: var(--row-h);
+}
+
+.ms-linked-offer {
+  flex: 1;
+  min-width: 0;
+}
+
 .ms-linked-offer summary {
   min-height: var(--row-h);
   align-content: center;
@@ -64,6 +95,7 @@
 
 .ms-linked-offer label,
 main form .ms-linked-offer label {
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--sp-3);

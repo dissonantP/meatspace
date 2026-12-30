@@ -219,20 +219,25 @@ export class Taking {
     };
   }
 
-  /** The user picks an item of a link's, also again one that was changed here. */
-  take(linkId: string, id: string): Promise<void> {
+  /** The user picks items of a link's, also again one that was changed here. */
+  take(linkId: string, ...ids: string[]): Promise<void> {
     return this.serial(async () => {
       this.opts.links.must(linkId);
       await this.read();
-      const offer = this.offers.get(linkId)?.items.find((i) => i.id === id && !i.gone);
-      if (!offer?.hash) throw new LinkedError("it isn't offered there", 404);
+      const offers = ids.map((id) => {
+        const offer = this.offers.get(linkId)?.items.find((i) => i.id === id && !i.gone);
+        if (!offer?.hash) throw new LinkedError("it isn't offered there", 404);
+        return { ...offer, hash: offer.hash };
+      });
       const state = this.state();
-      this.drop(state, id);
-      // A skill and a hook by one name are one folder.
-      const [kind, ...name] = id.split(":");
-      if (kind === "skills") this.drop(state, `hooks:${name.join(":")}`);
-      if (kind === "hooks") this.drop(state, `skills:${name.join(":")}`);
-      state.items[id] = { link: linkId, type: offer.type, name: offer.name, offered: offer.hash };
+      for (const { id, type, name, hash } of offers) {
+        this.drop(state, id);
+        // A skill and a hook by one name are one folder.
+        const [kind, ...rest] = id.split(":");
+        if (kind === "skills") this.drop(state, `hooks:${rest.join(":")}`);
+        if (kind === "hooks") this.drop(state, `skills:${rest.join(":")}`);
+        state.items[id] = { link: linkId, type, name, offered: hash };
+      }
       this.save(state);
       await this.follow();
     });

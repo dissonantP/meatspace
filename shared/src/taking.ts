@@ -46,6 +46,6 @@ export const Taking = z.object({
 });
 export type Taking = z.infer<typeof Taking>;
 
-export const TakeItemRequest = z.strictObject({ link: z.string(), id: z.string() });
+export const TakeItemRequest = z.strictObject({ link: z.string(), ids: z.array(z.string()).min(1) });
 export const ApproveTakenRequest = z.strictObject({ id: z.string(), hash: z.string() });
 export const TakeAccountRequest = z.strictObject({ link: z.string().nullable() });

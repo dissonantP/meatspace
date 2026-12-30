@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { DEPLOY_MARK } from "../server/src/updates/updates";
 
 // deploy.sh in a folder of its own: git, install.sh and sleep are stand-ins, and so is the server on the script socket.
 
@@ -93,6 +94,8 @@ test("it builds once no agent works, looks again after the build, then restarts"
   const run = s.deploy();
   expect(await run.done, run.output()).toBe(0);
   expect(s.steps()).toEqual(DEPLOY);
+  // What keeps the Update button off this install (server/src/updates).
+  expect(existsSync(join(s.config, DEPLOY_MARK))).toBe(true);
   expect(run.output().match(/waiting for: Team \(a turn\)/g)).toHaveLength(1);
   expect(s.asks).toHaveLength(4);
   const minutes = ((s.asks[0]?.until ?? 0) - Date.now()) / 60_000;

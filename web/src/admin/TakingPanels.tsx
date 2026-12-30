@@ -1,13 +1,14 @@
 import { SHARED_TYPES, type TakenItem, type Taking } from "@meatspace/shared";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { Switch } from "../ui/Field";
 import { EmptyState, ErrorState } from "../ui/StatePatterns";
+import { TickAll } from "../ui/TickAll";
 import { ToCopy } from "./MachineStatus";
 import { Panel } from "./Panel";
 import { ContentDialog } from "./ReviewDialog";
 import { typeName } from "./sharing";
-import { approveTaken, leaveItem, takeAccount, takeItem, takenUrl } from "./taking";
+import { approveTaken, leaveItem, takeAccount, takeItems, takenUrl } from "./taking";
 
 type Link = Taking["links"][number];
 
@@ -19,10 +20,16 @@ const STANDS: Partial<Record<TakenItem["state"], string>> = {
 
 const waits = ({ waiting, replaces }: TakenItem) => (replaces ? "replaces yours" : waiting);
 
-const byType = (items: TakenItem[]) => {
-  const order = SHARED_TYPES.map((t) => t.id);
-  return [...items].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
-};
+/** What a kind's box covers: not what's taken from another link, which only its own row moves here. */
+const ownOf = (items: TakenItem[]) => items.filter((i) => !i.from);
+
+/** Takes what's only offered of a kind, or leaves all that's taken of it. */
+async function takeKind(link: string, items: TakenItem[], on: boolean) {
+  const changed = items.filter((i) => (i.state === "offered") === on).map((i) => i.id);
+  if (on) {
+    if (changed.length) await takeItems(link, changed);
+  } else for (const id of changed) await leaveItem(id);
+}
 
 const clientWords = ({ sharing, accounts }: NonNullable<Taking["client"]>) =>
   [sharing && "shared-instructions off", accounts && "claude-accounts off"].flatMap((c) =>
@@ -37,7 +44,7 @@ export function TakingPanels({ taking, alone, done }: Props) {
   const [reviewing, setReviewing] = useState<{ link: Link; item: TakenItem }>();
   const act = (doing: Promise<unknown>) => {
     setFailed(undefined);
-    doing.then(done, (e) => {
+    return doing.then(done, (e) => {
       setFailed(errorText(e));
       done();
     });
@@ -65,15 +72,23 @@ export function TakingPanels({ taking, alone, done }: Props) {
             />
           )}
           {link.accountError && <ErrorState message={`Its Claude login: ${link.accountError}`} />}
-          {byType(link.items).map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              onTake={(on) => act(on ? takeItem(link.id, item.id) : leaveItem(item.id))}
-              onAgain={() => act(takeItem(link.id, item.id))}
-              onReview={() => setReviewing({ link, item })}
-            />
-          ))}
+          {SHARED_TYPES.map(({ id, label }) => {
+            const items = link.items.filter((i) => i.type === id);
+            if (!items.length) return null;
+            return (
+              <Kind key={id} label={label} items={items} onTake={(on) => act(takeKind(link.id, ownOf(items), on))}>
+                {items.map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    onTake={(on) => act(on ? takeItems(link.id, [item.id]) : leaveItem(item.id))}
+                    onAgain={() => act(takeItems(link.id, [item.id]))}
+                    onReview={() => setReviewing({ link, item })}
+                  />
+                ))}
+              </Kind>
+            );
+          })}
         </Panel>
       ))}
       {reviewing && (
@@ -98,6 +113,39 @@ export function TakingPanels({ taking, alone, done }: Props) {
   );
 }
 
+type KindProps = { label: string; items: TakenItem[]; onTake: (on: boolean) => Promise<void>; children: ReactNode };
+
+/** A kind's items under the box that ticks them all. */
+function Kind({ label, items, onTake, children }: KindProps) {
+  const [busy, setBusy] = useState(false);
+  const own = ownOf(items);
+  const ticked = own.filter((i) => i.state !== "offered").length;
+  const take = (on: boolean) => {
+    setBusy(true);
+    void onTake(on).finally(() => setBusy(false));
+  };
+  return (
+    <div className="ms-share-kind">
+      <TickAll
+        className="ms-share-taken"
+        label={`All ${label.toLowerCase()}`}
+        ticked={ticked}
+        of={own.length}
+        disabled={busy || !own.length}
+        onChange={take}
+      >
+        <span>
+          {label}{" "}
+          <span className="ms-row-detail">
+            {ticked} of {own.length}
+          </span>
+        </span>
+      </TickAll>
+      {children}
+    </div>
+  );
+}
+
 type RowProps = { item: TakenItem; onTake: (on: boolean) => void; onAgain: () => void; onReview: () => void };
 
 function ItemRow({ item, onTake, onAgain, onReview }: RowProps) {
@@ -109,9 +157,7 @@ function ItemRow({ item, onTake, onAgain, onReview }: RowProps) {
         <span>
           {item.name}{" "}
           <span className="ms-row-detail">
-            {[typeName(item.type), STANDS[item.state] ?? waits(item), item.from && `taken from ${item.from}`]
-              .filter(Boolean)
-              .join(" · ")}
+            {[STANDS[item.state] ?? waits(item), item.from && `taken from ${item.from}`].filter(Boolean).join(" · ")}
           </span>
           {item.problem && <span className="ms-share-bad"> · {item.problem}</span>}
         </span>

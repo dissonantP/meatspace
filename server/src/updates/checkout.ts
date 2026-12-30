@@ -5,8 +5,6 @@ import type { Version } from "@meatspace/shared";
 const run = promisify(execFile);
 /** A fetch that would ask for something fails instead, and one that hangs ends. */
 const FETCH_MS = 120_000;
-/** A file only the repo Meatspace is developed in has: the public snapshot leaves it out (scripts/publish.sh). */
-export const DEVELOPMENT_ONLY = "scripts/publish.sh";
 
 /** The git checkout the server runs from. */
 export class Checkout {
@@ -38,11 +36,6 @@ export class Checkout {
     } catch {
       return undefined;
     }
-  }
-
-  /** Throws if git can't say, so a checkout it's developed in is never taken for another. */
-  async developedHere() {
-    return (await this.git(["ls-files", "--", DEVELOPMENT_ONLY])) !== "";
   }
 
   /** The remote and branch this checkout's branch follows; throws, in words for the user, if it follows none. */
