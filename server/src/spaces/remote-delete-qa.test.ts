@@ -110,7 +110,7 @@ test("deleting a new-repo space on another host with its files removes its folde
   expect(existsSync(join(path, ".git"))).toBe(true);
 
   // An empty new repo still has .git, so it has files.
-  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: 0, files: true });
+  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: [], files: true });
   expect((await call(`/${space.id}?files=true`, { method: "DELETE" })).status).toBe(204);
   expect(existsSync(path)).toBe(false);
   expect(scripts()).toContain(`rm -rf -- '${path.replaceAll("'", `'\\''`)}'`);
@@ -147,9 +147,9 @@ test("the deletion report counts an empty folder on the host as no files, and a 
   const { call, create } = makeServer();
   const space = await create({ name: "Bare", settings: { host: "box", folder: { kind: "new-repo" } } });
   execFileSync("rm", ["-rf", join(pathOf(space), ".git")]);
-  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: 0, files: false });
+  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: [], files: false });
   execFileSync("rm", ["-rf", pathOf(space)]);
-  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: 0, files: false });
+  expect(await (await call(`/${space.id}/deletion`)).json()).toEqual({ subspaces: [], files: false });
   expect((await call(`/${space.id}?files=true`, { method: "DELETE" })).status).toBe(204);
 });
 
@@ -183,7 +183,14 @@ test("a mixed subtree: local and remote folders both go, an Existing folder on t
     settings: { host: "box", folder: { kind: "existing", path: mine } },
   });
   expect(wt.settings.host).toBe("box");
-  expect(await (await call(`/${top.id}/deletion`)).json()).toEqual({ subspaces: 3, files: true });
+  expect(await (await call(`/${top.id}/deletion`)).json()).toMatchObject({
+    subspaces: [
+      { name: "R", host: "box" },
+      { name: "E", host: "box" },
+      { name: "W", host: "box" },
+    ],
+    files: true,
+  });
   expect((await call(`/${top.id}?files=true`, { method: "DELETE" })).status).toBe(204);
   for (const s of [top, remoteRepo, wt]) expect(existsSync(pathOf(s))).toBe(false);
   expect(existsSync(join(pathOf(existing), "keep.txt"))).toBe(true);

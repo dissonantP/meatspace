@@ -158,3 +158,25 @@ test("a card for Meatspace's own tool says which space it goes to and what is se
   await row.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(row).toHaveCount(0);
 });
+
+test("a card for deleting a space names what goes with it", async ({ page }, info) => {
+  const stamp = `${info.project.name}${Date.now().toString(36)}`;
+  const make = async (name: string, parentId?: string, host: string = FAKE_HOST) => {
+    const settings = { host, folder: { kind: "existing", path: FAKE_FOLDER } };
+    const res = await page.request.post("/api/spaces", { data: { name, parentId, settings } });
+    return ((await res.json()) as { id: string }).id;
+  };
+  const from = await make(`Boss ${stamp}`);
+  const gone = await make(`Worker ${stamp}`, from);
+  await make(`Helper ${stamp}`, gone);
+  const prompt = `allow delete_space ${JSON.stringify({ spaceId: gone })}`;
+  expect((await page.request.post(`/api/spaces/${from}/agent/prompt`, { data: { text: prompt } })).ok()).toBe(true);
+  await page.goto(`/s/${from}`);
+  await expect(card(page)).toContainText("Its subspace goes with it");
+  await expect(card(page).getByRole("listitem")).toHaveText([`Helper ${stamp}`]);
+  await page.screenshot({ path: info.outputPath("delete-card.png") });
+  // One made while the card waits shows too.
+  await make(`Late ${stamp}`, gone);
+  await expect(card(page).getByRole("listitem")).toHaveText([`Helper ${stamp}`, `Late ${stamp}`]);
+  await card(page).getByRole("button", { name: "Deny" }).click();
+});

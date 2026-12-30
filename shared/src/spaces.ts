@@ -173,8 +173,8 @@ export type MachineMoveRequest = z.infer<typeof MachineMoveRequest>;
 export const MachineMoveCheck = z.object({
   /** The spaces that would move. */
   spaces: z.array(z.object({ id: SpaceId, name: z.string() })),
-  /** How many subspaces on this machine could go along. */
-  subspaces: z.number().int(),
+  /** The subspaces on this machine, which could go along. */
+  subspaces: z.array(z.object({ id: SpaceId, name: z.string() })),
   /** The other spaces that use the same folder, by name. */
   sharing: z.array(z.string()),
   files: z.number().int(),
@@ -273,7 +273,11 @@ export type Attachment = z.infer<typeof Attachment>;
  * What deleting a space takes with it: how many spaces under it go too, and whether "also delete
  * its files" would remove anything (some of their folders that Meatspace made have files in them).
  */
-export const SpaceDeletion = z.object({ subspaces: z.number().int().nonnegative(), files: z.boolean() });
+export const SpaceDeletion = z.object({
+  /** Everything under the space, each with its machine when it names one. */
+  subspaces: z.array(z.object({ id: SpaceId, name: z.string(), host: z.string().optional() })),
+  files: z.boolean(),
+});
 export type SpaceDeletion = z.infer<typeof SpaceDeletion>;
 
 /** What a delete answers: the folders Meatspace made that stayed (a worktree with unmerged work), each with why. */

@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { machineOf } from "../spaces/machine";
+import { SubspaceNames } from "../spaces/SubspaceNames";
 import type { Space } from "../spaces/spaces";
 import { type MeatspaceCall, phraseOf, sayCall, valueText, visible } from "./meatspaceCall";
 
@@ -46,6 +48,7 @@ export function MeatspaceCallView({ call }: { call: MeatspaceCall }) {
           (own ?? (id !== undefined && <code>{visible(id)}</code>))
         )}
       </p>
+      {call.tool === "delete_space" && space && <GoesWith space={space} />}
       {rest.map(([key, value]) => {
         // A message's own words need no name over them, and steering is better said than named.
         if (call.tool === "message_agent" && key === "steer" && typeof value === "boolean")
@@ -62,6 +65,29 @@ export function MeatspaceCallView({ call }: { call: MeatspaceCall }) {
       <p className="ms-perm-tool">
         Meatspace tool <code>{visible(call.tool)}</code>
       </p>
+    </div>
+  );
+}
+
+/** Everything under a space. */
+const under = (space: Space, spaceOf: (id: string) => Space | undefined): Space[] =>
+  space.children.flatMap((id) => {
+    const child = spaceOf(id);
+    return child ? [child, ...under(child, spaceOf)] : [];
+  });
+
+/** The subspaces that deleting a space takes along, by name, as they are now: a card can wait a long while. */
+function GoesWith({ space }: { space: Space }) {
+  const subspaces = under(space, useContext(SpaceOf));
+  if (!subspaces.length) return null;
+  const count = subspaces.length;
+  return (
+    <div className="ms-perm-arg">
+      <SubspaceNames
+        title={count === 1 ? "Its subspace goes with it" : `Its ${count} subspaces go with it`}
+        subspaces={subspaces.map((s) => ({ id: s.id, host: s.host, name: visible(s.name) }))}
+        from={machineOf(space)}
+      />
     </div>
   );
 }

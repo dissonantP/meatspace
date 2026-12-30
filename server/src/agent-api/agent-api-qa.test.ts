@@ -38,7 +38,7 @@ test("an agent does what the UI does across spaces, Admin settings, roles, tasks
   expect(described.status).toBe(200);
   expect(described.body.settings.description).toBe("for QA");
   expect((await api({ method: "GET", path: `/api/spaces/${id}/deletion` })).body).toEqual({
-    subspaces: 0,
+    subspaces: [],
     files: false,
   });
   expect((await api({ method: "DELETE", path: `/api/spaces/${id}?files=true` })).status).toBe(204);

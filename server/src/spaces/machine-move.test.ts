@@ -292,7 +292,7 @@ test("a space goes on there with its files and chat, and the old copy stays", as
   const before = readFileSync(join(project, `${id}.jsonl`), "utf8");
 
   const check = await server.check(space);
-  expect(check).toMatchObject({ blockers: [], files: 1, subspaces: 0, sharing: [] });
+  expect(check).toMatchObject({ blockers: [], files: 1, subspaces: [], sharing: [] });
   // What's said meanwhile waits, and is answered there.
   const moving = server.move(space);
   await server.prompt(space, "meanwhile");
@@ -587,7 +587,7 @@ test("what blocks a move, and what it warns of", async () => {
   await server.space("Till", {}, space.id);
   expect(await server.check(space)).toMatchObject({
     blockers: [],
-    subspaces: 1,
+    subspaces: [{ name: "Till" }],
     warnings: expect.arrayContaining([
       "Runs in Accept edits there: box doesn't allow Bypass.",
       "Its subspace stays on local.",

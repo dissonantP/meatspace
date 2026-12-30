@@ -360,7 +360,7 @@ export class MachineMoves {
     const below = this.below(spaceId);
     const check = () => ({
       spaces: moving.map(({ id, name }) => ({ id, name })),
-      subspaces: below.length,
+      subspaces: below.map(({ id, name }) => ({ id, name })),
       sharing: this.sharing([root, ...(withBelow ? below : [])], realOf).map((s) => s.name),
       files,
       bytes,

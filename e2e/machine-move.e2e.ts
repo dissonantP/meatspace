@@ -150,7 +150,11 @@ test("starting empty there leaves the files, closing changes nothing, and switch
 test("says what blocks it and what will differ, then how it goes, and how it ended", async ({ page }, info) => {
   const space = await makeSpace(page);
   const host = FAKE_HOST;
-  const plain = { spaces: [{ id: space.id, name: space.name }], subspaces: 2, sharing: [] as string[] };
+  const plain = {
+    spaces: [{ id: space.id, name: space.name }],
+    subspaces: ["Orders", "Returns"].map((name) => ({ id: name.toLowerCase(), name })),
+    sharing: [] as string[],
+  };
   const warnings = [
     `Runs in Auto there: ${host} doesn't allow Bypass (${space.name}, Orders, Returns).`,
     "node_modules has to be installed again there (Orders, Returns).",

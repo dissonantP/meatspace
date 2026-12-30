@@ -125,7 +125,7 @@ export async function createSpace(req: CreateSpaceRequest) {
   return SpaceWithState.parse(await (await postJson("/api/spaces", req)).json());
 }
 
-/** What deleting a space takes with it: how many subspaces, and whether there are files the deletion can remove. */
+/** What deleting a space takes with it: which subspaces, and whether there are files the deletion can remove. */
 export async function deletionOf(id: string) {
   return SpaceDeletion.parse(await (await api(`/api/spaces/${encodeURIComponent(id)}/deletion`)).json());
 }

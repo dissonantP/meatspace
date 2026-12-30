@@ -99,7 +99,10 @@ function makeServer() {
   };
   const space = async (id: string) => Space.parse(await (await api(`/spaces/${id}`)).json());
   const folderOf = async (id: string) => (await space(id)).settings.folder?.path ?? "";
-  const deletion = async (id: string) => SpaceDeletion.parse(await (await api(`/spaces/${id}/deletion`)).json());
+  const deletion = async (id: string) => {
+    const { subspaces, files } = SpaceDeletion.parse(await (await api(`/spaces/${id}/deletion`)).json());
+    return { subspaces: subspaces.length, files };
+  };
   const remove = (id: string, query = "") => api(`/spaces/${id}${query}`, { method: "DELETE" });
   const prompt = (id: string, text: string) => api(`/spaces/${id}/agent/prompt`, { method: "POST", body: { text } });
   const sessions = async () => AgentSessionList.parse(await (await api("/agents/sessions")).json());

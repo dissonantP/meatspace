@@ -6,6 +6,7 @@ import { Switch } from "../ui/Field";
 import { ErrorState, LoadingState, ProgressState } from "../ui/StatePatterns";
 import "./machine-move.css";
 import { checkMove, startMove } from "./machineMove";
+import { SubspaceNames } from "./SubspaceNames";
 
 type OfferProps = {
   space: { id: string; name: string };
@@ -81,12 +82,17 @@ export function MachineMoveDialog({ space, from, host, folderThere, onStartEmpty
                 ? `Nothing changes on ${from}.`
                 : `Copies ${check.files.toLocaleString()} ${check.files === 1 ? "file" : "files"} (${formatBytes(check.bytes)}) and the chat from ${from} to ${host}. ${from} keeps its files.`}
           </p>
-          {check.subspaces > 0 && (
-            <Switch
-              label={check.subspaces === 1 ? "With its subspace" : `With its ${check.subspaces} subspaces`}
-              checked={subspaces}
-              onChange={setSubspaces}
-            />
+          {check.subspaces.length > 0 && (
+            <div>
+              <Switch
+                label={
+                  check.subspaces.length === 1 ? "With its subspace" : `With its ${check.subspaces.length} subspaces`
+                }
+                checked={subspaces}
+                onChange={setSubspaces}
+              />
+              <SubspaceNames subspaces={check.subspaces} />
+            </div>
           )}
           {check.sharing.length > 0 && (
             <Switch

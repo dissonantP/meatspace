@@ -152,7 +152,7 @@ test("deleting an ancestor of the open space from its row, ticking files: all of
   await openRowMenu(page, top);
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = confirm(page, top);
-  await expect(dialog.getByText("Its 2 subspaces go with it.")).toBeVisible();
+  await expect(dialog.getByText("Its 2 subspaces go with it:")).toBeVisible();
   await dialog.getByRole("switch", { name: "Also delete its files" }).check();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toBeHidden();

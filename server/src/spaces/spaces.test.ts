@@ -651,7 +651,10 @@ test("deleting spaces on another host with their files removes their folders and
   const wt = await create({ name: "Wt", parentId: top.id, settings: { folder: { kind: "new-worktree", repo } } });
   const [topPath, wtPath] = [top, wt].map((s) => s.settings.folder?.path as string) as [string, string];
   writeFileSync(join(wtPath, "dirty.txt"), "uncommitted");
-  expect(await (await call(`/${top.id}/deletion`)).json()).toEqual({ subspaces: 1, files: true });
+  expect(await (await call(`/${top.id}/deletion`)).json()).toMatchObject({
+    subspaces: [expect.anything()],
+    files: true,
+  });
 
   expect((await call(`/${top.id}?files=true`, { method: "DELETE" })).status).toBe(204);
   for (const path of [topPath, wtPath]) expect(existsSync(path)).toBe(false);
@@ -710,31 +713,36 @@ test("if git fails, or the parent is missing, no space or folder is left", async
   expect(git(repo, "branch", "--list", "orphan")).toBe("");
 });
 
-test("what deleting takes: how many subspaces, and whether any folder Meatspace made has files", async () => {
+test("what deleting takes: which subspaces, and whether any folder Meatspace made has files", async () => {
   const { create, call, projects } = makeServer();
   const deletion = async (id: string) => SpaceDeletion.parse(await (await call(`/${id}/deletion`)).json());
+  const none = { subspaces: [] };
   const empty = await create({ name: "Empty" });
-  expect(await deletion(empty.id)).toEqual({ subspaces: 0, files: false });
+  expect(await deletion(empty.id)).toEqual({ ...none, files: false });
   // A folder made but with nothing in it has no files to delete.
   await writeDoc(call, empty.id, "plan", "x");
   const folder = Space.parse(await (await call(`/${empty.id}`)).json()).settings.folder?.path ?? "";
   rmSync(join(folder, "plan.md"));
-  expect(await deletion(empty.id)).toEqual({ subspaces: 0, files: false });
+  expect(await deletion(empty.id)).toEqual({ ...none, files: false });
   // Its empty folder still goes when files are deleted.
   expect((await call(`/${empty.id}?files=true`, { method: "DELETE" })).status).toBe(204);
   expect(existsSync(folder)).toBe(false);
 
   const top = await create({ name: "Top" });
   const sub = await create({ name: "Sub", parentId: top.id });
-  await create({ name: "Subsub", parentId: sub.id });
-  expect(await deletion(top.id)).toEqual({ subspaces: 2, files: false });
+  const subsub = await create({ name: "Subsub", parentId: sub.id });
+  const both = [
+    { id: sub.id, name: "Sub" },
+    { id: subsub.id, name: "Subsub" },
+  ];
+  expect(await deletion(top.id)).toEqual({ subspaces: both, files: false });
   await writeDoc(call, sub.id, "plan", "x");
-  expect(await deletion(top.id)).toEqual({ subspaces: 2, files: true });
+  expect(await deletion(top.id)).toEqual({ subspaces: both, files: true });
 
   // An Existing folder is never deleted, however full.
   const repo = makeRepo(projects);
   const existing = await create({ name: "Repo", settings: { folder: { kind: "existing", path: repo } } });
-  expect(await deletion(existing.id)).toEqual({ subspaces: 0, files: false });
+  expect(await deletion(existing.id)).toEqual({ ...none, files: false });
   expect((await call(`/${existing.id}?files=true`, { method: "DELETE" })).status).toBe(204);
   expect(existsSync(join(repo, "README.md"))).toBe(true);
 

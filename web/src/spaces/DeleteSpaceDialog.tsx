@@ -5,6 +5,8 @@ import { deleteEnvironment, environmentLosses, readEnvironments } from "../envir
 import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/Field";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { machineOf } from "./machine";
+import { SubspaceNames } from "./SubspaceNames";
 import { deleteSpace, deletionOf, type Space } from "./spaces";
 
 /** The environments with a space that goes and none that stays. */
@@ -74,7 +76,7 @@ export type DeleteSpaceDialogProps = {
 };
 
 /**
- * Confirms deleting a space: how many subspaces go with it, and “Also delete its files” only when
+ * Confirms deleting a space: which subspaces go with it, and “Also delete its files” only when
  * there are files the deletion would remove.
  */
 export function DeleteSpaceDialog({
@@ -154,10 +156,16 @@ export function DeleteSpaceDialog({
         <ErrorState message={deletion.error} onRetry={load} />
       ) : (
         <>
-          {deletion.subspaces > 0 && (
-            <div>
-              {deletion.subspaces === 1 ? "Its subspace goes" : `Its ${deletion.subspaces} subspaces go`} with it.
-            </div>
+          {deletion.subspaces.length > 0 && (
+            <SubspaceNames
+              title={
+                deletion.subspaces.length === 1
+                  ? "Its subspace goes with it"
+                  : `Its ${deletion.subspaces.length} subspaces go with it`
+              }
+              subspaces={deletion.subspaces}
+              from={machineOf(space)}
+            />
           )}
           {deletion.files && <Switch label="Also delete its files" checked={files} onChange={setFiles} />}
           {environments.length > 0 && (

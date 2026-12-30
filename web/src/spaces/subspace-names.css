@@ -1,0 +1,16 @@
+/* The subspaces a confirmation takes along (SubspaceNames.tsx). */
+.ms-subspaces summary {
+  min-height: var(--row-h);
+  align-content: center;
+  cursor: pointer;
+}
+.ms-subspace-names {
+  margin: var(--sp-2) 0 0;
+  /* Room for the bullets, which the dialog would cut off. */
+  padding-left: calc(2 * var(--sp-5));
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+.ms-subspace-names span {
+  color: var(--muted);
+}

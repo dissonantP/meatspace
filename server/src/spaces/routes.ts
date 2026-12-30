@@ -150,7 +150,11 @@ export const spaceRoutes = (
       .get("/:id/deletion", async (c) => {
         const ids = spaces.subtree(idParam(c, SpaceId, "space"));
         const files = (await folders.madeFolders(ids)).some((f) => f.hasFiles);
-        return c.json({ subspaces: ids.size - 1, files } satisfies SpaceDeletion);
+        const subspaces = [...ids].slice(1).map((below) => {
+          const { name, settings } = spaces.get(below);
+          return { id: below, name, ...(settings.host && { host: settings.host }) };
+        });
+        return c.json({ subspaces, files } satisfies SpaceDeletion);
       })
       // With `?files=true` the folders Meatspace made for them go too, once what ran in them has stopped. Without it, a
       // worktree with nothing unmerged (and an empty Auto folder) goes anyway, in the background; a worktree that stays is listed (200, else 204).
