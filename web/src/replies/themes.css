@@ -5,55 +5,80 @@
  * They come from site/proposals/reply-themes/, which the user picked from.
  */
 
-/* What HTML and Markdown replies take from a theme: its type, and its color along the answer's edge. */
+/* What HTML and Markdown replies take from a theme: its type. --me is the theme's color for your bubble. */
 [data-reply-theme="board"] {
   --reply-font: "IBM Plex Sans Condensed", var(--font);
-  --reply-edge: var(--sc-blue);
+  --me: var(--sc-blue);
 }
 [data-reply-theme="calm"] {
   --reply-font: "Archivo Variable", var(--font);
-  --reply-edge: light-dark(#a8432a, #ffab91);
+  --me: light-dark(#a8432a, #ffab91);
 }
 [data-reply-theme="zine"] {
   --reply-font: "Archivo Variable", var(--font);
-  --reply-edge: light-dark(#2f4a85, #8aa0d6);
+  --me: light-dark(#2f4a85, #8aa0d6);
 }
 [data-reply-theme="terminal"] {
   --reply-font: "JetBrains Mono Variable", var(--mono);
-  --reply-edge: light-dark(#0b6f8f, #4fc3e8);
+  --me: light-dark(#0b6f8f, #4fc3e8);
 }
 [data-reply-theme="candy"] {
   --reply-font: "Atkinson Hyperlegible Next Variable", var(--font);
-  --reply-edge: #ff9f7f;
+  --me: light-dark(#6a45a8, #c9adff);
 }
 [data-reply-theme="dials"] {
   --reply-font: "IBM Plex Sans Variable", var(--font);
-  --reply-edge: light-dark(#a84b0a, #ff8a3d);
+  --me: light-dark(#a84b0a, #ff8a3d);
 }
 [data-reply-theme]:not([data-reply-theme="now"]) .ms-chat-turn > :is(.ms-chat-agent, .ms-parts) {
   font-family: var(--reply-font);
 }
-/* The final answer, in the theme's colors, still apart from what was said along the way: a ground and an edge. */
+/* The final answer's bubble, in the theme's colors. */
 [data-reply-theme]:not([data-reply-theme="now"]) .ms .ms-chat-turn > .ms-chat-answer {
   color: var(--fg);
-  background: var(--reply-back, var(--panel));
+  background: var(--reply-back, color-mix(in srgb, var(--fg) 11%, var(--bg)));
   border: 0;
-  border-left: var(--bw-stripe) solid var(--reply-edge);
 }
-[data-reply-theme="calm"] .ms .ms-chat-turn > .ms-chat-answer {
-  --reply-back: transparent;
+[data-reply-theme="terminal"] .ms {
+  --bubble-r: 4px;
+  --bubble-tail: 0px;
+}
+/* On the bubble's ground a board's plain tiles need none of their own. */
+[data-reply-theme="board"] .ms .ms-chat-answer .ms-parts {
+  --tile: transparent;
+}
+/* Candy's tiles, Terminal's frames and a custom theme's outlined or filled tiles are boxes themselves: a reply that
+   is nothing but them has no box around it. One with words too keeps its bubble, to tell the words from a step. */
+:root:is([data-reply-theme="candy"], [data-reply-theme="terminal"], [data-rt-tile="outline"], [data-rt-tile="filled"])
+  .ms
+  .ms-chat-turn
+  > .ms-chat-answer.ms-has-parts:not(:has(> :not(.ms-parts))) {
+  width: 100%;
+  max-width: var(--chat-text-w);
+  margin-inline: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+/* The bubble is Dials' one panel. */
+[data-reply-theme="dials"] .ms .ms-chat-turn > .ms-chat-answer {
+  --reply-back: light-dark(#f0ede4, #1c1a17);
+}
+[data-reply-theme="dials"] .ms .ms-chat-answer .ms-parts {
+  padding: 0;
+  background: none;
 }
 [data-reply-theme="zine"] .ms .ms-chat-turn > .ms-chat-answer {
-  --reply-back: light-dark(#ece8dc, var(--panel));
+  --reply-back: light-dark(#ece8dc, color-mix(in srgb, var(--fg) 11%, var(--bg)));
 }
 [data-reply-theme="candy"] .ms .ms-chat-turn > .ms-chat-answer {
   --reply-back: light-dark(#ffe9b8, color-mix(in srgb, #ffd36e 12%, var(--bg)));
 }
-/* A reply with parts stands by itself: a ground around them would frame frames. */
-[data-reply-theme]:not([data-reply-theme="now"]) .ms .ms-chat-turn > .ms-chat-answer.ms-has-parts {
-  padding: 0;
+/* In Now the bubble is the box: its plain tiles have none of their own. */
+:root:is(:not([data-reply-theme]), [data-reply-theme="now"]) .ms .ms-chat-answer .ms-tile:not(.warn, .bad) {
+  padding-inline: 0;
   background: none;
-  border: 0;
+  border-color: transparent;
 }
 /* Board: tiles without outlines, in the scheme's colors. */
 /* :where, so that each theme's own rules win over these. */

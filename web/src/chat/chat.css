@@ -103,7 +103,9 @@
 .ms-chat-turn > .ms-chat-agent {
   color: color-mix(in srgb, var(--fg) 40%, var(--muted));
 }
-/* The turn's final answer, on a bright sheet as wide as its text (`.ms-sheet` sets the colors on it). */
+/* Chat bubbles (task 532): yours filled at the right, the final answer at the left on another ground, each with
+   one tighter corner for a tail. A theme changes their colors (--me, --me-ink, --reply-back) and their corners
+   (--bubble-r, --bubble-tail), never whether they are there. */
 .ms-chat-turn > .ms-chat-answer {
   justify-self: start;
   width: fit-content;
@@ -113,10 +115,22 @@
   color: var(--fg);
   background: var(--sheet);
   border: var(--bw) solid var(--sheet-line);
+  border-radius: var(--bubble-r) var(--bubble-r) var(--bubble-r) var(--bubble-tail);
 }
-/* Parts take the width there is, not their text's. */
+/* Parts take the width there is, not their text's. Their ground reaches out into the margin, so what's drawn
+   keeps its room: at the right only, so the bubble starts where the others do, and on a narrow chat at both sides. */
 .ms-chat-turn > .ms-chat-answer.ms-has-parts {
-  width: 100%;
+  width: calc(100% + var(--sp-5));
+  max-width: calc(var(--chat-text-w) + var(--sp-5));
+  margin-right: calc(-1 * var(--sp-5));
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5);
+}
+@container (max-width: 40rem) {
+  .ms-chat-turn > .ms-chat-answer.ms-has-parts {
+    width: calc(100% + 2 * var(--sp-4));
+    margin-inline: calc(-1 * var(--sp-4));
+    padding-left: var(--sp-4);
+  }
 }
 /* A highlight stays a light one on the sheet. */
 .ms-chat-answer mark {
@@ -180,16 +194,29 @@
 .ms-chat-turn-aside + .ms-chat-turn-aside {
   margin-top: calc(var(--sp-5) - var(--chat-gap));
 }
-/* Your message: a semi-bold line at the left, a little larger than the rest. */
+/* Your message: a filled bubble at the right, as wide as its text. On a wide chat it ends where the replies' text
+   can, not at the far edge. */
 .ms-chat-user {
+  --ink-on-me: var(--me-ink, var(--bg));
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  max-width: var(--chat-text-w);
-  font-size: var(--fs-l);
-  font-weight: var(--fw-bold);
+  align-self: flex-end;
+  justify-self: end;
+  width: fit-content;
+  max-width: min(85%, var(--chat-text-w));
+  margin-right: max(var(--nil), 100% - var(--chat-line-w));
+  padding: var(--sp-3) var(--sp-5);
+  color: var(--ink-on-me);
+  background: var(--me, var(--sc-blue));
+  border-radius: var(--bubble-r) var(--bubble-r) var(--bubble-tail) var(--bubble-r);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.ms .ms-chat-user::selection,
+.ms .ms-chat-user ::selection {
+  color: var(--me, var(--sc-blue));
+  background: var(--ink-on-me);
 }
 /* A new space's preamble, shown until the first message sends it to its agent. */
 .ms-chat-context {
@@ -207,15 +234,11 @@
 }
 /* Marks a message sent into the turn that was running. */
 .ms-chat-steering {
-  font-weight: var(--fw);
-  color: var(--muted);
   font-size: var(--fs-s);
 }
 /* A file attached to your message, on a line of its own. */
 .ms-chat-files {
   margin: 0;
-  font-size: var(--fs);
-  font-weight: var(--fw);
   padding: 0;
   list-style: none;
 }
@@ -224,11 +247,9 @@
   align-items: center;
   gap: var(--sp-3);
   min-height: var(--row-h);
-  color: var(--muted);
 }
 .ms-chat-file-name {
   min-width: 0;
-  color: var(--fg);
 }
 .ms-chat-offline {
   display: flex;
@@ -276,6 +297,7 @@
   opacity: 0.6;
 }
 .ms-chat-pending-failed {
+  justify-content: flex-end;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -289,6 +311,11 @@
 .ms-chat-turn > .ms-time {
   grid-column: 1 / -1;
   margin-bottom: calc(-1 * var(--sp-2));
+}
+/* Over your message, the time is over its bubble. */
+.ms-chat-turn > .ms-time:has(+ .ms-chat-user) {
+  justify-self: end;
+  margin-right: max(var(--nil), 100% - var(--chat-line-w));
 }
 .ms-time {
   display: block;

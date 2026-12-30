@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// The look of turns (task 506): no box around a turn, your message semi-bold, the steps in a narrow column beside
+// The look of turns (task 506): no box around a turn, your message and the answer in bubbles, the steps in a narrow column beside
 // what was said along the way, the final answer on a bright sheet, and a group apart for what you didn't start.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
@@ -39,7 +39,7 @@ const rect = async (locator: Locator) => {
   return found;
 };
 
-test("your message, the steps beside what was said, and the answer on its sheet", async ({ page }, info) => {
+test("your message, the steps beside what was said, and the answer in its bubble", async ({ page }, info) => {
   const id = await newSpace(page, "Turns");
   const child = await newSpace(page, "Garden", id);
   await prompt(page, id, turn("I'll sort it first.", 0, 0, "Sorted. Checking the leeks.", 0, "The list is sorted."));
@@ -60,11 +60,11 @@ test("your message, the steps beside what was said, and the answer on its sheet"
     await expect(turns).toHaveCount(3);
     const first = turns.first();
     await expect(first).toHaveCSS("border-top-width", "0px");
-    // Your message is semi-bold, at the left and not in a box.
+    // Your message is a filled bubble at the right (task 532).
     const yours = first.locator(".ms-chat-user");
-    await expect(yours).toHaveCSS("font-weight", "600");
-    await expect(yours).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    expect((await rect(yours)).x - (await rect(first)).x).toBeLessThan(2);
+    await expect(yours).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const [mine, turnBox] = [await rect(yours), await rect(first)];
+    expect(mine.x - turnBox.x).toBeGreaterThan(40);
     // Only the last thing said is on the sheet; what came before is gray.
     const said = first.locator(".ms-chat-agent");
     await expect(said).toHaveCount(3);

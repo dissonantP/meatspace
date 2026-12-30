@@ -757,7 +757,7 @@ const fromName = ({ entry, from }: InboxItem, spaceOf: QueueProps["spaceOf"]) =>
 
 const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
 
-/** An agent's reply as Markdown; your message as a flat block of its plain text, then a line per attached file. */
+/** An agent's reply as Markdown; your message as a bubble of its plain text, then a line per attached file. */
 export const Message = memo(function Message({
   by,
   text,
@@ -771,7 +771,7 @@ export const Message = memo(function Message({
   steering?: boolean;
   /** Still coming in. */
   streaming?: boolean;
-  /** The turn's final reply, on the bright sheet. */
+  /** The turn's final reply, in a bubble. */
   answer?: boolean;
 }) {
   const links = useImageLinks();

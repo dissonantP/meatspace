@@ -15,10 +15,6 @@
   --pad: 0px;
   --fig: var(--fs-l);
 }
-:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms .ms-chat-turn > .ms-chat-answer {
-  --reply-back: transparent;
-  --reply-edge: var(--border);
-}
 :root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms-parts .ms-tile {
   border: 0 solid var(--line);
 }
@@ -68,7 +64,12 @@
 :root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-chat-answer {
   padding: var(--sp-3) var(--sp-4);
   background-color: var(--rt-ground);
-  --reply-edge: var(--rt-main);
+  /* A ground close to the page's still shows as a bubble. */
+  border: var(--bw) solid var(--rt-line);
+}
+:root[data-rt-colors] {
+  --me: var(--rt-main);
+  --me-ink: var(--rt-ground);
 }
 :root[data-rt-colors] .ms .ms-parts,
 :root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-has-parts {

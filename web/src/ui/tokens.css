@@ -108,6 +108,9 @@
   --sp-4: 8px;
   --sp-5: 12px;
   --radius: 0;
+  /* The chat's bubbles (chat.css) are the one round thing: their corners, and the tighter one that's the tail. */
+  --bubble-r: 18px;
+  --bubble-tail: 4px;
   --bw: 1px;
   --bw-mark: 2px;
   /* The stripes down another agent's message in the chat. */
@@ -254,6 +257,10 @@
   /* The chat: how wide its text gets, and the column its turns' steps are in. */
   --chat-text-w: calc(54 * var(--u));
   --chat-steps-w: calc(5 * var(--u));
+  /* Where a turn's text can end: your bubble ends there too, not at a wide screen's edge. */
+  --chat-line-w: calc(var(--chat-steps-w) + var(--sp-4) + var(--chat-text-w));
+  /* No length, for max() and the like, which take no bare 0. */
+  --nil: 0px;
   font: var(--fw) var(--fs) / var(--lh) var(--font);
 }
 
