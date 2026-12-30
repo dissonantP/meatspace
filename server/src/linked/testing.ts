@@ -95,6 +95,7 @@ export async function meatspace(made: { others: Others }[]) {
     links,
     served,
     others,
+    linking,
     taking,
     claudeDir,
     accounts,

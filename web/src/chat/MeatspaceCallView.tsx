@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { machineOf } from "../spaces/machine";
 import { SubspaceNames } from "../spaces/SubspaceNames";
 import type { Space } from "../spaces/spaces";
-import { type MeatspaceCall, phraseOf, sayCall, valueText, visible } from "./meatspaceCall";
+import { addresseeName, type MeatspaceCall, phraseOf, sayCall, valueText, visible } from "./meatspaceCall";
 
 /** The space an id names, for cards that say which space a call acts on. */
 export const SpaceOf = createContext<(id: string) => Space | undefined>(() => undefined);
@@ -31,6 +31,7 @@ export function MeatspaceCallView({ call }: { call: MeatspaceCall }) {
   const { does, id, own, rest } = phraseOf(call);
   const space = id === undefined ? undefined : spaceOf(id);
   const path = space && pathOf(space, spaceOf);
+  const addressee = id === undefined ? undefined : addresseeName(call, id);
   return (
     <div className="ms-perm-call">
       <p className="ms-perm-why">
@@ -43,6 +44,10 @@ export function MeatspaceCallView({ call }: { call: MeatspaceCall }) {
                 <bdi>{visible(s.name)}</bdi>
               </span>
             ))}
+          </span>
+        ) : addressee !== undefined ? (
+          <span className="ms-perm-to" title={id}>
+            <bdi>{visible(addressee)}</bdi>
           </span>
         ) : (
           (own ?? (id !== undefined && <code>{visible(id)}</code>))

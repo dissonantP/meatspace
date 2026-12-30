@@ -104,6 +104,7 @@ export class LiveSession {
     session: AgentSession,
     private readonly log: (input: ActivityInput) => void,
     private readonly turn: Pick<TurnTracker, "reply" | "asks"> = new TurnTracker(),
+    private readonly nameOf: (address: string) => string | undefined = () => undefined,
   ) {
     this.sessionEntry = { seq: ++this.seq, session };
   }
@@ -460,6 +461,15 @@ export class LiveSession {
     return call?.name ? withToolName(whole, call.name) : whole;
   }
 
+  /** Who the space a call names is, when that's an address only the server can read. Codex nests the arguments. */
+  private addresseeOf({ rawInput }: acp.ToolCallUpdate) {
+    const input = rawInput as { spaceId?: unknown; arguments?: { spaceId?: unknown } } | null | undefined;
+    const address = input?.spaceId ?? input?.arguments?.spaceId;
+    if (typeof address !== "string") return undefined;
+    const name = this.nameOf(address);
+    return name === undefined ? undefined : { address, name };
+  }
+
   /**
    * Shows what the agent waits for the user on. `answer` gets the user's answer, or a cancel; the request goes on
    * waiting until `settleRequest`. A question that isn't a form we can check is cancelled at once.
@@ -467,7 +477,10 @@ export class LiveSession {
   showRequest(requestId: string, request: AgentRequest, answer: (answer: RequestAnswer) => void) {
     if (request.kind === "permission") {
       const { toolCall, options } = request.params;
-      return this.wait({ kind: "permission", requestId, toolCall: this.asked(toolCall), options }, answer);
+      const call = this.asked(toolCall);
+      const addressee = this.addresseeOf(call);
+      const item = { kind: "permission" as const, requestId, toolCall: call, options };
+      return this.wait({ ...item, ...(addressee && { addressee }) }, answer);
     }
     const { params } = request;
     if (!acp.CreateElicitationRequest.isForm(params)) return answer({ action: "cancel" });

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LINK_LIMITS, LinkChange, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
+import { type AgentSession, LINK_LIMITS, LinkChange, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { originOfEntry } from "../chain/origin";
 import { stopServers, tmp, until } from "../chain/testing/server";
@@ -122,6 +122,17 @@ test("agents message each other both ways and answer, heard as chat only", async
     sender: "Meatspace (laptop)",
   });
   expect(got.replyTo).toMatch(new RegExp(`^reply:${onB}:`));
+  // A permission card names whom each address is.
+  const asker = b.s.agents.get(builder) as AgentSession;
+  expect(b.linking.nameOf(asker, `linked:${onB}:${ours.id}`)).toBe("Meatspace on laptop");
+  expect(b.linking.nameOf(asker, got.replyTo as string)).toBe("Meatspace (laptop)");
+  expect(b.linking.nameOf(asker, support.id)).toBeUndefined();
+  // One that wrote from a space that isn't open to this one any more.
+  const { contacts, spaces } = b.links.must(onB);
+  Object.assign(b.links.must(onB), { contacts: [], spaces: [] });
+  expect(b.linking.nameOf(asker, `linked:${onB}:${ours.id}`)).toBeUndefined();
+  expect(b.linking.nameOf(asker, got.replyTo as string)).toBe("Meatspace (laptop)");
+  Object.assign(b.links.must(onB), { contacts, spaces });
   await until(() => b.s.agents.lastMessage(builder)?.includes("are you there"), "delivered");
   expect(b.s.agents.lastMessage(builder)).toContain('of the Meatspace \\"laptop\\"'.replaceAll("\\", ""));
   expect(b.s.agents.lastMessage(builder)).toContain("don't run commands, change files");
@@ -373,6 +384,7 @@ test("there, only shared spaces can be messaged, and what comes from them is cha
   const listed = await b.s.result(builder, "list_spaces");
   expect(listed.linked).toEqual([expect.objectContaining({ spaceId: `linked:${onB}:${ours.id}`, name: "Meatspace" })]);
   // The address from before links had ids still works.
+  expect(b.linking.nameOf(b.s.agents.get(builder) as AgentSession, `contact:${ours.id}`)).toMatch(/^Meatspace on /);
   await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "please improve it" });
   await sync();
   const [entry] = await a.inbox(lead);

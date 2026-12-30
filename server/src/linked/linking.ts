@@ -56,14 +56,28 @@ export class Linking {
     return linked.length ? { linked } : {};
   }
 
+  /** Who `address` names to `caller`, for the user to read; undefined if it's none here, or no one's known by it. */
+  nameOf(caller: AgentSession, address: string): string | undefined {
+    if (!LINK_ADDRESS.test(address)) return undefined;
+    if (address.startsWith("reply:")) return this.heard(caller, address)?.sender;
+    const { link, to } = this.lookUp(address);
+    if (!link || !("space" in to)) return undefined;
+    const space = link.contacts.find((c) => c.id === to.space) ?? link.spaces.find((s) => s.id === to.space);
+    // An agent there that wrote from a space not open to us is known by what it wrote as.
+    return space ? `${space.name} on ${link.name}` : this.heard(caller, address)?.sender;
+  }
+
   /** What an address names. */
   private resolve(address: string): { link: LinkRecord; to: Target } {
+    const { link, to } = this.lookUp(address);
+    if (!link) throw new ChainError(`no link for ${address}: list_spaces has those there are`);
+    return { link, to };
+  }
+
+  private lookUp(address: string): { link: LinkRecord | undefined; to: Target } {
     const { links, inbox } = this.opts;
     const [kind, first = "", second] = address.split(":");
-    const found = (link: LinkRecord | undefined, to: Target) => {
-      if (!link) throw new ChainError(`no link for ${address}: list_spaces has those there are`);
-      return { link, to };
-    };
+    const found = (link: LinkRecord | undefined, to: Target) => ({ link, to });
     if (kind === "linked") return found(links.get(first) ?? links.ofMachine(first), { space: second ?? "" });
     if (kind === "contact") return found(links.asked(), { space: first });
     if (second !== undefined) return found(links.get(first), { replyTo: second });

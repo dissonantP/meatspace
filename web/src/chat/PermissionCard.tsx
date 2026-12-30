@@ -88,7 +88,7 @@ export function PermissionCard({
 
   const { description, reason } = contextOf(permission);
   const sayCall = useSayCall();
-  const call = meatspaceCall(permission.toolCall);
+  const call = meatspaceCall(permission.toolCall, permission.addressee);
   const raw = (
     <>
       {call ? (

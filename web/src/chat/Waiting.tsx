@@ -18,7 +18,7 @@ export const isBlocked = (s: Space | undefined): s is Blocked => s?.state === "b
 /** What a blocked space asks, in a line: the question, or what the tool call does, as `sayCall` puts Meatspace's own. */
 export const askedOf = ({ waiting }: Blocked, sayCall: (call: MeatspaceCall) => string) => {
   if (waiting.kind === "question") return waiting.message;
-  const call = meatspaceCall(waiting.toolCall);
+  const call = meatspaceCall(waiting.toolCall, waiting.addressee);
   return call ? sayCall(call) : (contextOf(waiting).description ?? waiting.toolCall.title ?? "a permission");
 };
 

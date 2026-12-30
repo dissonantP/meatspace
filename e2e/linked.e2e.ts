@@ -143,6 +143,35 @@ test("there, only a shared space can be messaged, and it hears it as from outsid
   await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("thank you, it works");
 });
 
+test("a permission card names the linked space a message goes to, not its address", async ({ page }) => {
+  const parent = await space(b, `Lead ${test.info().project.name}`);
+  const at = join(folder, `asker-${test.info().project.name}`);
+  mkdirSync(at, { recursive: true });
+  const settings = { host: "fake", folder: { kind: "existing", path: at } };
+  const made = await b.api.post("/api/spaces", { data: { name: "Asker", parentId: parent, settings } });
+  const { id } = await json<{ id: string }>(made);
+  const link = (await json<{ name: string }[]>(await b.api.get("/api/linked")))[0]?.name;
+  const address = `linked:${onB}:${shared}`;
+  const prompt = { text: `allow message_agent ${JSON.stringify({ spaceId: address, text: "for you" })}` };
+  expect((await b.api.post(`/api/spaces/${id}/agent/prompt`, { data: prompt })).ok()).toBe(true);
+  expect((await page.request.post(`${b.base}/api/login`, { data: { password } })).ok()).toBe(true);
+  // Its first run isn't done until this is pressed.
+  await b.api.post("/api/setup/finish");
+
+  await page.goto(`${b.base}/s/${id}`);
+  const card = page.getByRole("region", { name: /^Permission/ });
+  await expect(card).toContainText(`Send a message to Meatspace on ${link}`);
+  await expect(card).not.toContainText("linked:");
+
+  await page.goto(`${b.base}/s/${parent}`);
+  const row = page.getByRole("region", { name: "Blocked subspaces" });
+  await expect(row).toContainText(`Send a message to Meatspace on ${link}`);
+  await expect(row).not.toContainText("linked:");
+  await row.getByText("Asker").click();
+  await row.getByRole("button", { name: "Deny" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("the App lists the spaces there apart, and its chat can be read and written to", async ({ page }, info) => {
   await logIn(page);
   await page.goto(`${a.base}/`);

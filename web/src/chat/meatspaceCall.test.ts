@@ -43,3 +43,11 @@ test("what can't be seen is written out, and joined emoji stay joined", () => {
   expect(visible("❤\uFE0F 1\uFE0F\u20E3 a\uFE0F")).toBe("❤\uFE0F 1\uFE0F\u20E3 a⟨U+FE0F⟩");
   expect(visible("a\u200Db 👩\u200D💻\n\tx")).toBe("a⟨U+200D⟩b 👩\u200D💻\n\tx");
 });
+
+test("a linked Meatspace's address is said by the name sent with the request", () => {
+  const address = "linked:l1:a1";
+  const addressee = { address, name: "Docs on debian" };
+  const toolCall = claude("mcp__meatspace__message_agent", { spaceId: address, text: "hi" });
+  const call = meatspaceCall(toolCall, addressee);
+  expect(call && sayCall(call, () => undefined)).toBe("Send a message to Docs on debian");
+});

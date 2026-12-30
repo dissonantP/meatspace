@@ -139,6 +139,8 @@ export type AgentManagerOptions = {
   defaultCli?: (host: string) => AgentCliId;
   /** The format the user has chat replies in; left out by tests: today's. */
   replySettings?: () => ReplySettings;
+  /** Who an address a session's call names is, for its permission card. */
+  nameOf?: (session: AgentSession, address: string) => string | undefined;
   /** What a CLI without our hooks is given with a prompt instead (see ../chain/context.ts). */
   context?: {
     /** The news and workflow instructions that go with `prompt`. */
@@ -2443,7 +2445,8 @@ export class AgentManager {
       if (input.type === "question_request")
         this.emit({ type: "waiting", id: session.id, text: input.message, form: true });
     };
-    return new LiveSession(session, record, this.managed(session.id).turn);
+    const nameOf = (address: string) => this.opts.nameOf?.(session, address);
+    return new LiveSession(session, record, this.managed(session.id).turn, nameOf);
   }
 
   private loaded(id: string): Loaded {

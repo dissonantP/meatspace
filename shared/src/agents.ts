@@ -68,6 +68,8 @@ export const PermissionItem = z.object({
   requestId: z.string(),
   toolCall: acpValue<acp.ToolCallUpdate>(),
   options: z.array(acpValue<acp.PermissionOption>()),
+  /** Who a linked Meatspace's address in the call names (see server/src/linked/linking.ts), to show in its place. */
+  addressee: z.object({ address: z.string(), name: z.string() }).optional(),
   outcome: acpValue<acp.RequestPermissionOutcome>().optional(),
   /** It was never answered: Meatspace stopped while it waited, which cancelled it. */
   lost: z.boolean().optional(),

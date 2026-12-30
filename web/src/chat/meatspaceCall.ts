@@ -1,7 +1,7 @@
-import type { acp } from "@meatspace/shared";
+import type { acp, PermissionItem } from "@meatspace/shared";
 
-/** A call of one of Meatspace's own tools. */
-export type MeatspaceCall = { tool: string; args: Record<string, unknown> };
+/** A call of one of Meatspace's own tools. `addressee` names a linked Meatspace's address in it. */
+export type MeatspaceCall = { tool: string; args: Record<string, unknown>; addressee?: PermissionItem["addressee"] };
 
 const record = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -10,7 +10,15 @@ const record = (v: unknown) =>
  * The Meatspace tool a call is of, if it is one. Claude names the tool in `_meta`; Codex gives its server, tool and
  * arguments as the input, and titles the call by them. A title alone never counts: a command's title is the command.
  */
-export function meatspaceCall(toolCall: acp.ToolCallUpdate): MeatspaceCall | undefined {
+export function meatspaceCall(
+  toolCall: acp.ToolCallUpdate,
+  addressee?: PermissionItem["addressee"],
+): MeatspaceCall | undefined {
+  const call = ownCall(toolCall);
+  return call && addressee ? { ...call, addressee } : call;
+}
+
+function ownCall(toolCall: acp.ToolCallUpdate): MeatspaceCall | undefined {
   const input = record(toolCall.rawInput) ?? {};
   const name = (record(toolCall._meta?.claudeCode)?.toolName ?? undefined) as unknown;
   if (typeof name === "string") {
@@ -51,10 +59,14 @@ export function phraseOf({ tool, args }: MeatspaceCall) {
   return { does: phrase.does, id, own: target === undefined ? phrase.own : undefined, rest };
 }
 
+/** The name of the linked Meatspace's space `id` addresses, if it's one. */
+export const addresseeName = ({ addressee }: MeatspaceCall, id: string) =>
+  addressee?.address === id ? addressee.name : undefined;
+
 /** What a call does, in a line, naming its space by `nameOf`. */
 export function sayCall(call: MeatspaceCall, nameOf: (id: string) => string | undefined): string {
   const { does, id, own } = phraseOf(call);
-  const target = id === undefined ? own : visible(nameOf(id) ?? id);
+  const target = id === undefined ? own : visible(addresseeName(call, id) ?? nameOf(id) ?? id);
   return target ? `${does} ${target}` : does;
 }
 

@@ -120,6 +120,7 @@ export function agentsWithChain(
     ...(replies && { replySettings: () => replies.settings() }),
     onHold,
     heldSince,
+    nameOf: (session, address) => linking?.()?.nameOf(session, address),
     // On hold, briefings are the plain facts: a summary would call a model.
     ...(onHold && { briefAhead: false }),
     workflowNames: () => flows?.list().map((f) => f.name) ?? [],
