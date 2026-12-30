@@ -263,3 +263,22 @@ test("a heartbeat: the simple form makes a prompt schedule, reads in words, and 
   await table(page).getByRole("row", { name: "Edit Quarter" }).click();
   await expect(page.getByRole("textbox", { name: "Schedule" })).toHaveValue("*/15 * * * *");
 });
+
+test("a prompt's run shows the agent's reply as Markdown", async ({ page }) => {
+  const space = await newSpace(page, unique("Reply"), {
+    host: FAKE_HOST,
+    folder: { kind: "existing", path: FAKE_FOLDER },
+  });
+  const task = await newTask(page, {
+    name: unique("Report"),
+    spaceId: space.id,
+    schedule: "0 9 * * *",
+    action: { kind: "prompt", text: "**Two** are done" },
+  });
+  await page.goto(`/s/${space.id}/tasks`);
+  const row = table(page).getByRole("row", { name: `Edit ${task.name}` });
+  await row.getByRole("button", { name: "Run now" }).click();
+  await row.getByRole("button", { name: /^ok/ }).click({ timeout: 15_000 });
+  const runs = page.getByRole("dialog", { name: task.name }).getByRole("region", { name: "Runs" });
+  await expect(runs.locator("strong").filter({ hasText: "Two" })).toBeVisible();
+});

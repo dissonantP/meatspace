@@ -225,7 +225,12 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
       onChange={setDraft}
       dialog={{ onClose: close, footer }}
     >
-      <TaskRuns id={task.id} version={`${task.lastRun}${task.running}`} openNewest={openRun} />
+      <TaskRuns
+        id={task.id}
+        version={`${task.lastRun}${task.running}`}
+        command={task.action.kind === "process"}
+        openNewest={openRun}
+      />
     </TaskFields>
   );
 }

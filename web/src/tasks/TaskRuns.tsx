@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Markdown } from "../ui/Markdown";
 import { Row } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -29,9 +30,20 @@ function duration(run: Run): string {
 
 /**
  * The task's past runs, newest first: each a row with how it went, when and for how long, which
- * opens to its output. `openNewest` opens the newest one and brings it into view.
+ * opens to its output: an agent's reply drawn as in the chat, a `command`'s as it printed it. `openNewest` opens the
+ * newest one and brings it into view.
  */
-export function TaskRuns({ id, version, openNewest }: { id: string; version: unknown; openNewest?: boolean }) {
+export function TaskRuns({
+  id,
+  version,
+  command,
+  openNewest,
+}: {
+  id: string;
+  version: unknown;
+  command?: boolean;
+  openNewest?: boolean;
+}) {
   const { runs, error } = useRuns(id, version);
   const [opened, setOpened] = useState<number>();
   const newest = useRef<HTMLDivElement>(null);
@@ -60,7 +72,8 @@ export function TaskRuns({ id, version, openNewest }: { id: string; version: unk
       ) : (
         runs.map((run) => {
           const open = opened === run.seq;
-          const body = run.error ? `${run.error}${run.output ? `\n\n${run.output}` : ""}` : run.output;
+          const body = run.error || run.output;
+          const plain = [run.error, command && run.output].filter(Boolean).join("\n\n");
           return (
             <div key={run.seq} ref={run.seq === first ? newest : undefined} className="ms-task-run">
               <Row
@@ -72,7 +85,8 @@ export function TaskRuns({ id, version, openNewest }: { id: string; version: unk
                 {run.outcome !== "skipped" && <span className="ms-task-note"> · {duration(run)}</span>}
                 {run.exitCode != null && <span className="ms-task-note"> · exit {run.exitCode}</span>}
               </Row>
-              {open && body && <pre className="ms-task-output">{body}</pre>}
+              {open && plain && <pre className="ms-task-output">{plain}</pre>}
+              {open && !command && run.output && <Markdown className="ms-task-reply" text={run.output} styled />}
             </div>
           );
         })

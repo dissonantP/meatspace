@@ -148,16 +148,19 @@
   font-weight: var(--fw);
   color: var(--muted);
 }
-.ms-task-output {
+.ms-task-output,
+.ms-task-reply {
   margin: 0 0 var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   max-height: var(--tool-out-max-h);
   overflow: auto;
   background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.ms-task-output {
   font-family: var(--mono);
   font-size: var(--fs-s);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* A heartbeat's weekdays: a row of the radio boxes, wrapping on a narrow screen. */
