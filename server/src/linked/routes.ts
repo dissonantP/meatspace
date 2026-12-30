@@ -1,12 +1,14 @@
-import { SendLinked, ShareSpaces, SpaceId } from "@meatspace/shared";
+import { LinkChange, NewLink, SendLinked, SpaceId } from "@meatspace/shared";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
-import { LinkedError, type Others } from "./others";
+import type { LinkAdmin } from "./admin";
+import { LinkedError } from "./links";
+import type { Others } from "./others";
 
-/** The linked Meatspaces, under /api/linked: the user's alone, as agents reach them by message_agent. */
-export const linkedRoutes = (others: Others) =>
+/** The links, under /api/linked: the user's alone, as agents reach the other ends by message_agent. */
+export const linkedRoutes = (admin: LinkAdmin, others: Others) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof LinkedError) return c.json({ error: e.message }, e.status);
@@ -14,19 +16,29 @@ export const linkedRoutes = (others: Others) =>
       throw e;
     })
     .use(usersOnly)
-    .get("/", (c) => c.json(others.list()))
-    .put("/:machine/shared", withBody(ShareSpaces), async (c) => {
-      await others.share(c.req.param("machine"), c.var.body.spaces);
+    .get("/", (c) => c.json(admin.list()))
+    .post("/", withBody(NewLink), async (c) => c.json(await admin.add(c.var.body), 201))
+    .patch("/:id", withBody(LinkChange), async (c) => {
+      await admin.change(c.req.param("id"), c.var.body);
       return c.body(null, 204);
     })
-    .get("/:machine/spaces/:id", async (c) =>
-      c.json(await others.chat(c.req.param("machine"), SpaceId.parse(c.req.param("id")))),
-    )
-    .post("/:machine/spaces/:id/messages", withBody(SendLinked), async (c) => {
-      const { machine, id } = c.req.param();
-      return c.json(await others.send(machine, SpaceId.parse(id), c.var.body.text, { kind: "user" }), 202);
+    .post("/:id/approve", (c) => {
+      admin.approve(c.req.param("id"));
+      return c.body(null, 204);
     })
-    .delete("/:machine/messages/:id", (c) => {
-      others.dismiss(c.req.param("machine"), c.req.param("id"));
+    .delete("/:id", (c) => {
+      admin.remove(c.req.param("id"));
+      return c.body(null, 204);
+    })
+    .get("/:id/spaces/:space", async (c) =>
+      c.json(await others.chat(c.req.param("id"), SpaceId.parse(c.req.param("space")))),
+    )
+    .post("/:id/spaces/:space/messages", withBody(SendLinked), async (c) => {
+      const { id, space } = c.req.param();
+      const to = { space: SpaceId.parse(space) };
+      return c.json(await others.send(id, to, c.var.body.text, { kind: "user" }), 202);
+    })
+    .delete("/:id/messages/:message", (c) => {
+      others.dismiss(c.req.param("id"), c.req.param("message"));
       return c.body(null, 204);
     });

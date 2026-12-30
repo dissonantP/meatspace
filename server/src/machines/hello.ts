@@ -39,7 +39,8 @@ const HOST = "meatspace-host ";
 /** How much noise may come before the line, with the line itself. */
 const MOST_BYTES = 64 * 1024;
 
-const say = (stream: Writable, mark: string, hello: object) => stream.write(`\n${mark}${JSON.stringify(hello)}\n`);
+export const say = (stream: Writable, mark: string, hello: object) =>
+  stream.write(`\n${mark}${JSON.stringify(hello)}\n`);
 export const sayClient = (stream: Writable, hello: ClientHello) => say(stream, CLIENT, hello);
 export const sayHost = (stream: Writable, hello: HostHello) => say(stream, HOST, hello);
 
@@ -47,7 +48,13 @@ export const sayHost = (stream: Writable, hello: HostHello) => say(stream, HOST,
 export const hearClient = (stream: Readable, ms: number) => hear(stream, CLIENT, ClientHello, ms);
 export const hearHost = (stream: Readable, ms: number) => hear(stream, HOST, HostHello, ms);
 
-async function hear<T>(stream: Readable, mark: string, schema: z.ZodType<T>, ms: number): Promise<T | undefined> {
+/** The other side's line after `mark`; undefined if the stream ends first. What follows it stays to be read. */
+export async function hear<T>(
+  stream: Readable,
+  mark: string,
+  schema: z.ZodType<T>,
+  ms: number,
+): Promise<T | undefined> {
   const late = new AbortController();
   let wake: () => void = () => undefined;
   const woken = () => wake();

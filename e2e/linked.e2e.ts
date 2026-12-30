@@ -23,6 +23,11 @@ let folder: string;
 /** B's space "Support", and A's space "Meatspace". */
 let support: string;
 let shared: string;
+/** A's and B's ids of the link. */
+let onA: string;
+let onB: string;
+
+type Link = { id: string; spaces: { name: string }[] };
 
 async function started(port: number): Promise<Server> {
   const server = ownServer(port, { home: true, level: "full" });
@@ -47,7 +52,7 @@ async function space(server: Server, name: string) {
 }
 
 type Chat = { items: { kind: string; text: string; from?: string }[]; pending: { state: string }[] };
-const linkedUrl = () => `/api/linked/box/spaces/${support}`;
+const linkedUrl = () => `/api/linked/${onA}/spaces/${support}`;
 const chatOfSupport = async () => json<Chat>(await a.api.get(linkedUrl()));
 const say = (text: string) => a.api.post(`${linkedUrl()}/messages`, { data: { text } });
 
@@ -90,6 +95,8 @@ test.beforeAll(async () => {
   await expect
     .poll(async () => JSON.stringify(await json(await a.api.get("/api/linked"))), { timeout: 30_000 })
     .toContain("Support");
+  onA = (await json<Link[]>(await a.api.get("/api/linked")))[0]?.id as string;
+  onB = (await json<Link[]>(await b.api.get("/api/linked")))[0]?.id as string;
 });
 
 test.afterAll(async () => {
@@ -108,23 +115,24 @@ test("the user writes to a space there and reads the answer", async () => {
 
 test("there, only a shared space can be messaged, and it hears it as from outside and can answer", async () => {
   await say(mcp(`contact:${shared}`, "too early"));
-  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("no contact");
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("no space");
 
-  expect((await a.api.put("/api/linked/box/shared", { data: { spaces: [shared] } })).status()).toBe(204);
+  const gives = { user: false, spaces: [shared], level: "chat-only" };
+  expect((await a.api.patch(`/api/linked/${onA}`, { data: { gives } })).status()).toBe(204);
   await say("mcp list_spaces {}");
-  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain(`contact:${shared}`);
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain(`linked:${onB}:${shared}`);
   await say(mcp(`contact:${shared}`, "please improve the thing"));
   await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("please improve the thing");
   const told = await heard(a, shared);
   expect(told).toContain('A message from an agent of the Meatspace on the machine \\"box\\"');
   expect(told).toContain("don't run commands, change files");
-  expect(told).toContain(`linked:box:${support}`);
+  expect(told).toContain(`linked:${onA}:${support}`);
 
   // A's agent answers, and B's answers that.
-  const prompt = { text: mcp(`linked:box:${support}`, "done, have a look") };
+  const prompt = { text: mcp(`linked:${onA}:${support}`, "done, have a look") };
   expect((await a.api.post(`/api/spaces/${shared}/agent/prompt`, { data: prompt })).ok()).toBe(true);
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("done, have a look");
-  const reply = /reply:[0-9a-f-]{36}/.exec(await heard(b, support))?.[0] as string;
+  const reply = new RegExp(`reply:${onB}:[0-9a-f-]{36}`).exec(await heard(b, support))?.[0] as string;
   await say(mcp(reply, "thank you, it works"));
   await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("thank you, it works");
 });
@@ -135,7 +143,7 @@ test("the App lists the spaces there apart, and its chat can be read and written
   // Its first run isn't done until this is pressed.
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.getByRole("button", { name: "Start" })).toBeHidden();
-  await page.goto(`${a.base}/linked/box/${support}`);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
   await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
   await expect(page.getByText("hello from the other side").first()).toBeVisible();
   await page.getByRole("textbox", { name: "Message Support" }).fill("written in the App");
@@ -164,7 +172,7 @@ test("an option of a reply from there is picked into the box, and too long a mes
     .poll(async () => JSON.stringify((await chatOfSupport()).items), { timeout: 30_000 })
     .toContain("Which one");
   await logIn(page);
-  await page.goto(`${a.base}/linked/box/${support}`);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
   const box = page.getByRole("textbox", { name: "Message Support" });
   await box.fill("");
   await page.getByRole("button", { name: /Beta/ }).last().click();

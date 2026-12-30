@@ -26,7 +26,7 @@ const SHORT: AnswerLimits = { bytes: 256 * 1024, ms: 15_000 };
 export type Wire = { input: Readable; output: Writable; end: () => void };
 
 /** A socket whose other end is the wire, for HTTP/2 to run on (see ./socket-pair.ts); either one's end is the other's. */
-async function socketOver({ input, output, end }: Wire): Promise<Socket> {
+export async function socketOver({ input, output, end }: Wire): Promise<Socket> {
   const [near, far] = await socketPair();
   const over = () => {
     far.destroy();

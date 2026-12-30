@@ -1,12 +1,14 @@
 import { z } from "zod";
+import { MachineLevel } from "./agents";
 import { SpaceState } from "./space-state";
 import { SpaceId } from "./spaces";
 
 /**
- * One Meatspace linked to another: the one that added the other's machine asks, the other answers, over the
- * connection to that machine's client. Nothing is asked the other way: what the other one's agents write waits
- * there until it's collected. The path carries the version of what's asked (`/v1`); fields and kinds may be added,
- * and what isn't known is skipped.
+ * Links between Meatspaces. Each side asks the other the same things: over two pipes one side dials (see
+ * server/src/linked), or, for a link made by adding a machine, over the connection to that machine's client, on which
+ * only the side that added it asks, so what the other one's agents write waits there until it's collected. The path
+ * carries the version of what's asked (`/v1`); fields and kinds may be added, and what isn't known is skipped. A
+ * restriction is always enforced by the side asked, from its own settings.
  *
  * Each side treats the other's words as untrusted text: capped and cleaned here, where they're read.
  */
@@ -75,10 +77,16 @@ export const LinkOutgoing = z.object({
   id: LinkId,
   to: SpaceId.optional(),
   replyTo: LinkId.optional(),
-  from: z.object({ space: SpaceId, name: peerLine(LINK_LIMITS.name) }),
+  /** `limited` as below; a release from before doesn't say, and then it's taken as limited. */
+  from: z.object({ space: SpaceId, name: peerLine(LINK_LIMITS.name), limited: z.boolean().optional() }),
   text: peerText(LINK_LIMITS.text),
 });
 export type LinkOutgoing = z.infer<typeof LinkOutgoing>;
+
+/** One of a newer kind than is understood here: only its id, so it can be refused rather than block what's behind it. */
+const LinkUnknown = z.object({ id: LinkId }).transform(({ id }) => ({ id, unknown: true as const }));
+const LinkWaiting = z.union([LinkOutgoing, LinkUnknown]);
+export type LinkWaiting = z.infer<typeof LinkWaiting>;
 
 /** How a message sent to the other side stands: `waiting` to get there, `failed` to, or what that side says. */
 export const LinkSentState = z.enum(["waiting", "queued", "delivered", "answered", "failed"]);
@@ -103,23 +111,33 @@ export const LinkSynced = z.object({
   /** Which Meatspace answered, always the same one. */
   id: LinkId,
   spaces: known(LinkedSpace, LINK_LIMITS.spaces),
-  outbox: known(LinkOutgoing, LINK_LIMITS.collect),
+  outbox: known(LinkWaiting, LINK_LIMITS.collect),
+  /**
+   * The spaces the asker's agents may message there. A release from before links of their own doesn't say: then all
+   * of `spaces`.
+   */
+  contacts: known(LinkContact, LINK_LIMITS.spaces).optional(),
   states: z.record(z.string(), LinkSentState.optional().catch(undefined)).catch({}),
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
-/** A message to one of the other side's spaces. */
-export const LinkMessage = z.object({
-  id: LinkId,
-  space: SpaceId,
-  text: peerText(LINK_LIMITS.text).pipe(z.string().min(1)),
-  from: z.discriminatedUnion("kind", [
-    /** The user, who has full control of the Meatspace it goes to. */
-    z.object({ kind: z.literal("user") }),
-    /** An agent; `limited` if it may do less than an agent on its own Meatspace's machine. */
-    z.object({ kind: z.literal("agent"), name: peerLine(LINK_LIMITS.name), limited: z.boolean() }),
-  ]),
-});
+/** A message to one of the other side's spaces (`space`), or in answer to one it sent (`replyTo`). */
+export const LinkMessage = z
+  .object({
+    id: LinkId,
+    space: SpaceId.optional(),
+    replyTo: LinkId.optional(),
+    /** Which Meatspace sends; a release from before links of their own doesn't say. */
+    asker: LinkId.optional(),
+    text: peerText(LINK_LIMITS.text).pipe(z.string().min(1)),
+    from: z.discriminatedUnion("kind", [
+      /** The user there, writing from the other Meatspace: taken only if they've let that one's user. */
+      z.object({ kind: z.literal("user") }),
+      /** An agent; `limited` if it may do less than an agent on its own Meatspace's machine. */
+      z.object({ kind: z.literal("agent"), name: peerLine(LINK_LIMITS.name), limited: z.boolean() }),
+    ]),
+  })
+  .refine((m) => m.space !== undefined || m.replyTo !== undefined, "it names no space and no message");
 export type LinkMessage = z.infer<typeof LinkMessage>;
 
 export const LinkTaken = z.object({ state: LinkSentState });
@@ -140,18 +158,53 @@ export const LinkChat = z.object({
 });
 export type LinkChat = z.infer<typeof LinkChat>;
 
-// What the App is given of the linked Meatspaces.
+// What the App is given of the links.
 
-export const LinkedMachine = z.object({
-  machine: z.string(),
-  /** Whether it answered the last time it was asked. */
+/**
+ * How a link is made: this side dials the other, the other dials this one, or it's one a machine gave (`client`: this
+ * one added the other's machine; `asked`: the other added this one's).
+ */
+export const LinkKind = z.enum(["dial", "accept", "client", "asked"]);
+export type LinkKind = z.infer<typeof LinkKind>;
+
+/** What the other side of a link gets from this one. */
+export const LinkGives = z.object({
+  /** Whether its user sees the spaces here and chats with them. */
+  user: z.boolean(),
+  /** Which spaces its agents can message. */
+  spaces: z.union([z.literal("all"), z.array(SpaceId).max(LINK_LIMITS.spaces)]),
+  /** How far what its agents say counts here. */
+  level: MachineLevel,
+});
+export type LinkGives = z.infer<typeof LinkGives>;
+
+export const LinkInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: LinkKind,
+  /** Turned off, it gives and takes nothing. */
+  on: z.boolean(),
+  /** Whether it answered the last time it was asked, or has asked lately. */
   reachable: z.boolean(),
-  /** The user's spaces that its Meatspace's agents can message. */
-  shared: z.array(SpaceId),
+  /** Whether the other end has ever connected: until it has, the link is still being set up. */
+  joined: z.boolean(),
+  error: z.string().optional(),
+  /** Another Meatspace than before is at the other end: it gets nothing until the user approves it. */
+  changed: z.boolean(),
+  /** For a `dial` link: the public key the other side is told. */
+  key: z.string().optional(),
+  /** For an `accept` link: the line the user adds to this account's ~/.ssh/authorized_keys. */
+  line: z.string().optional(),
+  /** For a `dial` or `accept` link: the command that reaches the other side, or serves it. */
+  command: z.array(z.string()).optional(),
+  gives: LinkGives,
+  /** How many messages wait to go there. */
+  waiting: z.number().int(),
+  /** Its spaces that the user here sees. */
   spaces: z.array(LinkedSpace.extend({ unread: z.boolean() })),
 });
-export type LinkedMachine = z.infer<typeof LinkedMachine>;
-export const LinkedMachines = z.array(LinkedMachine);
+export type LinkInfo = z.infer<typeof LinkInfo>;
+export const LinkInfos = z.array(LinkInfo);
 
 export const LinkedSpaceChat = LinkChat.extend({
   space: LinkedSpace,
@@ -165,4 +218,24 @@ export type LinkedSpaceChat = z.infer<typeof LinkedSpaceChat>;
 
 const TOO_LONG = `A message can be at most ${LINK_LIMITS.text.toLocaleString("en-US")} characters`;
 export const SendLinked = z.object({ text: z.string().trim().min(1).max(LINK_LIMITS.text, TOO_LONG) });
-export const ShareSpaces = z.object({ spaces: z.array(SpaceId).max(LINK_LIMITS.spaces) });
+
+const LinkName = z.string().trim().min(1, "a link needs a name").max(60);
+/** An ssh public key, one line. */
+const PublicKey = z
+  .string()
+  .trim()
+  .regex(
+    /^ssh-ed25519 [A-Za-z0-9+/=]{40,200}( [\w.@-]{1,100})?$/,
+    "paste the whole key, which starts with ssh-ed25519",
+  );
+
+export const NewLink = z.discriminatedUnion("kind", [
+  /** This side dials: `command` reaches the other, e.g. ssh and where to. */
+  z.object({ kind: z.literal("dial"), name: LinkName, command: z.array(z.string().min(1).max(1000)).min(1).max(50) }),
+  /** The other side dials, with the key it gave. */
+  z.object({ kind: z.literal("accept"), name: LinkName, key: PublicKey }),
+]);
+export type NewLink = z.infer<typeof NewLink>;
+
+export const LinkChange = z.object({ name: LinkName, on: z.boolean(), gives: LinkGives }).partial();
+export type LinkChange = z.infer<typeof LinkChange>;

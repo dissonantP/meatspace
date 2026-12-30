@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { FlowsSection } from "../flows/FlowsSection";
+import { LinksSection } from "../linked/LinksSection";
 import { OverviewSection } from "../overview/OverviewSection";
 import type { Spaces } from "../spaces/spaces";
 import { TasksTable } from "../tasks/TasksTable";
@@ -35,6 +36,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: "instructions", label: "Instructions & skills", icon: "book", Body: InstructionsSection },
   { id: "sharing", label: "Sharing", icon: "copy", Body: SharingSection },
   { id: "hosts", label: "Hosts", icon: "server", Body: HostsSection },
+  { id: "links", label: "Links", icon: "globe", Body: LinksSection },
   { id: "reporting", label: "Reporting", icon: "layers", Body: ReportingSection },
   { id: "notifications", label: "Notifications", icon: "bell", Body: NotificationsSection },
   { id: "agent-clis", label: "Agent CLIs", icon: "term", Body: AgentClisSection },

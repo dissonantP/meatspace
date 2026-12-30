@@ -31,12 +31,14 @@ A space can live on another machine, always by a command the server runs, such a
 
 ## Linked Meatspaces
 
-A host that runs a Meatspace of its own can be linked to, from the Meatspace that added it (A, with full control; B). What it may do and see is in [[docs/SECURITY|SECURITY]], "Linked Meatspaces".
+A link joins two Meatspaces (`linked/`). What each side may do is in [[docs/SECURITY|SECURITY]], "Linked Meatspaces".
 
-- B serves a small versioned API on a unix socket (`net/link-socket.ts`, `linked/served.ts`), and B's client passes `/linked/v1/*` on to it (`client/local-meatspace.ts`). A only ever asks, so everything B has to say waits until A collects it, every few seconds (`linked/others.ts`).
-- Both sides' own stores are apart from spaces and sessions: B's spaces aren't spaces of A. What's on the wire, its limits and how it's cleaned is `shared/src/linked.ts`.
-- Agents on either side use `message_agent` with an address `list_spaces` gives them (`linked/linking.ts`). A message arrives in an inbox as any other does, with the address to answer it at.
-- The API has a version in its path. A change an older side couldn't read needs a new one.
+- Each side keeps its own record of a link (`linked/store.ts`: how it's reached, what it gives, what waits), apart from spaces and sessions. What's on the wire, its limits and how it's cleaned is `shared/src/linked.ts`.
+- One small versioned API crosses it (`net/link-socket.ts`, `linked/served.ts`). A version only gains fields and kinds, unknown ones are skipped, and what's restricted is enforced by the receiving side, so the two needn't update together; "update needed" shows where that isn't enough.
+- **A link of its own:** only one side has to be reachable. It runs the link command there twice over SSH, so that each side can ask over one pipe what the other serves (`linked/peers.ts`, `linked/hello.ts`; HTTP/2 as the client's connection).
+- **A link that comes with a machine:** the client on that machine passes `/linked/v1/*` on to the Meatspace there (`client/local-meatspace.ts`). Only the adding side asks, so what the other has to say waits until it's collected (`linked/others.ts`).
+- Agents use `message_agent` with an address `list_spaces` gives them (`linked/linking.ts`). A message arrives in an inbox as any other does, with the address to answer it at.
+- Who said what is an entry's `origin` (`chain/origin.ts`): the user, an agent or Meatspace, and here or which link.
 
 ## Scheduled commands
 

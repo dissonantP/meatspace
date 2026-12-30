@@ -1,11 +1,11 @@
 import type { AgentSession, MachineLevel } from "@meatspace/shared";
 import {
-  CONTROLLER,
   hostIn,
   hostOf,
   isLinkedOrigin,
   isMeatspaceHost,
-  linkedMachine,
+  type LinkOrigin,
+  readLinkOrigin,
   readOrigin,
 } from "../agents/off-machine";
 import { loadSettings } from "../settings";
@@ -24,6 +24,14 @@ const RANK: Record<MachineLevel, number> = { isolated: 0, "replies-only": 1, "ch
  */
 export class MachineLevels {
   private levels: Record<string, MachineLevel> = {};
+  /** What the links between Meatspaces say (see linked/links.ts), where there are any. */
+  links:
+    | {
+        of: (origin: LinkOrigin) => { way: { kind: string; machine?: string } } | undefined;
+        level: (origin: LinkOrigin) => MachineLevel;
+        named: (origin: LinkOrigin) => string;
+      }
+    | undefined;
   private readonly listeners = new Set<(host: string) => void>();
 
   /** `read` gives the level of each host there is, `spaces` those of spaces with their own. */
@@ -43,7 +51,8 @@ export class MachineLevels {
     if (this.ofMachine(host) !== before) this.tell(host);
   }
 
-  private tell(host: string) {
+  /** Says the level of the host or link origin may be another than before. */
+  tell(host: string) {
     for (const listener of this.listeners) listener(host);
   }
 
@@ -59,17 +68,22 @@ export class MachineLevels {
   }
 
   /**
-   * The level of a linked Meatspace's words: one this server is linked to never counts for more than chat-only,
-   * whatever its machine's agents may do, and for nothing if the machine is isolated; the one linked to this one
-   * has full control of it.
+   * The level of a linked Meatspace's words is its link's; one that was added as a machine counts for nothing while
+   * that machine is isolated.
    */
   private ofLinked(host: string): MachineLevel {
-    const machine = linkedMachine(host);
-    if (machine !== undefined) {
-      // Isolated silences it too; no other level of the machine's lets it do more or less than chat-only.
-      return this.ofMachine(machine) === "isolated" ? "isolated" : "chat-only";
-    }
-    return host === CONTROLLER ? "full" : "chat-only";
+    const origin = readLinkOrigin(host);
+    if (!origin || !this.links) return "isolated";
+    const way = this.links.of(origin)?.way;
+    const machine = way?.kind === "client" ? way.machine : "machine" in origin ? origin.machine : undefined;
+    if (machine !== undefined && this.ofMachine(machine) === "isolated") return "isolated";
+    return this.links.level(origin);
+  }
+
+  /** How an agent is told whose words a linked origin's are. */
+  linkedName(host: string): string {
+    const origin = readLinkOrigin(host);
+    return (origin && this.links?.named(origin)) || "another Meatspace";
   }
 
   /**

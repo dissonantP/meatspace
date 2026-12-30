@@ -5,6 +5,7 @@
 # `run.sh run-agents <folder>`, in the folder of the copy scripts/pack-holder.ts makes, starts what runs the agents
 # instead. They are its children, or the server's where that runs them itself, so node's folder and ~/.local/bin (where
 # the Claude CLI lives) go on PATH for them.
+# `run.sh link …` serves a link between Meatspaces to who dials it (below).
 # Any other arguments go to the server.
 set -eu
 
@@ -29,6 +30,12 @@ resolve() {
 node=$(resolve) || { echo "meatspace: no node found (set MEATSPACE_NODE)" >&2; exit 1; }
 [[ -x $node ]] || { echo "meatspace: $node is not executable" >&2; exit 1; }
 if [[ ${1:-} == --print ]]; then echo "$node"; exit 0; fi
+# `run.sh link <socket> <link>`: what the SSH key of a link between Meatspaces is limited to (server/src/linked/serve.ts).
+# Its stdin and stdout are the link, so nothing may be printed before it.
+if [[ ${1:-} == link ]]; then
+  shift
+  exec "$node" "$(dirname "${BASH_SOURCE[0]}")/../server/dist/linked/serve.js" "$@"
+fi
 export PATH="$(dirname "$node"):$HOME/.local/bin:$PATH"
 # Its name, like the server's below, is what tools like earlyoom know it by. It's the adapters' (holder/adapters.ts).
 if [[ ${1:-} == run-agents ]]; then

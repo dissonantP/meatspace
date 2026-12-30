@@ -45,6 +45,7 @@ import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
+import type { LinkAdmin } from "./linked/admin";
 import type { Others } from "./linked/others";
 import { linkedRoutes } from "./linked/routes";
 import type { AccountShare } from "./machines/account-share";
@@ -257,7 +258,7 @@ export function createApp({
   /** Where conversation mode's timings go; left out by tests that don't use it. */
   speechTimings?: TimingLog;
   /** The Meatspaces this one is linked to; left out by tests that don't use them. */
-  linked?: Others;
+  linked?: { admin: LinkAdmin; others: Others };
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
@@ -428,7 +429,7 @@ export function createApp({
           })
         : new Hono(),
     )
-    .route("/api/linked", linked ? linkedRoutes(linked) : new Hono())
+    .route("/api/linked", linked ? linkedRoutes(linked.admin, linked.others) : new Hono())
     .route("/api/overview", overview ? overviewRoutes(overview) : new Hono())
     .route("/api/updates", selfUpdates ? updateRoutes(selfUpdates) : new Hono())
     .route(

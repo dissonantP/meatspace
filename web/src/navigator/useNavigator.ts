@@ -73,7 +73,7 @@ export function useNavigator(route: Route) {
         : route.view === "daily"
           ? "/daily"
           : route.view === "linked"
-            ? `/linked/${route.machine}/${route.space}`
+            ? `/linked/${route.link}/${route.space}`
             : undefined;
   const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
@@ -134,8 +134,8 @@ export function useNavigator(route: Route) {
     if (isPhone()) setOpen(false);
   };
 
-  const openLinked = ({ machine, space }: { machine: string; space: string }) => {
-    navigate({ view: "linked", machine, space, nav: { mode } });
+  const openLinked = ({ link, space }: { link: string; space: string }) => {
+    navigate({ view: "linked", link, space, nav: { mode } });
     if (isPhone()) setOpen(false);
   };
 

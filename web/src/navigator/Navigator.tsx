@@ -1,4 +1,4 @@
-import type { LinkedMachine } from "@meatspace/shared";
+import type { LinkInfo } from "@meatspace/shared";
 import { useId } from "react";
 import { LinkedList, type OpenLinked } from "../linked/LinkedList";
 import type { Pin } from "../shell/pins";
@@ -23,7 +23,7 @@ export type NavigatorProps = {
   /** The page of the App's own that's showing instead of a space. */
   page?: AppPage;
   /** The linked Meatspaces, and the space of one that's showing. */
-  linked: LinkedMachine[];
+  linked: LinkInfo[];
   openedLinked?: OpenLinked;
   nav: Pick<
     NavigatorState,

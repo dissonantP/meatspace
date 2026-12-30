@@ -115,10 +115,11 @@ function useStaysAtEnd(changes: unknown) {
 }
 
 /** A space of a linked Meatspace: its chat, and a box to write to its agent. */
-export function LinkedSpaceView({ machine, space }: { machine: string; space: string }) {
-  const { value: chat, error, refresh } = useLinkedChat(machine, space);
+export function LinkedSpaceView({ link, name: linkName, space }: { link: string; name?: string; space: string }) {
+  const { value: chat, error, refresh } = useLinkedChat(link, space);
+  const on = linkName ?? "the other Meatspace";
   // The view is made anew for each space.
-  const kept = `linked:${machine}:${space}`;
+  const kept = `linked:${link}:${space}`;
   // Held where a reply's options can reach it too, as in this Meatspace's own chat.
   const [draft] = useState(() => draftStore(loadDraftText(kept)));
   const text = useDraftText(draft);
@@ -131,7 +132,7 @@ export function LinkedSpaceView({ machine, space }: { machine: string; space: st
     if (!message) return;
     draft.set("");
     setFailed(undefined);
-    sendLinked(machine, space, message)
+    sendLinked(link, space, message)
       .then(() => refresh())
       .catch((e) => {
         draft.set(message);
@@ -142,9 +143,9 @@ export function LinkedSpaceView({ machine, space }: { machine: string; space: st
     setFailed(undefined);
     done.then(() => refresh()).catch((e) => setFailed(errorText(e)));
   };
-  const dismiss = (p: Pending) => act(dismissLinked(machine, p.id));
+  const dismiss = (p: Pending) => act(dismissLinked(link, p.id));
   // The failed one goes only once the new one is kept, so the text can't be lost.
-  const retry = (p: Pending) => act(sendLinked(machine, space, p.text).then(() => dismissLinked(machine, p.id)));
+  const retry = (p: Pending) => act(sendLinked(link, space, p.text).then(() => dismissLinked(link, p.id)));
   if (!chat) return <section className="ms-space">{error ? <ErrorState message={error} /> : <LoadingState />}</section>;
   const { name, state } = chat.space;
   return (
@@ -158,12 +159,12 @@ export function LinkedSpaceView({ machine, space }: { machine: string; space: st
             <h1 className="ms-space-title">
               <span className="ms-space-name">{name}</span>
             </h1>
-            <MachineChip space={{ host: machine }} />
+            {linkName && <MachineChip space={{ host: linkName }} />}
           </div>
         </div>
       </header>
       {(error || chat.error || !chat.reachable) && (
-        <ErrorState message={error ?? chat.error ?? `${machine} can't be reached`} />
+        <ErrorState message={error ?? chat.error ?? `${on} can't be reached`} />
       )}
       <div className="ms-chat">
         <DraftContext value={draft}>

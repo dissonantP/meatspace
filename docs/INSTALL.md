@@ -266,13 +266,22 @@ The files are copied over the same SSH command, so the key has to be allowed to 
 
 ### Link to a Meatspace there
 
-A machine with the client may run a Meatspace of its own, by the same account. Add it in Admin › Hosts as any machine: its spaces then show under it in the list of spaces, where you can read their chats and write to them, and your agents can message them. Its agents can only message the spaces you share with it, with the button beside its name in the list of spaces. What this trusts each side with is in [Security](SECURITY.md#linked-meatspaces).
+Two Meatspaces link from Admin › Links, on both. One reaches the other over SSH, so only that one has to be able to connect.
 
-- Both need this version, and the one on the machine has to be running. Adding it doesn't switch its Claude login. If its client was already on the shared account, it stays there until you turn it off under Other machines in Admin › Agent CLIs, or run `meatspace-client claude-accounts off` there.
+1. On the reaching machine, connect to the other with `ssh` once, so its host key is known.
+2. In Admin › Links there, add a link "This machine reaches it", with the SSH command that reaches the other (`ssh user@host`). Copy the key it shows.
+3. On the other, add a link "It reaches this machine" and paste the key. Append the line it shows to `~/.ssh/authorized_keys` of the account Meatspace runs as. The whole line: without its start the key could do anything that account can.
+4. In each link's settings, choose what the other side gets. At first it gets nothing.
+
+The line holds where this install is. After moving it, remove the link and add it again.
+
+A machine that's already added as a host and runs a Meatspace of its own by the same account is linked to it too, through the client ([Security](SECURITY.md#linked-meatspaces)):
+
+- Both need this version or the one before, and the one on the machine has to be running. Adding it doesn't switch its Claude login. If its client was already on the shared account, it stays there until you turn it off under Other machines in Admin › Agent CLIs, or run `meatspace-client claude-accounts off` there.
 - The client finds it by its service's `MEATSPACE_CONFIG`, else `~/.config/meatspace`. Elsewhere, or in a container that keeps its config folder on the machine, run `~/.local/bin/meatspace-client meatspace <config folder>` there. `meatspace-client status` says whether it can be linked to.
 - `meatspace-client meatspace <config folder>` also leaves Claude there on its own login.
 - The link socket is only its owner's, so the client has to run as the same user. Where a container runs the Meatspace as another one, or its socket can't be reached from outside it, run the client in the container too.
-- Link one Meatspace to it at a time. A second is refused until the first hasn't asked for two minutes, but that only keeps them apart by mistake.
+- One Meatspace is linked to it this way at a time. A second is refused until the first hasn't asked for two minutes.
 - `meatspace-client meatspace-link off` on the machine stops it.
 
 ### Shared instructions

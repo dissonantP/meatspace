@@ -345,7 +345,14 @@ test("a deleted space's requests end with it, unless another space is still at w
   const list = s.add("Make a list");
   const text = s.tracker.add(s.work, "Write the text", { parent: page }).id;
   // The helper has the list's message waiting.
-  s.inbox.add({ to: "helper", from: "agent", kind: "message", text: "make it", request: list });
+  s.inbox.add({
+    origin: { by: "meatspace", at: "here" },
+    to: "helper",
+    from: "agent",
+    kind: "message",
+    text: "make it",
+    request: list,
+  });
   s.spaces.delete(s.work);
   const find = (id: string) => s.tracker.requests.find((r) => r.id === id);
   expect(find(page)).toMatchObject({ end: "space_deleted", homeName: "Work" });

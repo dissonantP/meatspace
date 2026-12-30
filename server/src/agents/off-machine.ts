@@ -47,16 +47,27 @@ export const readOrigin = (origin: string): { host: string; spaceId: string | un
 };
 
 // Words of another, linked Meatspace (see server/src/linked) are kept as from a host that no setup can name, as a
-// host's id has no `~`.
+// host's id has no `~`: `~link.<link>`, then `.limited` for an agent there that may do less than one on its own
+// machine, or `.user` for the user there.
 
-/** The Meatspace this one is linked to from: it has full control of this one, so what its trusted ones say is too. */
-export const CONTROLLER = "~over";
-/** The same, from an agent there that may do less than one on its own machine. */
-export const CONTROLLER_LIMITED = "~over.limited";
-/** The Meatspace on the machine `name`, which this one is linked to. */
-export const linkedOrigin = (name: string) => `~at.${name}`;
-/** The machine of a linkedOrigin; undefined for any other. */
-export const linkedMachine = (host: string) => (host.startsWith("~at.") ? host.slice("~at.".length) : undefined);
+export const linkOrigin = (link: string, kind?: "user" | "limited") => `~link.${link}${kind ? `.${kind}` : ""}`;
+
+/**
+ * What an origin names: a link, or as kept before links had ids, the Meatspace that added this one's machine (`over`)
+ * or the one on the machine `machine`.
+ */
+export type LinkOrigin =
+  | { link: string; kind?: "user" | "limited" | undefined }
+  | { over: true; kind?: "limited" | undefined }
+  | { machine: string };
+
+export const readLinkOrigin = (host: string): LinkOrigin | undefined => {
+  if (host.startsWith("~at.")) return { machine: host.slice("~at.".length) };
+  if (host === "~over") return { over: true };
+  if (host === "~over.limited") return { over: true, kind: "limited" };
+  const [, link, kind] = /^~link\.([a-z0-9]+)(?:\.(user|limited))?$/.exec(host) ?? [];
+  return link ? { link, kind: kind as "user" | "limited" | undefined } : undefined;
+};
 export const isLinkedOrigin = (host: string) => host.startsWith("~");
 
 /** The machine of an origin. */

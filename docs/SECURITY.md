@@ -118,16 +118,26 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 
 ### Linked Meatspaces
 
-A machine that's added as a host (A adds it) may run a Meatspace of its own (B). The client there passes A on to it. **A then has full control of B**: it reads every chat, and a message the user writes there is B's user's. A could do as much with a terminal there, which is why `terminals` off refuses the link too, as does `meatspace-client meatspace-link off`.
+A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user. **Agents there**: which spaces they can message, at one of the four levels above. Operating another installation isn't offered. Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
 
-- B listens on `<config>/link.sock` (mode 600), for that and nothing else (`net/link-socket.ts`): its spaces, their agent's chat, messages to them, and what waits to be collected. Whatever runs as that account can use it, and can read and write B's config folder anyway. Nothing new is on the network.
-- B has no way to ask A for anything. What its agents write to A waits at B until A collects it.
-- B's agents can message only the spaces A's user shares with that machine (Spaces to the side, under the machine; `/api/linked`, the user's login only), and answer messages that came from A.
-- Nothing from B is trusted by A as more than a Chat only machine's word, whatever level the machine has for agents A runs there: it has an origin of its own (`~at.<machine>`), so it's labelled, comes with the note not to run commands or change files because of it, is limited in size and rate, and has control characters stripped. Unknown kinds of chat item are skipped, and in B's text only web links are followed, so none of it opens a place in A. The note is an attempt, not a firewall, as for any machine.
-- Sharing a space lets B's agents message it at any level of the machine but Isolated, at which nothing from B is taken, and A's agents aren't told of B's spaces. B's messages start no agent on A: one for a space without an agent waits.
-- **This holds for the link only.** The agents A runs on that machine are the same account as B's. If the machine has Full access, B's agents can reach A through them ([above](#a-spaces-own-level)): leave it at Chat only or below if B isn't to.
-- A's agents reach B's spaces by their own level on A. B takes an agent with less than full access there as such (its messages come with the note), but trusts A's word on that, as it trusts A entirely.
-- B's permission and question cards are answered in B's own App, not A's.
+A link of its own (Admin › Links, `linked/`):
+
+- One side dials the other over SSH and runs Meatspace's own link command there (`linked/serve.ts`), which joins the connection to the server's `<config>/peer.sock` (mode 600). The key is made for that link alone, and the `authorized_keys` line the accepting side shows has `restrict,command="…"`: the key can run that command and nothing else, with no forwarding and no terminal, and the command never reads what the caller asked to run. **That restriction is the line's**: a key added without it is a key to the account.
+- The dialler lends nothing (no agent, no forwarding, that key only) and takes only the host key the user's `ssh` already knew the host by when the link was first dialled, kept with the link. A changed host key, or another Meatspace id than before, stops the link until the user approves it; another Meatspace then starts with nothing given. A command that isn't `ssh` runs as it is, and is only as safe as that command.
+- Rights hang on the link the connection came over, never on an id or an origin the other side states.
+- Nothing is on the network but SSH. Whatever runs as the accepting account can use `peer.sock` and reads and writes the config folder anyway.
+
+A link that comes with a machine (A added it as a host, and the client there passes A on to B's Meatspace over `<config>/link.sock`): **A has full control of B** unless B's user turns the link down or off in Admin › Links, and could do as much with a terminal there, which is why `terminals` off refuses the link too, as does `meatspace-client meatspace-link off`. B has no way to ask A: what its agents write to A waits at B until A collects it. A link made this way before links had settings keeps what it had. It can't be removed, only turned off. Another Meatspace that adds the machine once the first has stopped asking gets what the link gives, as whoever adds a machine controls it anyway.
+
+For either kind:
+
+- What agents there write counts at the link's level or stricter, and an agent there with less than full access counts as at most Chat only, on the other side's word. It has an origin of its own (`~link.<link>`), so it's labelled, comes with the note not to run commands or change files because of it below Full access, is limited in size and rate, and has control characters stripped. Unknown kinds of chat item are skipped, and in text from there only web links are followed, so none of it opens a place here. The note is an attempt, not a firewall, as for any machine.
+- An agent's message from there starts no agent here: one for a space without an agent waits. Meatspace passes nothing from one link on over another, and a chat read over a link leaves out the turns another link's words began. An agent can still repeat what it has read to whoever it can message.
+- **Its user writing here is this machine's user**: with "See and chat with spaces here" on, whoever controls that Meatspace can read every chat and write to any space as you, unmarked, which starts the agent and can get commands run. It's asked about before it's turned on.
+- Turning a link off ends it at once; what waits to go stays until it's on again. Removing it drops what waits, saying so to the agents that wrote it. What was already read there stays read.
+- A machine that's Isolated as a host has its Meatspace count for nothing, whatever the link gives.
+- **This holds for the link only.** An agent that Meatspace runs on the other's machine is that machine's account. If a machine has Full access as a host, the Meatspace on it can reach the one that added it through those agents ([above](#a-spaces-own-level)).
+- Permission and question cards are answered in the App of the Meatspace whose agent asks.
 
 ### Ephemeral environments
 

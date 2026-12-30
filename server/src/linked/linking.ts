@@ -1,19 +1,23 @@
 import { type AgentSession, LINK_LIMITS } from "@meatspace/shared";
-import { hostOf, linkedOrigin, RateLimit } from "../agents/off-machine";
+import { hostOf, RateLimit } from "../agents/off-machine";
 import { ChainError } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
-import type { Others } from "./others";
+import type { Links } from "./links";
+import type { Others, Target } from "./others";
 import type { Served } from "./served";
+import type { LinkRecord } from "./store";
 
 /**
- * The addresses message_agent takes besides space ids: a space of a linked Meatspace, a space the Meatspace linked to
- * this one has shared, and an answer to a message from there.
+ * The addresses message_agent takes besides space ids: a space of a linked Meatspace (`linked:<link>:<space>`) and an
+ * answer to a message from there (`reply:<link>:<message>`). Before links had ids an agent may have been told
+ * `linked:<machine>:<space>`, `contact:<space>` or `reply:<message>`.
  */
 export const LINK_ADDRESS =
-  /^(?:linked:[a-z0-9-]+:[A-Za-z0-9_-]{1,64}|contact:[A-Za-z0-9_-]{1,64}|reply:[A-Za-z0-9-]{1,64})$/;
+  /^(?:linked:[a-z0-9-]+:[A-Za-z0-9_-]{1,64}|contact:[A-Za-z0-9_-]{1,64}|reply:(?:[a-z0-9]+:)?[A-Za-z0-9-]{1,64})$/;
 
 export type LinkingOptions = {
+  links: Links;
   others: Others;
   served: Served;
   inbox: InboxStore;
@@ -32,27 +36,43 @@ export class Linking {
     const level = this.opts.levels.of(caller);
     // One that may only answer has been told whom to answer.
     if (level !== "full" && level !== "chat-only") return {};
-    // A space's name and description are its Meatspace's words, so an isolated machine's aren't passed on.
-    const spaces = this.opts.others.spaces().filter(({ machine }) => this.opts.levels.heardFrom(linkedOrigin(machine)));
-    const linked = spaces.map(({ machine, space }) => ({
-      spaceId: `linked:${machine}:${space.id}`,
-      name: space.name,
-      meatspaceOn: machine,
-      ...(space.description && { description: space.description }),
-      state: space.state,
-    }));
-    const contacts = this.opts.served.contacts().map(({ id, name, description }) => ({
-      spaceId: `contact:${id}`,
-      name,
-      ...(description && { description }),
-    }));
-    return { ...(linked.length && { linked }), ...(contacts.length && { contacts }) };
+    const { links, levels } = this.opts;
+    const linked = links
+      .all()
+      .filter((l) => links.live(l) && levels.heardFrom(links.originOf(l.id)))
+      // A space's name and description are its Meatspace's words.
+      .flatMap((link) =>
+        link.contacts.map(({ id, name, description }) => {
+          const state = link.spaces.find((s) => s.id === id)?.state;
+          return {
+            spaceId: `linked:${link.id}:${id}`,
+            name,
+            meatspace: link.name,
+            ...(description && { description }),
+            ...(state && { state }),
+          };
+        }),
+      );
+    return linked.length ? { linked } : {};
+  }
+
+  /** What an address names. */
+  private resolve(address: string): { link: LinkRecord; to: Target } {
+    const { links, inbox } = this.opts;
+    const [kind, first = "", second] = address.split(":");
+    const found = (link: LinkRecord | undefined, to: Target) => {
+      if (!link) throw new ChainError(`no link for ${address}: list_spaces has those there are`);
+      return { link, to };
+    };
+    if (kind === "linked") return found(links.get(first) ?? links.ofMachine(first), { space: second ?? "" });
+    if (kind === "contact") return found(links.asked(), { space: first });
+    if (second !== undefined) return found(links.get(first), { replyTo: second });
+    return found(inbox.get(`linked.${first}`) ? links.asked() : undefined, { replyTo: first });
   }
 
   async send(caller: AgentSession, address: string, text: string, call?: string) {
     const { levels, others, served } = this.opts;
     if (!caller.spaceId) throw new ChainError("you aren't a space's agent");
-    const [kind, first = "", second = ""] = address.split(":");
     const level = levels.of(caller);
     const whose = `the user's setting for ${levels.whose(caller)} is "${LEVEL_NAMES[level]}"`;
     if (level === "isolated") throw new ChainError(`${whose}: you can't send other agents anything`);
@@ -62,16 +82,21 @@ export class Linking {
       throw new ChainError("too much from this machine just now: wait a few minutes");
     if (text.length > LINK_LIMITS.text)
       throw new ChainError(`too long for another Meatspace: ${LINK_LIMITS.text} characters at most`);
-    if (kind !== "linked") {
-      const to = kind === "contact" ? { contact: first } : { reply: first };
-      const entryId = served.queue(caller.spaceId, to, text, call);
-      const note = served.collecting()
+    const { link, to } = this.resolve(address);
+    if (link.way.kind === "asked") {
+      const entryId = served.queue(caller.spaceId, link.id, to, text, call, level !== "full");
+      const note = served.collecting(link.id)
         ? "It waits until the other Meatspace collects it."
         : "The other Meatspace hasn't asked lately: it may be off, or not linked any more. It waits until it's collected.";
       return { entryId, note };
     }
+    // What a machine's Meatspace wrote was collected with no address of its own to answer, so the answer says which
+    // message it's to. One from before reads the space alone.
+    const answered = link.way.kind === "client" && "space" in to ? this.answered(caller, address) : undefined;
+    if ("space" in to && !answered && !link.contacts.some((c) => c.id === to.space))
+      throw new ChainError(`no space ${to.space} open to you there: list_spaces has those there are`);
     const by = { kind: "agent" as const, space: caller.spaceId, limited: level !== "full" };
-    const sent = await others.send(first, second, text, by, call);
+    const sent = await others.send(link.id, answered ? { ...to, replyTo: answered } : to, text, by, call);
     if (sent.state === "failed") throw new ChainError(sent.error ?? "the other Meatspace refused it");
     return {
       entryId: sent.id,
@@ -81,6 +106,15 @@ export class Linking {
 
   /** Whether a message answered by `address` has reached `caller`. */
   private messaged(caller: AgentSession, address: string): boolean {
-    return this.opts.inbox.of(caller.id).some((e) => e.kind === "linked" && e.replyTo === address && e.deliveredAt);
+    return this.heard(caller, address) !== undefined;
+  }
+
+  /** The other side's id of the newest message answered by `address` that has reached `caller`. */
+  private answered(caller: AgentSession, address: string): string | undefined {
+    return this.heard(caller, address)?.id.split(".").at(-1);
+  }
+
+  private heard(caller: AgentSession, address: string) {
+    return this.opts.inbox.of(caller.id).findLast((e) => e.kind === "linked" && e.replyTo === address && e.deliveredAt);
   }
 }

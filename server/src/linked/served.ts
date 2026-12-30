@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import {
+  type ActivityEvent,
   type InboxEntry,
   LINK_LIMITS,
   type LinkChat,
   type LinkChatItem,
-  LinkContact,
+  type LinkContact,
   type LinkedSpace,
   type LinkMessage,
-  LinkOutgoing,
   type LinkSentState,
   type LinkSync,
   type LinkSynced,
@@ -17,132 +15,140 @@ import {
   type WaitingRequest,
   withoutMarkers,
 } from "@meatspace/shared";
-import { z } from "zod";
+import type { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { CONTROLLER, CONTROLLER_LIMITED } from "../agents/off-machine";
+import { isLinkedOrigin, RateLimit, readLinkOrigin } from "../agents/off-machine";
 import { ChainError } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
+import { originOfEntry, saidElsewhere } from "../chain/origin";
 import type { SpaceDescriptions } from "../chain/space-descriptions";
+import type { MachineLevels } from "../machines/levels";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
-import { stored } from "./store";
+import { LinkedError, type Links } from "./links";
+import { type LinkRecord, nothingYet, type Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
 const MOST_WAITING = LINK_LIMITS.waiting;
+/** How many of agents' messages keep where their answers go. */
+const ANSWERABLE = 5000;
 /** It asks every few seconds: silent for this long, it isn't collecting. */
 const SILENT_MS = 2 * 60_000;
 
-const Waiting = LinkOutgoing.extend({ call: z.string().optional() });
-const State = z.object({
-  id: z.string(),
-  /** The Meatspace that asked last. */
-  by: z.string().optional(),
-  contacts: z.array(LinkContact),
-  outbox: z.array(Waiting),
-  /** The tool calls whose messages were queued, and their ids. */
-  calls: z.array(z.tuple([z.string(), z.string()])),
-  /** When each space's agent last finished a reply. */
-  repliedAt: z.record(z.string(), z.string()),
-});
-
-/** What the inbox entry of a message from the linked Meatspace is kept as. */
-const entryId = (id: string) => `linked.${id}`;
+/** The inbox entry a message from over a link is kept as; `linked.<id>` before links had ids. */
+const entryId = (link: string, id: string) => `linked.${link}.${id}`;
 
 export type ServedOptions = {
-  dataDir: string;
+  links: Links;
   spaces: SpaceStore;
   spaceAgents: SpaceAgents;
   agents: AgentManager;
   inbox: InboxStore;
   activity: ActivityLog;
   descriptions: SpaceDescriptions;
+  levels: MachineLevels;
 };
 
 /**
- * What this Meatspace gives the one linked to it (see net/link-socket.ts), which has full control of this one: its
- * spaces and their chats, messages to them, and what its agents wrote to the spaces shared with them, which waits
- * here until it's collected.
+ * What this Meatspace gives the one at the other end of a link, by what the link gives: its spaces and their chats,
+ * messages to them, and, where it can't ask (the Meatspace that added this one's machine), what agents here wrote for
+ * it, which waits until it's collected. Every limit is enforced here, whatever the asker says.
  */
 export class Served {
-  private readonly store: ReturnType<typeof stored<z.output<typeof State>>>;
   private readonly taking = new Map<string, Promise<unknown>>();
-  private askedAt = 0;
+  private readonly askedAt = new Map<string, number>();
+  private readonly limit = new RateLimit(60);
 
   constructor(private readonly opts: ServedOptions) {
-    const file = join(opts.dataDir, "linked-served.json");
-    const fresh = !existsSync(file);
-    this.store = stored(file, State, () => ({
-      id: randomUUID(),
-      contacts: [],
-      outbox: [],
-      calls: [],
-      repliedAt: {},
-    }));
-    // The id is what the other side knows this one by, from the first it's asked.
-    if (fresh) this.store.save();
+    const asked = opts.links.asked();
     // Whoever asked before a restart still has this one's turn to ask.
-    if (this.store.value.by !== undefined) this.askedAt = Date.now();
+    if (asked?.peer !== undefined) this.askedAt.set(asked.id, Date.now());
     opts.agents.on((e) => {
       if (e.type !== "turn_end" || !opts.agents.lastMessage(e.id)) return;
       const space = opts.agents.get(e.id)?.spaceId;
       if (!space) return;
-      this.store.value.repliedAt[space] = new Date().toISOString();
-      this.store.save();
+      opts.links.repliedAt[space] = new Date().toISOString();
+      opts.links.save();
     });
   }
 
-  get id(): string {
-    return this.store.value.id;
+  /** Whether the other end of a link that can't be asked has asked for what waits lately. */
+  collecting(link: string): boolean {
+    return Date.now() - (this.askedAt.get(link) ?? 0) < SILENT_MS;
   }
 
-  /** The spaces the linked Meatspace shares with this one's agents. */
-  contacts(): LinkContact[] {
-    return this.store.value.contacts;
-  }
-
-  /** Whether the linked Meatspace has asked for what waits lately. */
-  collecting(): boolean {
-    return Date.now() - this.askedAt < SILENT_MS;
-  }
-
-  sync(asked: z.output<typeof LinkSync>): LinkSynced {
-    const state = this.store.value;
-    // One at a time: two taking turns would drop each other's shared spaces and what waits for them.
-    if (state.by !== undefined && state.by !== asked.id && this.collecting())
-      throw new ChainError("another Meatspace is linked to this one");
-    this.askedAt = Date.now();
-    // Another one than before: what was shared by that one, and written to it, isn't this one's.
-    if (state.by !== asked.id) {
-      if (state.by !== undefined) Object.assign(state, { contacts: [], outbox: [] });
-      state.by = asked.id;
-      this.store.save();
+  /** The link of the Meatspace that added this one's machine, made when it first asks; one at a time. */
+  askedBy(asker: string): LinkRecord {
+    const { links } = this.opts;
+    const link =
+      links.asked() ??
+      links.add({
+        name: freeName(links, "Linked Meatspace"),
+        way: { kind: "asked" },
+        gives: { user: true, spaces: "all", level: "full" },
+      });
+    if (link.peer !== undefined && link.peer !== asker) {
+      if (this.collecting(link.id)) throw new LinkedError("another Meatspace is linked to this one", 409);
+      // Another one than before: what was shared by that one, and written for it, isn't this one's.
+      Object.assign(link, nothingYet());
+      link.peer = undefined;
     }
+    if (link.peer === undefined) {
+      link.peer = asker;
+      links.save();
+    }
+    return link;
+  }
+
+  private open(id: string): LinkRecord {
+    const link = this.opts.links.must(id);
+    if (!this.opts.links.live(link)) throw new LinkedError("this link is off there", 403);
+    return link;
+  }
+
+  /** The spaces here that the agents at the other end can message. */
+  private contactsFor(link: LinkRecord): LinkContact[] {
+    return this.opts.spaces
+      .list()
+      .filter((s) => this.opts.links.opens(link, s.id))
+      .slice(0, LINK_LIMITS.spaces)
+      .map(({ id, name }) => ({ id, name, ...this.opts.descriptions.field(id) }));
+  }
+
+  sync(id: string, asked: z.output<typeof LinkSync>): LinkSynced {
+    const link = this.open(id);
+    this.askedAt.set(id, Date.now());
+    const collects = link.way.kind === "asked";
     const acked = new Set(asked.ack);
-    for (const m of state.outbox) if (asked.refused.includes(m.id)) this.tellRefused(m);
-    const outbox = state.outbox.filter((m) => !acked.has(m.id));
-    const changed =
-      outbox.length !== state.outbox.length || JSON.stringify(asked.contacts) !== JSON.stringify(state.contacts);
-    state.outbox = outbox;
-    state.contacts = asked.contacts;
-    if (changed) this.store.save();
+    for (const m of link.outbox) if (asked.refused.includes(m.id)) this.tellRefused(m);
+    const outbox = link.outbox.filter((m) => !acked.has(m.id));
+    // Only one that's collected from is told what its agents may message by what it asks.
+    const contacts = collects ? asked.contacts : link.contacts;
+    const changed = outbox.length !== link.outbox.length || JSON.stringify(contacts) !== JSON.stringify(link.contacts);
+    link.outbox = outbox;
+    link.contacts = contacts;
+    if (changed) this.opts.links.save();
     return {
-      id: state.id,
-      spaces: this.opts.spaces
-        .list()
-        .slice(0, LINK_LIMITS.spaces)
-        .map((s) => this.shown(s)),
+      id: this.opts.links.self,
+      spaces: link.gives.user
+        ? this.opts.spaces
+            .list()
+            .slice(0, LINK_LIMITS.spaces)
+            .map((s) => this.shown(s))
+        : [],
+      contacts: this.contactsFor(link),
       outbox: outbox
         .filter((m) => !asked.holding.includes(m.id))
         .slice(0, LINK_LIMITS.collect)
         .map(({ call: _, ...m }) => m),
       // What's asked about was taken once: with no entry left, it was taken out here before the agent got it.
-      states: Object.fromEntries(asked.track.map((id) => [id, this.stateOf(id)[0] ?? "failed"])),
+      states: Object.fromEntries(asked.track.map((sent) => [sent, this.stateOf(id, sent)[0] ?? "failed"])),
     };
   }
 
   /** An agent here was told its message waits to be collected: it's told that it won't be. */
-  private tellRefused({ id, from }: z.output<typeof Waiting>) {
+  private tellRefused({ id, from }: Waiting) {
     const { spaceAgents, inbox } = this.opts;
     const entry = `linked.refused.${id}`;
     if (!spaceAgents.of(from.space) || inbox.get(entry)) return;
@@ -153,7 +159,7 @@ export class Served {
   }
 
   private shown({ id, parentId, name }: Space): LinkedSpace {
-    const repliedAt = this.store.value.repliedAt[id];
+    const repliedAt = this.opts.links.repliedAt[id];
     return {
       id,
       ...(parentId && { parentId }),
@@ -164,73 +170,132 @@ export class Served {
     };
   }
 
+  private kept(link: string, id: string): InboxEntry | undefined {
+    const { inbox } = this.opts;
+    const before = inbox.get(`linked.${id}`);
+    return inbox.get(entryId(link, id)) ?? (before?.kind === "linked" || before?.kind === "user" ? before : undefined);
+  }
+
   /** How a message from there stands; nothing if it isn't known. */
-  private stateOf(id: string): LinkSentState[] {
-    const entry = this.opts.inbox.get(entryId(id));
+  private stateOf(link: string, id: string): LinkSentState[] {
+    const entry = this.kept(link, id);
     if (!entry) return [];
     if (!entry.deliveredAt) return ["queued"];
     const space = this.opts.agents.get(entry.to)?.spaceId;
-    const replied = space === undefined ? undefined : this.store.value.repliedAt[space];
+    const replied = space === undefined ? undefined : this.opts.links.repliedAt[space];
     return [replied && replied > entry.deliveredAt ? "answered" : "delivered"];
   }
 
-  /** Puts a message from the linked Meatspace in the space's agent's inbox, once however often it comes. */
-  async take(message: LinkMessage): Promise<LinkSentState> {
-    const before = this.taking.get(message.id);
+  /** Puts a message from the other end in the space's agent's inbox, once however often it comes. */
+  async take(linkId: string, message: LinkMessage): Promise<LinkSentState> {
+    const link = this.open(linkId);
+    if (message.asker !== undefined && link.peer !== undefined && message.asker !== link.peer)
+      throw new LinkedError("another Meatspace is linked to this one", 409);
+    const key = entryId(linkId, message.id);
+    const before = this.taking.get(key);
     if (before) await before.catch(() => undefined);
-    if (!this.opts.inbox.get(entryId(message.id))) {
-      const taking = this.post(message);
-      this.taking.set(message.id, taking);
-      await taking.finally(() => this.taking.delete(message.id));
+    if (!this.kept(linkId, message.id)) {
+      const taking = this.post(link, message);
+      this.taking.set(key, taking);
+      await taking.finally(() => this.taking.delete(key));
     }
-    return this.stateOf(message.id)[0] ?? "queued";
+    return this.stateOf(linkId, message.id)[0] ?? "queued";
   }
 
-  private async post({ id, space, text, from }: LinkMessage): Promise<InboxEntry> {
+  private async post(link: LinkRecord, message: LinkMessage): Promise<InboxEntry> {
+    const { id, text, from } = message;
+    const { spaces, spaceAgents, links, levels } = this.opts;
+    const entry = entryId(link.id, id);
+    if (from.kind === "user") {
+      if (!link.gives.user) throw new LinkedError("the user there hasn't let you write to its spaces", 403);
+      if (!this.limit.allow(link.id)) throw new LinkedError("too much at once: it's taken a little later", 429);
+      // The user's own words, as if typed here.
+      const origin = links.originOf(link.id, "user");
+      return spaceAgents.post(this.must(message.space), {
+        id: entry,
+        from: null,
+        kind: "user",
+        text,
+        wrote: text,
+        fromHost: origin,
+        origin: { by: "user", at: origin },
+      });
+    }
+    const origin = links.originOf(link.id, from.limited ? "limited" : undefined);
+    const level = levels.ofOrigin(origin);
+    if (level === "isolated") throw new LinkedError("nothing from your agents is taken there", 403);
+    if (!this.limit.allow(link.id)) throw new LinkedError("too much at once: it's taken a little later", 429);
+    const asker = link.askers.find(([sent]) => sent === message.replyTo)?.[1];
+    const answers = asker !== undefined && spaces.has(asker);
+    const target = answers ? asker : this.must(message.space);
+    if (!answers) {
+      if (!links.opens(link, target)) throw new LinkedError("that space isn't open to you", 403);
+      if (level === "replies-only") throw new LinkedError("your agents can only answer there", 403);
+    }
     // As here: an agent's message starts no agent there may be no leave to start.
-    if (from.kind === "agent" && this.opts.spaces.has(space) && !this.opts.spaceAgents.of(space))
+    if (spaces.has(target) && !spaceAgents.of(target))
       throw new ChainError("that space has no agent yet: only the user can start it");
-    const entry =
-      from.kind === "user"
-        ? // The user's own words, as if typed here: they have full control of this Meatspace.
-          { kind: "user" as const, wrote: text, fromHost: CONTROLLER }
-        : {
-            kind: "linked" as const,
-            sender: `${from.name} (linked Meatspace)`,
-            replyTo: `reply:${id}`,
-            fromHost: from.limited ? CONTROLLER_LIMITED : CONTROLLER,
-          };
-    return this.opts.spaceAgents.post(space, { id: entryId(id), from: null, text, ...entry });
+    return spaceAgents.post(target, {
+      id: entry,
+      from: null,
+      kind: "linked",
+      text,
+      sender: `${from.name} (${link.way.kind === "asked" ? "linked Meatspace" : link.name})`,
+      replyTo: `reply:${link.id}:${id}`,
+      answers,
+      fromHost: origin,
+      origin: { by: "agent", at: origin },
+    });
+  }
+
+  private must(space: string | undefined): string {
+    if (space === undefined) throw new LinkedError("the message it answers isn't known there", 404);
+    return space;
   }
 
   /**
-   * Queues what the agent of the space `from` writes: to a shared space, or in answer to a message from there. It
-   * waits until the linked Meatspace collects it. `call`: the tool call, which sends it once.
+   * Queues what the agent of the space `from` writes for a link that collects: to a space open to it there, or in
+   * answer to a message from there. It waits until it's collected. `call`: the tool call, which sends it once.
    */
-  queue(from: string, to: { contact: string } | { reply: string }, text: string, call?: string): string {
-    const state = this.store.value;
-    const before = state.calls.find(([c]) => c === call)?.[1];
+  queue(
+    from: string,
+    linkId: string,
+    to: { space: string } | { replyTo: string },
+    text: string,
+    call?: string,
+    limited = true,
+  ): string {
+    const link = this.open(linkId);
+    const before = link.calls.find(([c]) => c === call)?.[1];
     if (before) return before;
-    if ("contact" in to && !state.contacts.some((c) => c.id === to.contact))
-      throw new ChainError(`no contact ${to.contact}: list_spaces has those there are`);
-    if ("reply" in to && this.opts.inbox.get(entryId(to.reply))?.kind !== "linked")
-      throw new ChainError(`there's no message ${to.reply} to answer`);
-    if (state.outbox.length >= MOST_WAITING)
+    if ("space" in to && !link.contacts.some((c) => c.id === to.space))
+      throw new ChainError(`no space ${to.space} open to you there: list_spaces has those there are`);
+    if ("replyTo" in to && this.kept(linkId, to.replyTo)?.kind !== "linked")
+      throw new ChainError(`there's no message ${to.replyTo} to answer`);
+    if (link.outbox.length >= MOST_WAITING)
       throw new ChainError("too much is waiting for the linked Meatspace already");
     const id = randomUUID();
-    state.outbox.push({
+    link.outbox.push({
       id,
-      ...("contact" in to ? { to: to.contact } : { replyTo: to.reply }),
-      from: { space: from, name: this.opts.spaces.get(from).name.slice(0, LINK_LIMITS.name) },
+      ...("space" in to ? { to: to.space as Waiting["to"] } : { replyTo: to.replyTo }),
+      from: {
+        space: from as Waiting["from"]["space"],
+        name: this.opts.spaces.get(from).name.slice(0, LINK_LIMITS.name),
+        limited,
+      },
       text: text.slice(0, LINK_LIMITS.text),
+      ...(call && { call }),
     });
-    if (call) state.calls = [...state.calls, [call, id] as [string, string]].slice(-MOST_WAITING);
-    this.store.save();
+    if (call) link.calls = [...link.calls, [call, id] as [string, string]].slice(-MOST_WAITING);
+    // Where its answer goes, whatever this link lets the other side's agents start.
+    link.askers = [...link.askers, [id, from] as [string, string]].slice(-ANSWERABLE);
+    this.opts.links.save();
     return id;
   }
 
-  /** The chat of the space's agent, the newest of it. */
-  chat(spaceId: string): LinkChat {
+  /** The chat of the space's agent, the newest of it, for the user at the other end. */
+  chat(linkId: string, spaceId: string): LinkChat {
+    if (!this.open(linkId).gives.user) throw new LinkedError("the user there hasn't let you see its spaces", 403);
     this.opts.spaces.get(spaceId);
     const agent = this.opts.spaceAgents.of(spaceId);
     // All of it, as newest() keeps the last that are shown, whatever came between them.
@@ -239,18 +304,52 @@ export class Served {
       (e) => e.type === "prompt" || e.type === "error" || (e.type === "message" && e.role === "agent"),
     );
     // Only those that can be shown are read further.
-    const items = said.slice(-LINK_LIMITS.items).flatMap((e): LinkChatItem[] => {
+    // From the prompt that began the oldest turn shown, so it's known whose each turn is.
+    let from = Math.max(0, said.length - LINK_LIMITS.items);
+    while (from > 0 && said[from]?.type !== "prompt") from--;
+    const items = this.shownItems(linkId, said.slice(from));
+    const last = said.findLast((e) => e.type === "prompt");
+    const entry = last?.entry ? this.opts.inbox.get(last.entry) : undefined;
+    // What a turn of another link's asks isn't this one's to see either.
+    const another = !!entry && this.fromAnotherLink(linkId, entry);
+    const waiting = another ? undefined : this.opts.spaceAgents.stateOf(spaceId).waiting;
+    return { items: newest(items), ...(waiting && { waiting: asked(waiting).slice(0, LINK_LIMITS.description) }) };
+  }
+
+  /** A turn that another link's words began isn't passed on: neither they nor what the agent said to them. */
+  private shownItems(linkId: string, events: ActivityEvent[]): LinkChatItem[] {
+    let another = false;
+    // One note for turns that follow one another.
+    let noted = false;
+    return events.flatMap((e): LinkChatItem[] => {
       const at = e.ts;
-      if (e.type === "prompt") return [{ at, ...this.prompted(e) }];
+      if (e.type === "prompt") {
+        const entry = e.entry ? this.opts.inbox.get(e.entry) : undefined;
+        another = !!entry && this.fromAnotherLink(linkId, entry);
+        const said = noted;
+        noted = another;
+        if (!another) return [{ at, ...this.prompted(e) }];
+        return said ? [] : [{ at, kind: "note", text: "A turn with another Meatspace" }];
+      }
+      if (another) return [];
       if (e.type === "message" && e.role === "agent") {
         const text = withoutMarkers(e.text);
         return text ? [{ at, kind: "agent", text }] : [];
       }
-      if (e.type === "error") return [{ at, kind: "note", text: e.message }];
-      return [];
+      return e.type === "error" ? [{ at, kind: "note", text: e.message }] : [];
     });
-    const waiting = this.opts.spaceAgents.stateOf(spaceId).waiting;
-    return { items: newest(items), ...(waiting && { waiting: asked(waiting).slice(0, LINK_LIMITS.description) }) };
+  }
+
+  /** Whether the entry holds what came over a link other than `link`. */
+  private fromAnotherLink(linkId: string, entry: InboxEntry): boolean {
+    const at = saidElsewhere(entry);
+    if (!at || !isLinkedOrigin(at)) return false;
+    const origin = readLinkOrigin(at);
+    const link = this.opts.links.get(linkId);
+    if (!origin) return true;
+    if ("link" in origin) return origin.link !== linkId;
+    if ("machine" in origin) return !(link?.way.kind === "client" && link.way.machine === origin.machine);
+    return link?.way.kind !== "asked";
   }
 
   private prompted(e: { entry?: string | undefined; text: string; wrote?: string | undefined; byAgent?: boolean }) {
@@ -260,7 +359,7 @@ export class Served {
       if (e.wrote !== undefined) return { kind: "you" as const, text: e.wrote };
       return { kind: "from" as const, from: e.byAgent ? "Agent" : "Meatspace", text: e.text };
     }
-    if (entry.kind === "user") return { kind: "you" as const, text: entry.wrote ?? entry.text };
+    if (originOfEntry(entry).by === "user") return { kind: "you" as const, text: entry.wrote ?? entry.text };
     return { kind: "from" as const, from: this.senderOf(entry), text: entry.text };
   }
 
@@ -269,6 +368,14 @@ export class Served {
     return (sender ?? space ?? taskName ?? kind).slice(0, LINK_LIMITS.name);
   }
 }
+
+export const freeName = (links: Links, name: string) => {
+  const taken = new Set(links.all().map((l) => l.name));
+  for (let i = 1; ; i++) {
+    const free = i === 1 ? name : `${name} ${i}`;
+    if (!taken.has(free)) return free;
+  }
+};
 
 const asked = (waiting: WaitingRequest) =>
   waiting.kind === "question" ? waiting.message : (waiting.toolCall.title ?? "a permission");

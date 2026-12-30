@@ -123,8 +123,9 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
               >
                 {route.view === "linked" ? (
                   <LinkedSpaceView
-                    key={`${route.machine}/${route.space}`}
-                    machine={route.machine}
+                    key={`${route.link}/${route.space}`}
+                    link={route.link}
+                    name={linked.value?.find((l) => l.id === route.link)?.name}
                     space={route.space}
                   />
                 ) : route.view === "tracker" ? (

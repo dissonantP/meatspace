@@ -27,6 +27,14 @@ export const InboxKind = z.enum([
 ]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
+/**
+ * Who said what an entry holds: the user, an agent or Meatspace itself, and where: `here`, or the origin of another
+ * machine's or a link's words (the server's agents/off-machine.ts).
+ */
+export const EntryOrigin = z.object({ by: z.enum(["user", "agent", "meatspace"]), at: z.string() });
+export type EntryOrigin = z.infer<typeof EntryOrigin>;
+export const HERE = "here";
+
 /** One entry in an agent's inbox. It's delivered to the agent as a prompt, one at a time, between turns. */
 export const InboxEntry = z.object({
   id: z.string(),
@@ -39,6 +47,10 @@ export const InboxEntry = z.object({
   /** The other machine its sender is on, if it's not this one. */
   fromHost: z.string().optional(),
   kind: InboxKind,
+  /** Every new entry has it; see `originOfEntry` on the server for those from before. */
+  origin: EntryOrigin.optional(),
+  /** A linked message that answers one of this Meatspace's. */
+  answers: z.boolean().optional(),
   /** For an automatic report, the session it's about. */
   about: z.string().optional(),
   /** For a briefing, the subscription it's for. */

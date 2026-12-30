@@ -18,7 +18,7 @@ const GRACE_MS = 3000;
  * nothing of this one is lent to it, and it has to be the machine it was the first time. A connection of its own, as one
  * shared with the user's shells could have forwards.
  */
-const SSH_OPTIONS = [
+export const SSH_OPTIONS = [
   "-T",
   ...[
     "BatchMode=yes",

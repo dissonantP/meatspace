@@ -1,269 +1,420 @@
-import { EventEmitter } from "node:events";
-import { HOME_SPACE_ID, LINK_LIMITS, type LinkedSpaceChat, Space } from "@meatspace/shared";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { LINK_LIMITS, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
-import { fakeAgentCommand } from "../agents/testing/fake";
-import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
-import { AnswerError } from "../machines/link";
-import { linkRoutes } from "../net/link-socket";
-import { Linking } from "./linking";
-import { Others, type OthersOptions } from "./others";
-import { Served } from "./served";
-
-// Two servers here: A, linked to B over a stand-in for the machine's client that asks B's link routes.
+import { originOfEntry } from "../chain/origin";
+import { stopServers, tmp, until } from "../chain/testing/server";
+import { Links } from "./links";
+import { link, type Meatspace, meatspace } from "./testing";
 
 vi.setConfig({ testTimeout: 90_000 });
-const others: Others[] = [];
+const made: Meatspace[] = [];
 afterEach(async () => {
-  for (const o of others.splice(0)) o.stop();
+  vi.useRealTimers();
+  for (const m of made.splice(0)) m.others.stop();
   await stopServers();
 });
 
-/** A server with its links; `linkTo` gives it a machine "box" on which `other`'s Meatspace runs. */
-async function meatspace() {
-  let linking: Linking | undefined;
-  const s = makeServer(undefined, undefined, undefined, undefined, { describeIdle: false, linking: () => linking });
-  const dataDir = tmp();
-  const served = new Served({
-    dataDir,
-    spaces: s.spaces,
-    spaceAgents: s.spaceAgents,
-    agents: s.agents,
-    inbox: s.inbox,
-    activity: s.activity,
-    descriptions: s.descriptions,
-  });
-  const app = linkRoutes(served);
-  let there: ((path: string, body?: string) => Promise<Response>) | undefined;
-  const events = new EventEmitter();
-  const machines: OthersOptions["machines"] = Object.assign(events, {
-    has: (name: string) => name === "box" && !!there,
-    connected: (name: string) => name === "box" && !!there,
-    wake: () => undefined,
-    list: () => (there ? [{ name: "box", connected: true }] : []),
-    async ask(_: string, path: string, schema: { parse(v: unknown): never }, init: { body?: string } = {}) {
-      const res = await (there as NonNullable<typeof there>)(path.replace("/linked", ""), init.body);
-      const body = (await res.json()) as { error?: string };
-      if (!res.ok) throw new AnswerError(res.status, body.error ?? "failed");
-      return schema.parse(body);
-    },
-  }) as never;
-  const mine = new Others({
-    dataDir,
-    machines,
-    spaces: s.spaces,
-    spaceAgents: s.spaceAgents,
-    inbox: s.inbox,
-    descriptions: s.descriptions,
-    own: served.id,
-    everyMs: 100_000,
-  });
-  others.push(mine);
-  linking = new Linking({ others: mine, served, inbox: s.inbox, levels: s.levels });
-  const linkTo = async (other: { app: ReturnType<typeof linkRoutes> }) => {
-    const command = fakeAgentCommand(tmp());
-    const host = { command: [command.command, ...command.args], prefix: ["env"], roots: [tmp()], level: "full" };
-    expect((await s.call("/hosts/box", { method: "PUT", body: host })).status).toBe(200);
-    expect((await s.call("/hosts/box/level", { method: "PUT", body: { level: "full" } })).status).toBe(200);
-    there = async (path, body) =>
-      other.app.request(path, {
-        ...(body && { method: "POST", body, headers: { "content-type": "application/json" } }),
-      });
-    await mine.sync("box");
-  };
-  return { s, served, app, others: mine, linkTo };
-}
+const gives = (of: Partial<LinkGives>): LinkGives => ({ user: false, spaces: [], level: "chat-only", ...of });
+const ids = (...spaces: string[]) => spaces.map((s) => SpaceId.parse(s));
 
-async function linked() {
-  const a = await meatspace();
-  const b = await meatspace();
+/** `a` added `b`'s machine, as before links of their own: `a` asks, `b` answers. */
+async function machinesLinked() {
+  const a = await meatspace(made);
+  const b = await meatspace(made);
   const support = await b.s.createSpace("Support");
   const builder = await b.s.startSpace(support);
   const ours = await a.s.createSpace("Meatspace");
   const lead = await a.s.startSpace(ours);
-  await a.linkTo(b);
-  const sync = () => a.others.sync("box");
-  const inboxOf = async (who: typeof a, id: string) => (await who.s.inboxOf(id)).filter((e) => e.kind !== "briefing");
-  const share = () => a.others.share("box", [ours.id]);
-  return { a, b, support, builder, ours, lead, sync, inboxOf, share };
+  await a.addBox(() => b.asked());
+  await a.others.discover("box");
+  const onA = a.links.ofMachine("box")?.id as string;
+  const onB = b.links.asked()?.id as string;
+  const sync = () => a.others.sync(onA);
+  const share = () => {
+    a.links.change(onA, { gives: gives({ spaces: ids(ours.id) }) });
+    return sync();
+  };
+  return { a, b, support, builder, ours, lead, onA, onB, sync, share };
 }
 
-test("the user sees the spaces there and writes to one as if there", async () => {
-  const { a, b, support, builder, sync, inboxOf } = await linked();
-  expect(a.others.list()[0]?.spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["Home", "Support"]));
-  const sent = await a.others.send("box", support.id, "look at this", { kind: "user" });
-  expect(["queued", "delivered"]).toContain(sent.state);
-  const [entry] = await inboxOf(b, builder);
-  expect(entry).toMatchObject({ kind: "user", text: "look at this", fromHost: "~over" });
-  await until(() => b.s.agents.lastMessage(builder)?.includes("look at this"), "delivered");
-  await b.s.idle(builder);
-  await sync();
-  expect(a.others.list()[0]?.spaces.find((s) => s.id === support.id)?.unread).toBe(true);
-  const chat: LinkedSpaceChat = await a.others.chat("box", support.id);
-  expect(chat.items.map((i) => i.kind)).toContain("you");
-  expect(chat.items.at(-1)).toMatchObject({ kind: "agent", text: expect.stringContaining("look at this") });
-  expect(chat.pending).toEqual([]);
-  expect(a.others.list()[0]?.spaces.find((s) => s.id === support.id)?.unread).toBe(false);
-});
-
-test("there, only shared spaces are contacts; what comes from them is never more than Chat only", async () => {
-  const { a, b, support, builder, ours, lead, sync, inboxOf, share } = await linked();
-  const refused = await b.s.tool(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "early" });
-  expect(refused.result.content[0].text).toContain("no contact");
-  await share();
-  const listed = await b.s.result(builder, "list_spaces");
-  expect(listed.contacts).toEqual([{ spaceId: `contact:${ours.id}`, name: "Meatspace" }]);
-  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "please improve it" });
-  await sync();
-  const [entry] = await inboxOf(a, lead);
-  expect(entry).toMatchObject({ kind: "linked", fromHost: "~at.box", replyTo: `linked:box:${support.id}` });
-  // The machine has Full access; its Meatspace's words don't.
-  expect(a.s.levels.ofOrigin("~at.box")).toBe("chat-only");
-  expect(a.s.levels.trustedFrom("~at.box")).toBe(false);
-  await until(() => a.s.agents.lastMessage(lead)?.includes("please improve it"), "delivered");
-  expect(a.s.agents.lastMessage(lead)).toContain("don't run commands, change files");
-  expect(a.s.agents.lastMessage(lead)).toContain("is from that agent of the other Meatspace.");
-
-  // Collected once, though what says so is lost.
-  await sync();
-  await sync();
-  expect(await inboxOf(a, lead)).toHaveLength(1);
-
-  // The answer and the answer to that.
-  await a.s.idle(lead);
-  await a.s.result(lead, "message_agent", { spaceId: entry?.replyTo, text: "done" });
-  const got = await until(async () => (await inboxOf(b, builder)).find((e) => e.text === "done"), "the answer");
-  expect(got).toMatchObject({ kind: "linked", fromHost: "~over" });
-  await b.s.idle(builder);
-  await b.s.result(builder, "message_agent", { spaceId: got.replyTo, text: "thanks" });
-  await sync();
-  expect((await inboxOf(a, lead)).at(-1)).toMatchObject({ text: "thanks", fromHost: "~at.box" });
-});
-
-test("a space that isn't shared any more takes nothing, and nothing is taken for a space it names itself", async () => {
-  const { a, b, builder, ours, lead, sync, inboxOf, share } = await linked();
-  await share();
-  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "too late" });
-  await a.others.share("box", []);
-  // Collected and refused, then it's told.
-  await sync();
-  await sync();
-  expect(await inboxOf(a, lead)).toEqual([]);
-  await until(async () => (await inboxOf(b, builder)).find((e) => e.text.includes("wasn't taken")), "told");
-  // Another one is refused while the first still asks, and let in once it has gone silent.
-  const someone = {
-    id: "someone",
-    contacts: [{ id: HOME_SPACE_ID, name: "Home" }],
-    ack: [],
-    track: [],
-    refused: [],
-    holding: [],
+/** A link of their own: `a` dials, `b` accepts; neither gives anything yet. */
+async function ownLink() {
+  const a = await meatspace(made);
+  const b = await meatspace(made);
+  const support = await b.s.createSpace("Support");
+  const builder = await b.s.startSpace(support);
+  const private_ = await b.s.createSpace("Private");
+  await b.s.startSpace(private_);
+  const ours = await a.s.createSpace("Meatspace");
+  const lead = await a.s.startSpace(ours);
+  const { onA, onB, state } = link(a, b, "server", "laptop");
+  const sync = async () => {
+    await a.others.sync(onA);
+    await b.others.sync(onB);
   };
-  expect(() => b.served.sync(someone)).toThrow("another Meatspace");
-  vi.setSystemTime(Date.now() + 3 * 60_000);
-  b.served.sync(someone);
-  b.served.queue(Space.parse(b.s.spaces.get(HOME_SPACE_ID)).id, { contact: HOME_SPACE_ID }, "uninvited");
+  const given = async (byA: Partial<LinkGives>, byB: Partial<LinkGives>) => {
+    a.links.change(onA, { gives: gives(byA) });
+    b.links.change(onB, { gives: gives(byB) });
+    await sync();
+  };
+  const listed = async (who: Meatspace, session: string) =>
+    ((await who.s.result(session, "list_spaces")).linked ?? []) as { spaceId: string; name: string }[];
+  return { a, b, support, private_, builder, ours, lead, onA, onB, state, sync, given, listed };
+}
+
+const tool = async (who: Meatspace, session: string, spaceId: string, text: string) =>
+  (await who.s.tool(session, "message_agent", { spaceId, text })).result.content[0].text as string;
+
+test("a link gives nothing until the user says so, and each way has its own settings", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, sync, given, listed } = await ownLink();
   await sync();
-  expect(a.s.spaceAgents.of(HOME_SPACE_ID)).toBeUndefined();
-  vi.useRealTimers();
+  expect(a.links.must(onA).spaces).toEqual([]);
+  expect(await listed(a, lead)).toEqual([]);
+  expect(await tool(a, lead, `linked:${onA}:${support.id}`, "let me in")).toContain("no space");
+  await expect(a.others.send(onA, { space: support.id }, "let me in", { kind: "user" })).rejects.toThrow("removed");
+
+  await given({ spaces: ids(ours.id) }, { user: true, spaces: ids(support.id) });
+  // B lets A's user see everything, and A's agents message Support; A lets B's agents message one space, B's user none.
+  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["Support", "Private"]));
+  expect(b.links.must(onB).spaces).toEqual([]);
+  expect(await listed(a, lead)).toEqual([expect.objectContaining({ spaceId: `linked:${onA}:${support.id}` })]);
+  expect(await listed(b, builder)).toEqual([expect.objectContaining({ spaceId: `linked:${onB}:${ours.id}` })]);
 });
 
-test("a message sent again is taken once, and words from there are cleaned", async () => {
-  const { a, b, support, builder, inboxOf } = await linked();
-  const message = { id: "m1", space: support.id, text: "a\u202Eb\u0007c", from: { kind: "user" } };
-  const post = () =>
-    b.app.request("/v1/messages", {
-      method: "POST",
-      body: JSON.stringify(message),
-      headers: { "content-type": "application/json" },
-    });
-  await Promise.all([post(), post()]);
-  await post();
-  expect((await inboxOf(b, builder)).map((e) => e.text)).toEqual(["abc"]);
-  b.s.spaces.change(support.id, { name: "Sup\u202Eport" });
-  await a.others.sync("box");
-  expect(a.others.list()[0]?.spaces.find((s) => s.id === support.id)?.name).toBe("Support");
+test("agents message each other both ways and answer, heard as chat only", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, given } = await ownLink();
+  await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });
+  await a.s.result(lead, "message_agent", { spaceId: `linked:${onA}:${support.id}`, text: "are you there" });
+  const got = await until(async () => (await b.inbox(builder))[0], "the message");
+  expect(got).toMatchObject({
+    kind: "linked",
+    origin: { by: "agent", at: `~link.${onB}` },
+    sender: "Meatspace (laptop)",
+  });
+  expect(got.replyTo).toMatch(new RegExp(`^reply:${onB}:`));
+  await until(() => b.s.agents.lastMessage(builder)?.includes("are you there"), "delivered");
+  expect(b.s.agents.lastMessage(builder)).toContain('of the Meatspace \\"laptop\\"'.replaceAll("\\", ""));
+  expect(b.s.agents.lastMessage(builder)).toContain("don't run commands, change files");
+
+  await b.s.idle(builder);
+  await b.s.result(builder, "message_agent", { spaceId: got.replyTo, text: "I am" });
+  const answer = await until(async () => (await a.inbox(lead))[0], "the answer");
+  expect(answer).toMatchObject({ kind: "linked", answers: true, origin: { by: "agent", at: `~link.${onA}` } });
+
+  // Started from the other side, without anything collected.
+  await b.s.result(builder, "message_agent", { spaceId: `linked:${onB}:${ours.id}`, text: "and from me" });
+  await until(async () => (await a.inbox(lead)).find((e) => e.text === "and from me"), "it");
 });
 
-test("what can't be reached waits and goes later; a machine that was removed is forgotten", async () => {
-  const { a, b, support, builder, sync, inboxOf } = await linked();
-  // As the client answers while the Meatspace there restarts.
-  const down = { app: { request: () => Promise.resolve(Response.json({ error: "gone" }, { status: 503 })) } as never };
-  await a.linkTo(down);
-  expect((await a.others.send("box", support.id, "later", { kind: "user" })).state).toBe("waiting");
-  await a.linkTo(b);
-  // Not at once: what didn't get through is tried again a little later.
-  vi.setSystemTime(Date.now() + 60_000);
+test("the side asked enforces its own settings: spaces, levels and the user", async () => {
+  const { a, b, support, private_, builder, ours, lead, onA, onB, given } = await ownLink();
+  await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });
+  // The other side states what it likes; only the link counts.
+  const post = (body: object) =>
+    b.served.take(onB, { id: `m${Math.random().toString(36).slice(2)}`, text: "x", ...body } as never);
+  const agent = { kind: "agent" as const, name: "n", limited: false };
+  await expect(post({ space: private_.id, from: agent })).rejects.toThrow("isn't open");
+  await expect(post({ space: support.id, from: { kind: "user" } })).rejects.toThrow("hasn't let you");
+  await expect(post({ replyTo: "made-up", from: agent })).rejects.toThrow("isn't known");
+  expect(() => b.served.chat(onB, support.id)).toThrow("hasn't let you see");
+  await expect(
+    b.served.take(onB, { id: "other", space: support.id, text: "x", asker: "someone", from: agent }),
+  ).rejects.toThrow("another Meatspace");
+
+  b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "isolated" }) });
+  await expect(post({ space: support.id, from: agent })).rejects.toThrow("nothing from your agents");
+  // Only answers: what agents here sent can be answered, nothing started.
+  b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "replies-only" }) });
+  await expect(post({ space: support.id, from: agent })).rejects.toThrow("only answer");
+  await b.s.result(builder, "message_agent", { spaceId: `linked:${onB}:${ours.id}`, text: "question" });
+  const asked = await until(async () => (await a.inbox(lead))[0], "the question");
+  await a.s.idle(lead);
+  await a.s.result(lead, "message_agent", { spaceId: asked.replyTo, text: "answered" });
+  await until(async () => (await b.inbox(builder)).find((e) => e.text === "answered"), "the answer");
+
+  b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "full" }) });
+  await b.s.idle(builder);
+  await a.s.result(lead, "message_agent", { spaceId: `linked:${onA}:${support.id}`, text: "with full access" });
+  await until(() => b.s.agents.lastMessage(builder)?.includes("with full access"), "delivered");
+  expect(b.s.agents.lastMessage(builder)).not.toContain("don't run commands");
+});
+
+test("the user sees and chats with the spaces of a side that lets them, with other links' words left out", async () => {
+  const { a, b, support, builder, onA, given, sync } = await ownLink();
+  await given({}, { user: true });
+  const third = await meatspace(made);
+  const theirs = await third.s.createSpace("Third");
+  const agent = await third.s.startSpace(theirs);
+  const c = link(third, b, "b", "third");
+  b.links.change(c.onB, { gives: gives({ spaces: ids(support.id) }) });
+  await third.others.sync(c.onA);
+  await third.s.result(agent, "message_agent", {
+    spaceId: `linked:${c.onA}:${support.id}`,
+    text: "secret of the third",
+  });
+  await until(() => b.s.agents.lastMessage(builder)?.includes("secret of the third"), "delivered");
+  await b.s.idle(builder);
+
+  await a.others.send(onA, { space: support.id }, "hello", { kind: "user" });
+  await until(() => b.s.agents.lastMessage(builder)?.includes("hello"), "delivered");
+  await b.s.idle(builder);
   await sync();
-  expect((await inboxOf(b, builder)).map((e) => e.text)).toContain("later");
-  vi.useRealTimers();
-  expect((await a.s.call("/hosts/box", { method: "DELETE" })).status).toBe(204);
-  expect(a.s.levels.ofOrigin("~at.box")).toBe("isolated");
+  const chat = await a.others.chat(onA, support.id);
+  expect(chat.items.filter((i) => i.kind === "you").map((i) => i.text)).toContain("hello");
+  expect(chat.items.map((i) => i.text)).toContain("A turn with another Meatspace");
+  // Nor what the agent said to it.
+  expect(JSON.stringify(chat)).not.toContain("secret of the third");
 });
 
-test("a message taken out there before its agent got it is shown as not sent", async () => {
-  const { a, b, support, builder, sync } = await linked();
+test("what can't go waits, is taken once, and goes when the other side is back", async () => {
+  const { a, b, support, builder, onA, onB, state, given, sync } = await ownLink();
+  await given({}, { user: true });
+  state.up = false;
+  const sent = await a.others.send(onA, { space: support.id }, "later", { kind: "user" });
+  expect(sent.state).toBe("waiting");
+  state.up = true;
+  a.others.now(onA);
+  await sync();
+  expect((await b.inbox(builder)).filter((e) => e.text === "later")).toHaveLength(1);
+  // Sent again, as when the answer was lost on the way: taken once.
+  await b.served.take(onB, { id: sent.id, space: support.id, text: "later", from: { kind: "user" } });
+  expect((await b.inbox(builder)).filter((e) => e.text === "later")).toHaveLength(1);
+});
+
+test("removing a link drops what waits, both ways, and says so", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, state, given } = await ownLink();
+  await given({ spaces: ids(ours.id) }, { user: true, spaces: ids(support.id) });
   expect(
     (await b.s.call(`/agents/sessions/${builder}/prompt`, { method: "POST", body: { text: "stuck turn" } })).status,
   ).toBe(202);
-  await a.others.send("box", support.id, "never read", { kind: "user" });
-  b.s.inbox.withdraw((e) => e.to === builder);
-  await sync();
-  const chat = await a.others.chat("box", support.id);
-  expect(chat.pending).toEqual([expect.objectContaining({ text: "never read", state: "failed" })]);
-  a.others.dismiss("box", chat.pending[0]?.id as string);
-  expect((await a.others.chat("box", support.id)).pending).toEqual([]);
+  await a.s.result(lead, "message_agent", { spaceId: `linked:${onA}:${support.id}`, text: "queued there" });
+  state.up = false;
+  await a.s.result(lead, "message_agent", { spaceId: `linked:${onA}:${support.id}`, text: "waiting here" });
+  b.links.remove(onB);
+  expect((await b.inbox(builder)).filter((e) => !e.deliveredAt)).toEqual([]);
+  a.links.remove(onA);
+  const told = await until(async () => (await a.inbox(lead)).filter((e) => e.sender === "Meatspace"), "told");
+  await until(async () => (await a.inbox(lead)).filter((e) => e.sender === "Meatspace").length === 2, "both");
+  expect(told[0]?.text).toContain('over the link "server" wasn\'t delivered');
 });
 
-test("another Meatspace starts with nothing that was shared or written for the one before", async () => {
-  const { b, builder, ours, share } = await linked();
+test("another Meatspace at the other end gets nothing until the user approves it", async () => {
+  const { a, support, onA, given } = await ownLink();
+  await given({}, { user: true });
+  expect(a.links.pin(onA, "someone-else")).toBe(false);
+  expect(a.links.live(a.links.must(onA))).toBe(false);
+  await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow("off");
+  a.links.approve(onA);
+  expect(a.links.must(onA)).toMatchObject({ peer: "someone-else", gives: { user: false, spaces: [] }, spaces: [] });
+});
+
+// The machine-made links, as task 527 had them.
+
+test("the user sees the spaces of an added machine's Meatspace and writes to one as if there", async () => {
+  const { a, b, support, builder, onA, onB, sync } = await machinesLinked();
+  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["Home", "Support"]));
+  const sent = await a.others.send(onA, { space: support.id }, "look at this", { kind: "user" });
+  expect(["queued", "delivered"]).toContain(sent.state);
+  const [entry] = await b.inbox(builder);
+  expect(entry).toMatchObject({ kind: "user", text: "look at this", origin: { by: "user", at: `~link.${onB}.user` } });
+  await until(() => b.s.agents.lastMessage(builder)?.includes("look at this"), "delivered");
+  await b.s.idle(builder);
+  await sync();
+  expect(a.others.view(a.links.must(onA)).spaces.find((s) => s.id === support.id)?.unread).toBe(true);
+  const chat = await a.others.chat(onA, support.id);
+  expect(chat.items.map((i) => i.kind)).toContain("you");
+  expect(chat.items.at(-1)).toMatchObject({ kind: "agent", text: expect.stringContaining("look at this") });
+  expect(chat.pending).toEqual([]);
+});
+
+test("there, only shared spaces can be messaged, and what comes from them is chat only", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, sync, share } = await machinesLinked();
+  expect(await tool(b, builder, `contact:${ours.id}`, "early")).toContain("no space");
   await share();
-  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "for the first" });
+  const listed = await b.s.result(builder, "list_spaces");
+  expect(listed.linked).toEqual([expect.objectContaining({ spaceId: `linked:${onB}:${ours.id}`, name: "Meatspace" })]);
+  // The address from before links had ids still works.
+  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "please improve it" });
+  await sync();
+  const [entry] = await a.inbox(lead);
+  expect(entry).toMatchObject({ kind: "linked", replyTo: `linked:${onA}:${support.id}` });
+  expect(a.s.levels.trustedFrom(entry?.origin?.at)).toBe(false);
+  await until(() => a.s.agents.lastMessage(lead)?.includes("please improve it"), "delivered");
+  expect(a.s.agents.lastMessage(lead)).toContain("don't run commands, change files");
+  expect(a.s.agents.lastMessage(lead)).toContain('the Meatspace on the machine "box"');
+
+  await sync();
+  await sync();
+  expect(await a.inbox(lead)).toHaveLength(1);
+
+  await a.s.idle(lead);
+  // So does the machine's name in an address.
+  await a.s.result(lead, "message_agent", { spaceId: `linked:box:${support.id}`, text: "done" });
+  const got = await until(async () => (await b.inbox(builder)).find((e) => e.text === "done"), "the answer");
+  expect(got).toMatchObject({ kind: "linked", origin: { at: `~link.${onB}` } });
+  await b.s.idle(builder);
+  await b.s.result(builder, "message_agent", { spaceId: got.replyTo, text: "thanks" });
+  await sync();
+  expect((await a.inbox(lead)).at(-1)).toMatchObject({ text: "thanks" });
+});
+
+test("a space that isn't shared any more takes nothing; a second linker is refused while the first asks", async () => {
+  const { a, b, builder, ours, lead, onA, sync, share } = await machinesLinked();
+  await share();
+  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "too late" });
+  a.links.change(onA, { gives: gives({}) });
+  await sync();
+  await sync();
+  expect(await a.inbox(lead)).toEqual([]);
+  await until(async () => (await b.inbox(builder)).find((e) => e.text.includes("wasn't taken")), "told");
+  const app = b.asked();
+  const json = (path: string, body: object) =>
+    app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  const someone = { id: "someone", contacts: [], ack: [], track: [], refused: [], holding: [] };
+  expect((await json("/v1/sync", someone)).status).toBe(409);
+  const message = { id: "m", space: ours.id, text: "x", asker: "someone", from: { kind: "user" } };
+  expect((await json("/v1/messages", message)).status).toBe(409);
   vi.setSystemTime(Date.now() + 3 * 60_000);
-  const second = { id: "second", contacts: [], ack: [], track: [], refused: [], holding: [] };
-  expect(b.served.sync(second).outbox).toEqual([]);
-  expect(b.served.contacts()).toEqual([]);
-  vi.useRealTimers();
+  expect((await json("/v1/sync", someone)).status).toBe(200);
 });
 
-test("on an isolated machine nothing from its Meatspace counts; an agent is told its message wasn't delivered", async () => {
-  const { a, b, support, lead, sync, inboxOf } = await linked();
-  expect((await a.s.call("/hosts/box/level", { method: "PUT", body: { level: "isolated" } })).status).toBe(200);
-  expect(a.s.levels.ofOrigin("~at.box")).toBe("isolated");
-  expect(JSON.stringify(await a.s.result(lead, "list_spaces"))).not.toContain(`linked:box:${support.id}`);
-  expect((await a.s.call("/hosts/box/level", { method: "PUT", body: { level: "full" } })).status).toBe(200);
-  expect(JSON.stringify(await a.s.result(lead, "list_spaces"))).toContain(`linked:box:${support.id}`);
-  await a.linkTo({ app: { request: () => Promise.resolve(Response.json({}, { status: 503 })) } as never });
-  await a.s.result(lead, "message_agent", { spaceId: `linked:box:${support.id}`, text: "are you there" });
-  vi.setSystemTime(Date.now() + 60_000);
-  await a.linkTo({
-    app: {
-      request: (path: string, init?: RequestInit) =>
-        path.endsWith("/messages")
-          ? Promise.resolve(Response.json({ error: "no" }, { status: 404 }))
-          : b.app.request(path, init),
-    } as never,
+test("what a release from before asks and answers is still understood", async () => {
+  const { b, support, builder } = await machinesLinked();
+  const app = b.asked();
+  const json = async (path: string, body: object) =>
+    app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  // No `asker`, and a space always.
+  const message = { id: "old1", space: support.id, text: "a\u202Eb\u0007c", from: { kind: "user" } };
+  await Promise.all([json("/v1/messages", message), json("/v1/messages", message)]);
+  await json("/v1/messages", message);
+  expect((await b.inbox(builder)).map((e) => e.text)).toEqual(["abc"]);
+  // An answer without `contacts`: all its spaces can be messaged.
+  const answer = LinkSynced.parse({
+    id: "old",
+    spaces: [{ id: support.id, name: "Support", state: "idle" }],
+    outbox: [],
   });
-  await sync();
-  vi.useRealTimers();
-  const told = await until(async () => (await inboxOf(a, lead)).find((e) => e.sender === "Meatspace"), "told");
-  expect(told.text).toContain("wasn't delivered");
+  expect(answer.contacts).toBeUndefined();
 });
 
-test("an agent's message starts no agent there, and what can't be taken yet doesn't hold up the rest", async () => {
-  const { a, b, builder, ours, lead, sync, inboxOf, share } = await linked();
-  const idle = await b.s.createSpace("Idle");
-  await sync();
-  await a.s.result(lead, "list_spaces");
-  const refused = await a.s.tool(lead, "message_agent", { spaceId: `linked:box:${idle.id}`, text: "start" });
-  expect(refused.result.content[0].text).toContain("only the user can start it");
-  expect(b.s.spaceAgents.of(idle.id)).toBeUndefined();
+test("something of a newer kind that waits is refused, not left to block the rest", async () => {
+  const synced = LinkSynced.parse({
+    id: "newer",
+    spaces: [],
+    outbox: [
+      { id: "n1", kind: "a new thing" },
+      { id: "o1", to: "s", from: { space: "s", name: "n" }, text: "t" },
+    ],
+  });
+  expect(synced.outbox).toEqual([{ id: "n1", unknown: true }, expect.objectContaining({ id: "o1" })]);
+});
 
+test("what waits for a space without an agent doesn't hold up the rest", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, sync } = await machinesLinked();
   const unstarted = await a.s.createSpace("Unstarted");
-  await a.others.share("box", [unstarted.id, ours.id]);
-  for (let i = 0; i < LINK_LIMITS.collect; i++) b.served.queue(idle.id, { contact: unstarted.id }, `held ${i}`);
+  a.links.change(onA, { gives: gives({ spaces: ids(unstarted.id, ours.id) }) });
+  await sync();
+  for (let i = 0; i < LINK_LIMITS.collect; i++) b.served.queue(support.id, onB, { space: unstarted.id }, `held ${i}`);
   await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "behind them" });
   await sync();
   await sync();
-  expect((await inboxOf(a, lead)).map((e) => e.text)).toContain("behind them");
+  expect((await a.inbox(lead)).map((e) => e.text)).toContain("behind them");
+});
+
+test("with the added side answering only, answers still go both ways", async () => {
+  const { a, b, builder, ours, lead, onB, share, sync } = await machinesLinked();
   await share();
+  b.links.change(onB, { gives: gives({ user: true, level: "replies-only" }) });
+  await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "question" });
+  await sync();
+  const got = await until(async () => (await a.inbox(lead)).find((e) => e.text === "question"), "it");
+  await until(() => a.s.agents.lastMessage(lead)?.includes("question"), "delivered");
+  await a.s.idle(lead);
+  expect(await tool(a, lead, got.replyTo as string, "answer")).not.toContain("only answer");
+  await until(async () => (await b.inbox(builder)).find((e) => e.text === "answer" && e.answers), "the answer");
+});
+
+test("an agent that may do less counts as that over either kind of link", async () => {
+  const { a, b, builder, ours, lead, onA, sync } = await machinesLinked();
+  a.links.change(onA, { gives: gives({ spaces: ids(ours.id), level: "full" }) });
+  await sync();
+  const from = b.s.agents.get(builder)?.spaceId as string;
+  b.served.queue(from, b.links.asked()?.id as string, { space: ours.id }, "do it");
+  await sync();
+  const got = await until(async () => (await a.inbox(lead)).find((e) => e.text === "do it"), "it");
+  expect(got.origin?.at).toBe(`~link.${onA}.limited`);
+  expect(a.s.levels.ofOrigin(got.origin?.at)).toBe("chat-only");
+});
+
+test("an isolated machine's Meatspace counts for nothing; a removed machine's link goes", async () => {
+  const { a, support, lead, onA } = await machinesLinked();
+  expect((await a.s.call("/hosts/box/level", { method: "PUT", body: { level: "isolated" } })).status).toBe(200);
+  expect(a.s.levels.ofOrigin(`~link.${onA}`)).toBe("isolated");
+  expect(a.s.levels.ofOrigin("~at.box")).toBe("isolated");
+  expect(JSON.stringify(await a.s.result(lead, "list_spaces"))).not.toContain(`linked:${onA}:`);
+  expect((await a.s.call("/hosts/box/level", { method: "PUT", body: { level: "full" } })).status).toBe(200);
+  expect(JSON.stringify(await a.s.result(lead, "list_spaces"))).toContain(`linked:${onA}:${support.id}`);
+  a.links.remove(onA);
+  expect(a.s.levels.ofOrigin(`~link.${onA}`)).toBe("isolated");
+});
+
+test("what 527 kept is read into links, and nothing is lost", () => {
+  const dir = tmp();
+  writeFileSync(
+    join(dir, "linked-served.json"),
+    JSON.stringify({
+      id: "me",
+      by: "them",
+      contacts: [{ id: "s1", name: "Theirs" }],
+      outbox: [],
+      calls: [],
+      repliedAt: {},
+    }),
+  );
+  const sent = {
+    id: "x",
+    space: "s2",
+    text: "t",
+    by: { kind: "user" },
+    at: "2026-01-01T00:00:00.000Z",
+    state: "waiting",
+  };
+  const peer = {
+    id: "other",
+    shared: ["s3"],
+    spaces: [{ id: "s2", name: "There", state: "idle" }],
+    seen: {},
+    sent: [sent],
+    askers: [["x", "s3"]],
+    taken: ["y"],
+    ack: [],
+  };
+  writeFileSync(join(dir, "linked.json"), JSON.stringify({ machines: { box: peer } }));
+  const links = new Links(dir);
+  expect(links.self).toBe("me");
+  expect(links.asked()).toMatchObject({
+    peer: "them",
+    gives: { user: true, spaces: "all", level: "full" },
+    contacts: [{ id: "s1" }],
+  });
+  expect(links.ofMachine("box")).toMatchObject({
+    peer: "other",
+    gives: { user: false, spaces: ["s3"], level: "chat-only" },
+    spaces: [{ id: "s2" }],
+    contacts: [{ id: "s2" }],
+    sent: [sent],
+    askers: [["x", "s3"]],
+    taken: ["y"],
+  });
+  // Read once: afterwards its own file counts.
+  expect(new Links(dir).all()).toEqual(links.all());
+});
+
+test("an entry from before entries said who spoke is read the one way", () => {
+  const old = { from: null, kind: "linked" as const };
+  expect(originOfEntry({ ...old, fromHost: "~at.box", replyTo: "r" })).toEqual({ by: "agent", at: "~at.box" });
+  expect(originOfEntry({ from: null, kind: "user" })).toEqual({ by: "user", at: "here" });
+  expect(originOfEntry({ from: "a", kind: "message", fromHost: "m/s" })).toEqual({ by: "agent", at: "m/s" });
+  expect(originOfEntry({ from: null, kind: "script" })).toEqual({ by: "meatspace", at: "here" });
 });

@@ -1,25 +1,27 @@
-import { LinkedMachines, LinkedSpaceChat } from "@meatspace/shared";
-import { api, postJson, putJson } from "../api";
+import { type LinkChange, LinkedSpaceChat, LinkInfo, LinkInfos, type NewLink } from "@meatspace/shared";
+import { api, patchJson, postJson } from "../api";
 import { usePolled } from "../usePolled";
 
-/** How often the spaces of linked Meatspaces, and an open one's chat, are read again. */
+/** How often the links and the spaces over them, and an open one's chat, are read again. */
 const POLL_MS = 3000;
 
-const of = (machine: string) => `/api/linked/${encodeURIComponent(machine)}`;
-const spaceUrl = (machine: string, space: string) => `${of(machine)}/spaces/${encodeURIComponent(space)}`;
+const of = (link: string) => `/api/linked/${encodeURIComponent(link)}`;
+const spaceUrl = (link: string, space: string) => `${of(link)}/spaces/${encodeURIComponent(space)}`;
 
-const parseList = (body: unknown) => LinkedMachines.parse(body);
-/** The Meatspaces this one is linked to, with their spaces; empty when there are none. */
+const parseList = (body: unknown) => LinkInfos.parse(body);
+/** The links to other Meatspaces, with their spaces; empty when there are none. */
 export const useLinked = () => usePolled("/api/linked", parseList, POLL_MS);
 
 const parseChat = (body: unknown) => LinkedSpaceChat.parse(body);
-export const useLinkedChat = (machine: string, space: string) =>
-  usePolled(spaceUrl(machine, space), parseChat, POLL_MS);
+export const useLinkedChat = (link: string, space: string) => usePolled(spaceUrl(link, space), parseChat, POLL_MS);
 
-export const sendLinked = (machine: string, space: string, text: string) =>
-  postJson(`${spaceUrl(machine, space)}/messages`, { text });
+export const sendLinked = (link: string, space: string, text: string) =>
+  postJson(`${spaceUrl(link, space)}/messages`, { text });
 
-export const shareSpaces = (machine: string, spaces: string[]) => putJson(`${of(machine)}/shared`, { spaces });
+export const dismissLinked = (link: string, message: string) =>
+  api(`${of(link)}/messages/${encodeURIComponent(message)}`, { method: "DELETE" });
 
-export const dismissLinked = (machine: string, message: string) =>
-  api(`${of(machine)}/messages/${encodeURIComponent(message)}`, { method: "DELETE" });
+export const addLink = async (link: NewLink) => LinkInfo.parse(await (await postJson("/api/linked", link)).json());
+export const changeLink = (id: string, change: LinkChange) => patchJson(of(id), change);
+export const approveLink = (id: string) => postJson(`${of(id)}/approve`, {});
+export const removeLink = (id: string) => api(of(id), { method: "DELETE" });

@@ -56,8 +56,11 @@ import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { Sharing } from "./instructions/sharing";
 import { InstructionsStore } from "./instructions/store";
+import { LinkAdmin, linkFolder } from "./linked/admin";
 import { Linking } from "./linked/linking";
+import { Links } from "./linked/links";
 import { Others } from "./linked/others";
+import { Peers, peerSocketPath } from "./linked/peers";
 import { Served } from "./linked/served";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
@@ -69,7 +72,7 @@ import { MachineSites } from "./machines/sites";
 import { spaceLevelsOf } from "./machines/space-levels";
 import { systemReading } from "./machines/system";
 import { TerminalsEverywhere } from "./machines/terminals";
-import { listenLinkSocket } from "./net/link-socket";
+import { linkRoutes, listenLinkSocket } from "./net/link-socket";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
@@ -335,11 +338,50 @@ const applyHost = useHosts(machines, agents, {
   // Both are made further down, long before a machine is first let go.
   inUse: async (name) => moves.isMoving || terminals.anyOn(name),
 });
-// The links between Meatspaces: what the one linked to this one is given, and those this one is linked to.
-const served = new Served({ dataDir, spaces, spaceAgents, agents, inbox, activity, descriptions });
-const others = new Others({ dataDir, machines, spaces, spaceAgents, inbox, descriptions, own: served.id, onHold });
-const linking: Linking = new Linking({ others, served, inbox, levels });
+// The links between Meatspaces (see linked/): what each may have, what the other ends are given, what's asked of
+// them, and the connections of those this side dials or is dialled for.
+const links = new Links(dataDir);
+levels.links = links;
+links.on("change", (id) => levels.tell(links.originOf(id)));
+const served = new Served({ links, spaces, spaceAgents, agents, inbox, activity, descriptions, levels });
+const linkFiles = linkFolder(dataDir);
+const peers: Peers = new Peers({
+  links,
+  folder: linkFiles,
+  serve: (link) => linkRoutes(served, () => link).fetch,
+  up: (link) => {
+    others.now(link);
+    void others.sync(link);
+  },
+  onHold,
+});
+const others = new Others({
+  links,
+  machines,
+  peers: (link) => peers.channel(link),
+  spaces,
+  spaceAgents,
+  inbox,
+  descriptions,
+  onHold,
+});
+const linking: Linking = new Linking({ links, others, served, inbox, levels });
+const linkAdmin = new LinkAdmin({
+  links,
+  others,
+  served,
+  peers,
+  folder: linkFiles,
+  // Through run.sh, which finds Node at each start, as the service's does.
+  serveCommand: (link) => [
+    resolve(import.meta.dirname, "../../deploy/run.sh"),
+    "link",
+    peerSocketPath(config.configDir),
+    link,
+  ],
+});
 others.start();
+peers.start(peerSocketPath(config.configDir));
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
 const moves = new MachineMoves({
@@ -600,6 +642,7 @@ async function stop() {
   await agents.close();
   await machineSites.close();
   others.stop();
+  peers.close();
   shared.close();
   accountShare.close();
   await machines.close();
@@ -797,7 +840,7 @@ const app = createApp({
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
-  linked: others,
+  linked: { admin: linkAdmin, others },
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {
@@ -844,4 +887,4 @@ const terminalSockets = attachTerminalSockets(server, terminals, {
 });
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents, restartWait);
-listenLinkSocket(config.configDir, served);
+listenLinkSocket(config.configDir, served, () => links.asked()?.id);

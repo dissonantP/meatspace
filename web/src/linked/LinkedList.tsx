@@ -1,4 +1,4 @@
-import type { LinkedMachine } from "@meatspace/shared";
+import type { LinkInfo } from "@meatspace/shared";
 import { useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
@@ -8,8 +8,8 @@ import { useStoredFlag } from "../ui/storedFlag";
 import { ShareDialog } from "./ShareDialog";
 import "./linked.css";
 
-type LinkedSpaceRow = LinkedMachine["spaces"][number];
-export type OpenLinked = { machine: string; space: string };
+type LinkedSpaceRow = LinkInfo["spaces"][number];
+export type OpenLinked = { link: string; space: string };
 
 /** Each space with how far down it is, parents before their children. */
 function inTreeOrder(spaces: LinkedSpaceRow[]): { space: LinkedSpaceRow; depth: number }[] {
@@ -27,30 +27,30 @@ function inTreeOrder(spaces: LinkedSpaceRow[]): { space: LinkedSpaceRow; depth: 
   return under(undefined, 0);
 }
 
-function Machine({
+function Link({
   linked,
   data,
   open,
   onOpen,
 }: {
-  linked: LinkedMachine;
+  linked: LinkInfo;
   data: Spaces;
   open?: OpenLinked;
   onOpen: (to: OpenLinked) => void;
 }) {
-  const { machine, reachable, spaces } = linked;
-  const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${machine}`);
+  const { id, name, reachable, spaces } = linked;
+  const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${id}`);
   const [sharing, setSharing] = useState(false);
   const unread = spaces.some((s) => s.unread);
   return (
-    <section aria-label={`Spaces on ${machine}`}>
+    <section aria-label={`Spaces on ${name}`}>
       <Row
         raised
         muted={!reachable}
         icons={
           <IconButton
             name={closed ? "right" : "down"}
-            label={`${closed ? "Expand" : "Collapse"} ${machine}`}
+            label={`${closed ? "Expand" : "Collapse"} ${name}`}
             aria-expanded={!closed}
             className="ghost"
             onClick={() => setClosed(!closed)}
@@ -62,14 +62,14 @@ function Machine({
             {!reachable && <span className="ms-linked-note">unreachable</span>}
             <IconButton
               name="share"
-              label={`Spaces ${machine} can message`}
+              label={`Spaces ${name} can message`}
               className="ghost ms-linked-share"
               onClick={() => setSharing(true)}
             />
           </>
         }
       >
-        {machine}
+        {name}
       </Row>
       {!closed &&
         inTreeOrder(spaces).map(({ space, depth }) => (
@@ -77,39 +77,43 @@ function Machine({
             key={space.id}
             depth={depth}
             // Muted grey can't be read on the selection's fill.
-            muted={!reachable && !(open?.machine === machine && open.space === space.id)}
+            muted={!reachable && !(open?.link === id && open.space === space.id)}
             icons={
               <span className="ms-icon">
                 {/* What it was doing when last heard isn't what it's doing now. */}
                 <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
               </span>
             }
-            selected={open?.machine === machine && open.space === space.id}
-            onOpen={() => onOpen({ machine, space: space.id })}
+            selected={open?.link === id && open.space === space.id}
+            onOpen={() => onOpen({ link: id, space: space.id })}
           >
             {space.name}
           </Row>
         ))}
-      {sharing && <ShareDialog linked={linked} data={data} onClose={() => setSharing(false)} />}
+      {sharing && <ShareDialog link={linked} data={data} onClose={() => setSharing(false)} />}
     </section>
   );
 }
 
-/** The spaces of the Meatspaces this one is linked to, apart from its own, by machine. */
+/** Whether there's anything of it to list: its spaces, or, for one that came with a machine, what it may message here. */
+const listed = (link: LinkInfo) => link.on && (link.spaces.length > 0 || link.kind === "client");
+
+/** The spaces of the Meatspaces this one is linked to, apart from its own, by link. */
 export function LinkedList({
   linked,
   ...props
 }: {
-  linked: LinkedMachine[];
+  linked: LinkInfo[];
   data: Spaces;
   open?: OpenLinked;
   onOpen: (to: OpenLinked) => void;
 }) {
-  if (!linked.length) return null;
+  const links = linked.filter(listed);
+  if (!links.length) return null;
   return (
     <div className="ms-nav-linked">
-      {linked.map((l) => (
-        <Machine key={l.machine} linked={l} {...props} />
+      {links.map((l) => (
+        <Link key={l.id} linked={l} {...props} />
       ))}
     </div>
   );

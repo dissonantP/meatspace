@@ -272,7 +272,7 @@ test("an agent that ends takes its follows, its followers and its inbox with it"
     scope: { kind: "space", spaceId: o.eng.id },
     delivery: { mode: "next_prompt" },
   });
-  s.inbox.add({ to: o.watcher, from: null, kind: "message", text: "waiting" });
+  s.inbox.add({ origin: { by: "meatspace", at: "here" }, to: o.watcher, from: null, kind: "message", text: "waiting" });
   const ended = await s.call(`/agents/sessions/${o.watcher}`, { method: "DELETE" });
   expect(ended.status).toBe(204);
   expect((await list(s)).filter((x) => !x.builtIn).map((x) => x.id)).toEqual([kept.id]);

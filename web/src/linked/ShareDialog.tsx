@@ -1,37 +1,25 @@
-import type { LinkedMachine } from "@meatspace/shared";
-import { type CSSProperties, useState } from "react";
+import type { LinkInfo } from "@meatspace/shared";
+import { useState } from "react";
 import { errorText } from "../api";
-import { type Spaces, spaceOptions } from "../spaces/spaces";
+import type { Spaces } from "../spaces/spaces";
 import { Dialog } from "../ui/Dialog";
-import { Switch } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
-import { shareSpaces } from "./linked";
+import { changeLink } from "./linked";
+import { SpacePick } from "./SpacePick";
 
-/** Picks which of this Meatspace's spaces the agents of a linked one can message. */
-export function ShareDialog({ linked, data, onClose }: { linked: LinkedMachine; data: Spaces; onClose: () => void }) {
-  const [shared, setShared] = useState(() => new Set(linked.shared));
+/** Which of this Meatspace's spaces the agents over a link can message, from its list of spaces. */
+export function ShareDialog({ link, data, onClose }: { link: LinkInfo; data: Spaces; onClose: () => void }) {
+  const [spaces, setSpaces] = useState(link.gives.spaces);
   const [error, setError] = useState<string>();
-  const set = (id: string, on: boolean) => {
-    const next = new Set(shared);
-    if (on) next.add(id);
-    else next.delete(id);
-    setShared(next);
-  };
   const save = () => {
     setError(undefined);
-    shareSpaces(linked.machine, [...shared])
+    changeLink(link.id, { gives: { ...link.gives, spaces } })
       .then(onClose)
       .catch((e) => setError(errorText(e)));
   };
   return (
-    <Dialog title={`Spaces ${linked.machine} can message`} primary="Save" narrow onPrimary={save} onClose={onClose}>
-      <div className="ms-linked-pick">
-        {spaceOptions(data).map(({ value, label, depth }) => (
-          <div key={value} style={{ "--depth": depth } as CSSProperties}>
-            <Switch label={label} checked={shared.has(value)} onChange={(on) => set(value, on)} />
-          </div>
-        ))}
-      </div>
+    <Dialog title={`Spaces ${link.name} can message`} primary="Save" narrow onPrimary={save} onClose={onClose}>
+      <SpacePick data={data} spaces={spaces} onChange={setSpaces} />
       {error && <ErrorState message={error} />}
     </Dialog>
   );

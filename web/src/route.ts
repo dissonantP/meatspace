@@ -71,8 +71,8 @@ export type Route =
     }
   /** The tracker: of all spaces, or of one. */
   | { view: "tracker"; space?: string; nav?: NavPlace }
-  /** A space of a linked Meatspace, on the machine it runs on. */
-  | { view: "linked"; machine: string; space: string; nav?: NavPlace }
+  /** A space of a linked Meatspace, over the link it's on. */
+  | { view: "linked"; link: string; space: string; nav?: NavPlace }
   /** The daily goals: today, or another day. */
   | { view: "daily"; day?: Day; nav?: NavPlace }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
@@ -150,9 +150,9 @@ export function parse(path: string): Route {
       return tab && !more.length ? { ...base, tab: dec(tab) } : base;
     }
     case "linked": {
-      const [machine, space] = rest;
-      if (!machine || !space) break;
-      return { view: "linked", machine: dec(machine), space: dec(space), ...(nav && { nav }) };
+      const [link, space] = rest;
+      if (!link || !space) break;
+      return { view: "linked", link: dec(link), space: dec(space), ...(nav && { nav }) };
     }
     case "tracker":
       return { view: "tracker", ...(rest[0] && { space: dec(rest[0]) }), ...(nav && { nav }) };
@@ -188,7 +188,7 @@ export function href(r: Route): string {
       return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav, pageAt(r))}`;
     }
     case "linked":
-      return `/linked/${enc(r.machine)}/${enc(r.space)}${navQuery(r.nav)}`;
+      return `/linked/${enc(r.link)}/${enc(r.space)}${navQuery(r.nav)}`;
     case "tracker":
       return `/tracker${r.space ? `/${enc(r.space)}` : ""}${navQuery(r.nav)}`;
     case "daily":

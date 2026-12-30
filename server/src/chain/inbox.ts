@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { InboxEntry, InboxEntryList } from "@meatspace/shared";
+import { type EntryOrigin, InboxEntry, InboxEntryList } from "@meatspace/shared";
 import { writeJsonFile } from "../json-file";
+import { saidElsewhere } from "./origin";
 
 const deliverable = (e: InboxEntry) => !e.deliveredAt && e.kind !== "briefing";
 
@@ -60,7 +61,7 @@ export class InboxStore {
 
   /** Whether the message `idThere` from a Site on `host` has come before. */
   hasFrom(host: string, idThere: string): boolean {
-    return this.entries.some((e) => e.idThere === idThere && e.fromHost === host);
+    return this.entries.some((e) => e.idThere === idThere && saidElsewhere(e) === host);
   }
 
   get(id: string): InboxEntry | undefined {
@@ -72,7 +73,11 @@ export class InboxStore {
     id = randomUUID(),
     createdAt = new Date().toISOString(),
     ...entry
-  }: Omit<InboxEntry, "id" | "createdAt"> & { id?: string | undefined; createdAt?: string | undefined }): InboxEntry {
+  }: Omit<InboxEntry, "id" | "createdAt" | "origin"> & {
+    origin: EntryOrigin;
+    id?: string | undefined;
+    createdAt?: string | undefined;
+  }): InboxEntry {
     if (this.get(id)) throw new Error(`there's an inbox entry ${id} already`);
     const added = InboxEntry.parse({ ...entry, id, createdAt });
     this.entries = [...this.entries, added];

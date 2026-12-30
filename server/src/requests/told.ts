@@ -1,5 +1,6 @@
 import type { AgentSession, TrackerBoard, TrackerCard } from "@meatspace/shared";
 import { originOf } from "../agents/off-machine";
+import { saidElsewhere } from "../chain/origin";
 import type { MachineLevels } from "../machines/levels";
 import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
@@ -38,9 +39,10 @@ export function toldBoard(
   // What a schedule or a waiting message of a machine that isn't heard says, e.g. in its own space's queue.
   const unheard = (from?: string) => unheardElsewhere(levels, host, from);
   const schedulesHidden = new Set(schedules?.list().flatMap((t) => (unheard(t.fromHost) ? [t.id] : [])));
+  const saidAt = (e: ReturnType<typeof inbox.get>) => e && saidElsewhere(e);
   const withheld = ({ schedule, message }: TrackerCard) =>
     (schedule !== undefined && schedulesHidden.has(schedule)) ||
-    (message !== undefined && unheard(inbox.get(message.id)?.fromHost));
+    (message !== undefined && unheard(saidAt(inbox.get(message.id))));
   const told = ({ title, ask, starts, subtasks, ...card }: TrackerCard): TrackerCard => {
     const hide = withheld(card);
     const own = card.id ? (titles.get(card.id) ?? WITHHELD) : card.message || heard(card.space.id) ? title : undefined;

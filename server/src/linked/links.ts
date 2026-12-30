@@ -1,0 +1,200 @@
+import { EventEmitter } from "node:events";
+import { type LinkChange, type MachineLevel, SpaceId } from "@meatspace/shared";
+import type { LinkOrigin } from "../agents/off-machine";
+import { linkOrigin } from "../agents/off-machine";
+import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
+
+export class LinkedError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 403 | 404 | 409 | 429 = 400,
+  ) {
+    super(message);
+  }
+}
+
+const RANK: MachineLevel[] = ["isolated", "replies-only", "chat-only", "full"];
+/** What an agent that may do less than one on its own machine counts for at most. */
+const atMostChatOnly = (level: MachineLevel) => (RANK.indexOf(level) > 2 ? "chat-only" : level);
+
+/** In `changed`, in place of another Meatspace's id. */
+export const HOST_KEY = "host-key";
+
+/**
+ * The links between this Meatspace and others, and what the user lets each have: rights hang on the link, never on an id
+ * or an origin the other side states. Emits `change` with a link's id when what it is or gives has changed.
+ */
+export class Links extends EventEmitter<{
+  change: [id: string];
+  removed: [link: LinkRecord];
+  approved: [link: LinkRecord];
+}> {
+  private readonly store: LinkStore;
+
+  constructor(dataDir: string) {
+    super();
+    this.store = new LinkStore(dataDir);
+  }
+
+  get self(): string {
+    return this.store.value.self;
+  }
+
+  get repliedAt(): Record<string, string> {
+    return this.store.value.repliedAt;
+  }
+
+  all(): LinkRecord[] {
+    return this.store.value.links;
+  }
+
+  get(id: string): LinkRecord | undefined {
+    return this.all().find((l) => l.id === id);
+  }
+
+  must(id: string): LinkRecord {
+    const link = this.get(id);
+    if (!link) throw new LinkedError("there's no such link", 404);
+    return link;
+  }
+
+  ofMachine(machine: string): LinkRecord | undefined {
+    return this.all().find((l) => l.way.kind === "client" && l.way.machine === machine);
+  }
+
+  asked(): LinkRecord | undefined {
+    return this.all().find((l) => l.way.kind === "asked");
+  }
+
+  /** Whether it gives and takes anything just now. */
+  live(link: LinkRecord): boolean {
+    return !link.off && link.changed === undefined;
+  }
+
+  save() {
+    this.store.save();
+  }
+
+  add(of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord {
+    this.freeName(of.name);
+    const link = newRecord(of);
+    this.all().push(link);
+    this.changed(link.id);
+    return link;
+  }
+
+  private freeName(name: string, but?: string) {
+    if (this.all().some((l) => l.id !== but && l.name === name))
+      throw new LinkedError(`there's a link called ${name} already`, 409);
+  }
+
+  change(id: string, { name, on, gives }: LinkChange) {
+    const link = this.must(id);
+    if (name !== undefined) this.freeName(name, id);
+    Object.assign(link, {
+      ...(name !== undefined && { name }),
+      ...(on !== undefined && { off: !on }),
+      ...(gives && { gives }),
+    });
+    this.changed(id);
+  }
+
+  /** The host of a link dialled over SSH shows another key than the one kept: nothing goes until the user approves. */
+  hostChanged(id: string) {
+    const link = this.must(id);
+    if (link.changed !== undefined) return;
+    link.changed = HOST_KEY;
+    this.changed(id);
+  }
+
+  /**
+   * The user takes what has turned up at the other end as the one linked. Another Meatspace starts with nothing; after
+   * another host key, ssh is asked again what it knows that host by.
+   */
+  approve(id: string) {
+    const link = this.must(id);
+    if (link.changed === undefined) return;
+    this.emit("approved", link);
+    if (link.changed === HOST_KEY) {
+      link.changed = undefined;
+      return this.changed(id);
+    }
+    Object.assign(link, {
+      peer: link.changed,
+      changed: undefined,
+      gives: NOTHING,
+      ...nothingYet(),
+    });
+    this.changed(id);
+  }
+
+  remove(id: string) {
+    const link = this.must(id);
+    this.store.value.links = this.all().filter((l) => l.id !== id);
+    this.store.save();
+    this.emit("removed", link);
+    this.emit("change", id);
+  }
+
+  /** Keeps which Meatspace is at the other end; false if it's another than before, which the user then has to approve. */
+  pin(id: string, peer: string): boolean {
+    const link = this.must(id);
+    if (peer === this.self) return false;
+    if (link.peer === undefined) {
+      link.peer = peer;
+      this.store.save();
+    } else if (link.peer !== peer) {
+      if (link.changed !== peer) {
+        link.changed = peer;
+        this.changed(id);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  private changed(id: string) {
+    this.store.save();
+    this.emit("change", id);
+  }
+
+  /** Whether the agents at the other end may message the space. */
+  opens({ gives }: LinkRecord, space: string): boolean {
+    return gives.spaces === "all" || gives.spaces.includes(SpaceId.parse(space));
+  }
+
+  /** The link an origin names, if it's still there. */
+  of(origin: LinkOrigin): LinkRecord | undefined {
+    if ("machine" in origin) return this.ofMachine(origin.machine);
+    return "link" in origin ? this.get(origin.link) : this.asked();
+  }
+
+  /**
+   * How far the words with the origin of a link count. None for a link that gives and takes nothing just now. A user's
+   * words there count as this user's only if the link lets that user in.
+   */
+  level(origin: LinkOrigin): MachineLevel {
+    const link = this.of(origin);
+    // A machine's words with no link kept of it are as before there were any: chat only, at most.
+    if (!link) return "machine" in origin ? "chat-only" : "isolated";
+    if (!this.live(link)) return "isolated";
+    if ("kind" in origin && origin.kind === "user") return link.gives.user ? "full" : "isolated";
+    return "kind" in origin && origin.kind === "limited" ? atMostChatOnly(link.gives.level) : link.gives.level;
+  }
+
+  /** How an agent is told whose words these are. */
+  named(origin: LinkOrigin): string {
+    const link = this.of(origin);
+    if ("machine" in origin || link?.way.kind === "client") {
+      const machine = link?.way.kind === "client" ? link.way.machine : "machine" in origin ? origin.machine : "";
+      return `the Meatspace on the machine "${machine}"`;
+    }
+    if (!link || link.way.kind === "asked") return "the Meatspace linked to this one";
+    return `the Meatspace "${link.name}"`;
+  }
+
+  /** The origin under which what comes over the link is kept. */
+  originOf(id: string, kind?: "user" | "limited"): string {
+    return linkOrigin(id, kind);
+  }
+}
