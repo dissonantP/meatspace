@@ -116,6 +116,19 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 - This doesn't make a hacked server harmless: whoever controls it can prompt an agent there and answer its permission requests, so it can do what an agent there can. Turning terminals off closes that way in, not this one. To stop it, uninstall the client there and take Meatspace's key out of `~/.ssh/authorized_keys`.
 - With `claude-accounts on`, Meatspace chooses the Claude account the machine is on ([below](#claude-accounts)). Without it the client refuses, and the server can't turn it on over its connection: the machine's owner does, there, by running the setup command Admin shows, which has it in it, or with Update in Admin for a client that was never asked.
 
+### Linked Meatspaces
+
+A machine that's added as a host (A adds it) may run a Meatspace of its own (B). The client there passes A on to it. **A then has full control of B**: it reads every chat, and a message the user writes there is B's user's. A could do as much with a terminal there, which is why `terminals` off refuses the link too, as does `meatspace-client meatspace-link off`.
+
+- B listens on `<config>/link.sock` (mode 600), for that and nothing else (`net/link-socket.ts`): its spaces, their agent's chat, messages to them, and what waits to be collected. Whatever runs as that account can use it, and can read and write B's config folder anyway. Nothing new is on the network.
+- B has no way to ask A for anything. What its agents write to A waits at B until A collects it.
+- B's agents can message only the spaces A's user shares with that machine (Spaces to the side, under the machine; `/api/linked`, the user's login only), and answer messages that came from A.
+- Nothing from B is trusted by A as more than a Chat only machine's word, whatever level the machine has for agents A runs there: it has an origin of its own (`~at.<machine>`), so it's labelled, comes with the note not to run commands or change files because of it, is limited in size and rate, and has control characters stripped. Unknown kinds of chat item are skipped, and in B's text only web links are followed, so none of it opens a place in A. The note is an attempt, not a firewall, as for any machine.
+- Sharing a space lets B's agents message it at any level of the machine but Isolated, at which nothing from B is taken, and A's agents aren't told of B's spaces. B's messages start no agent on A: one for a space without an agent waits.
+- **This holds for the link only.** The agents A runs on that machine are the same account as B's. If the machine has Full access, B's agents can reach A through them ([above](#a-spaces-own-level)): leave it at Chat only or below if B isn't to.
+- A's agents reach B's spaces by their own level on A. B takes an agent with less than full access there as such (its messages come with the note), but trusts A's word on that, as it trusts A entirely.
+- B's permission and question cards are answered in B's own App, not A's.
+
 ### Ephemeral environments
 
 - Kinds, and making, retrying and deleting environments, are the user's alone: an agent's token is refused, `app_api` included. An agent's `delete_space` leaves the environment.

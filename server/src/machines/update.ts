@@ -173,7 +173,7 @@ export class ClientUpdates {
 
   /** Starts the machine's, which goes on by itself; CantUpdate if there's none to start. */
   start(machine: MachineInfo) {
-    const { name, connected, needs, updateAvailable, claudeAccounts } = machine;
+    const { name, connected, needs, updateAvailable, claudeAccounts, meatspace } = machine;
     const prefix = this.machines.prefixOf(name);
     if (!prefix || !(needs === "update" || (connected && updateAvailable)))
       throw new CantUpdate(`there's no update for ${name} to run now`);
@@ -182,7 +182,7 @@ export class ClientUpdates {
     const started: Started = { update: { state: "running" }, prefix };
     this.updates.set(name, started);
     // One from before it could be: its owner was never asked, so the dialog says by the button what this does.
-    const flags = claudeAccounts === undefined ? ["--claude-accounts"] : [];
+    const flags = claudeAccounts === undefined && !meatspace ? ["--claude-accounts"] : [];
     const awake = setInterval(() => this.machines.keepAwake(name), AWAKE_MS);
     this.machines.keepAwake(name);
     void runInstaller(prefix, this.installer, flags, this.ms).then((said) => {

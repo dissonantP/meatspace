@@ -7,6 +7,7 @@ import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
 import type { FlowStore } from "../flows/store";
 import { JobFile } from "../job-file";
+import type { Linking } from "../linked/linking";
 import { chatOnly, type MachineLevels } from "../machines/levels";
 import type { RepliesSetting } from "../replies";
 import { Tracker } from "../requests/tracker";
@@ -69,6 +70,8 @@ export function agentsWithChain(
     levels?: MachineLevels;
     /** The user's chat reply settings and themes; left out by tests: today's. */
     replies?: RepliesSetting;
+    /** The links to other Meatspaces, made once the machines there are; left out by tests that don't use them. */
+    linking?: () => Linking | undefined;
   },
 ): {
   agents: AgentManager;
@@ -107,6 +110,7 @@ export function agentsWithChain(
     onHold,
     heldSince,
     replies,
+    linking,
     ...rest
   } = opts;
   const record = activity.record;
@@ -148,6 +152,7 @@ export function agentsWithChain(
           api,
           supportSpaceId,
           ...(replies && { replies }),
+          linking: linking?.(),
         },
         id,
         host,

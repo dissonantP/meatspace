@@ -46,6 +46,19 @@ export const readOrigin = (origin: string): { host: string; spaceId: string | un
   return { host, spaceId };
 };
 
+// Words of another, linked Meatspace (see server/src/linked) are kept as from a host that no setup can name, as a
+// host's id has no `~`.
+
+/** The Meatspace this one is linked to from: it has full control of this one, so what its trusted ones say is too. */
+export const CONTROLLER = "~over";
+/** The same, from an agent there that may do less than one on its own machine. */
+export const CONTROLLER_LIMITED = "~over.limited";
+/** The Meatspace on the machine `name`, which this one is linked to. */
+export const linkedOrigin = (name: string) => `~at.${name}`;
+/** The machine of a linkedOrigin; undefined for any other. */
+export const linkedMachine = (host: string) => (host.startsWith("~at.") ? host.slice("~at.".length) : undefined);
+export const isLinkedOrigin = (host: string) => host.startsWith("~");
+
 /** The machine of an origin. */
 export const hostIn = (origin: string) => readOrigin(origin).host;
 
@@ -55,8 +68,10 @@ export const originsOf = (placed: { host?: string | undefined; spaceId?: string 
 ];
 
 /** An agent as another agent's prompt names it: one on another machine by that machine, never by its peer-chosen title. */
-export const agentName = (s: { title: string; host?: string | undefined }) =>
-  isRemote(s) ? `an agent on the machine "${hostOf(s)}"` : s.title.replace(/\s+/g, " ");
+export const agentName = (s: { title: string; host?: string | undefined }) => {
+  if (!isRemote(s)) return s.title.replace(/\s+/g, " ");
+  return isLinkedOrigin(hostOf(s)) ? "an agent of another Meatspace" : `an agent on the machine "${hostOf(s)}"`;
+};
 
 /** Whether the space, or the agent it has now, is on another machine (the two differ after its host is changed). */
 export const spaceIsRemote = (
@@ -76,6 +91,12 @@ export class RateLimit {
     private readonly max = 30,
     private readonly windowMs = 10 * 60_000,
   ) {}
+
+  /** Whether `allow` would refuse just now; counts nothing. */
+  full(key: string): boolean {
+    const now = Date.now();
+    return (this.seen.get(key) ?? []).filter((t) => now - t < this.windowMs).length >= this.max;
+  }
 
   allow(key: string): boolean {
     const now = Date.now();

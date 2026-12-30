@@ -747,6 +747,7 @@ function ChatRow({ item, permission, spaceOf }: Omit<Row, "at"> & Pick<QueueProp
 /** Who an inbox row says its entry is: another agent's message says whom it's from. */
 function nameOf(entry: DeliveredEntry | undefined, spaceOf: QueueProps["spaceOf"]) {
   if (!entry) return "Meatspace";
+  if (entry.kind === "linked") return `From ${senderName(entry, spaceOf)}`;
   if (!FROM_AGENTS.has(entry.kind)) return senderName(entry, spaceOf);
   return `From ${senderSpace(entry, spaceOf)?.name ?? "another agent"}`;
 }

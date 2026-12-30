@@ -15,6 +15,7 @@ const KIND_LABELS: Record<InboxKind, string> = {
   workflow: "Workflow",
   site: "Site",
   tracker: "Task started",
+  linked: "Another Meatspace",
 };
 
 /** The space whose agent an entry is from (or, for a report Meatspace posted, is about), if it's listed. */
@@ -25,7 +26,7 @@ export const senderSpace = (entry: DeliveredEntry, spaceOf: (id: string) => Spac
 export const senderName = (entry: DeliveredEntry, spaceOf: (id: string) => Space | undefined) =>
   senderSpace(entry, spaceOf)?.name ??
   entry.taskName ??
-  (entry.sender && `Script: ${entry.sender}`) ??
+  (entry.kind === "script" && entry.sender ? `Script: ${entry.sender}` : entry.sender) ??
   KIND_LABELS[entry.kind];
 
 /**

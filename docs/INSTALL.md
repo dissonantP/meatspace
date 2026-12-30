@@ -264,6 +264,17 @@ Programs, logins, MCP servers and hooks you set up outside the folder don't come
 
 The files are copied over the same SSH command, so the key has to be allowed to run commands there, not just the client ([below](#limit-the-ssh-key-optional)).
 
+### Link to a Meatspace there
+
+A machine with the client may run a Meatspace of its own, by the same account. Add it in Admin › Hosts as any machine: its spaces then show under it in the list of spaces, where you can read their chats and write to them, and your agents can message them. Its agents can only message the spaces you share with it, with the button beside its name in the list of spaces. What this trusts each side with is in [Security](SECURITY.md#linked-meatspaces).
+
+- Both need this version, and the one on the machine has to be running. Adding it doesn't switch its Claude login. If its client was already on the shared account, it stays there until you turn it off under Other machines in Admin › Agent CLIs, or run `meatspace-client claude-accounts off` there.
+- The client finds it by its service's `MEATSPACE_CONFIG`, else `~/.config/meatspace`. Elsewhere, or in a container that keeps its config folder on the machine, run `~/.local/bin/meatspace-client meatspace <config folder>` there. `meatspace-client status` says whether it can be linked to.
+- `meatspace-client meatspace <config folder>` also leaves Claude there on its own login.
+- The link socket is only its owner's, so the client has to run as the same user. Where a container runs the Meatspace as another one, or its socket can't be reached from outside it, run the client in the container too.
+- Link one Meatspace to it at a time. A second is refused until the first hasn't asked for two minutes, but that only keeps them apart by mistake.
+- `meatspace-client meatspace-link off` on the machine stops it.
+
 ### Shared instructions
 
 A machine can have the same instructions, skills, roles and output styles as Meatspace's: `CLAUDE.md`, `rules`, `skills`, `agents` and `output-styles` from the Claude folder. Which output style is active stays each machine's own setting. Settings, permission rules and the hooks in `settings.json` aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:

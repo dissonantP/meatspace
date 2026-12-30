@@ -1,5 +1,13 @@
 import type { AgentSession, MachineLevel } from "@meatspace/shared";
-import { hostIn, hostOf, isMeatspaceHost, readOrigin } from "../agents/off-machine";
+import {
+  CONTROLLER,
+  hostIn,
+  hostOf,
+  isLinkedOrigin,
+  isMeatspaceHost,
+  linkedMachine,
+  readOrigin,
+} from "../agents/off-machine";
 import { loadSettings } from "../settings";
 import type { SpaceLevels } from "./space-levels";
 
@@ -46,7 +54,22 @@ export class MachineLevels {
   /** Meatspace's own machine is always `full`; one that isn't set up any more, `isolated`. */
   ofMachine(host: string): MachineLevel {
     if (isMeatspaceHost(host)) return "full";
+    if (isLinkedOrigin(host)) return this.ofLinked(host);
     return Object.hasOwn(this.levels, host) ? (this.levels[host] as MachineLevel) : "isolated";
+  }
+
+  /**
+   * The level of a linked Meatspace's words: one this server is linked to never counts for more than chat-only,
+   * whatever its machine's agents may do, and for nothing if the machine is isolated; the one linked to this one
+   * has full control of it.
+   */
+  private ofLinked(host: string): MachineLevel {
+    const machine = linkedMachine(host);
+    if (machine !== undefined) {
+      // Isolated silences it too; no other level of the machine's lets it do more or less than chat-only.
+      return this.ofMachine(machine) === "isolated" ? "isolated" : "chat-only";
+    }
+    return host === CONTROLLER ? "full" : "chat-only";
   }
 
   /**

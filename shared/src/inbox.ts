@@ -7,7 +7,8 @@ import { SpaceId } from "./spaces";
  * a report for without reporting, a briefing for a subscription delivered on a schedule or once
  * enough changes piled up, a scheduled task's prompt, a task run's output, or the user's own message
  * sent while the agent's host was offline, a workflow run now, a message from a script on the host (see the server's script route), one from a handler of the space's Site on
- * another machine, or Meatspace starting a task of the tracker that nobody was working on.
+ * another machine, Meatspace starting a task of the tracker that nobody was working on, or a message from the
+ * agent of a linked Meatspace (see linked.ts).
  */
 export const InboxKind = z.enum([
   "brief",
@@ -22,6 +23,7 @@ export const InboxKind = z.enum([
   "workflow",
   "site",
   "tracker",
+  "linked",
 ]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
@@ -43,8 +45,10 @@ export const InboxEntry = z.object({
   subscription: z.string().optional(),
   /** For a briefing, the other machines whose agents' words are in it. */
   quotes: z.array(z.string()).optional(),
-  /** For a script's message, the name the script gave itself. */
+  /** For a script's message, the name the script gave itself; for a linked one, who sent it, in words. */
   sender: z.string().optional(),
+  /** For a linked message: what message_agent takes to answer it. */
+  replyTo: z.string().optional(),
   /** For a message from a Site on `fromHost`, its id there, so it isn't delivered twice. */
   idThere: z.string().optional(),
   /** For a task's prompt or output, the task it's from, and its name then. */
@@ -129,4 +133,4 @@ export function commandOf(prompt: string, commands: readonly { name: string }[])
 export const inboxEntryOf = (prompt: string) => /^\[Meatspace inbox, entry ([^\]\s]+)\]/.exec(prompt)?.[1];
 
 /** The inbox entries that are another agent's words; a task, a script and the like aren't. */
-export const FROM_AGENTS = new Set<InboxKind | undefined>(["brief", "message", "report", "auto_report"]);
+export const FROM_AGENTS = new Set<InboxKind | undefined>(["brief", "message", "report", "auto_report", "linked"]);

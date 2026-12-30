@@ -42,6 +42,20 @@ function Anchor(props: ComponentProps<"a">) {
   return props.href && !dead ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
 }
 
+/**
+ * A link in text from another Meatspace: only a web address is followed, in a new tab. Anything else would be read as
+ * a place in this one, so it's plain text.
+ */
+function ForeignAnchor({ href, children }: ComponentProps<"a">) {
+  return href && /^https?:\/\//i.test(href) ? (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ) : (
+    <span>{children}</span>
+  );
+}
+
 // An image is a link to it, so an agent's text can't make the browser fetch an address by itself.
 function ImageAsLink({ src, alt }: ComponentProps<"img">) {
   return typeof src === "string" && src ? (
@@ -89,6 +103,12 @@ const components: Components = {
   pre: ({ node: _, ...props }) => <CodeBlock {...props} />,
   a: ({ node: _, ...props }) => <Anchor {...props} />,
   img: ({ node: _, ...props }) => <ImageAsLink {...props} />,
+};
+
+const foreignComponents: Components = {
+  ...components,
+  a: ({ node: _, ...props }) => <ForeignAnchor {...props} />,
+  img: ({ src, alt }) => <ForeignAnchor href={typeof src === "string" ? src : ""}>{alt || String(src)}</ForeignAnchor>,
 };
 
 const MARK = "#ms-image=";
@@ -184,15 +204,19 @@ export const Markdown = memo(function Markdown({
   className,
   styled,
   streaming = false,
+  foreign = false,
 }: {
   text: string;
   className?: string;
   styled?: boolean;
   streaming?: boolean;
+  /** It's from another Meatspace: its links aren't resolved here. */
+  foreign?: boolean;
 }) {
   const links = useImageLinks();
   useEffect(() => links?.check(text.match(FILE_PATH) ?? []), [links, text]);
   const [plugins, parts] = useMemo(() => {
+    if (foreign) return [[], foreignComponents] as const;
     if (!links) return [[], components] as const;
     const withImages: Components = {
       ...components,
@@ -212,7 +236,7 @@ export const Markdown = memo(function Markdown({
       },
     };
     return [[linkPaths(links)], withImages] as const;
-  }, [links]);
+  }, [links, foreign]);
   // Only an agent's chat reply has ready-made parts.
   const pieces = styled ? piecesOf(text, streaming) : [{ markdown: text }];
   const drawn = pieces.map((piece) =>
@@ -228,7 +252,7 @@ export const Markdown = memo(function Markdown({
           if ("parts" in piece)
             return piece.parts ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: a reply's pieces never move
-              <Parts key={i} parts={piece.parts} say={(said) => <Markdown text={said} />} />
+              <Parts key={i} parts={piece.parts} say={(said) => <Markdown text={said} foreign={foreign} />} />
             ) : (
               // biome-ignore lint/suspicious/noArrayIndexKey: as above
               <PartsComing key={i} />

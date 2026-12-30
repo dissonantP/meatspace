@@ -72,7 +72,9 @@ export function useNavigator(route: Route) {
         ? `/tracker/${route.space ?? ""}`
         : route.view === "daily"
           ? "/daily"
-          : undefined;
+          : route.view === "linked"
+            ? `/linked/${route.machine}/${route.space}`
+            : undefined;
   const mode: NavMode = (isShellRoute(route) && route.nav?.mode) || "folders";
   const [open, setOpen] = useState(() => (isPhone() ? !opened : (savedOpen() ?? true)));
   const [width, setWidthState] = useState(savedWidth);
@@ -132,6 +134,11 @@ export function useNavigator(route: Route) {
     if (isPhone()) setOpen(false);
   };
 
+  const openLinked = ({ machine, space }: { machine: string; space: string }) => {
+    navigate({ view: "linked", machine, space, nav: { mode } });
+    if (isPhone()) setOpen(false);
+  };
+
   const openPage = (view: AppPage) => {
     navigate({ view, nav: { mode } });
     if (isPhone()) setOpen(false);
@@ -149,6 +156,7 @@ export function useNavigator(route: Route) {
     setMode,
     openSpace,
     openPage,
+    openLinked,
     routeTo,
     width,
     setWidth,

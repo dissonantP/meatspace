@@ -56,6 +56,9 @@ import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { Sharing } from "./instructions/sharing";
 import { InstructionsStore } from "./instructions/store";
+import { Linking } from "./linked/linking";
+import { Others } from "./linked/others";
+import { Served } from "./linked/served";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
 import { levelsIn, MachineLevels } from "./machines/levels";
@@ -66,6 +69,7 @@ import { MachineSites } from "./machines/sites";
 import { spaceLevelsOf } from "./machines/space-levels";
 import { systemReading } from "./machines/system";
 import { TerminalsEverywhere } from "./machines/terminals";
+import { listenLinkSocket } from "./net/link-socket";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
@@ -292,6 +296,7 @@ const {
   ...(heldSince && { heldSince }),
   supportSpaceId: settings.supportSpaceId,
   replies,
+  linking: () => linking,
   spaces: { store: spaces, folders: spaceFolders },
   api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
 });
@@ -330,6 +335,11 @@ const applyHost = useHosts(machines, agents, {
   // Both are made further down, long before a machine is first let go.
   inUse: async (name) => moves.isMoving || terminals.anyOn(name),
 });
+// The links between Meatspaces: what the one linked to this one is given, and those this one is linked to.
+const served = new Served({ dataDir, spaces, spaceAgents, agents, inbox, activity, descriptions });
+const others = new Others({ dataDir, machines, spaces, spaceAgents, inbox, descriptions, own: served.id, onHold });
+const linking: Linking = new Linking({ others, served, inbox, levels });
+others.start();
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
 const moves = new MachineMoves({
@@ -589,6 +599,7 @@ async function stop() {
   await agents.answersTaken(ANSWERS_TAKEN_MS);
   await agents.close();
   await machineSites.close();
+  others.stop();
   shared.close();
   accountShare.close();
   await machines.close();
@@ -786,6 +797,7 @@ const app = createApp({
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
+  linked: others,
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {
@@ -832,3 +844,4 @@ const terminalSockets = attachTerminalSockets(server, terminals, {
 });
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents, restartWait);
+listenLinkSocket(config.configDir, served);

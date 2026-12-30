@@ -20,6 +20,7 @@ import { type Commands, commandRoutes } from "./commands";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { type HeldAgents, heldRoutes } from "./held-agents";
 import { checkHooks } from "./hook-check";
+import { linkedRoutes, meatspaceHere } from "./local-meatspace";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
 import { applyShared } from "./shared-instructions";
@@ -75,8 +76,9 @@ export const clientApp = (
   },
 ) =>
   new Hono()
-    .get("/status", (c) =>
-      c.json({
+    .get("/status", async (c) => {
+      const meatspace = await meatspaceHere(config);
+      return c.json({
         release: RELEASE,
         platform: `${platform()} ${release()} ${arch()}`,
         folders: config.folders,
@@ -88,8 +90,10 @@ export const clientApp = (
         borrowsClaude: claudeAccounts().borrows(),
         holdsAgents: true,
         writes: true,
-      } satisfies ClientStatus),
-    )
+        ...(meatspace && { meatspace }),
+      } satisfies ClientStatus);
+    })
+    .route("/linked", linkedRoutes(config))
     .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), async (c) => {
       // As it is now: its owner may have just turned it off, and `config` is looked at only now and then.
       const now = loadClientConfig(dir);

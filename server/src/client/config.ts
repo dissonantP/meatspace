@@ -37,6 +37,10 @@ export const ClientConfig = z.looseObject({
   sharedCode: z.boolean().default(false),
   /** Whether Meatspace may set which Claude account this machine is on: a login of its own, or one it's lent. */
   claudeAccounts: z.boolean().default(false),
+  /** The config folder of a Meatspace on this machine, where it isn't in the usual place (see local-meatspace.ts). */
+  meatspace: z.string().startsWith("/").optional(),
+  /** Whether the Meatspace this client works for may link to that one: see its spaces and message their agents. */
+  meatspaceLink: z.boolean().default(true),
   /** The address and port here at which Sites are served, for this machine's own web server to pass on. */
   sitesListen: z
     .string()

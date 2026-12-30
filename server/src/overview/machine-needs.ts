@@ -23,7 +23,7 @@ function lacking({ info, release, ownAccount }: MachineFacts, facts: Facts): str
     if (newer.length)
       lacks.push(`Your ${typeNames(newer.map((i) => i.type))} can't be copied to ${name} until the client is updated.`);
   }
-  if (info.claudeAccounts === undefined && !ownAccount && !info.platform?.startsWith("darwin"))
+  if (info.claudeAccounts === undefined && !ownAccount && !info.meatspace && !info.platform?.startsWith("darwin"))
     lacks.push(`Claude on ${name} can't be put on Meatspace's account until then.`);
   if (info.writes === undefined && facts.background?.host === name)
     lacks.push(`Summaries and briefings, which ${name} is picked to write, can't be written until then.`);
@@ -78,7 +78,7 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
       title: `The Meatspace client on ${name} is being updated`,
       detail: "This takes a few minutes.",
     };
-  const account = info.claudeAccounts === undefined;
+  const account = info.claudeAccounts === undefined && !info.meatspace;
   const again: NeedAction[] = updatable ? [{ do: "update", again: failed, account }] : [];
   return {
     ...id,
@@ -120,7 +120,8 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
 
 /** Sharing that's off there, with something to share. */
 function sharingOff(machine: MachineFacts, facts: Facts): Need | undefined {
-  if (!known(machine)) return undefined;
+  // An account that runs a Meatspace has instructions of its own, which aren't offered to be written over.
+  if (!known(machine) || machine.info.meatspace) return undefined;
   const { name, sharedInstructions, sharedCode } = machine.info;
   const theirs = ticked(facts.items, name);
   const text = theirs.filter((i) => !runsCode(i));

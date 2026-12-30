@@ -4,6 +4,8 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { Admin } from "../admin/Admin";
 import { Daily } from "../daily/Daily";
+import { LinkedSpaceView } from "../linked/LinkedSpaceView";
+import { useLinked } from "../linked/linked";
 import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
 import { useNavigator } from "../navigator/useNavigator";
@@ -48,6 +50,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const spaces = useMemo(() => withSeen(polled, reviewing), [polled, reviewing]);
   const tab = route.view === "space" ? route.tab : undefined;
   const pins = usePinList(onError);
+  const linked = useLinked();
   const actions = useSpaceActions(spaces, nav);
   const admin = route.view === "admin";
   const overview = usePolledOverview(admin ? OVERVIEW_POLL_MS.admin : OVERVIEW_POLL_MS.elsewhere);
@@ -111,12 +114,20 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     open={open}
                     openPin={openPin}
                     page={route.view === "tracker" || route.view === "daily" ? route.view : undefined}
+                    linked={linked.value ?? []}
+                    openedLinked={route.view === "linked" ? route : undefined}
                     nav={nav}
                     actions={actions}
                   />
                 }
               >
-                {route.view === "tracker" ? (
+                {route.view === "linked" ? (
+                  <LinkedSpaceView
+                    key={`${route.machine}/${route.space}`}
+                    machine={route.machine}
+                    space={route.space}
+                  />
+                ) : route.view === "tracker" ? (
                   <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />
                 ) : route.view === "daily" ? (
                   <Daily spaces={spaces} day={route.day} />

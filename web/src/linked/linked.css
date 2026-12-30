@@ -1,0 +1,43 @@
+/* The spaces and chats of linked Meatspaces. Only tokens. */
+.ms-nav-linked {
+  flex: 0 1 auto;
+  max-height: 50%;
+  overflow-y: auto;
+  border-top: var(--bw) solid var(--border-strong);
+}
+.ms-linked-note {
+  margin-left: var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-linked-pick > * {
+  padding-left: calc(var(--depth, 0) * var(--tree-step));
+}
+.ms-linked-state {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-linked-asked {
+  font-weight: var(--fw-bold);
+  color: var(--fg);
+}
+.ms-nav-linked .ms-row {
+  padding-left: calc(var(--sp-3) + var(--depth, 0) * var(--tree-step));
+}
+.ms-nav-linked .ms-row > .ms-icon {
+  width: var(--icon);
+}
+.ms-nav-linked .ms-row > .ms-icon > .ms-st[data-state="idle"] {
+  visibility: hidden;
+}
+/* A linked space's name is all there is of it on a phone, so it wraps. */
+@media (max-width: 700px) {
+  .ms-linked-head .ms-space-titlebar {
+    height: auto;
+    min-height: var(--band-h);
+  }
+  .ms-linked-head .ms-space-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

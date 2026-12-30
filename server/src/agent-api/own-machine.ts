@@ -34,7 +34,7 @@ const ONLY_MESSAGES = "agents can't act on another machine: only message its age
  * are `instructions`, though the client on a machine that shares them takes a copy of this machine's.
  */
 const NOT_ON_A_HOST = new Set(
-  "account activity environments flows health instructions logout notifications reporting requests roles routes settings setup system usage".split(
+  "account activity environments flows health instructions linked logout notifications reporting requests roles routes settings setup system usage".split(
     " ",
   ),
 );

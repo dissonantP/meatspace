@@ -12,12 +12,15 @@ export function TextRow({
   text,
   className,
   defaultOpen,
+  foreign,
 }: {
   icon: IconName;
   name: string;
   text: string;
   className?: string;
   defaultOpen?: boolean;
+  /** The text is from another Meatspace: its links aren't resolved here. */
+  foreign?: boolean;
 }) {
   // Without Markdown's marks, as texts often open with a bold heading.
   const plain = (line: string) => line.replace(/[*_#`]/g, "").trim();
@@ -35,7 +38,7 @@ export function TextRow({
           {!open && first && ` ${first}`}
         </>
       )}
-      body={text.trim() ? <Markdown text={text} /> : undefined}
+      body={text.trim() ? <Markdown text={text} foreign={foreign ?? false} /> : undefined}
     />
   );
 }

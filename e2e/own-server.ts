@@ -13,14 +13,14 @@ const root = join(import.meta.dirname, "..");
  * login` asks for a code, then makes it (and logs the host "fake", running the scripted agent, back in), and `logOut()`
  * removes it, with the agent's own `logged-out` file. `restart()` keeps the config.
  */
-export function ownServer(port: number) {
+export function ownServer(port: number, { home = false, level = "" } = {}) {
   const dir = join(tmpdir(), `meatspace-e2e-own-${port}`);
   rmSync(dir, { recursive: true, force: true });
   const bin = join(dir, "bin");
   const config = join(dir, "config");
   const agentDir = join(dir, "fake-agent");
   const loggedIn = join(dir, "logged-in");
-  for (const d of [bin, config, agentDir]) mkdirSync(d, { recursive: true });
+  for (const d of [bin, config, agentDir, join(dir, "home"), join(dir, "run")]) mkdirSync(d, { recursive: true });
   const PATH = `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`;
   writeFileSync(
     join(bin, "claude"),
@@ -39,7 +39,14 @@ esac
     JSON.stringify({
       checkEveryMinutes: 0.05,
       // Its prefix gives the fake claude to whatever runs there, login terminals included.
-      hosts: { fake: { command: ["sh", "-c", fakeAgent], prefix: ["env", `PATH=${PATH}`], roots: [tmpdir()] } },
+      hosts: {
+        fake: {
+          command: ["sh", "-c", fakeAgent],
+          prefix: ["env", `PATH=${PATH}`],
+          roots: [tmpdir()],
+          ...(level && { level }),
+        },
+      },
       summaries: { command: ["sh", "-c", "sed '1,/^Log[:,]/d'"] },
     }),
   );
@@ -50,6 +57,13 @@ esac
     MEATSPACE_CLAUDE_DIR: join(dir, "claude"),
     MEATSPACE_ADDR: `127.0.0.1:${port}`,
     MEATSPACE_PROJECTS: projectsFixture,
+    // A home and runtime folder of its own, for one that stands for another machine.
+    ...(home && {
+      HOME: join(dir, "home"),
+      XDG_RUNTIME_DIR: join(dir, "run"),
+      XDG_CONFIG_HOME: join(dir, "home", ".config"),
+      MEATSPACE_HC_SOCKET: join(dir, "no-hc.sock"),
+    }),
   };
   const base = `http://127.0.0.1:${port}`;
   let server: ChildProcess | undefined;
@@ -75,6 +89,9 @@ esac
   };
 
   return {
+    dir,
+    config,
+    env,
     base,
     start,
     stop,

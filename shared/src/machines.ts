@@ -40,6 +40,8 @@ export const ClientStatus = z.object({
   claudeAccounts: z.boolean().optional(),
   /** Whether Claude there uses a login Meatspace lent it. */
   borrowsClaude: z.boolean().optional(),
+  /** Set if the account there runs a Meatspace of its own: whether the client can reach it, to link the two. */
+  meatspace: z.enum(["reachable", "unreachable"]).optional(),
   /** Whether the agents there go on while Meatspace is replaced. */
   holdsAgents: z.boolean().optional(),
   /** Whether it can do Meatspace's background work (summaries, say) with its own agent CLI. */

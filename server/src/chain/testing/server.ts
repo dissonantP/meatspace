@@ -27,6 +27,7 @@ import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
 import { spaceReader } from "../../flows/session";
 import { FlowStore } from "../../flows/store";
+import type { Linking } from "../../linked/linking";
 import { levelsIn, MachineLevels } from "../../machines/levels";
 import { spaceLevelsOf } from "../../machines/space-levels";
 import { notificationsFor } from "../../notify";
@@ -108,6 +109,7 @@ export function makeServer(
     holder,
     onHold = false,
     heldSince,
+    linking,
   }: {
     describeIdle?: boolean;
     judge?: Summarizer;
@@ -117,6 +119,7 @@ export function makeServer(
     /** Started on hold, or the start after that: what main.ts then leaves out of its start is left out here too. */
     onHold?: boolean;
     heldSince?: string;
+    linking?: () => Linking | undefined;
   } = {},
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
@@ -169,6 +172,7 @@ export function makeServer(
     workers,
     across,
   } = agentsWithChain({
+    ...(linking && { linking }),
     agentsAcross: () => agentsAcross.get(),
     levels,
     dayEnd: new DayEndSetting(dirs.config),
@@ -366,6 +370,7 @@ export function makeServer(
     flows,
     app,
     begin,
+    descriptions,
     leave,
     agentTokens,
     dirs,

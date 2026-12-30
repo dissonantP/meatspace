@@ -85,6 +85,9 @@
     min-width: 0;
     line-height: 1.2;
   }
+  .ms-space-heading > .ms-space-title {
+    max-width: 100%;
+  }
   .ms-space-heading > :is(.ms-machine-chip, .ms-offline-chip) {
     max-width: 100%;
     margin-left: 0;

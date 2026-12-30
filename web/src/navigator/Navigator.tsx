@@ -1,4 +1,6 @@
+import type { LinkedMachine } from "@meatspace/shared";
 import { useId } from "react";
+import { LinkedList, type OpenLinked } from "../linked/LinkedList";
 import type { Pin } from "../shell/pins";
 import type { Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
@@ -20,9 +22,12 @@ export type NavigatorProps = {
   openPin?: Pin;
   /** The page of the App's own that's showing instead of a space. */
   page?: AppPage;
+  /** The linked Meatspaces, and the space of one that's showing. */
+  linked: LinkedMachine[];
+  openedLinked?: OpenLinked;
   nav: Pick<
     NavigatorState,
-    "mode" | "setMode" | "openSpace" | "openPage" | "searchInput" | "expansion" | "filter" | "setFilter"
+    "mode" | "setMode" | "openSpace" | "openPage" | "openLinked" | "searchInput" | "expansion" | "filter" | "setFilter"
   >;
   actions: Pick<SpaceActions, "menuFor">;
 };
@@ -32,7 +37,7 @@ export type NavigatorProps = {
  * filter bar; Pinned mode lists the pins as rows, each with an unpin button. Typing in the search shows the
  * spaces that match instead.
  */
-export function Navigator({ data, open, openPin, page, nav, actions }: NavigatorProps) {
+export function Navigator({ data, open, openPin, page, linked, openedLinked, nav, actions }: NavigatorProps) {
   const listId = useId();
   const search = useSpaceSearch(data.spaces ?? [], nav.openSpace);
   if (!data.spaces)
@@ -79,6 +84,7 @@ export function Navigator({ data, open, openPin, page, nav, actions }: Navigator
           menuFor={actions.menuFor}
         />
       )}
+      {!search.searching && <LinkedList linked={linked} data={data} open={openedLinked} onOpen={nav.openLinked} />}
     </div>
   );
 }

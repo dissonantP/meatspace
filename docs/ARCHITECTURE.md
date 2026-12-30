@@ -29,6 +29,15 @@ A space can live on another machine, always by a command the server runs, such a
 - Versions: the first line each side says and `/status` never change; `PROTOCOL` (`machines/hello.ts`) goes up when an older client couldn't do its work any more; `RELEASE` (`client/release.ts`) when machines should update. How to make a release is in [[docs/DEVELOPMENT|DEVELOPMENT]].
 - `npm run build` packs the client and `deploy/client/install.sh` into one script, `server/dist/meatspace-client.sh`, which the user gives to a shell on the machine (`scripts/pack-client.ts`).
 
+## Linked Meatspaces
+
+A host that runs a Meatspace of its own can be linked to, from the Meatspace that added it (A, with full control; B). What it may do and see is in [[docs/SECURITY|SECURITY]], "Linked Meatspaces".
+
+- B serves a small versioned API on a unix socket (`net/link-socket.ts`, `linked/served.ts`), and B's client passes `/linked/v1/*` on to it (`client/local-meatspace.ts`). A only ever asks, so everything B has to say waits until A collects it, every few seconds (`linked/others.ts`).
+- Both sides' own stores are apart from spaces and sessions: B's spaces aren't spaces of A. What's on the wire, its limits and how it's cleaned is `shared/src/linked.ts`.
+- Agents on either side use `message_agent` with an address `list_spaces` gives them (`linked/linking.ts`). A message arrives in an inbox as any other does, with the address to answer it at.
+- The API has a version in its path. A change an older side couldn't read needs a new one.
+
 ## Scheduled commands
 
 A schedule's shell command (`server/src/tasks/`) runs on the machine its space was on when it was saved (the task's `machine`, set by the server; none, saved before there was this: Meatspace's), through `HostWork.run`: on Meatspace's machine the server runs it itself, on another its client does (`POST /commands`, `client/commands.ts`). Hosts without the client run none. Both run it with the same code (`tasks/command.ts`): `sh -c` in a process group of its own, the last 64 KB of output, an optional timeout.

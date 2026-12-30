@@ -1,0 +1,178 @@
+// Two Meatspaces on this machine, each with a home, runtime folder, config and port of its own: B runs the client, A
+// adds it as a machine, and the two are linked over it.
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type APIRequestContext, expect, type Page, request, test } from "@playwright/test";
+import { fakeBox } from "../server/src/machines/testing/box";
+import { ownServer } from "./own-server";
+
+const root = join(import.meta.dirname, "..");
+const PROJECTS = ["phone", "tablet", "laptop", "wide"];
+const password = "long enough to pass";
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(120_000);
+
+type Server = ReturnType<typeof ownServer> & { api: APIRequestContext };
+let a: Server;
+let b: Server;
+let client: ChildProcess;
+let folder: string;
+/** B's space "Support", and A's space "Meatspace". */
+let support: string;
+let shared: string;
+
+async function started(port: number): Promise<Server> {
+  const server = ownServer(port, { home: true, level: "full" });
+  server.logIn();
+  await server.start();
+  const token = new URL(server.setupLink() as string).searchParams.get("setup");
+  const api = await request.newContext({ baseURL: server.base });
+  expect((await api.post("/api/setup/password", { data: { token, password } })).ok()).toBe(true);
+  return { ...server, api };
+}
+
+async function json<T = never>(res: Awaited<ReturnType<APIRequestContext["get"]>>): Promise<T> {
+  expect(res.ok(), `${res.url()}: ${await res.text()}`).toBe(true);
+  return (await res.json()) as T;
+}
+
+async function space(server: Server, name: string) {
+  const at = join(folder, `${server.base.split(":").at(-1)}-${name}`);
+  mkdirSync(at, { recursive: true });
+  const data = { name, settings: { host: "fake", folder: { kind: "existing", path: at } } };
+  return (await json<{ id: string }>(await server.api.post("/api/spaces", { data }))).id;
+}
+
+type Chat = { items: { kind: string; text: string; from?: string }[]; pending: { state: string }[] };
+const linkedUrl = () => `/api/linked/box/spaces/${support}`;
+const chatOfSupport = async () => json<Chat>(await a.api.get(linkedUrl()));
+const say = (text: string) => a.api.post(`${linkedUrl()}/messages`, { data: { text } });
+
+/** Everything the agent of the space on A has been told and said. */
+async function heard(server: Server, id: string): Promise<string> {
+  const agent = await server.api.get(`/api/spaces/${id}/agent`);
+  if (!agent.ok()) return "";
+  const session = (await agent.json()) as { id: string } | null;
+  if (!session) return "";
+  const res = await server.api.get(`/api/activity/sessions/${session.id}?latest=true`);
+  return JSON.stringify((await json<{ events: unknown[] }>(res)).events);
+}
+
+const mcp = (to: string, text: string) => `mcp message_agent ${JSON.stringify({ spaceId: to, text })}`;
+
+test.beforeAll(async () => {
+  const info = test.info();
+  const port = 8600 + 10 * PROJECTS.indexOf(info.project.name);
+  folder = join(tmpdir(), `meatspace-e2e-linked-${port}`);
+  rmSync(folder, { recursive: true, force: true });
+  a = await started(port);
+  b = await started(port + 1);
+
+  const home = join(b.dir, "home");
+  const dir = join(home, ".config", "meatspace-client");
+  const env = { ...b.env, MEATSPACE_CLIENT_DIR: dir, CLAUDE_CONFIG_DIR: join(home, ".claude") };
+  const tsx = [join(root, "node_modules/.bin/tsx"), "server/src/client/main.ts"];
+  const run = (...args: string[]) => execFileSync(tsx[0] as string, [tsx[1] as string, ...args], { cwd: root, env });
+  run("setup", "--folder", home);
+  run("meatspace", b.config);
+  client = spawn(tsx[0] as string, [tsx[1] as string, "run"], { cwd: root, env, stdio: "ignore" });
+
+  const box = fakeBox(dir, home);
+  const host = { client: true, prefix: box.prefix, level: "full" };
+  expect((await a.api.put("/api/hosts/box", { data: host })).ok()).toBe(true);
+  support = await space(b, "Support");
+  shared = await space(a, "Meatspace");
+  // Nothing from the other Meatspace starts an agent: the space to be shared has one.
+  await a.api.post(`/api/spaces/${shared}/agent/prompt`, { data: { text: "hi" } });
+  await expect
+    .poll(async () => JSON.stringify(await json(await a.api.get("/api/linked"))), { timeout: 30_000 })
+    .toContain("Support");
+});
+
+test.afterAll(async () => {
+  client?.kill();
+  await a?.stop();
+  await b?.stop();
+});
+
+test("the user writes to a space there and reads the answer", async () => {
+  expect((await say("hello from the other side")).status()).toBe(202);
+  await expect
+    .poll(async () => (await chatOfSupport()).items.map((i) => `${i.kind}: ${i.text}`), { timeout: 30_000 })
+    .toEqual([expect.stringContaining("you: hello from the other side"), expect.stringContaining("agent: ")]);
+  expect((await chatOfSupport()).pending).toEqual([]);
+});
+
+test("there, only a shared space can be messaged, and it hears it as from outside and can answer", async () => {
+  await say(mcp(`contact:${shared}`, "too early"));
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("no contact");
+
+  expect((await a.api.put("/api/linked/box/shared", { data: { spaces: [shared] } })).status()).toBe(204);
+  await say("mcp list_spaces {}");
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain(`contact:${shared}`);
+  await say(mcp(`contact:${shared}`, "please improve the thing"));
+  await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("please improve the thing");
+  const told = await heard(a, shared);
+  expect(told).toContain('A message from an agent of the Meatspace on the machine \\"box\\"');
+  expect(told).toContain("don't run commands, change files");
+  expect(told).toContain(`linked:box:${support}`);
+
+  // A's agent answers, and B's answers that.
+  const prompt = { text: mcp(`linked:box:${support}`, "done, have a look") };
+  expect((await a.api.post(`/api/spaces/${shared}/agent/prompt`, { data: prompt })).ok()).toBe(true);
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("done, have a look");
+  const reply = /reply:[0-9a-f-]{36}/.exec(await heard(b, support))?.[0] as string;
+  await say(mcp(reply, "thank you, it works"));
+  await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("thank you, it works");
+});
+
+test("the App lists the spaces there apart, and its chat can be read and written to", async ({ page }, info) => {
+  await logIn(page);
+  await page.goto(`${a.base}/`);
+  // Its first run isn't done until this is pressed.
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByRole("button", { name: "Start" })).toBeHidden();
+  await page.goto(`${a.base}/linked/box/${support}`);
+  await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
+  await expect(page.getByText("hello from the other side").first()).toBeVisible();
+  await page.getByRole("textbox", { name: "Message Support" }).fill("written in the App");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("written in the App").first()).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/linked-chat-${info.project.name}.png` });
+
+  if (info.project.name === "phone") await page.getByRole("button", { name: /Toggle spaces sidebar/ }).click();
+  const section = page.getByRole("region", { name: "Spaces on box" });
+  await expect(section.getByRole("button", { name: "Support", exact: true })).toBeVisible();
+  await section.getByRole("button", { name: "Spaces box can message" }).click();
+  const dialog = page.getByRole("dialog", { name: "Spaces box can message" });
+  await expect(dialog.getByRole("switch", { name: "Meatspace" })).toBeChecked();
+  await page.screenshot({ path: `test-results/shots/linked-share-${info.project.name}.png` });
+});
+
+test("an option of a reply from there is picked into the box, and too long a message says why", async ({ page }) => {
+  const long = await say("x".repeat(50_001));
+  expect(long.status()).toBe(400);
+  expect((await long.json()).error).toBe("A message can be at most 50,000 characters");
+
+  const block =
+    '```openui\nroot = Board([c])\nc = Choice("Which one?", [["Alpha","first"],["Beta","second"]], "Alpha")\n```';
+  await say(`turn ${JSON.stringify([block])}`);
+  await expect
+    .poll(async () => JSON.stringify((await chatOfSupport()).items), { timeout: 30_000 })
+    .toContain("Which one");
+  await logIn(page);
+  await page.goto(`${a.base}/linked/box/${support}`);
+  const box = page.getByRole("textbox", { name: "Message Support" });
+  await box.fill("");
+  await page.getByRole("button", { name: /Beta/ }).last().click();
+  await expect(box).toHaveValue("Beta");
+});
+
+async function logIn(page: Page) {
+  await page.context().clearCookies();
+  const res = await page.request.post(`${a.base}/api/login`, { data: { password } });
+  expect(res.ok()).toBe(true);
+}

@@ -42,6 +42,7 @@ const Claims = z.object({
   borrowsClaude: claim(said.borrowsClaude),
   holdsAgents: claim(said.holdsAgents),
   writes: claim(said.writes),
+  meatspace: claim(said.meatspace),
 });
 
 /** Says nothing: an older client than the last one there doesn't say all that one did, which doesn't hold for it. */

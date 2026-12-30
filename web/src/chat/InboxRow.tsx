@@ -17,6 +17,7 @@ const ICONS: Record<InboxKind, IconName> = {
   workflow: "layers",
   site: "globe",
   tracker: "queued",
+  linked: "send",
 };
 
 /**
@@ -37,6 +38,7 @@ export function InboxRow({ kind, name, text }: { kind?: InboxKind; name: string;
       name={name}
       text={shown}
       defaultOpen={agents}
+      foreign={kind === "linked"}
     />
   );
 }

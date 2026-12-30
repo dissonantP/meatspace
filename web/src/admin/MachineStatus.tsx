@@ -57,7 +57,8 @@ type FactsProps = {
  * itself.
  */
 export function MachineStatus({ host, machine, installer, beforeCheck, level, children }: FactsProps) {
-  const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode } = machine;
+  const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode, meatspace } =
+    machine;
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
   const prefix = host.prefix ?? [];
@@ -79,6 +80,7 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
     !connected && lastSeen && ["Last connected", when(lastSeen)],
     terminals !== undefined && ["Terminals", terminals ? "On" : "Off"],
     loosestMode && ["Loosest permission mode", modeName(loosestMode)],
+    meatspace && ["Its Meatspace", meatspace === "reachable" ? "Reachable" : "Can't be reached"],
   ].filter((fact) => !!fact);
   return (
     <>
@@ -138,7 +140,7 @@ function Update({ prefix, installer, machine }: UpdateProps) {
   // A second click before that was seen was refused, which is nothing to keep showing.
   if (update?.state === "running" && error) setError(undefined);
   // One from before it could be: its owner was never asked.
-  const asks = machine.claudeAccounts === undefined;
+  const asks = machine.claudeAccounts === undefined && !machine.meatspace;
   const offered = needs === "update" || (connected && updateAvailable);
   const running = update?.state === "running";
   const start = async () => {
@@ -315,6 +317,8 @@ type InstallProps = { prefix: readonly string[]; installer: string; folders: rea
 /** The command that puts the client on a machine, with the folders its spaces may use, `folders` at first. */
 function Install({ prefix, installer, folders: before }: InstallProps) {
   const [folders, setFolders] = useState(before.join("\n"));
+  // Off for a machine with its own login to keep, as one that runs a Meatspace has.
+  const [accounts, setAccounts] = useState(true);
   return (
     <>
       <TextArea
@@ -327,11 +331,11 @@ function Install({ prefix, installer, folders: before }: InstallProps) {
         value={folders}
         onChange={(e) => setFolders(e.target.value)}
       />
+      <Switch label="Put Claude there on Meatspace's account" checked={accounts} onChange={setAccounts} />
       <ToCopy
         label={`Install command. ${runHere()}. Takes a few minutes`}
-        text={installCommand(prefix, installer, { folders: lines(folders), claudeAccounts: true })}
+        text={installCommand(prefix, installer, { folders: lines(folders), claudeAccounts: accounts })}
       />
-      <p className="ms-dialog-text">{SETS_ACCOUNT}</p>
     </>
   );
 }
