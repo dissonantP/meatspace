@@ -153,6 +153,11 @@
   font-weight: 850;
   rotate: -0.6deg;
 }
+/* A question can be as long as the line: tilted, its ends would run into what's around it. */
+[data-reply-theme="zine"] .ms-md .ms-parts .ms-tile-choice > h4 {
+  margin-bottom: var(--sp-3);
+  rotate: none;
+}
 [data-reply-theme="zine"] .ms-parts .ms-part-figure {
   display: inline-block;
   letter-spacing: -0.02em;
@@ -195,7 +200,7 @@
   box-shadow: none;
 }
 [data-reply-theme="zine"] .ms .ms-parts button.ms-part-option {
-  border: 1.5px dashed var(--rest);
+  border: 1.5px solid var(--line);
 }
 [data-reply-theme="zine"] .ms .ms-parts button.ms-part-option[aria-pressed="true"] {
   border: 1.5px solid var(--main);

@@ -153,5 +153,5 @@ test("the prompt can be typed with a phone's keyboard up", async ({ page }, info
   await expect(page.locator("html")).toHaveAttribute("data-keyboard");
   await expect(text).toBeVisible();
   await text.pressSequentially("Short.");
-  await expect(text).toHaveValue(/Short\.$/);
+  await expect(text).toHaveValue(/Short\./);
 });

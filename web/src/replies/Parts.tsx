@@ -177,10 +177,7 @@ function Choice({ question, options, pick }: Of<"Choice">) {
             {/* The name as written, so what's on the button is what lands in the message box. */}
             <b>{name}</b>
             {name === pick && <em>My pick</em>}
-            {details.filter(Boolean).map((d, j) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: as above
-              <span key={j}>{d}</span>
-            ))}
+            {details.some(Boolean) && <span>{details.filter(Boolean).join(" · ")}</span>}
           </button>
         ))}
       </div>

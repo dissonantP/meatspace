@@ -298,9 +298,10 @@
   font-weight: inherit;
 }
 
-/* A row each: the name, then its facts, wrapping under it where there's no room. */
+/* A row each: the name, and its facts on a line under it. */
 .ms-part-options {
   display: grid;
+  max-width: 40rem;
   gap: var(--sp-2);
 }
 .ms .ms-parts button.ms-part-option {
@@ -332,6 +333,10 @@
 }
 .ms-part-option b {
   font-weight: var(--fw-bold);
+}
+.ms-part-option > span {
+  flex-basis: 100%;
+  opacity: 0.75;
 }
 .ms-part-option em {
   padding: 0 var(--sp-2);
