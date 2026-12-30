@@ -33,7 +33,7 @@ test("a request gives nothing until it's approved, which adds the line; removing
   expect(request).toMatchObject({ name: "laptop", code: linkCode(key("A")) });
 
   const id = requests.approve(request?.id as string);
-  expect(links.must(id).gives).toMatchObject({ level: "isolated", user: false, account: false });
+  expect(links.must(id).gives).toMatchObject({ level: "chat-only", spaces: [], account: false });
   expect(readFileSync(keysFile(home), "utf8")).toBe(
     `restrict,command="'/run.sh' 'link' '/peer.sock' '${id}'" ${key("A")}\n`,
   );

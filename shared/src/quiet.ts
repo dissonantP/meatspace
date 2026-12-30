@@ -3,7 +3,7 @@ import { CODE, withoutStyling } from "./styling";
 /** What an agent starts a reply with when it has nothing new: it's shown, but isn't news. */
 export const QUIET_TOKEN = "<nothing-new/>";
 
-/** What an agent ends a chat reply with to say whether it's stuck until the user does something here. */
+/** What an agent ends a chat reply with to say whether it asks the user for something here. */
 export const NEEDS_YOU_TOKEN = "<needs-you/>";
 export const NEEDS_NOTHING_TOKEN = "<needs-nothing/>";
 

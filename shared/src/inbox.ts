@@ -49,6 +49,8 @@ export const InboxEntry = z.object({
   kind: InboxKind,
   /** Every new entry has it; see `originOfEntry` on the server for those from before. */
   origin: EntryOrigin.optional(),
+  /** A linked message that a person at the other end wrote, without full access. */
+  person: z.boolean().optional(),
   /** A linked message that answers one of this Meatspace's. */
   answers: z.boolean().optional(),
   /** For an automatic report, the session it's about. */

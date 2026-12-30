@@ -1,4 +1,4 @@
-// Two Meatspaces on this machine (see linked-servers.ts): A dials B, and B lets A's user operate its spaces.
+// Two Meatspaces on this machine (see linked-servers.ts): A dials B, and B gives A full access.
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ let support: string;
 let onA: string;
 let onB: string;
 
-const gives = { user: true, spaces: [], level: "chat-only", items: [], account: false };
+const gives = { spaces: "all", level: "chat-only", items: [], account: false };
 const give = async (more: object) =>
   expect((await b.api.patch(`/api/linked/${onB}`, { data: { gives: { ...gives, ...more } } })).ok()).toBe(true);
 const api = (path: string) => `/api/linked/${onA}/api/spaces/${support}${path}`;
@@ -53,28 +53,28 @@ test.afterAll(async () => {
   await b?.stop();
 });
 
-test("seeing and chatting alone lets nothing be operated", async () => {
+test("below full access nothing is operated", async () => {
   await give({});
   await expect.poll(async () => (await linkNamed(a, "server")).spaces.length, { timeout: 15_000 }).toBeGreaterThan(0);
   expect(await operates()).toBe(false);
   expect((await a.api.get(api("/agent"))).status()).toBe(403);
 });
 
-test("operating is turned on in the link's settings, after asking", async ({ page }, info) => {
+test("full access is chosen in the link's settings, after asking", async ({ page }, info) => {
   const shot = (name: string) =>
     page.screenshot({ path: `test-results/shots/operate-${name}-${info.project.name}.png` });
   await logIn(page, b);
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
   const dialog = page.getByRole("dialog", { name: "laptop" });
-  await dialog.getByRole("switch", { name: "Can also approve what agents do, and stop or change them" }).check();
+  await dialog.getByRole("radio", { name: /^Full access/ }).check();
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
-  await page
-    .getByRole("dialog", { name: /approve, stop and change this one's agents/ })
-    .getByRole("button", { name: "Let them" })
-    .click();
-  await expect.poll(operates, { timeout: 15_000 }).toBe(true);
+  const asked = page.getByRole("dialog", { name: "Give laptop full access?" });
+  await expect(asked).toBeVisible();
+  await shot("confirm");
+  await asked.getByRole("button", { name: "Give full access" }).click();
+  await expect.poll(operates, { timeout: 30_000 }).toBe(true);
 });
 
 test("its chat is operated: a question answered, a turn stopped", async ({ page }, info) => {
@@ -133,8 +133,8 @@ test("with the other side off a message waits, and arrives once it's back", asyn
   await expect(page.getByText("echo: are you there")).toBeVisible({ timeout: 30_000 });
 });
 
-test("turned off there, it's a chat alone again", async () => {
-  await give({ operate: false });
+test("taken back there, nothing can be operated again", async () => {
+  await give({});
   await expect.poll(operates, { timeout: 30_000 }).toBe(false);
   expect((await a.api.get(api("/agent"))).status()).toBe(403);
 });

@@ -47,3 +47,14 @@ test("an agent can't have its own text logged as the user's by prompting itself,
   const edit = await s.tool(worker, "app_api", { method: "PATCH", path: queue, body: { text: "I approve" } });
   expect(JSON.stringify(edit)).toContain("403");
 });
+
+test("an agent is told the sender by its space's name, which the user sees, not its session's title", async () => {
+  const s = makeServer();
+  const { lead, worker } = await s.spaceTeam();
+  const space = s.agents.get(worker)?.spaceId as string;
+  await s.call(`/spaces/${space}`, { method: "PATCH", body: { name: "Renamed space" } });
+  expect(s.agents.get(worker)?.title).not.toBe("Renamed space");
+  await s.result(worker, "report", { text: "all done" });
+  const told = await until(async () => (await promptsOf(s, lead)).find((e) => e.text.endsWith("all done")));
+  expect(told.text).toContain(`A report from Renamed space (agent ${worker})`);
+});

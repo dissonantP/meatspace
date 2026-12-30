@@ -118,7 +118,9 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 
 ### Linked Meatspaces
 
-A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user; and, on top of that, operate them ([below](#operating-over-a-link)). **Agents there**: which spaces they can message, at one of the four levels above. **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
+A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Which spaces** show in the other's sidebar, and can be read there. **What it can do in them**, at one of the four levels, for everything that comes over the link, whether a person or an agent there wrote it: nothing (Isolated), only answers to what was sent from here (Replies only), messages (Chat only), or all this Meatspace's user can, including [operating](#operating-over-a-link) (Full access). **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
+
+Meatspace itself enforces: which spaces show and can be written to; who is refused at Isolated and Replies only; operating (approvals, stop, settings, attachments) only at Full access; and that below Full access nothing from there is ever kept as this user's words, so it starts no agent. At Chat only, **that an agent asks the user in its own chat before it acts is an instruction to it, not a wall**: it's told so with each message, and a yes that comes over the link doesn't count. What limits it there is the agent's own permission mode.
 
 A link of its own (Admin › Links, `linked/`):
 
@@ -134,7 +136,7 @@ For either kind:
 
 - What agents there write counts at the link's level or stricter, and an agent there with less than full access counts as at most Chat only, on the other side's word. It has an origin of its own (`~link.<link>`), so it's labelled, comes with the note not to run commands or change files because of it below Full access, is limited in size and rate, and has control characters stripped. Unknown kinds of chat item are skipped, and in text from there only web links are followed, so none of it opens a place here. The note is an attempt, not a firewall, as for any machine.
 - An agent's message from there starts no agent here: one for a space without an agent waits. Meatspace passes nothing from one link on over another, and a chat read over a link leaves out the turns another link's words began. An agent can still repeat what it has read to whoever it can message.
-- **Its user writing here is this machine's user**: with "See and chat with spaces here" on, whoever controls that Meatspace can read every chat and write to any space as you, unmarked, which starts the agent and can get commands run. It's asked about before it's turned on.
+- **At Full access its user is this machine's user**: whoever controls that Meatspace can write to any space shown there as you, unmarked, which starts the agent and can get commands run. It's asked about before it's given. Below that, what a person writes there is marked as from the link, as an agent's is.
 - Turning a link off ends it at once; what waits to go stays until it's on again. Removing it drops what waits, saying so to the agents that wrote it. What was already read there stays read.
 - A machine that's Isolated as a host has its Meatspace count for nothing, whatever the link gives.
 - **This holds for the link only.** An agent that Meatspace runs on the other's machine is that machine's account. If a machine has Full access as a host, the Meatspace on it can reach the one that added it through those agents ([above](#a-spaces-own-level)).
@@ -142,7 +144,9 @@ For either kind:
 
 ### Operating over a link
 
-Off until the owning side's user turns it on for a link, after being asked. It lets whoever controls the other Meatspace do there what its user could in a space's chat: answer permission requests and questions, stop, restart, start a new conversation, change the mode, model and effort, work the queue and attach files. **That gets commands run on this machine.**
+Only at Full access, which the owning side's user gives after being asked. It lets whoever controls the other Meatspace do there what its user could in a shown space's chat: read and write, answer permission requests and questions, stop, restart, start a new conversation, change the mode, model and effort, work the queue and attach files. **That gets commands run on this machine.**
+
+A link from before there was one level has the stricter of what its people and its agents had: Full access only where people could operate and agents had Full access, and no space shown where people couldn't write. A link made to a machine had no people's settings, so it keeps its agents'. `links.json.before-552` keeps what there was.
 
 - Only the routes listed in `shared/src/linked-api.ts` are answered (`linked/operated.ts`), asked of this server's own API as a link's user. That kind of session is made inside the server, never from anything on the network, and is checked against the list a second time.
 - Modes, and answers that switch the mode or hold for good, stay within the link's loosest permission mode (Auto unless changed). What's checked is what's passed on, written anew. That limits what the link can set, not what a space is already set to: a space running looser is operated as it is.

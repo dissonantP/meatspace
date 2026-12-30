@@ -120,8 +120,13 @@ export const LinkSynced = z.object({
    */
   contacts: known(LinkContact, LINK_LIMITS.spaces).optional(),
   states: z.record(z.string(), LinkSentState.optional().catch(undefined)).catch({}),
-  /** Whether the asker's user may operate the spaces; a release from before doesn't say. */
+  /**
+   * Whether the asker's user may operate the spaces. A release from before may say no and still list them, as it had a
+   * switch for that; one from before that doesn't say.
+   */
   operate: z.boolean().optional().catch(undefined),
+  /** Whether what the asker's user writes is taken; a release from before doesn't say, and takes it if it lists spaces. */
+  writes: z.boolean().optional().catch(undefined),
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -196,11 +201,9 @@ export const opensSpaces = (level: MachineLevel) => level === "chat-only" || lev
 
 /** What the other side of a link gets from this one. */
 export const LinkGives = z.object({
-  /** Whether its user sees the spaces here and chats with them. */
-  user: z.boolean(),
-  /** Which spaces its agents can message, where its level lets them. */
+  /** Which spaces show in the other's sidebar, and can be read, written to and messaged, as far as `level` lets. */
   spaces: z.union([z.literal("all"), z.array(SpaceId).max(LINK_LIMITS.spaces)]),
-  /** How far what its agents say counts here. */
+  /** How far what comes over the link counts here, whether a person or an agent there wrote it. */
   level: MachineLevel,
   /** Which of this Meatspace's own items it may take (instructions, skills and so on), one by one. */
   items: z
@@ -209,11 +212,10 @@ export const LinkGives = z.object({
     .default([]),
   /** Whether it may be lent the Claude login of this machine. */
   account: z.boolean().default(false),
-  /** Whether its user, who sees the spaces here, also operates them: approvals, stop, the queue, modes and so on. */
-  operate: z.boolean().default(false),
   /** The loosest permission mode it can switch to or approve here, which nothing said over the link changes. */
   loosestMode: LoosestMode.default("auto"),
 });
+
 export type LinkGives = z.infer<typeof LinkGives>;
 
 /** What a side that dials has asked of the other: to approve the link there. */
@@ -250,8 +252,10 @@ export const LinkInfo = z.object({
   /** For a `dial` or `accept` link: the command that reaches the other side, or serves it. */
   command: z.array(z.string()).optional(),
   gives: LinkGives,
-  /** Whether it lets this one operate its spaces. */
+  /** Whether it lets this one operate its spaces: full access. */
   operate: z.boolean(),
+  /** Whether it takes what this one's user writes in them. */
+  writes: z.boolean(),
   /** How many messages wait to go there. */
   waiting: z.number().int(),
   /** Its spaces that the user here sees. */
@@ -304,5 +308,8 @@ export const NewLink = z.discriminatedUnion("kind", [
 ]);
 export type NewLink = z.infer<typeof NewLink>;
 
-export const LinkChange = z.object({ name: LinkName, on: z.boolean(), gives: LinkGives }).partial();
+// Strict, so a tab from a build before, whose settings meant other things, is refused rather than half read.
+export const LinkChange = z
+  .object({ name: LinkName, on: z.boolean(), gives: z.strictObject(LinkGives.shape) })
+  .partial();
 export type LinkChange = z.infer<typeof LinkChange>;

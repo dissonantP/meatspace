@@ -128,33 +128,31 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
   const dialog = page.getByRole("dialog", { name: "laptop" });
-  await dialog.getByRole("switch", { name: "Can read and write in this Meatspace's chats" }).check();
-  // A new link opens nothing until a level is picked; then every space, unless limited.
-  const limit = dialog.getByRole("switch", { name: "Limit to chosen spaces" });
-  await expect(limit).toBeHidden();
-  await dialog.getByRole("radio", { name: "Chat only" }).check();
-  await expect(limit).not.toBeChecked();
+  // A new link shows no space until picked, at Chat only.
+  await expect(dialog.getByRole("radio", { name: "Only the spaces I pick" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^Chat only/ })).toBeChecked();
+  await dialog.getByRole("radio", { name: "All spaces from this Meatspace instance" }).check();
+  await expect(dialog.getByRole("switch", { name: "Support" })).toBeHidden();
   await shot("settings-every-space");
-  await limit.check();
+  await dialog.getByRole("radio", { name: "Only the spaces I pick" }).check();
   // Home is the parent of them all: what's checked or unchecked there is so for everything under it.
   await dialog.getByRole("switch", { name: "Home" }).check();
   await expect(dialog.getByRole("switch", { name: "Support" })).toBeChecked();
   await dialog.getByRole("switch", { name: "Home" }).uncheck();
   await expect(dialog.getByRole("switch", { name: "Support" })).not.toBeChecked();
   await dialog.getByRole("switch", { name: "Support" }).check();
+  // Its user writes there as this one's, which takes full access.
+  await dialog.getByRole("radio", { name: /^Full access/ }).check();
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
-  // Letting its user write here is asked about first.
-  const asked = page.getByRole("dialog", { name: /read and write in this one's chats/ });
+  const asked = page.getByRole("dialog", { name: "Give laptop full access?" });
   await expect(asked).toBeVisible();
   await shot("confirm");
-  await asked.getByRole("button", { name: "Let them read and write" }).click();
+  await asked.getByRole("button", { name: "Give full access" }).click();
   await expect(dialog).toBeHidden();
   // A shares "Meatspace" with B's agents the same way.
   expect(
-    (
-      await a.api.patch(`/api/linked/${onA}`, { data: { gives: { user: false, spaces: [ours], level: "chat-only" } } })
-    ).status(),
+    (await a.api.patch(`/api/linked/${onA}`, { data: { gives: { spaces: [ours], level: "chat-only" } } })).status(),
   ).toBe(204);
   await expect
     .poll(async () => (await linkNamed(a, "server")).spaces.map((s) => s.name), { timeout: 30_000 })
@@ -166,10 +164,13 @@ test("A's user chats with a space there in the App, and the agents message both 
   await logIn(page, a);
   await page.goto(`${a.base}/linked/${onA}/${support}`);
   await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Message Support" }).fill("written in the App");
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("written in the App");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("written in the App").first()).toBeVisible();
-  await expect.poll(async () => (await chatOfSupport()).items.at(-1)?.kind, { timeout: 30_000 }).toBe("agent");
+  // Its reply to this message, not to an earlier one: what's sent next must find the agent done.
+  await expect
+    .poll(async () => (await chatOfSupport()).items.at(-1)?.text, { timeout: 30_000 })
+    .toContain("echo: written in the App");
   await page.screenshot({ path: `test-results/shots/links-chat-${info.project.name}.png` });
 
   await say(mcp(`linked:${onB}:${ours}`, "please improve the thing"));
@@ -184,7 +185,7 @@ test("a second link to B keeps its words to itself", async () => {
   const theirs = await space(c, "Third");
   await prompt(c, theirs, "hi");
   const { dialled, accepted } = await linkUp(folder, c, b, "from-c", "third");
-  const gives = { user: false, spaces: [support], level: "chat-only" };
+  const gives = { spaces: [support], level: "chat-only" };
   expect((await b.api.patch(`/api/linked/${accepted.id}`, { data: { gives } })).status()).toBe(204);
   await expect.poll(async () => (await linkNamed(c, "from-c")).reachable, { timeout: 30_000 }).toBe(true);
   // C's agent learns of Support, then writes there.

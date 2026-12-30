@@ -30,7 +30,7 @@ export const senderName = (entry: DeliveredEntry, spaceOf: (id: string) => Space
   KIND_LABELS[entry.kind];
 
 /**
- * Who the prompt an entry went as says it's from, from its first line (the server's `promptFor`): an agent's title,
+ * Who the prompt an entry went as says it's from, from its first line (the server's `promptFor`): its space's name,
  * or for one on another machine, which machine. None if the sender was already gone.
  */
 export const nameInPrompt = (prompt: string) =>

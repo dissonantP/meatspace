@@ -24,6 +24,8 @@ import type { LinkRecord } from "./store";
 export type OperatedOptions = {
   links: Links;
   inbox: Pick<InboxStore, "get" | "of">;
+  /** Whether the link has full access just now. */
+  full: (link: string) => boolean;
   /** This Meatspace's own API, asked as its user: the one at the other end of `link`. */
   api: (request: Request, link: string) => Response | Promise<Response>;
   agentOf: (space: string) => string | undefined;
@@ -38,8 +40,6 @@ type Route = NonNullable<ReturnType<typeof linkApiRoute>>;
 const ANOTHER = "A turn with another Meatspace";
 /** The most streams one link holds open at once: the oldest ends for one more. */
 const STREAMS = 20;
-
-const mayOperate = ({ gives }: LinkRecord) => gives.user && gives.operate;
 
 function read(body: string): unknown {
   try {
@@ -80,20 +80,35 @@ const passedTree = (cap: LoosestMode, tree: SpaceTree, hidden: (space: string) =
 };
 
 /**
+ * The tree with only the spaces the link shows, each under its nearest shown one. The root has to be there to hold
+ * them: not shown, it's only its name.
+ */
+function shownTree(root: SpaceTree, shows: (space: string) => boolean): SpaceTree {
+  const under = (tree: SpaceTree): SpaceTree[] => {
+    const children = tree.children.flatMap(under);
+    return shows(tree.id) ? [{ ...tree, children }] : children;
+  };
+  if (shows(root.id)) return under(root)[0] as SpaceTree;
+  const { id, name } = root;
+  return { id, name, settings: {}, state: "idle", newUpdates: false, children: under(root) };
+}
+
+/**
  * What the user at the other end of a link does here, when they're let: calls of this one's API, only those listed
  * (shared/linked-api.ts), and within the loosest mode the link is given. Whatever they ask, this side decides.
  */
 export class Operated {
   /** The streams under way, oldest first, each ended once its link no longer lets it be. */
-  private readonly streams = new Map<AbortController, string>();
+  private readonly streams = new Map<AbortController, { link: string; space: string }>();
   /** What changes something here. */
   private readonly limit = new RateLimit(300);
 
   constructor(private readonly opts: OperatedOptions) {
     const look = (id: string) => {
       const link = opts.links.get(id);
-      if (link && opts.links.live(link) && mayOperate(link)) return;
-      for (const [stream, of] of this.streams) if (of === id) stream.abort();
+      const may = !!link && opts.links.live(link) && opts.full(id);
+      for (const [stream, of] of this.streams)
+        if (of.link === id && !(may && opts.links.shows(link, of.space))) stream.abort();
     };
     opts.links.on("change", look);
     opts.links.on("removed", ({ id }) => look(id));
@@ -102,7 +117,7 @@ export class Operated {
   async call(linkId: string, { method, path, body }: LinkApiCall, gone?: AbortSignal): Promise<Response> {
     const link = this.opts.links.must(linkId);
     if (!this.opts.links.live(link)) throw new LinkedError("this link is off there", 403);
-    if (!mayOperate(link)) throw new LinkedError("the user there hasn't let you operate its spaces", 403);
+    if (!this.opts.full(linkId)) throw new LinkedError("the user there hasn't let you operate its spaces", 403);
     // What's matched is what's asked: the path as a URL has it, with no query of the asker's (a resumed stream would
     // start in the middle, without the prompts that say whose each turn is).
     const { pathname } = new URL(`http://link/api/${path}`);
@@ -110,6 +125,9 @@ export class Operated {
     if (!route) throw new LinkedError("update needed: that can't be done over a link on the Meatspace there", 403);
     if (method !== "GET" && !this.limit.allow(linkId))
       throw new LinkedError("too much at once: try a little later", 429);
+    const space = route.params.space;
+    if (space !== undefined && !this.opts.links.shows(link, decodeURIComponent(space)))
+      throw new LinkedError("that space isn't open to you", 403);
     // What's checked is what's passed on, written anew, so the route can't read it another way.
     const said = body === undefined ? undefined : read(body);
     this.guard(link, route, said);
@@ -149,10 +167,13 @@ export class Operated {
   }
 
   /** An answer without what a turn with another link would show. */
-  private async kept({ id, gives }: LinkRecord, { guard, params }: Route, answer: Response): Promise<Response> {
+  private async kept(link: LinkRecord, { guard, params }: Route, answer: Response): Promise<Response> {
+    const { id, gives } = link;
     const hidden = (space: string) => this.opts.anotherTurn(id, space);
-    if (guard === "tree")
-      return Response.json(passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden));
+    if (guard === "tree") {
+      const tree = passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden);
+      return Response.json(shownTree(tree, (space) => this.opts.links.shows(link, space)));
+    }
     if (guard === "session") {
       const session = AgentSession.nullable().parse(await answer.json());
       return Response.json(session && offeredSession(gives.loosestMode, session, () => hidden(params.space ?? "")));
@@ -165,12 +186,13 @@ export class Operated {
 
   private stream(link: string, { params }: Route, answer: Response, gone?: AbortSignal): Response {
     if (!answer.body) return answer;
-    const held = [...this.streams].filter(([, of]) => of === link);
+    const space = decodeURIComponent(params.space ?? "");
+    const held = [...this.streams].filter(([, of]) => of.link === link);
     for (const [old] of held.slice(0, Math.max(0, held.length - STREAMS + 1))) old.abort();
     const stop = new AbortController();
-    this.streams.set(stop, link);
+    this.streams.set(stop, { link, space });
     gone?.addEventListener("abort", () => stop.abort(), { once: true });
-    const change = this.passedOn(link, decodeURIComponent(params.space ?? ""));
+    const change = this.passedOn(link, space);
     return changedEvents(answer.body, change, stop.signal, () => this.streams.delete(stop));
   }
 

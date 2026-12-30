@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { type LinkChange, type MachineLevel, opensSpaces, SpaceId } from "@meatspace/shared";
+import { type LinkChange, type MachineLevel, opensSpaces } from "@meatspace/shared";
 import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
@@ -186,9 +186,14 @@ export class Links extends EventEmitter<{
     this.emit("change", id);
   }
 
-  /** Whether the agents at the other end may message the space. */
-  opens({ gives }: LinkRecord, space: string): boolean {
-    return opensSpaces(gives.level) && (gives.spaces === "all" || gives.spaces.includes(SpaceId.parse(space)));
+  /** Whether the space shows at the other end. */
+  shows({ gives }: LinkRecord, space: string): boolean {
+    return gives.spaces === "all" || (gives.spaces as string[]).includes(space);
+  }
+
+  /** Whether the other end may start messaging the space. */
+  opens(link: LinkRecord, space: string): boolean {
+    return opensSpaces(link.gives.level) && this.shows(link, space);
   }
 
   /** The link an origin names, if it's still there. */
@@ -198,15 +203,13 @@ export class Links extends EventEmitter<{
   }
 
   /**
-   * How far the words with the origin of a link count. None for a link that gives and takes nothing just now. A user's
-   * words there count as this user's only if the link lets that user in.
+   * How far the words with the origin of a link count. None for a link that gives and takes nothing just now.
    */
   level(origin: LinkOrigin): MachineLevel {
     const link = this.of(origin);
     // A machine's words with no link kept of it are as before there were any: chat only, at most.
     if (!link) return "machine" in origin ? "chat-only" : "isolated";
     if (!this.live(link)) return "isolated";
-    if ("kind" in origin && origin.kind === "user") return link.gives.user ? "full" : "isolated";
     return "kind" in origin && origin.kind === "limited" ? atMostChatOnly(link.gives.level) : link.gives.level;
   }
 

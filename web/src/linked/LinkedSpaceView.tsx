@@ -86,7 +86,8 @@ function useStaysAtEnd(changes: unknown) {
 }
 
 /** A space of a linked Meatspace: its chat, and a box to write to its agent. */
-export function LinkedSpaceView({ link, name: linkName, space }: { link: string; name?: string; space: string }) {
+export function LinkedSpaceView(props: { link: string; name?: string; space: string; writes?: boolean }) {
+  const { link, name: linkName, space, writes = true } = props;
   const { value: chat, error, refresh } = useLinkedChat(link, space);
   const on = linkName ?? "the other Meatspace";
   // The view is made anew for each space.
@@ -162,16 +163,19 @@ export function LinkedSpaceView({ link, name: linkName, space }: { link: string;
           </div>
         </DraftContext>
         <div className="ms-composer">
+          {!writes && <p className="ms-chat-notice">{on} lets you read this chat, not write in it.</p>}
           {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
-          <MessageBox
-            label={`Message ${name}`}
-            placeholder={phone ? "Message" : `Message ${name}…`}
-            value={text}
-            onChange={draft.set}
-            onSubmit={send}
-          >
-            <IconButton name="send" label="Send" type="submit" className="primary" disabled={!text.trim()} />
-          </MessageBox>
+          {writes && (
+            <MessageBox
+              label={`Message ${name}`}
+              placeholder={phone ? "Message" : `Message ${name}…`}
+              value={text}
+              onChange={draft.set}
+              onSubmit={send}
+            >
+              <IconButton name="send" label="Send" type="submit" className="primary" disabled={!text.trim()} />
+            </MessageBox>
+          )}
         </div>
       </div>
     </section>

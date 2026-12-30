@@ -33,11 +33,9 @@ async function two() {
   const offer = (items: string[], more: Partial<LinkGives> = {}) =>
     a.links.change(onA, {
       gives: {
-        user: false,
         spaces: [],
         level: "chat-only",
         account: false,
-        operate: false,
         loosestMode: "auto",
         items,
         ...more,

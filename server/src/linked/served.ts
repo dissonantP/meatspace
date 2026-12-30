@@ -13,6 +13,8 @@ import {
   type LinkSentState,
   type LinkSync,
   type LinkSynced,
+  type MachineLevel,
+  opensSpaces,
   type Space,
   type WaitingRequest,
   withoutMarkers,
@@ -31,7 +33,7 @@ import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
 import { Operated } from "./operated";
-import { type LinkRecord, NOTHING, nothingYet, type Waiting } from "./store";
+import { type LinkRecord, nothingYet, type Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
 const MOST_WAITING = LINK_LIMITS.waiting;
@@ -82,6 +84,7 @@ export class Served {
         links,
         inbox,
         api,
+        full: (link) => this.levelOf(link) === "full",
         agentOf: (space) => opts.spaceAgents.of(space)?.id,
         another: (link, entry) => this.fromAnotherLink(link, entry),
         anotherTurn: (link, space) => this.anotherTurn(link, space),
@@ -96,6 +99,11 @@ export class Served {
       opts.links.repliedAt[space] = new Date().toISOString();
       opts.links.save();
     });
+  }
+
+  /** How far the link's words count, which its machine being isolated here ends too. */
+  private levelOf(id: string): MachineLevel {
+    return this.opts.levels.ofOrigin(this.opts.links.originOf(id));
   }
 
   /** A call of this one's API by the user at the other end. */
@@ -117,7 +125,6 @@ export class Served {
       links.add({
         name: freeName(links, "Linked Meatspace"),
         way: { kind: "asked" },
-        gives: { ...NOTHING, user: true, spaces: "all", level: "full" },
       });
     if (link.peer !== undefined && link.peer !== asker) {
       if (this.collecting(link.id)) throw new LinkedError("another Meatspace is linked to this one", 409);
@@ -186,14 +193,15 @@ export class Served {
     if (changed) this.opts.links.save();
     return {
       id: this.opts.links.self,
-      spaces: link.gives.user
-        ? this.opts.spaces
-            .list()
-            .slice(0, LINK_LIMITS.spaces)
-            .map((s) => this.shown(s))
-        : [],
+      spaces: this.opts.spaces
+        .list()
+        .filter((s) => this.opts.links.shows(link, s.id))
+        .slice(0, LINK_LIMITS.spaces)
+        .map((s) => this.shown(s)),
       contacts: this.contactsFor(link),
-      operate: link.gives.user && link.gives.operate,
+      // A release from before looks here for whether to operate.
+      operate: this.levelOf(link.id) === "full",
+      writes: opensSpaces(this.levelOf(link.id)),
       outbox: outbox
         .filter((m) => !asked.holding.includes(m.id))
         .slice(0, LINK_LIMITS.collect)
@@ -262,25 +270,27 @@ export class Served {
     const { id, text, from } = message;
     const { spaces, spaceAgents, links, levels } = this.opts;
     const entry = entryId(link.id, id);
-    if (from.kind === "user") {
-      if (!link.gives.user) throw new LinkedError("the user there hasn't let you write to its spaces", 403);
-      if (!this.limit.allow(link.id)) throw new LinkedError("too much at once: it's taken a little later", 429);
-      // The user's own words, as if typed here.
-      const origin = links.originOf(link.id, "user");
-      return spaceAgents.post(this.must(message.space), {
+    const person = from.kind === "user";
+    const limited = from.kind === "agent" && from.limited;
+    const origin = links.originOf(link.id, limited ? "limited" : undefined);
+    const level = levels.ofOrigin(origin);
+    if (person && !opensSpaces(level)) throw new LinkedError("the user there hasn't let you write to its spaces", 403);
+    if (level === "isolated") throw new LinkedError("nothing from your agents is taken there", 403);
+    if (!this.limit.allow(link.id)) throw new LinkedError("too much at once: it's taken a little later", 429);
+    // With full access a person there is as good as this one's user; with less, never taken for them.
+    if (person && level === "full") {
+      const at = links.originOf(link.id, "user");
+      const target = this.shownTarget(link, message.space);
+      return spaceAgents.post(target, {
         id: entry,
         from: null,
         kind: "user",
         text,
         wrote: text,
-        fromHost: origin,
-        origin: { by: "user", at: origin },
+        fromHost: at,
+        origin: { by: "user", at },
       });
     }
-    const origin = links.originOf(link.id, from.limited ? "limited" : undefined);
-    const level = levels.ofOrigin(origin);
-    if (level === "isolated") throw new LinkedError("nothing from your agents is taken there", 403);
-    if (!this.limit.allow(link.id)) throw new LinkedError("too much at once: it's taken a little later", 429);
     const asker = link.askers.find(([sent]) => sent === message.replyTo)?.[1];
     const answers = asker !== undefined && spaces.has(asker);
     const target = answers ? asker : this.must(message.space);
@@ -291,17 +301,25 @@ export class Served {
     // As here: an agent's message starts no agent there may be no leave to start.
     if (spaces.has(target) && !spaceAgents.of(target))
       throw new ChainError("that space has no agent yet: only the user can start it");
+    const name = link.way.kind === "asked" ? "linked Meatspace" : link.name;
     return spaceAgents.post(target, {
       id: entry,
       from: null,
       kind: "linked",
       text,
-      sender: `${from.name} (${link.way.kind === "asked" ? "linked Meatspace" : link.name})`,
-      replyTo: `reply:${link.id}:${id}`,
+      sender: from.kind === "agent" ? `${from.name} (${name})` : name,
+      // A person there reads the answer in the chat: there's nothing to send it to.
+      ...(person ? { person } : { replyTo: `reply:${link.id}:${id}` }),
       answers,
       fromHost: origin,
       origin: { by: "agent", at: origin },
     });
+  }
+
+  private shownTarget(link: LinkRecord, space: string | undefined): string {
+    const target = this.must(space);
+    if (!this.opts.links.shows(link, target)) throw new LinkedError("that space isn't open to you", 403);
+    return target;
   }
 
   private must(space: string | undefined): string {
@@ -351,7 +369,8 @@ export class Served {
 
   /** The chat of the space's agent, the newest of it, for the user at the other end. */
   chat(linkId: string, spaceId: string): LinkChat {
-    if (!this.open(linkId).gives.user) throw new LinkedError("the user there hasn't let you see its spaces", 403);
+    if (!this.opts.links.shows(this.open(linkId), spaceId))
+      throw new LinkedError("the user there hasn't let you see this space", 403);
     this.opts.spaces.get(spaceId);
     const agent = this.opts.spaceAgents.of(spaceId);
     // All of it, as newest() keeps the last that are shown, whatever came between them.

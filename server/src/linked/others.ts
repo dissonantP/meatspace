@@ -26,7 +26,7 @@ import type { SpaceStore } from "../spaces/store";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { callInit } from "./operate";
 import { freeName } from "./served";
-import { type LinkRecord, MACHINE_GIVES, nothingYet, type Sender, type Sent } from "./store";
+import { type LinkRecord, NOTHING, nothingYet, type Sender, type Sent } from "./store";
 
 /** How often a link is asked what's new, and one that didn't answer is tried again. */
 const EVERY_MS = 3000;
@@ -189,7 +189,6 @@ export class Others {
         name: freeName(this.opts.links, machine),
         way: { kind: "client", machine },
         peer: synced.id,
-        gives: { ...MACHINE_GIVES },
       });
       await this.sync(link.id);
     } catch (e) {
@@ -254,13 +253,14 @@ export class Others {
       // A link of its own waits for the user instead.
       if (link.way.kind !== "client") return void this.opts.links.pin(id, synced.id);
       this.forgetChats(id);
-      Object.assign(link, { gives: MACHINE_GIVES, ...nothingYet() });
+      Object.assign(link, { gives: NOTHING, ...nothingYet() });
     }
     link.peer = synced.id;
     link.ack = link.ack.filter((m) => !body.ack.includes(m));
     link.refused = link.refused.filter((m) => !body.ack.includes(m));
     link.spaces = synced.spaces;
     link.operate = synced.operate === true;
+    link.writes = synced.writes !== false;
     link.contacts =
       synced.contacts ??
       synced.spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
@@ -427,10 +427,10 @@ export class Others {
   }
 
   /** What the App is shown of the link's other end. */
-  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate"> {
+  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate" | "writes"> {
     const waiting = link.sent.filter((s) => s.state === "waiting").length + link.outbox.length;
     const spaces = link.spaces.map((s) => ({ ...s, unread: (s.repliedAt ?? "") > (link.seen[s.id] ?? "") }));
-    return { waiting, spaces, operate: link.operate };
+    return { waiting, spaces, operate: link.operate, writes: link.writes };
   }
 
   /** The chat of a space there, which the user now has seen, with what was sent that isn't in it yet. */

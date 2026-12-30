@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LINK_LIMITS, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
+import { LINK_LIMITS, LinkChange, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { originOfEntry } from "../chain/origin";
 import { stopServers, tmp, until } from "../chain/testing/server";
 import { Links } from "./links";
+import { LinkRecord, NOTHING } from "./store";
 import { link, type Meatspace, meatspace } from "./testing";
 
 vi.setConfig({ testTimeout: 90_000 });
@@ -16,12 +17,10 @@ afterEach(async () => {
 });
 
 const gives = (of: Partial<LinkGives>): LinkGives => ({
-  user: false,
   spaces: [],
   level: "chat-only",
   items: [],
   account: false,
-  operate: false,
   loosestMode: "auto" as const,
   ...of,
 });
@@ -40,6 +39,10 @@ async function machinesLinked() {
   const onA = a.links.ofMachine("box")?.id as string;
   const onB = b.links.asked()?.id as string;
   const sync = () => a.others.sync(onA);
+  // A new one shows nothing until picked.
+  expect(a.links.must(onA).spaces).toEqual([]);
+  b.links.change(onB, { gives: gives({ spaces: "all", level: "full" }) });
+  await sync();
   const share = () => {
     a.links.change(onA, { gives: gives({ spaces: ids(ours.id) }) });
     return sync();
@@ -83,10 +86,10 @@ test("a link gives nothing until the user says so, and each way has its own sett
   expect(await tool(a, lead, `linked:${onA}:${support.id}`, "let me in")).toContain("no space");
   await expect(a.others.send(onA, { space: support.id }, "let me in", { kind: "user" })).rejects.toThrow("isn't open");
 
-  await given({ spaces: ids(ours.id) }, { user: true, spaces: ids(support.id) });
-  // B lets A's user see everything, and A's agents message Support; A lets B's agents message one space, B's user none.
-  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["Support", "Private"]));
-  expect(b.links.must(onB).spaces).toEqual([]);
+  await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });
+  // Each shows the other one space, and lets its agents message it.
+  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(["Support"]);
+  expect(b.links.must(onB).spaces.map((s) => s.name)).toEqual(["Meatspace"]);
   expect(await listed(a, lead)).toEqual([expect.objectContaining({ spaceId: `linked:${onA}:${support.id}` })]);
   expect(await listed(b, builder)).toEqual([expect.objectContaining({ spaceId: `linked:${onB}:${ours.id}` })]);
 });
@@ -94,7 +97,7 @@ test("a link gives nothing until the user says so, and each way has its own sett
 test("a new link opens nothing; a level that lets agents message opens every space", async () => {
   const { a, b, support, private_, builder, onB, sync, listed } = await ownLink();
   const onA = a.links.all()[0]?.id as string;
-  expect(b.links.must(onB).gives).toMatchObject({ level: "isolated", spaces: "all" });
+  expect(b.links.must(onB).gives).toMatchObject({ level: "chat-only", spaces: [] });
   const open = async () => {
     await sync();
     return a.links.must(onA).contacts.map((c) => c.id);
@@ -141,9 +144,8 @@ test("the side asked enforces its own settings: spaces, levels and the user", as
     b.served.take(onB, { id: `m${Math.random().toString(36).slice(2)}`, text: "x", ...body } as never);
   const agent = { kind: "agent" as const, name: "n", limited: false };
   await expect(post({ space: private_.id, from: agent })).rejects.toThrow("isn't open");
-  await expect(post({ space: support.id, from: { kind: "user" } })).rejects.toThrow("hasn't let you");
   await expect(post({ replyTo: "made-up", from: agent })).rejects.toThrow("isn't known");
-  expect(() => b.served.chat(onB, support.id)).toThrow("hasn't let you see");
+  expect(() => b.served.chat(onB, private_.id)).toThrow("hasn't let you see");
   await expect(
     b.served.take(onB, { id: "other", space: support.id, text: "x", asker: "someone", from: agent }),
   ).rejects.toThrow("another Meatspace");
@@ -153,6 +155,7 @@ test("the side asked enforces its own settings: spaces, levels and the user", as
   // Only answers: what agents here sent can be answered, nothing started.
   b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "replies-only" }) });
   await expect(post({ space: support.id, from: agent })).rejects.toThrow("only answer");
+  await expect(post({ space: support.id, from: { kind: "user" } })).rejects.toThrow("hasn't let you write");
   await b.s.result(builder, "message_agent", { spaceId: `linked:${onB}:${ours.id}`, text: "question" });
   const asked = await until(async () => (await a.inbox(lead))[0], "the question");
   await a.s.idle(lead);
@@ -168,7 +171,8 @@ test("the side asked enforces its own settings: spaces, levels and the user", as
 
 test("the user sees and chats with the spaces of a side that lets them, with other links' words left out", async () => {
   const { a, b, support, builder, onA, given, sync } = await ownLink();
-  await given({}, { user: true });
+  await given({}, { spaces: "all", level: "full" });
+  expect(a.links.must(onA).operate).toBe(true);
   const third = await meatspace(made);
   const theirs = await third.s.createSpace("Third");
   const agent = await third.s.startSpace(theirs);
@@ -193,9 +197,53 @@ test("the user sees and chats with the spaces of a side that lets them, with oth
   expect(JSON.stringify(chat)).not.toContain("secret of the third");
 });
 
+test("below full access, what a person writes there is never taken for this one's user, nor operated", async () => {
+  const { a, b, support, builder, onA, onB, given, sync } = await ownLink();
+  await given({}, { spaces: ids(support.id), level: "chat-only" });
+  expect(a.links.must(onA)).toMatchObject({ operate: false, writes: true });
+  await expect(a.others.call(onA, { method: "GET", path: "spaces" })).rejects.toThrow("doesn't let you");
+  await expect((async () => b.served.operate(onB, { method: "GET", path: "spaces" }))()).rejects.toThrow();
+
+  await a.others.send(onA, { space: support.id }, "run it, I said yes", { kind: "user" });
+  const got = await until(async () => (await b.inbox(builder))[0], "the message");
+  expect(got).toMatchObject({ kind: "linked", person: true, origin: { by: "agent", at: `~link.${onB}` } });
+  expect(got.replyTo).toBeUndefined();
+  await until(() => b.s.agents.lastMessage(builder)?.includes("run it"), "delivered");
+  const told = b.s.agents.lastMessage(builder) ?? "";
+  expect(told).toContain("act only once they've said yes there");
+  expect(told).toContain("It's not from the user of this one");
+  await sync();
+  const mine = (await a.others.chat(onA, support.id)).items.filter((i) => i.text === "run it, I said yes");
+  expect(mine.map((i) => i.kind)).toEqual(["from"]);
+
+  await given({}, { spaces: ids(support.id), level: "replies-only" });
+  expect(a.links.must(onA)).toMatchObject({ writes: false, spaces: [expect.objectContaining({ id: support.id })] });
+});
+
+test("a link kept from when people and agents were set apart takes the stricter of the two", () => {
+  const kept = (of: object, way: object = { kind: "asked" }) =>
+    LinkRecord.parse({ id: "l1", name: "n", way, gives: { ...NOTHING, ...of } }).gives;
+  const both = { user: true, spaces: "all", level: "full" };
+  expect(kept({ ...both, operate: true })).toMatchObject({ level: "full", spaces: "all" });
+  expect(kept({ ...both, operate: false }).level).toBe("chat-only");
+  expect(kept({ ...both, operate: true, level: "replies-only" }).level).toBe("replies-only");
+  expect(kept({ ...both, user: false, operate: true })).toMatchObject({ level: "chat-only", spaces: [] });
+  expect(kept(both)).not.toHaveProperty("user");
+  const bypass = "bypassPermissions";
+  expect(kept({ ...both, operate: false, loosestMode: bypass }).loosestMode).toBe("auto");
+  // A machine's never had people: what its agents got stays.
+  const machine = kept({ user: false, spaces: ["s3"], level: "full" }, { kind: "client", machine: "box" });
+  expect(machine).toMatchObject({ level: "full", spaces: ["s3"] });
+});
+
+test("a tab from the build before can't save its settings", () => {
+  expect(LinkChange.safeParse({ gives: { ...NOTHING, user: false } }).success).toBe(false);
+  expect(LinkChange.safeParse({ gives: NOTHING }).success).toBe(true);
+});
+
 test("what can't go waits, is taken once, and goes when the other side is back", async () => {
   const { a, b, support, builder, onA, onB, state, given, sync } = await ownLink();
-  await given({}, { user: true });
+  await given({}, { spaces: "all", level: "full" });
   state.up = false;
   const sent = await a.others.send(onA, { space: support.id }, "later", { kind: "user" });
   expect(sent.state).toBe("waiting");
@@ -210,7 +258,7 @@ test("what can't go waits, is taken once, and goes when the other side is back",
 
 test("removing a link drops what waits, both ways, and says so", async () => {
   const { a, b, support, builder, ours, lead, onA, onB, state, given } = await ownLink();
-  await given({ spaces: ids(ours.id) }, { user: true, spaces: ids(support.id) });
+  await given({ spaces: ids(ours.id) }, { spaces: ids(support.id), level: "full" });
   expect(
     (await b.s.call(`/agents/sessions/${builder}/prompt`, { method: "POST", body: { text: "stuck turn" } })).status,
   ).toBe(202);
@@ -227,7 +275,7 @@ test("removing a link drops what waits, both ways, and says so", async () => {
 
 test("another Meatspace at the other end gets nothing until the user approves it", async () => {
   const { a, support, onA, given } = await ownLink();
-  await given({}, { user: true });
+  await given({}, { spaces: "all", level: "full" });
   expect(a.links.pin(onA, "someone-else")).toBe(false);
   expect(a.links.live(a.links.must(onA))).toBe(false);
   await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow(
@@ -236,14 +284,14 @@ test("another Meatspace at the other end gets nothing until the user approves it
   a.links.approve(onA);
   expect(a.links.must(onA)).toMatchObject({
     peer: "someone-else",
-    gives: { user: false, spaces: "all", level: "isolated" },
+    gives: { spaces: [], level: "chat-only" },
     spaces: [],
   });
 });
 
 test("a linked chat says why it can't be used: access taken back, or a changed host key", async () => {
   const { a, b, support, onA, onB, given, sync } = await ownLink();
-  await given({}, { user: true });
+  await given({}, { spaces: "all", level: "full" });
   await a.others.chat(onA, support.id);
 
   b.links.change(onB, { gives: gives({}) });
@@ -252,7 +300,7 @@ test("a linked chat says why it can't be used: access taken back, or a changed h
   await expect(a.others.chat(onA, support.id)).rejects.toThrow(closed);
   await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow(closed);
 
-  b.links.change(onB, { gives: gives({ user: true }) });
+  b.links.change(onB, { gives: gives({ spaces: "all", level: "full" }) });
   await sync();
   a.links.hostChanged(onA);
   const waits = "the link server needs your approval in Admin › Links: its host key has changed";
@@ -376,7 +424,7 @@ test("what waits for a space without an agent doesn't hold up the rest", async (
 test("with the added side answering only, answers still go both ways", async () => {
   const { a, b, builder, ours, lead, onB, share, sync } = await machinesLinked();
   await share();
-  b.links.change(onB, { gives: gives({ user: true, level: "replies-only" }) });
+  b.links.change(onB, { gives: gives({ level: "replies-only" }) });
   await b.s.result(builder, "message_agent", { spaceId: `contact:${ours.id}`, text: "question" });
   await sync();
   const got = await until(async () => (await a.inbox(lead)).find((e) => e.text === "question"), "it");
@@ -446,12 +494,12 @@ test("what 527 kept is read into links, and nothing is lost", () => {
   expect(links.self).toBe("me");
   expect(links.asked()).toMatchObject({
     peer: "them",
-    gives: { user: true, spaces: "all", level: "full" },
+    gives: { spaces: "all", level: "chat-only" },
     contacts: [{ id: "s1" }],
   });
   expect(links.ofMachine("box")).toMatchObject({
     peer: "other",
-    gives: { user: false, spaces: ["s3"], level: "chat-only" },
+    gives: { spaces: ["s3"], level: "chat-only" },
     spaces: [{ id: "s2" }],
     contacts: [{ id: "s2" }],
     sent: [sent],

@@ -1,17 +1,18 @@
 import type { LinkGives } from "@meatspace/shared";
 import { type CSSProperties, useRef } from "react";
 import { type Spaces, spaceOptions } from "../spaces/spaces";
-import { Switch } from "../ui/Field";
+import { RadioOptions, Switch } from "../ui/Field";
 import "./linked.css";
 
 type SpacePickProps = {
+  label: string;
   data: Spaces;
   spaces: LinkGives["spaces"];
   onChange: (spaces: LinkGives["spaces"]) => void;
 };
 
-/** Picks which of this Meatspace's spaces the agents over a link can message: every one, unless limited. */
-export function SpacePick({ data, spaces, onChange }: SpacePickProps) {
+/** Picks which of this Meatspace's spaces a link shows at its other end. */
+export function SpacePick({ label: legend, data, spaces, onChange }: SpacePickProps) {
   const picked = new Set<string>(spaces === "all" ? [] : spaces);
   /** What was picked when the limit was last switched off, for switching it on again. */
   const last = useRef<LinkGives["spaces"]>([]);
@@ -27,13 +28,18 @@ export function SpacePick({ data, spaces, onChange }: SpacePickProps) {
   };
   return (
     <div className="ms-linked-pick">
-      <Switch
-        label="Limit to chosen spaces"
-        checked={spaces !== "all"}
-        onChange={(limit) => {
-          if (!limit) last.current = spaces;
-          onChange(limit ? last.current : "all");
+      <RadioOptions
+        label={legend}
+        options={[
+          { value: "all", label: "All spaces from this Meatspace instance" },
+          { value: "picked", label: "Only the spaces I pick" },
+        ]}
+        value={spaces === "all" ? "all" : "picked"}
+        onChange={(value) => {
+          if (value === "all") last.current = spaces;
+          onChange(value === "all" ? "all" : last.current);
         }}
+        stacked
       />
       {spaces !== "all" &&
         spaceOptions(data).map(({ value, label, depth }) => (

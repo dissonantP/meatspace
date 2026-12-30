@@ -11,7 +11,7 @@ export type FormatTold = { get: () => ToldFormat | undefined; set: (told: ToldFo
 type Told = Pick<ReplySettings, "format" | "prompt">;
 
 /** What every agent is told of the marker that says whether the user is needed (see markerOf). */
-export const NEEDS_RULE = `End every reply in chat with ${NEEDS_YOU_TOKEN} or ${NEEDS_NOTHING_TOKEN}, as its very last text; Meatspace takes it out. ${NEEDS_YOU_TOKEN}: you're stuck until the user answers or does something here, and your reply says what; put it again while an earlier request of yours still stands. ${NEEDS_NOTHING_TOKEN}: anything else, such as when they put it off, it's optional, you only ask whether something was clear, you're waiting, or another space asks them itself. Never put either in a message to another agent.`;
+export const NEEDS_RULE = `End every reply in chat with ${NEEDS_YOU_TOKEN} or ${NEEDS_NOTHING_TOKEN}, as its very last text; Meatspace takes it out. ${NEEDS_YOU_TOKEN}: your reply asks the user a question, or to choose, approve or do something here, also if you can go on without it; put it again while an earlier request of yours still stands. ${NEEDS_NOTHING_TOKEN}: anything else, such as when they put it off, you only ask whether an explanation was clear or say feedback is welcome, you're waiting, or another space asks them itself. Never put either in a message to another agent.`;
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 

@@ -7,6 +7,6 @@ export function LinkedSpace({ link, info, space }: { link: string; info?: LinkIn
   return info?.operate ? (
     <OperatedSpace link={link} name={info.name} space={space} />
   ) : (
-    <LinkedSpaceView link={link} name={info?.name} space={space} />
+    <LinkedSpaceView link={link} name={info?.name} space={space} writes={info?.writes} />
   );
 }

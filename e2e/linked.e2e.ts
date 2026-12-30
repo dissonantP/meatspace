@@ -93,10 +93,16 @@ test.beforeAll(async () => {
   // Nothing from the other Meatspace starts an agent: the space to be shared has one.
   await a.api.post(`/api/spaces/${shared}/agent/prompt`, { data: { text: "hi" } });
   await expect
+    .poll(async () => (await json<Link[]>(await b.api.get("/api/linked"))).length, { timeout: 30_000 })
+    .toBe(1);
+  onB = (await json<Link[]>(await b.api.get("/api/linked")))[0]?.id as string;
+  // A new link shows nothing until picked.
+  const gives = { spaces: "all", level: "full" };
+  expect((await b.api.patch(`/api/linked/${onB}`, { data: { gives } })).status()).toBe(204);
+  await expect
     .poll(async () => JSON.stringify(await json(await a.api.get("/api/linked"))), { timeout: 30_000 })
     .toContain("Support");
   onA = (await json<Link[]>(await a.api.get("/api/linked")))[0]?.id as string;
-  onB = (await json<Link[]>(await b.api.get("/api/linked")))[0]?.id as string;
 });
 
 test.afterAll(async () => {
@@ -117,7 +123,7 @@ test("there, only a shared space can be messaged, and it hears it as from outsid
   await say(mcp(`contact:${shared}`, "too early"));
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("no space");
 
-  const gives = { user: false, spaces: [shared], level: "chat-only" };
+  const gives = { spaces: [shared], level: "chat-only" };
   expect((await a.api.patch(`/api/linked/${onA}`, { data: { gives } })).status()).toBe(204);
   await say("mcp list_spaces {}");
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain(`linked:${onB}:${shared}`);
@@ -146,7 +152,7 @@ test("the App lists the spaces there apart, and its chat can be read and written
   await page.goto(`${a.base}/linked/${onA}/${support}`);
   await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
   await expect(page.getByText("hello from the other side").first()).toBeVisible();
-  await page.getByRole("textbox", { name: "Message Support" }).fill("written in the App");
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("written in the App");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("written in the App").first()).toBeVisible();
   await page.screenshot({ path: `test-results/shots/linked-chat-${info.project.name}.png` });
@@ -154,8 +160,8 @@ test("the App lists the spaces there apart, and its chat can be read and written
   if (info.project.name === "phone") await page.getByRole("button", { name: /Toggle spaces sidebar/ }).click();
   const section = page.getByRole("region", { name: "Spaces on box" });
   await expect(section.getByRole("button", { name: "Support", exact: true })).toBeVisible();
-  await section.getByRole("button", { name: "Spaces box can message" }).click();
-  const dialog = page.getByRole("dialog", { name: "Spaces box can message" });
+  await section.getByRole("button", { name: "Spaces box gets" }).click();
+  const dialog = page.getByRole("dialog", { name: "Spaces box gets" });
   await expect(dialog.getByRole("switch", { name: "Meatspace" })).toBeChecked();
   await page.screenshot({ path: `test-results/shots/linked-share-${info.project.name}.png` });
 });
@@ -173,16 +179,18 @@ test("an option of a reply from there is picked into the box, and too long a mes
     .toContain("Which one");
   await logIn(page);
   await page.goto(`${a.base}/linked/${onA}/${support}`);
-  const box = page.getByRole("textbox", { name: "Message Support" });
+  const box = page.getByRole("textbox", { name: "Message", exact: true });
   await box.fill("");
   await page.getByRole("button", { name: /Beta/ }).last().click();
   await expect(box).toHaveValue("Beta");
 });
 
-test("over a machine's client too, its spaces are operated once it lets this one", async () => {
+test("over a machine's client too, its spaces are operated only while it lets this one", async () => {
   const api = (path: string) => `/api/linked/${onA}/api${path}`;
-  expect((await a.api.get(api("/spaces"))).status()).toBe(403);
-  const gives = { user: true, spaces: "all", level: "full", operate: true };
+  const gives = { spaces: "all", level: "full" };
+  const off = { gives: { ...gives, level: "chat-only" } };
+  expect((await b.api.patch(`/api/linked/${onB}`, { data: off })).status()).toBe(204);
+  await expect.poll(async () => (await a.api.get(api("/spaces"))).status(), { timeout: 30_000 }).toBe(403);
   expect((await b.api.patch(`/api/linked/${onB}`, { data: { gives } })).status()).toBe(204);
   await expect.poll(async () => (await a.api.get(api("/spaces"))).status(), { timeout: 30_000 }).toBe(200);
   expect(await (await a.api.get(api("/spaces"))).text()).toContain("Support");

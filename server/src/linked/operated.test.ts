@@ -10,13 +10,15 @@ const entries = [entry("linked.other.1", "their secret"), entry("mine", "typed h
 function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = []) {
   const asked: { path: string; body: string }[] = [];
   const listeners: ((id: string) => void)[] = [];
-  const link = { id: "l1", gives: { user: true, operate: true, loosestMode: "auto", ...gives } } as LinkRecord;
+  const link = { id: "l1", gives: { spaces: "all", level: "full", loosestMode: "auto", ...gives } } as LinkRecord;
   const opts: OperatedOptions = {
     links: {
       must: () => link,
       get: () => link,
       live: () => true,
       on: (_: string, listener: (id: string) => void) => listeners.push(listener),
+      shows: (_: LinkRecord, space: string) =>
+        link.gives.spaces === "all" || link.gives.spaces.includes(space as never),
     } as unknown as OperatedOptions["links"],
     inbox: { get: (id) => entries.find((e) => e.id === id), of: () => entries },
     api: async (request) => {
@@ -26,6 +28,7 @@ function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = []) {
       return new Response(new Response(sse).body);
     },
     agentOf: () => "agent",
+    full: () => link.gives.level === "full",
     another: (_, e) => e.id.startsWith("linked.other."),
     anotherTurn: () => false,
   };
@@ -95,7 +98,7 @@ test("a turn another link's words began is left out, a steer into it too", async
   expect(text).toContain("A turn with another Meatspace");
 });
 
-test("an open stream ends once operating is turned off", async () => {
+test("an open stream ends once the link there no longer has full access", async () => {
   const { ops, link, changed } = operated();
   const never = new ReadableStream();
   const held = new Operated({
@@ -103,10 +106,17 @@ test("an open stream ends once operating is turned off", async () => {
     api: () => new Response(never),
   });
   const answer = await held.call("l1", { method: "GET", path: `${agent}/events` });
-  link.gives.operate = false;
+  link.gives.level = "chat-only";
   changed();
   await expect(answer.text()).resolves.toBe("");
   await expect(held.call("l1", { method: "GET", path: `${agent}/events` })).rejects.toThrow(/operate/);
+});
+
+test("a space the link doesn't show is neither reached nor listed", async () => {
+  const { ops, asked } = operated({ spaces: ["s2" as never] });
+  await expect(ops.call("l1", { method: "GET", path: `${agent}/events` })).rejects.toThrow("isn't open");
+  await expect(ops.call("l1", { method: "POST", path: `${agent}/cancel` })).rejects.toThrow("isn't open");
+  expect(asked).toEqual([]);
 });
 
 test("only the modes and answers the link may pick are offered", async () => {
