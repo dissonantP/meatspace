@@ -1,5 +1,5 @@
 import type * as acp from "@agentclientprotocol/sdk";
-import { type ActivityEvent, type ChatItem, isQuiet, type QuestionAnswer } from "@meatspace/shared";
+import { type ActivityEvent, type ChatItem, type QuestionAnswer, withoutMarkers } from "@meatspace/shared";
 
 import { CUT_OFF_BY_RESTART, STOPPED } from "./session";
 
@@ -60,35 +60,31 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
     const index = at.get(key);
     return index === undefined ? undefined : items[index]?.item;
   };
-  // The turn as LiveSession keeps it: where it began, and whether a flagged reply in it may hide.
-  let turn = { from: 0, answersUser: false, asked: false };
-  const newTurn = (answersUser = false) => {
-    turn = { from: items.length, answersUser, asked: false };
-  };
-  const unhide = () => {
-    for (const entry of items.slice(turn.from))
-      if (entry.item.kind === "message" && entry.item.quiet) entry.item = { ...entry.item, quiet: undefined };
+  // Where the running turn began, to mark its last text once it's over, as LiveSession does.
+  let turnFrom = 0;
+  const newTurn = () => {
+    const last = items.findLastIndex(
+      (entry, i) =>
+        i >= turnFrom &&
+        entry.item.kind === "message" &&
+        entry.item.role === "agent" &&
+        entry.item.content.some((b) => b.type === "text" && withoutMarkers(b.text).trim() !== ""),
+    );
+    const entry = items[last];
+    if (entry?.item.kind === "message") entry.item = { ...entry.item, reply: true };
+    turnFrom = items.length;
   };
   for (const e of events) {
     ts = e.ts;
-    if (e.type === "prompt") {
-      if (e.steering) turn.answersUser ||= !!e.answersUser;
-      else newTurn(e.answersUser);
-    } else if (e.type === "background_task" && e.taskType === "turn" && e.state === "running") newTurn();
-    else if (e.type === "turn_end") {
-      if (e.stopReason !== "end_turn") unhide();
-      newTurn();
-    } else if (
-      // A turn that failed logs why, before it's over.
-      e.type === "error" ||
-      e.type === "session_crashed" ||
-      (e.type === "background_task" && e.taskType === "turn" && e.state === "failed")
+    // Every way a turn begins or ends, as a turn the agent ran by itself logs no `turn_end`.
+    if (
+      (e.type === "prompt" && !e.steering) ||
+      (e.type === "background_task" && e.taskType === "turn") ||
+      e.type === "turn_end" ||
+      e.type === "turn_over" ||
+      e.type === "session_crashed"
     )
-      unhide();
-    else if (e.type === "permission_request" || e.type === "question_request" || e.type === "needs_you") {
-      unhide();
-      turn.asked = true;
-    }
+      newTurn();
     switch (e.type) {
       case "prompt":
         put(undefined, {
@@ -103,7 +99,6 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
           kind: "message",
           role: e.role,
           content: [text(e.text)],
-          ...(e.role === "agent" && !turn.answersUser && !turn.asked && isQuiet(e.text) && { quiet: true }),
         });
         break;
       case "tool_call": {
@@ -236,14 +231,14 @@ export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
   return open;
 }
 
-/** For each logged reply that starts with the quiet token, oldest first, whether it's hidden. */
-export const hiddenFromLog = (events: readonly ActivityEvent[]): boolean[] =>
-  chatFromLog(events).flatMap((item) =>
-    item.kind === "message" &&
-    item.role === "agent" &&
-    isQuiet(item.content.map((b) => (b.type === "text" ? b.text : "")).join(""))
-      ? [!!item.quiet]
-      : [],
+/** The texts that were the last of a logged turn. */
+export const repliesFromLog = (events: readonly ActivityEvent[]): Set<string> =>
+  new Set(
+    chatFromLog(events).flatMap((item) =>
+      item.kind === "message" && item.reply
+        ? [item.content.map((b) => (b.type === "text" ? b.text : "")).join("")]
+        : [],
+    ),
   );
 
 /** Whether the user is owed the reply of the last turn logged, and whether another agent started it. */

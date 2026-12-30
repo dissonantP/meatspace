@@ -1,6 +1,6 @@
 import { CODE, withoutStyling } from "./styling";
 
-/** What an agent starts a reply with when it has nothing new and there's no reason to show it. */
+/** What an agent starts a reply with when it has nothing new: it's shown, but isn't news. */
 export const QUIET_TOKEN = "<nothing-new/>";
 
 /** What an agent ends a chat reply with to say whether it's stuck until the user does something here. */
@@ -47,13 +47,9 @@ export function withoutMarkers(text: string): string {
 /** Whether a text ends by asking something. */
 export const asks = (text: string) => withoutStyling(withoutMarkers(text)).trimEnd().endsWith("?");
 
-/** Whether a whole reply is flagged: it starts with the token, and neither asks something nor says the user is needed. */
+/** Whether a whole reply is flagged as not news: it starts with the token, and neither asks something nor says the user is needed. */
 export const isQuiet = (reply: string) =>
   reply.trimStart().startsWith(QUIET_TOKEN) && !asks(reply) && markerOf(reply) !== "you";
-
-/** Whether a reply still streaming in is flagged, or may turn out to be. Its end isn't known yet. */
-export const mayBeQuiet = (reply: string) =>
-  QUIET_TOKEN.startsWith(reply.trim()) || reply.trimStart().startsWith(QUIET_TOKEN);
 
 /** An agent's reply as plain Markdown, without the tokens or its styling: how everything but the chat itself reads one. */
 export const plainReply = (text: string) => withoutStyling(withoutMarkers(text));

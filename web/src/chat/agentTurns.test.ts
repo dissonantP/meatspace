@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { blocksOf, drawnBlocks, turnsOf } from "./Chat";
 import { nameInPrompt } from "./inboxEntries";
 
-const say = (at: string, text = "Noted.", quiet = false): any => ({
+const say = (at: string, text = "Noted.", reply = false): any => ({
   at,
-  message: { kind: "message", role: "agent", content: [{ type: "text", text }], quiet },
+  message: { kind: "message", role: "agent", content: [{ type: "text", text }], reply },
 });
 const row = (at: string, item: object): any => ({ at, rows: [{ at, item }] });
 const tool = (at: string) => row(at, { kind: "tool_call" });
@@ -26,8 +26,8 @@ const shape = (runs: any[], options?: Parameters<typeof blocks>[1]) =>
 describe("another agent's turn as one row", () => {
   it("holds the message and the steps, and leaves what's for you after it", () => {
     const runs = [message("1"), tool("2"), say("3"), tool("4"), tool("5"), say("6")];
-    expect(shape(runs)).toEqual([[{ in: ["1", ["2", "4", "5"]] }, "3", "6"]]);
-    expect(shape(runs, { collapse: false })).toEqual([[{ in: ["1", "2", "4", "5"] }, "3", "6"]]);
+    expect(shape(runs)).toEqual([[{ in: ["1", ["2", "3", "4", "5"]] }, "6"]]);
+    expect(shape(runs, { collapse: false })).toEqual([[{ in: ["1", "2", "3", "4", "5"] }, "6"]]);
     expect(
       blocks(runs)[0]
         ?.parts.filter((p) => p.answer)
@@ -43,9 +43,15 @@ describe("another agent's turn as one row", () => {
     expect(shape([you("1"), tool("2"), say("3")])).toEqual([["1", ["2"], "3"]]);
   });
 
-  it("holds a muted reply and what was written along with it, but not a question", () => {
-    const runs = [message("1"), say("2", "Looking."), say("3", "Shall I?"), tool("4"), say("5", "x", true)];
-    expect(shape(runs)).toEqual([[{ in: ["1", ["2", "4", "5"]] }, "3"]]);
+  it("holds what was written along the way, not the reply or a question", () => {
+    const runs = [message("1"), say("2", "Looking."), say("3", "Shall I?"), tool("4"), say("5")];
+    expect(shape(runs)).toEqual([[{ in: ["1", ["2", "4"]] }, "3", "5"]]);
+    expect(shape(runs, { collapse: false })).toEqual([[{ in: ["1", "2", "4"] }, "3", "5"]]);
+  });
+
+  it("keeps a reply outside once a turn of the agent's own has joined it", () => {
+    const runs = [message("1"), say("2", "Worth passing on.", true), tool("3"), say("4")];
+    expect(shape(runs)).toEqual([[{ in: ["1", ["3"]] }, "2", "4"]]);
   });
 
   it("leaves cards and warnings outside, not a finished compaction", () => {
@@ -61,7 +67,7 @@ describe("another agent's turn as one row", () => {
   });
 
   it("stacks neighbours in one block, until something for you is between them", () => {
-    const runs = [message("1"), tool("2"), message("3"), say("4", "x", true), message("5"), say("6"), message("7")];
+    const runs = [message("1"), tool("2"), message("3"), tool("4"), message("5"), say("6"), message("7")];
     expect(shape(runs)).toEqual([[{ in: ["1", ["2"]] }, { in: ["3", ["4"]] }, { in: ["5"] }, "6"], [{ in: ["7"] }]]);
   });
 
@@ -88,5 +94,24 @@ describe("the sender named in the prompt", () => {
   });
   it("is unknown once it was gone when the message was delivered", () => {
     expect(nameInPrompt(prompt("A message from agent a1. It's from another agent."))).toBeUndefined();
+  });
+});
+
+describe("with the setting off", () => {
+  const shown = (runs: any[], collapse: boolean) =>
+    blocksOf(turnsOf(runs), collapse, false).map((b) => b.parts.map(piece));
+
+  it("shows the reply of a turn an agent or a schedule started", () => {
+    for (const kind of ["message", "task", "script"]) {
+      const runs = [inbox("1", kind), say("2", "<nothing-new/> Same.")];
+      expect(shown(runs, true)).toEqual([["1", "2"]]);
+      expect(shown(runs, false)).toEqual([["1", "2"]]);
+    }
+  });
+
+  it("folds an agent's passing remark into its steps only when tool calls collapse", () => {
+    const runs = [message("1"), say("2", "Looking."), tool("3"), say("4")];
+    expect(shown(runs, true)).toEqual([["1", ["2", "3"], "4"]]);
+    expect(shown(runs, false)).toEqual([["1", "2", "3", "4"]]);
   });
 });

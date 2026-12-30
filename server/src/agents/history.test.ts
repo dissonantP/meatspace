@@ -1,6 +1,6 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog } from "./history";
+import { chatFromLog, interruptsFromLog, lastTurnFromLog, repliesFromLog } from "./history";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -47,7 +47,7 @@ test("a logged session reads back as its chat: prompts, replies, thoughts and to
         content: [{ type: "content", content: { type: "text", text: "no such file" } }],
       },
     },
-    { kind: "message", role: "agent", content: [{ type: "text", text: "a and b" }] },
+    { kind: "message", role: "agent", reply: true, content: [{ type: "text", text: "a and b" }] },
     { kind: "error", message: "turn stopped: max_tokens" },
   ]);
 });
@@ -142,23 +142,24 @@ test("a steering prompt reads back marked, and isn't a turn of its own", () => {
   expect(interruptsFromLog(events)).toEqual([]);
 });
 
-test("a flagged reply is hidden unless you're owed it, or the turn needs you", () => {
-  const flagged: ActivityPayload = { type: "message", role: "agent", text: "<nothing-new/> Same." };
+test("each turn's last text is marked as its reply, once the turn is over", () => {
+  const say = (text: string): ActivityPayload => ({ type: "message", role: "agent", text });
   const end: ActivityPayload = { type: "turn_end", stopReason: "end_turn" };
-  const hidden = (...payloads: ActivityPayload[]) => hiddenFromLog(log(...payloads));
   const prompt: ActivityPayload = { type: "prompt", text: "hi" };
-  const yours: ActivityPayload = { type: "prompt", text: "hi", answersUser: true };
-  expect(hidden(prompt, flagged, end)).toEqual([true]);
-  expect(hidden(yours, flagged, end)).toEqual([false]);
-  expect(hidden(prompt, { ...yours, steering: true }, flagged, end)).toEqual([false]);
-  expect(hidden(yours, { ...prompt, steering: true }, flagged, end)).toEqual([false]);
-  // A turn Claude Code starts itself answers no one.
-  expect(hidden(yours, end, flagged)).toEqual([true]);
-  expect(hidden(prompt, flagged, { type: "turn_end", stopReason: "cancelled" })).toEqual([false]);
-  expect(hidden(prompt, flagged, { type: "error", message: "boom" })).toEqual([false]);
-  expect(hidden(prompt, flagged, { type: "session_crashed", reason: "boom" })).toEqual([false]);
-  expect(hidden(prompt, flagged, { type: "question_request", requestId: "q", message: "?" }, end)).toEqual([false]);
-  expect(hidden(prompt, { type: "needs_you" }, flagged, end)).toEqual([false]);
+  const replies = (...payloads: ActivityPayload[]) => [...repliesFromLog(log(...payloads))];
+  expect(replies(prompt, say("Looking."), say("<nothing-new/> Same."), end)).toEqual(["<nothing-new/> Same."]);
+  // A turn Claude Code starts itself leaves the reply before it as one.
+  expect(replies(prompt, say("First."), end, say("Second."), end)).toEqual(["First.", "Second."]);
+  // Turns of the agent's own that end without a `turn_end`: a hook-only one, and one after background work.
+  const task = (state: string) =>
+    ({ type: "background_task", taskId: "t", taskType: "turn", state }) as ActivityPayload;
+  expect(replies(say("One."), { type: "turn_over" }, say("Two."), { type: "turn_over" })).toEqual(["One.", "Two."]);
+  expect(replies(task("running"), say("Back."), task("completed"))).toEqual(["Back."]);
+  // A message that's only a marker isn't the reply.
+  expect(replies(prompt, say("Done."), say("<needs-nothing/>"), end)).toEqual(["Done."]);
+  // Cut off, then asked again.
+  expect(replies(prompt, say("Half."), prompt, say("Still going."))).toEqual(["Half."]);
+  expect(replies(prompt, say("Bye."), { type: "session_crashed", reason: "boom" })).toEqual(["Bye."]);
 });
 
 test("whose turn the last one was, for one that's resumed", () => {

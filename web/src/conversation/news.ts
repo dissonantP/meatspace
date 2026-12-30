@@ -1,4 +1,4 @@
-import { type AgentSession, type ChatItem, isQuiet, plainReply } from "@meatspace/shared";
+import { type AgentSession, type ChatItem, plainReply } from "@meatspace/shared";
 import type { SessionView } from "../sessionStream";
 import type { Seen } from "./controller";
 import { speakable } from "./speakable";
@@ -12,7 +12,7 @@ export const markOf = (items: SessionView["items"]) =>
 
 /**
  * The agent's replies, errors and notices since `mark`, as they're to be said. A reply is read once
- * it's whole: something follows it, or the turn is over. One flagged as having nothing new isn't read.
+ * it's whole: something follows it, or the turn is over.
  */
 export function newsOf(items: SessionView["items"], session: AgentSession | undefined, mark: string): Seen["news"] {
   return items.flatMap(({ item, history, at }, i): Seen["news"] => {
@@ -21,9 +21,7 @@ export function newsOf(items: SessionView["items"], session: AgentSession | unde
     if (item.kind === "notice") return [{ id: `${at} ${i}`, text: speakable(item.notice.title) }];
     if (item.kind !== "message" || item.role !== "agent") return [];
     if (i === items.length - 1 && (session?.state === "running" || session?.ownTurn)) return [];
-    const said = textOf(item);
-    if (item.quiet && isQuiet(said)) return [];
-    const text = speakable(plainReply(said));
+    const text = speakable(plainReply(textOf(item)));
     return text ? [{ id: `${at} ${i}`, text, reply: true }] : [];
   });
 }

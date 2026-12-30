@@ -40,8 +40,8 @@ test("another agent's turns are one row each, and what's for you stays out", asy
   const child = await newSpace(page, "Barn", parent.id);
   const gate = await newSpace(page, "Gate", parent.id);
   await prompt(page, parent.id, "reply with Ready.");
-  // The fake agent echoes a message it's sent, so its reply is for you; these two turns end muted.
-  await send(page, child.id, parent.id, "quiet");
+  // The first turn ends on a reply flagged `<nothing-new/>`, after a remark: the reply shows all the same.
+  await send(page, child.id, parent.id, "aside");
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
   await send(page, gate.id, parent.id, "The latch is fixed.");
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
@@ -53,6 +53,8 @@ test("another agent's turns are one row each, and what's for you stays out", asy
   const messages = chat(page).locator(".ms-agent-msg");
   await expect(messages).toHaveCount(3);
   await expect(rows).toHaveCount(0);
+  const reply = chat(page).getByText("Same report.", { exact: true });
+  await expect(reply).toBeVisible();
   // Loaded at each size, as a phone shows the chat then, not the navigator.
   const shots = async (name: string, ready: () => Promise<unknown>) => {
     for (const [size, viewport] of [
@@ -77,15 +79,47 @@ test("another agent's turns are one row each, and what's for you stays out", asy
   await expect(rows.nth(1)).toContainText(`Received message from ${gate.name}`);
   await expect(rows.last()).toContainText(`Received message from ${child.name}`);
   await expect(chat(page)).toContainText("The latch is fixed.");
+  await expect(reply).toBeVisible();
   await shots("on", () => expect(rows).toHaveCount(3));
   await expect(rows).toHaveCount(3);
   const open = async () => {
     await rows.first().getByRole("button").first().click();
-    await expect(rows.first().locator(".ms-agent-msg")).toContainText("quiet");
+    await expect(rows.first().locator(".ms-agent-msg")).toContainText("aside");
   };
   await shots("on-open", open);
   await open();
 });
+
+for (const collapse of [false, true])
+  test(`a scheduled run's reply shows, with "nothing new" flagged and collapsing ${collapse ? "on" : "off"}`, async ({
+    page,
+  }, info) => {
+    const space = await newSpace(page, "Well");
+    await prompt(page, space.id, "reply with Ready.");
+    const res = await page.request.post("/api/tasks", {
+      data: {
+        name: "Check the well",
+        spaceId: space.id,
+        schedule: "0 3 * * *",
+        action: { kind: "prompt", text: "aside" },
+      },
+    });
+    expect(res.ok()).toBe(true);
+    const task = (await res.json()) as { id: string };
+    expect((await page.request.post(`/api/tasks/${task.id}/run`)).ok()).toBe(true);
+    await page.addInitScript(
+      (on) => {
+        localStorage.setItem("ms.collapseToolCalls", on);
+        localStorage.setItem("ms.collapseAgentCalls", on);
+      },
+      collapse ? "1" : "",
+    );
+    await page.goto(`/s/${space.id}`);
+    await expect(chat(page).locator(".ms-chat-answer").last()).toHaveText("Same report.", { timeout: 20_000 });
+    await expect(chat(page)).not.toContainText("nothing-new");
+    await page.screenshot({ path: info.outputPath("schedule.png") });
+    await page.request.delete(`/api/tasks/${task.id}`);
+  });
 
 test("a running turn shows the agent working, and its question and your message stay out", async ({ page }, info) => {
   test.setTimeout(90_000);

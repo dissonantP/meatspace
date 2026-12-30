@@ -36,8 +36,7 @@ export function userMessages(events: ActivityEvent[], notedSince: string): UserM
   let said: string | undefined;
   const questions = new Map<string, string>();
   return events.flatMap((e): UserMessage[] => {
-    if (e.type === "message" && e.role === "agent")
-      said = isQuiet(e.text) ? undefined : plainReply(e.text).slice(-ANSWERED);
+    if (e.type === "message" && e.role === "agent") said = plainReply(e.text).slice(-ANSWERED) || undefined;
     if (e.type === "question_request") questions.set(e.requestId, e.message.slice(-ANSWERED));
     if (e.type === "question_answer" && e.action === "accept") {
       const answering = questions.get(e.requestId);

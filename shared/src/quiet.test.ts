@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   isQuiet,
   markerOf,
-  mayBeQuiet,
   NEEDS_NOTHING_TOKEN,
   NEEDS_YOU_TOKEN,
   plainReply,
@@ -16,10 +15,6 @@ describe("quiet replies", () => {
     expect(isQuiet(`Start with \`${QUIET_TOKEN}\` to hide a reply.`)).toBe(false);
     expect(isQuiet(`It's ${QUIET_TOKEN}`)).toBe(false);
     expect(isQuiet(`${QUIET_TOKEN} Shall I go on?`)).toBe(false);
-  });
-  it("may be while the token is still streaming in", () => {
-    expect(mayBeQuiet("<noth")).toBe(true);
-    expect(mayBeQuiet("<b>")).toBe(false);
   });
   it("never show the token, except quoted in code", () => {
     expect(withoutMarkers(`${QUIET_TOKEN}\nSame report.`)).toBe("Same report.");

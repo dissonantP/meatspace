@@ -707,7 +707,7 @@ test("a host script reaches the script route on the socket, 0600, and nothing el
   expect(await post("/api/spaces", `Bearer ${token}`)).toBe(404);
 });
 
-/** The space's agent's replies as its chat has them: each one's text and whether it's hidden. */
+/** The space's agent's replies as its chat has them: each one's text and whether it ended a turn. */
 async function replies(s: ReturnType<typeof makeServer>, id: string) {
   const items: ChatItem[] = [];
   const live = await s.agents.view(id);
@@ -716,12 +716,12 @@ async function replies(s: ReturnType<typeof makeServer>, id: string) {
   })();
   return items.flatMap((i) =>
     i.kind === "message" && i.role === "agent"
-      ? [{ said: i.content.map((b) => (b.type === "text" ? b.text : "")).join(""), quiet: !!i.quiet }]
+      ? [{ said: i.content.map((b) => (b.type === "text" ? b.text : "")).join(""), reply: !!i.reply }]
       : [],
   );
 }
 
-test("quiet replies: hidden and no news from another agent's message, shown to you; kept so across sleep and wake", async () => {
+test("quiet replies: shown but no news from another agent's message, news to you; still replies after sleep and wake", async () => {
   const s = makeServer();
   const space = await s.create();
   await s.post(`/${space.id}/agent/prompt`, { text: "quiet" });
@@ -735,12 +735,12 @@ test("quiet replies: hidden and no news from another agent's message, shown to y
   await vi.waitFor(async () => expect(await replies(s, id)).toHaveLength(3), { timeout: 10_000 });
   await s.untilState(space, "idle");
   expect(await s.whatsNew()).toEqual([]);
-  const quiet = async () => (await replies(s, id)).map((r) => r.quiet);
-  expect(await quiet()).toEqual([false, false, true]);
+  const marked = async () => (await replies(s, id)).map((r) => r.reply);
+  expect(await marked()).toEqual([true, true, true]);
   await s.agents.sleepIdle(0);
-  expect(await quiet()).toEqual([false, false, true]);
+  expect(await marked()).toEqual([true, true, true]);
   await s.agents.wake(id);
-  expect(await quiet()).toEqual([false, false, true]);
+  expect(await marked()).toEqual([true, true, true]);
 }, 30_000);
 
 test("quiet replies: no news either when the space already needed you", async () => {
@@ -767,5 +767,5 @@ test("quiet replies: a scheduled run isn't something you just sent, even one sho
   s.chain.send({ to: id, from: null, kind: "task", task: "t", showInWhatsNew: true, text: "quiet" });
   await s.reply(space, "Same report.");
   expect(await s.whatsNew()).toEqual([]);
-  expect((await replies(s, id)).map((r) => r.quiet)).toEqual([false, true]);
+  expect((await replies(s, id)).map((r) => r.reply)).toEqual([true, true]);
 });

@@ -8,7 +8,6 @@ import {
   inboxEntryOf,
   type PermissionItem,
   plainReply,
-  QUIET_TOKEN,
   type QuestionItem,
   segments,
   splitBriefings,
@@ -216,13 +215,13 @@ function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
               if (part.received) {
                 const { opener, parts } = part.received;
                 return (
-                  <AgentTurn key={part.key} from={fromName(opener, spaceOf)} muted={partRuns(parts).some(isQuietRun)}>
+                  <AgentTurn key={part.key} from={fromName(opener, spaceOf)}>
                     {parts.map(renderPart)}
                   </AgentTurn>
                 );
               }
               return (
-                <ToolGroup key={part.key} count={part.steps.length} muted={part.steps.some(isQuietRun)}>
+                <ToolGroup key={part.key} count={part.steps.length}>
                   {part.steps.map((run) => render(run))}
                 </ToolGroup>
               );
@@ -538,12 +537,16 @@ export function blocksOf(
     const fromAgent = isFromAgent(turn);
     const opener = openerOf(turn);
     const live = working && n === turns.length - 1;
-    const fold = (runs: Run[]) => (collapse ? foldTurn(runs, fromAgent, live) : foldQuiet(runs, fromAgent));
+    // Judged on the whole turn: what's folded inside another agent's row is only a part of it.
+    const aside = asideIn(turn, fromAgent);
+    const fold = (runs: Run[]) => (collapse ? foldTurn(runs, aside, live) : unfolded(runs));
     const parts =
-      collapseAgents && fromAgent && opener ? receivedParts(turn, opener, fold) : partsOf(fold(turn), fromAgent);
+      collapseAgents && fromAgent && opener ? receivedParts(turn, opener, aside, fold) : partsOf(fold(turn), fromAgent);
     const ended = n === turns.length - 1 ? !running : !cutsIn(turns[n + 1]);
-    const answer = ended && parts.findLast((p) => p.run && isAgentText(p.run) && !isQuietRun(p.run));
+    const answer = ended && parts.findLast((p) => p.run && isAgentText(p.run));
     if (answer) answer.answer = true;
+    // A reply a later turn has joined keeps its bubble.
+    for (const p of parts) if (p.run?.message?.reply && isAgentText(p.run)) p.answer = true;
     const last = blocks.at(-1);
     if (last?.parts.at(-1)?.apart && parts[0]?.apart) last.parts.push(...parts);
     else blocks.push({ key: `${turn[0]?.at}`, aside: !!opener && opener.entry?.kind !== "user", parts });
@@ -563,13 +566,17 @@ function partsOf({ head, body }: Folded, fromAgent: boolean): Part[] {
 }
 
 /**
- * Another agent's turn as one row, then what's for you, each in its order: what the agent wrote that isn't
- * flagged, cards waiting on you and notices. Inside the row is the rest, folded as any turn is.
+ * Another agent's turn as one row, then what's for you, each in its order: the agent's reply and anything it
+ * asks, cards waiting on you and notices. Inside the row is the rest, folded as any turn is.
  */
-function receivedParts(turn: Run[], opener: InboxItem, fold: (runs: Run[]) => Folded): Part[] {
+function receivedParts(
+  turn: Run[],
+  opener: InboxItem,
+  aside: (run: Run) => boolean,
+  fold: (runs: Run[]) => Folded,
+): Part[] {
   const head = headOf(turn);
   const after = turn.slice(head.length);
-  const aside = asideIn(after, true);
   const forYou = (run: Run) => !aside(run) && (isAgentText(run) || isCard(run));
   const rest = after.flatMap((run): Run[] => {
     if (!run.rows) return forYou(run) ? [] : [run];
@@ -614,10 +621,9 @@ type Folded = { head: Run[]; body: (Run | Run[])[] };
  * you. While the turn runs, its current step (the last run's last row) stays shown and folds away once the
  * next step starts; a card waiting on you never folds.
  */
-function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
+function foldTurn(turn: Run[], aside: (run: Run) => boolean, live: boolean): Folded {
   const head = headOf(turn);
   const after = rowByRow(turn.slice(head.length));
-  const aside = asideIn(after, fromAgent);
   const body: Folded["body"] = [];
   for (const [i, run] of after.entries()) {
     const shown = !aside(run) && (isAgentText(run) || isCard(run) || (live && i === after.length - 1));
@@ -633,32 +639,27 @@ function foldTurn(turn: Run[], fromAgent: boolean, live: boolean): Folded {
 const rowByRow = (runs: Run[]): Run[] =>
   runs.flatMap((run): Run[] => (run.rows ? run.rows.map((row) => ({ ...run, at: row.at, rows: [row] })) : [run]));
 
-const isQuietRun = (run: Run) => !!run.message?.quiet;
-
 const isAgentText = (run: Run) => run.message?.role === "agent";
 
-/** Whether another agent's message started a turn whose last reply is flagged. */
-function endsUnheard(after: Run[], fromAgent: boolean) {
-  const last = after.findLast(isAgentText);
-  return fromAgent && !!last && isQuietRun(last);
-}
-
 /**
- * Which of a turn's runs aren't for you: its flagged replies, and in a turn that ends unheard, the other
- * things the agent wrote too, unless they ask something.
+ * Which of a turn's runs aren't for you: in one another agent started, what was written along the way. Its last
+ * text is the reply, as is one that ended a turn since joined to it (`reply`), and a question is for you too.
  */
-function asideIn(after: Run[], fromAgent: boolean): (run: Run) => boolean {
-  const unheard = endsUnheard(after, fromAgent);
-  return (run) => isQuietRun(run) || (unheard && isAgentText(run) && !asks(textOf((run.message as Message).content)));
+function asideIn(turn: Run[], fromAgent: boolean): (run: Run) => boolean {
+  const last = turn.findLast(isAgentText);
+  return (run) =>
+    fromAgent &&
+    run !== last &&
+    isAgentText(run) &&
+    !(run.message as Message).reply &&
+    !asks(textOf((run.message as Message).content));
 }
 
-/** With tool calls left as they are, only what isn't for you goes into a turn's steps. */
-function foldQuiet(turn: Run[], fromAgent: boolean): Folded {
+/** A turn with its steps left as they are. */
+const unfolded = (turn: Run[]): Folded => {
   const head = headOf(turn);
-  const after = turn.slice(head.length);
-  const aside = asideIn(after, fromAgent);
-  return { head, body: [after.filter(aside), ...after.filter((run) => !aside(run))] };
-}
+  return { head, body: turn.slice(head.length) };
+};
 
 const isCard = (run: Run) => !!(run.permission || run.question);
 
@@ -726,9 +727,9 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
 }
 const hasText = (item: Extract<ChatItem, { kind: "message" }>) =>
   (item.role === "user" ? textOf(item.content) : withoutMarkers(textOf(item.content))).trim() !== "";
-/** A message with text, or a flagged reply, which counts even with nothing besides the token. */
+/** A message with text. */
 export const isMessage = (item: Shown): item is Message =>
-  item.kind === "message" && (item.role === "user" || item.role === "agent") && (!!item.quiet || hasText(item));
+  item.kind === "message" && (item.role === "user" || item.role === "agent") && hasText(item);
 const isRow = (item: Shown): item is RowItem =>
   item.kind === "tool_call" ||
   item.kind === "inbox" ||
@@ -790,25 +791,21 @@ export const Message = memo(function Message({
     const hasParts = said.includes("openui") && segments(said).some((s) => "source" in s);
     return (
       <>
-        {!said && text.includes(QUIET_TOKEN) ? (
-          <p className="ms-chat-notice">Muted reply with no text</p>
-        ) : (
-          <Markdown
-            text={said}
-            // ms-sheet: the scheme's colors as they read on the sheet (appearance/look.ts).
-            // The sheet is today's look; another theme gives the answer its own (replies/themes.css).
-            className={[
-              "ms-chat-agent",
-              answer && "ms-chat-answer",
-              answer && theme === "now" && "ms-sheet",
-              hasParts && "ms-has-parts",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            styled
-            streaming={streaming}
-          />
-        )}
+        <Markdown
+          text={said}
+          // ms-sheet: the scheme's colors as they read on the sheet (appearance/look.ts).
+          // The sheet is today's look; another theme gives the answer its own (replies/themes.css).
+          className={[
+            "ms-chat-agent",
+            answer && "ms-chat-answer",
+            answer && theme === "now" && "ms-sheet",
+            hasParts && "ms-has-parts",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          styled
+          streaming={streaming}
+        />
       </>
     );
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
-import { isQuiet, type Marker, markerOf, mayBeQuiet, plainReply } from "@meatspace/shared";
+import { isQuiet, type Marker, markerOf, plainReply, withoutMarkers } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import type { AgentRequest, RequestAnswer } from "./holder/protocol";
@@ -37,11 +37,14 @@ export const STOPPED = "Stopped";
 export const CUT_OFF_BY_RESTART = "Cut off by a Meatspace restart";
 
 /**
- * How a turn ended. `quiet`: on a flagged reply that nothing needed the user to see. `by`: who started it, the user
+ * How a turn ended. `quiet`: on a reply flagged as not news, which nothing needed the user for. `by`: who started it, the user
  * (also if they wrote into it) or another agent; neither for one that Meatspace, a schedule or the agent itself did.
  * `reply`: its last message, if it wrote any.
  */
 export type TurnEnd = { quiet?: true; by?: "user" | "agent"; reply?: string; needs?: Marker };
+
+/** Whether a message has anything to show besides its markers. */
+const saysSomething = (item: ChatItem) => item.kind === "message" && withoutMarkers(textOf(item.content)).trim() !== "";
 
 export class AnswerError extends Error {}
 
@@ -284,7 +287,7 @@ export class LiveSession {
     load: () => Promise<void>,
     requests: readonly ChatItem[] = [],
     interrupts: readonly string[] = [],
-    hidden: readonly boolean[] = [],
+    replies: ReadonlySet<string> = new Set(),
   ) {
     this.replaying = true;
     this.replayRequests = new Map();
@@ -296,7 +299,7 @@ export class LiveSession {
     }
     try {
       await load();
-      this.hideReplayed(hidden);
+      this.markReplayed(replies);
       this.startTurn();
     } finally {
       this.replaying = false;
@@ -306,16 +309,16 @@ export class LiveSession {
   }
 
   /**
-   * The transcript doesn't say who a reply was owed to, so `hidden` (from the log) does, for each reply
-   * starting with the token. Matched from the newest, as a compacted transcript lacks the oldest.
+   * The transcript doesn't say where its turns ended, so `replies` (from the log) says which texts were a turn's last.
    */
-  private hideReplayed(hidden: readonly boolean[]) {
-    let next = hidden.length - 1;
-    for (let i = this.entries.length - 1; i >= 0 && next >= 0; i--) {
-      const item = this.entries[i]?.item;
-      if (item?.kind === "message" && isAgentReply(item) && isQuiet(textOf(item.content)) && hidden[next--])
-        this.put({ ...item, quiet: true }, i);
-    }
+  private markReplayed(replies: ReadonlySet<string>) {
+    for (const [i, { item }] of this.entries.entries())
+      if (item.kind === "message" && isAgentReply(item) && replies.has(textOf(item.content))) this.markReply(i);
+  }
+
+  private markReply(index: number) {
+    const item = this.entries[index]?.item;
+    if (item?.kind === "message") this.put({ ...item, reply: true }, index);
   }
 
   /** Shows `items` as history, e.g. a sleeping session's chat from the activity log. */
@@ -354,32 +357,27 @@ export class LiveSession {
     if (!steering) this.startTurn();
   }
 
-  /** Says how the turn that's over ended, its reply being for `reply`. One that failed or was stopped shows everything. */
-  endTurn(stopReason: string, { answersUser, byAgent }: Reply): TurnEnd {
-    const ok = stopReason === "end_turn";
-    // Its replies are whole now: one that ended up asking something isn't quiet. A failed turn shows them all.
-    this.unhide((reply) => !ok || !isQuiet(reply));
-    const last = this.entries.slice(this.turnFrom).findLast((e) => isAgentReply(e.item));
+  /** Says how the turn that's over ended, its reply being for `reply`. */
+  endTurn(stopReason: string, { answersUser, byAgent, asked }: Reply): TurnEnd {
+    const at = this.entries.findLastIndex((e, i) => i >= this.turnFrom && isAgentReply(e.item));
+    // One that's only a marker leaves the text before it as what's shown.
+    this.markReply(
+      this.entries.findLastIndex((e, i) => i >= this.turnFrom && isAgentReply(e.item) && saysSomething(e.item)),
+    );
     this.startTurn();
     const by = answersUser ? "user" : byAgent ? "agent" : undefined;
-    if (last?.item.kind !== "message") return { ...(by && { by }) };
-    const text = textOf(last.item.content);
+    const last = this.entries[at]?.item;
+    if (last?.kind !== "message") return { ...(by && { by }) };
+    const text = textOf(last.content);
     const needs = markerOf(text);
+    // Its reply is whole now: one that ended up asking something is news, as is any of a turn that failed.
+    const quiet = stopReason === "end_turn" && !answersUser && !asked && isQuiet(text);
     return {
       ...(by && { by }),
       reply: plainReply(text),
       ...(needs && { needs }),
-      ...(ok && last.item.quiet && { quiet: true }),
+      ...(quiet && { quiet }),
     };
-  }
-
-  /** Shows the turn's flagged replies after all. */
-  private unhide(which: (reply: string) => boolean = () => true) {
-    for (let i = this.turnFrom; i < this.entries.length; i++) {
-      const item = this.entries[i]?.item;
-      if (item?.kind === "message" && item.quiet && which(textOf(item.content)))
-        this.put({ ...item, quiet: undefined }, i);
-    }
   }
 
   /** What comes next is a new turn's: nothing shown so far belongs to it. */
@@ -387,17 +385,10 @@ export class LiveSession {
     this.turnFrom = this.entries.length;
   }
 
-  private isHidden(role: MessageRole, content: acp.ContentBlock[]) {
-    const { answersUser, asked } = this.turn.reply;
-    if (role !== "agent" || this.replaying || answersUser || asked) return undefined;
-    return mayBeQuiet(textOf(content)) || undefined;
-  }
-
-  /** The agent said it needs the user, so its turn shows what it said. */
+  /** The agent said it needs the user, so its turn is news whatever its reply is flagged. */
   markAsking() {
     this.record({ type: "needs_you" });
     this.turn.asks();
-    this.unhide();
   }
 
   addError(message: string) {
@@ -525,7 +516,6 @@ export class LiveSession {
   private wait(item: PendingItem, answer: Pending["answer"], check?: ZodType) {
     // A turn that needs the user shows what it said.
     this.turn.asks();
-    this.unhide();
     // One from the log, which doesn't have all of it, is there already.
     const logged = this.resuming
       ? this.entries.findIndex(({ item: i }) => "requestId" in i && i.requestId === item.requestId)
@@ -642,20 +632,14 @@ export class LiveSession {
       last?.type === "text" && block.type === "text"
         ? [...open.content.slice(0, -1), { ...last, text: last.text + block.text }]
         : [...open.content, block];
-    this.put({ ...open, content, quiet: this.replaying ? open.quiet : this.isHidden(role, content) }, at);
+    this.put({ ...open, content }, at);
   }
 
   /** A new message, open for chunks of its role. A user message also starts a new turn's plan. */
   private startMessage(role: MessageRole, content: acp.ContentBlock[], messageId?: string | null, steering = false) {
     this.openMessage = {
       role,
-      index: this.put({
-        kind: "message",
-        role,
-        content,
-        ...(steering && { steering }),
-        ...(this.isHidden(role, content) && { quiet: true }),
-      }),
+      index: this.put({ kind: "message", role, content, ...(steering && { steering }) }),
       messageId,
     };
     if (role === "user") this.planIndex = undefined;

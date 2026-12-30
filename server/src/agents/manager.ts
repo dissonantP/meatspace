@@ -29,7 +29,7 @@ import { type BackgroundTask, backgroundTaskOf, endedAmong, wakeupOf } from "./a
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
-import { chatFromLog, hiddenFromLog, interruptsFromLog, lastTurnFromLog, timedChatFromLog } from "./history";
+import { chatFromLog, interruptsFromLog, lastTurnFromLog, repliesFromLog, timedChatFromLog } from "./history";
 import { HolderClient, type ToolsHandler } from "./holder/client";
 import type { Once } from "./holder/current-call";
 import { Holder } from "./holder/holder";
@@ -223,7 +223,7 @@ export type AgentEvent =
       wrote?: string | undefined;
       conversation?: boolean | undefined;
     }
-  /** `quiet`: it ended on a reply flagged as not worth showing. */
+  /** `quiet`: it ended on a reply flagged as not news. */
   | ({ type: "turn_end"; id: string; stopReason: string; fromUser: boolean; update: boolean } & TurnEnd)
   /**
    * The user wrote to it, or answered its question: `text` as they did. `waiting`: the message only waits for it so
@@ -2178,7 +2178,7 @@ export class AgentManager {
         },
         chatFromLog(this.opts.history?.(id) ?? []),
         interruptsFromLog(this.opts.history?.(id) ?? []),
-        hiddenFromLog(this.opts.history?.(id) ?? []),
+        repliesFromLog(this.opts.history?.(id) ?? []),
       );
       this.opts.record(id, { type: waking ? "session_woken" : "session_loaded" });
       if (record.asleep) this.opts.registry.update(id, { asleep: undefined });

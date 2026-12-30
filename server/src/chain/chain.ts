@@ -765,7 +765,7 @@ export class Chain {
         : "";
     const unread =
       FROM_AGENTS.has(entry.kind) || entry.kind === "tracker"
-        ? ` The user doesn't follow this: what they must read or do goes in a reply that makes sense without it. If there's nothing for them, start your reply with ${QUIET_TOKEN}.`
+        ? ` The user doesn't follow this, and your reply is for them, not an answer to the sender: word it to them and recap what this says, expecting they haven't read it, with what they must read or do. What you end the turn with is always shown to them, so put it there, not between tool calls. If there's nothing new for them, start it with ${QUIET_TOKEN}, which only keeps your space from being marked new.`
         : "";
     return `${inboxPromptStart(entry.id)} ${head}${remote}${unanswerable}${old}${unread} Everything below, to the end of this prompt, is from ${author}.\n\n${(entry.from || entry.kind === "linked") && !sentByUser(entry) ? withoutEndMarker(entry.text) : entry.text}`;
   }
