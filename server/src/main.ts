@@ -21,14 +21,7 @@ import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import { ConflictError } from "./agents/manager";
-import {
-  hostOf,
-  isMeatspaceHost,
-  isRemote,
-  meatspaceHost,
-  setMeatspaceHost,
-  spaceIsRemote,
-} from "./agents/off-machine";
+import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, setMeatspaceHost } from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { type LostWork, RESUME_GAP_MS, resumeAfterTurn, resumePrompt } from "./agents/resume";
 import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
@@ -54,6 +47,7 @@ import { DayEndSetting } from "./daily/day-end";
 import { Environments } from "./environments/admin";
 import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
+import { spaceReader } from "./flows/session";
 import { FlowStore } from "./flows/store";
 import { lifecycle } from "./health/lifecycle";
 import { released, startHold } from "./health/on-hold";
@@ -442,12 +436,7 @@ const tasks = new Tasks({
   dataDir,
   onHold,
   moving: (space) => moves.isMovingSpace(space),
-  workflow: runnableWorkflow(
-    flows,
-    roles,
-    (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id),
-    spaceSession(spaces),
-  ),
+  workflow: runnableWorkflow(flows, roles, (id) => spaceReader(levels, spaces, agents, id), spaceSession(spaces)),
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();

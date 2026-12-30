@@ -89,10 +89,18 @@ export function useFlowActions({
 export const NO_FLOWS =
   "No workflows yet. A workflow is steps you draw for an agent to follow; every space shares them.";
 
-/** Marks, in a list, a workflow Claude doesn't start by itself. */
-export const ManualMark = ({ flow }: { flow: FlowSummary }) =>
-  flow.autoStart === false && (
-    <span className="ms-flow-manual" title="Claude doesn't start it by itself">
-      Manual
-    </span>
-  );
+/** Marks, in a list, a workflow from another machine and one Claude doesn't start by itself. */
+export const FlowMarks = ({ flow }: { flow: FlowSummary }) => (
+  <>
+    {flow.fromHost && (
+      <span className="ms-flow-manual" title="An agent there wrote it. Open and save it to use it elsewhere">
+        From {flow.fromHost}
+      </span>
+    )}
+    {flow.autoStart === false && (
+      <span className="ms-flow-manual" title="Claude doesn't start it by itself">
+        Manual
+      </span>
+    )}
+  </>
+);

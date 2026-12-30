@@ -16,8 +16,8 @@ export class FlowUses {
   private readonly file: string;
   private bySpace: z.infer<typeof Uses>;
 
-  constructor(dataDir: string) {
-    this.file = join(dataDir, "flow-uses.json");
+  constructor(dataDir: string, name = "flow-uses.json") {
+    this.file = join(dataDir, name);
     this.bySpace = existsSync(this.file) ? Uses.parse(JSON.parse(readFileSync(this.file, "utf8"))) : {};
   }
 

@@ -7,7 +7,7 @@ import type { RoleStore } from "../roles/store";
 import { SpaceAgentError, type SpaceAgents } from "../spaces/agent";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
 import { CLAUDE_SESSION, type FlowSession, flowPrompt } from "./prompt";
-import { SessionFlows } from "./session";
+import { HERE, type Reader, SessionFlows } from "./session";
 import { FlowNotFoundError, type FlowStore, FlowUnreviewedError } from "./store";
 
 /** The CLI and mode a space's agent runs with, which its workflows' instructions are written for. */
@@ -23,20 +23,19 @@ export type RunnableWorkflow = (id: string, spaceId: string) => { name: string; 
 
 /**
  * Reads a workflow for a run. FlowNotFoundError if it's deleted or its file no longer validates.
- * FlowUnreviewedError on another machine if an agent last changed it: agents here can't have
- * another machine follow what they wrote.
+ * FlowUnreviewedError if it's not to be run there until the user saves it (see SessionFlows).
  */
 export const runnableWorkflow =
   (
     flows: FlowStore,
     roles: RoleStore,
-    remote: (spaceId: string) => boolean,
+    readerOf: (spaceId: string) => Reader = () => HERE,
     sessionOf: (spaceId: string) => FlowSession = () => CLAUDE_SESSION,
   ): RunnableWorkflow =>
   (id, spaceId) => {
     let definition: ReturnType<FlowStore["get"]>["definition"];
     try {
-      definition = new SessionFlows(flows, remote(spaceId)).get(id).definition;
+      definition = new SessionFlows(flows, readerOf(spaceId)).get(id).definition;
     } catch (e) {
       if (!(e instanceof FlowNotFoundError)) throw e;
       throw new FlowNotFoundError(`the workflow ${id} has been deleted or no longer validates`);
@@ -49,7 +48,7 @@ function spaceWorkflows(flows: FlowStore, tasks: readonly Task[], spaceId: strin
   const scheduled = new Set(
     tasks.flatMap((t) => (t.spaceId === spaceId && t.action.kind === "workflow" ? [t.action.workflow] : [])),
   );
-  const used = new Set([...flows.uses.of(spaceId), ...scheduled]);
+  const used = new Set([...flows.uses.of(spaceId), ...flows.follows.of(spaceId), ...scheduled]);
   return flows.list().flatMap(({ id }) => (used.has(id) ? [{ id, scheduled: scheduled.has(id) }] : []));
 }
 
@@ -86,7 +85,9 @@ export const spaceWorkflowRoutes = (
     })
     .delete("/:id/workflows/:workflow", (c) => {
       const { id } = spaces.get(idParam(c, SpaceId, "space"));
-      flows.uses.remove(id, flowParam(c.req.param("workflow")));
+      const workflow = flowParam(c.req.param("workflow"));
+      flows.uses.remove(id, workflow);
+      flows.follows.remove(id, workflow);
       return c.body(null, 204);
     })
     .post("/:id/workflows/:workflow/run", async (c) => {

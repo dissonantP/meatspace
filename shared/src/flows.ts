@@ -78,6 +78,11 @@ export const FlowDefinition = z.looseObject({
   description: Text.optional(),
   /** False: sessions aren't told of it, so none starts it unasked. Left out, it's on, like a skill. */
   autoStart: z.boolean().optional(),
+  /**
+   * Who on another machine, without full access, last made or changed it (`host/space`); none once the user saves it.
+   * Only agents there are given it.
+   */
+  fromHost: z.string().max(200).optional(),
   version: z.string().max(20),
   nodes: z.array(FlowNode).max(200),
   connections: z
@@ -99,6 +104,8 @@ export const FlowSummary = z.object({
   name: z.string(),
   description: z.string().optional(),
   autoStart: z.boolean().optional(),
+  /** The other machine it's from, until the user saves it. */
+  fromHost: z.string().optional(),
   /** A hash of the file. Saves, renames and deletes send it as If-Match. */
   version: z.string(),
 });

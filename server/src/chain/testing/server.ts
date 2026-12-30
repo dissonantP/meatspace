@@ -17,7 +17,6 @@ import { AgentTokens } from "../../agent-api/tokens";
 import type { HolderInterface } from "../../agents/holder/protocol";
 import { HostAdmin } from "../../agents/host-admin";
 import type { AgentManager } from "../../agents/manager";
-import { spaceIsRemote } from "../../agents/off-machine";
 import { Registry } from "../../agents/registry";
 import { fakeAgentCommand } from "../../agents/testing/fake";
 import { createApp } from "../../app";
@@ -26,6 +25,7 @@ import { makeTestAuth } from "../../auth/testing";
 import { BackgroundWork } from "../../background/machine";
 import { DayEndSetting } from "../../daily/day-end";
 import { runnableWorkflow } from "../../flows/run";
+import { spaceReader } from "../../flows/session";
 import { FlowStore } from "../../flows/store";
 import { levelsIn, MachineLevels } from "../../machines/levels";
 import { spaceLevelsOf } from "../../machines/space-levels";
@@ -205,7 +205,7 @@ export function makeServer(
     activity,
     dataDir: dirs.config,
     onHold,
-    workflow: runnableWorkflow(flows, roles, (id) => spaces.has(id) && spaceIsRemote(spaces, agents, id)),
+    workflow: runnableWorkflow(flows, roles, (id) => spaceReader(levels, spaces, agents, id)),
     usedWorkflow: (space, flow) => flows.uses.add(space, flow),
   });
   const stops: (() => void)[] = [];

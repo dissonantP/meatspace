@@ -6,7 +6,8 @@ import { useList } from "../useList";
 export function withWorkflows(commands: acp.AvailableCommand[], flows: FlowSummary[]): acp.AvailableCommand[] {
   const taken = new Set(commands.map((c) => c.name));
   const added = flows
-    .filter((f) => !taken.has(f.name))
+    // One from another machine isn't offered here until the user saves it.
+    .filter((f) => !taken.has(f.name) && !f.fromHost)
     .map((f) => ({ name: f.name, description: f.description ?? "", _meta: { workflow: true } }));
   return [...commands, ...added];
 }

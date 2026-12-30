@@ -8,6 +8,7 @@ import {
   FlowId,
   type FlowSummary,
 } from "@meatspace/shared";
+import { hostIn } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import { slug } from "../slug";
 import { versionOf } from "../version";
@@ -21,6 +22,9 @@ export class FlowUnreviewedError extends Error {}
 /** The version sent isn't the file's current one: someone else changed it since it was loaded. */
 export class StaleFlowError extends Error {}
 
+/** Who's saving: the user unless `byAgent`; `fromHost` for an agent on a machine without full access. */
+export type Writer = { byAgent?: boolean; fromHost?: string | undefined };
+
 /**
  * The user's flows, one JSON file each in `<data>/flows`. A flow's id is its file's name and never
  * changes; its name is what people call it, and no two share one. Files that don't parse are left
@@ -30,17 +34,24 @@ export class FlowStore {
   private readonly dir: string;
   /** Which spaces have used which. */
   readonly uses: FlowUses;
+  /**
+   * What a session on a machine without full access followed. Its prompts are partly its own words, so these give it
+   * nothing: they keep the workflow from being changed by others (agent-api/own-space.ts) and list it in its space.
+   */
+  readonly follows: FlowUses;
 
   constructor(dataDir: string) {
     this.uses = new FlowUses(dataDir);
+    this.follows = new FlowUses(dataDir, "flow-follows.json");
     this.dir = join(dataDir, "flows");
   }
 
   list(): FlowSummary[] {
     return this.ids()
       .flatMap((id) => this.read(id) ?? [])
-      .map(({ id, version, definition: { name, description, autoStart } }) => ({
+      .map(({ id, version, definition: { name, description, autoStart, fromHost } }) => ({
         id,
+        ...(fromHost ? { fromHost: hostIn(fromHost) } : {}),
         version,
         name,
         ...(description ? { description } : {}),
@@ -62,16 +73,21 @@ export class FlowStore {
   }
 
   /** A new flow: just Start joined to End, or a copy of `from`. */
-  create(name: string, from?: string, { byAgent = false } = {}): Flow {
+  create(name: string, from?: string, { byAgent = false, fromHost }: Writer = {}, named: string[] = []): Flow {
     this.checkName(name);
     const definition = from ? this.get(from).definition : empty();
-    const taken = new Set(this.ids());
+    // A schedule of a deleted one would count as a use of the new one.
+    const taken = new Set([...this.ids(), ...named]);
     const base = slug(name, "workflow");
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     return this.write(id, {
-      ...marked(definition, byAgent || !!definition.byAgent),
+      // A copy of another's stays theirs.
+      ...marked(definition, {
+        byAgent: byAgent || !!definition.byAgent,
+        fromHost: fromHost ?? definition.fromHost,
+      }),
       name,
       createdAt: new Date().toISOString(),
     });
@@ -81,16 +97,19 @@ export class FlowStore {
    * Saves the definition as the user's, or as an agent's; what it says about that itself doesn't count.
    * A description or `autoStart` it leaves out stays: the editor's saves have neither.
    */
-  update(id: string, version: string, definition: FlowDefinition, { byAgent = false } = {}): Flow {
-    const { description, autoStart } = this.current(id, version).definition;
+  update(id: string, version: string, definition: FlowDefinition, writer: Writer = {}): Flow {
+    const old = this.current(id, version).definition;
+    const { description, autoStart } = old;
     this.checkName(definition.name, id);
-    return this.write(id, marked({ description, autoStart, ...definition }, byAgent));
+    // Only the user's save takes off where it's from.
+    const fromHost = writer.byAgent ? (writer.fromHost ?? old.fromHost) : undefined;
+    return this.write(id, marked({ description, autoStart, ...definition }, { byAgent: writer.byAgent, fromHost }));
   }
 
-  change(id: string, version: string, changes: ChangeFlowRequest, { byAgent = false } = {}): Flow {
+  change(id: string, version: string, changes: ChangeFlowRequest, writer: Writer = {}): Flow {
     const { definition } = this.get(id);
     // Changing these alone doesn't make an agent's workflow the user's.
-    return this.update(id, version, { ...definition, ...changes }, { byAgent: byAgent || !!definition.byAgent });
+    return this.update(id, version, { ...definition, ...changes }, kept(definition, writer));
   }
 
   /** Changes one step's fields, checked as a whole definition is. */
@@ -99,7 +118,7 @@ export class FlowStore {
     version: string,
     step: string,
     { name, data = {} }: ChangeFlowStepRequest,
-    { byAgent = false } = {},
+    writer: Writer = {},
   ): Flow {
     const { definition } = this.current(id, version);
     if (!definition.nodes.some((n) => n.id === step)) throw new FlowNotFoundError(`no step ${step} in workflow ${id}`);
@@ -109,13 +128,14 @@ export class FlowStore {
       return { ...n, ...(name !== undefined && { name }), data: Object.fromEntries(merged) };
     });
     const changed = FlowDefinition.parse({ ...definition, nodes });
-    return this.update(id, version, changed, { byAgent: byAgent || !!definition.byAgent });
+    return this.update(id, version, changed, kept(definition, writer));
   }
 
   delete(id: string, version: string) {
     this.current(id, version);
     unlinkSync(this.file(id));
     this.uses.forget(id);
+    this.follows.forget(id);
   }
 
   private write(id: string, definition: FlowDefinition): Flow {
@@ -162,8 +182,15 @@ export class FlowStore {
   }
 }
 
-const marked = ({ byAgent: _, ...definition }: FlowDefinition, byAgent: boolean) =>
-  ({ ...definition, ...(byAgent && { byAgent }) }) as FlowDefinition;
+/** A change to part of an agent's workflow leaves it an agent's, whoever makes it. */
+const kept = (definition: FlowDefinition, writer: Writer): Writer => ({
+  ...writer,
+  byAgent: writer.byAgent || !!definition.byAgent,
+});
+
+/** The definition as `writer` saves it: what it says itself about who wrote it doesn't count. */
+const marked = ({ byAgent: _, fromHost: _from, ...definition }: FlowDefinition, { byAgent, fromHost }: Writer) =>
+  ({ ...definition, ...(byAgent && { byAgent }), ...(fromHost && { fromHost }) }) as FlowDefinition;
 
 /** The editor's smallest flow. */
 const empty = (): FlowDefinition => ({

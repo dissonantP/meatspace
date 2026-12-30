@@ -2,7 +2,7 @@ import { type FlowSummary, SpaceWorkflows, type TaskView } from "@meatspace/shar
 import { useState } from "react";
 import { api, errorText } from "../api";
 import { useFlows } from "../flows/api";
-import { ManualMark, NO_FLOWS, useFlowActions } from "../flows/FlowActions";
+import { FlowMarks, NO_FLOWS, useFlowActions } from "../flows/FlowActions";
 import { useBackStep } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
@@ -70,7 +70,7 @@ export function WorkflowsTab({
       menu={actions.menu(f, removal(f.id))}
       actions={
         <>
-          <ManualMark flow={f} />
+          <FlowMarks flow={f} />
           <IconButton
             name="play"
             label={`Run ${f.name} now`}

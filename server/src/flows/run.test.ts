@@ -5,6 +5,8 @@ import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers, until } from "../chain/testing/server";
 import { runnableWorkflow } from "./run";
 
+const farReader = (space: string) => ({ remote: space === "far", near: () => false });
+
 afterEach(stopServers);
 
 const NEVER = "0 0 1 1 *";
@@ -122,7 +124,7 @@ test("an agent can't start another space's agent in a mode that isn't its own; t
 
 test("a workflow an agent changed waits for the user's save before it runs on another machine", () => {
   const s = kitchen();
-  const run = runnableWorkflow(s.flows, s.roles, (space) => space === "far");
+  const run = runnableWorkflow(s.flows, s.roles, farReader);
   const agents = s.flows.update(s.flow.id, s.flow.version, s.flow.definition, { byAgent: true });
   const renamed = s.flows.change(agents.id, agents.version, { name: "supper" });
   expect(() => run(renamed.id, "far")).toThrow("an agent last changed");
@@ -135,7 +137,7 @@ test("another machine gets no description", () => {
   const s = makeServer();
   const made = s.flows.create("supper");
   s.flows.change("supper", made.version, { description: "Plans supper" });
-  const run = runnableWorkflow(s.flows, s.roles, (space) => space === "far");
+  const run = runnableWorkflow(s.flows, s.roles, farReader);
   expect(run("supper", "near").prompt).toContain("Plans supper");
   expect(run("supper", "far").prompt).not.toContain("Plans supper");
 });

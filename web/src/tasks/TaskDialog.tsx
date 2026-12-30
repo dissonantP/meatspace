@@ -393,7 +393,7 @@ function TaskFields({
 function WorkflowPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const { list: flows, error, refresh } = useFlows();
   if (!flows) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
-  const options = flows.map((f) => ({ value: f.id, label: f.name }));
+  const options = flows.map((f) => ({ value: f.id, label: f.fromHost ? `${f.name} (from ${f.fromHost})` : f.name }));
   if (!flows.some((f) => f.id === value))
     options.unshift({ value, label: value ? `${value} (deleted)` : "Pick a workflow" });
   return <Select label="Workflow" options={options} value={value} onChange={onChange} />;

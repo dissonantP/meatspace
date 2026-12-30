@@ -122,7 +122,9 @@ test.each(BELOW_FULL)("%s: nothing beyond its own space and those below it on it
     ["GET", "/activity"],
     ["GET", "/requests"],
     ["GET", "/roles/builder"],
-    ["GET", "/flows"],
+    // Its own workflows only, on a Chat only machine (flows/machines.test.ts).
+    ["GET", "/flows/not-its-own/prompt/more"],
+    ...(level === "chat-only" ? [] : [["GET", "/flows"] as [string, string]]),
     ["GET", "/notifications"],
     ["PATCH", "/notifications", { sendMode: "all" }],
     ["GET", "/subscriptions"],

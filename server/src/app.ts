@@ -15,7 +15,7 @@ import { agentCliRoutes, hostRoutes } from "./agents/host-routes";
 import { type ResumeAfterLimitSetting, resumeAfterLimitRoutes } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
-import { originOf, spaceIsRemote } from "./agents/off-machine";
+import { originOf } from "./agents/off-machine";
 import { agentRoutes } from "./agents/routes";
 import { framedOnlyBy, type MayEmbed, mayEmbedRoutes } from "./auth/embedding";
 import { requireSession, usersOnly } from "./auth/middleware";
@@ -37,8 +37,9 @@ import { dailyRoutes } from "./daily/routes";
 import type { Environments } from "./environments/admin";
 import { environmentRoutes } from "./environments/routes";
 import { flowEditorRoutes } from "./flows/editor";
-import { flowRoutes } from "./flows/routes";
+import { flowBodyLimit, flowRoutes } from "./flows/routes";
 import { runnableWorkflow, spaceSession, spaceWorkflowRoutes } from "./flows/run";
+import { sessionReader, spaceReader } from "./flows/session";
 import type { FlowStore } from "./flows/store";
 import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
@@ -307,6 +308,7 @@ export function createApp({
     .route("/api", scriptToken && spaceAgents ? scriptRoutes(scriptToken, spaceAgents) : new Hono())
     // Everything under /api after this needs a session: the user's, or an agent's.
     .use("/api/*", requireSession(auth, { agents: agentTokens }))
+    .use("/api/flows/*", flowBodyLimit)
     // An agent's calls act only on its own machine, but for what `across` allows.
     .use(
       "/api/*",
@@ -344,6 +346,9 @@ export function createApp({
         ? flowRoutes(flows, roles, {
             of: (id) => agents.get(id)?.spaceId,
             has: (id) => spaces?.store.has(id) ?? false,
+            reader: (id) => sessionReader(levels, agents.get(id)),
+            scheduled: () =>
+              tasks?.list().flatMap((t) => (t.action.kind === "workflow" ? [t.action.workflow] : [])) ?? [],
           })
         : new Hono(),
     )
@@ -375,7 +380,7 @@ export function createApp({
             runnableWorkflow(
               flows,
               roles,
-              (id) => spaces.store.has(id) && spaceIsRemote(spaces.store, agents, id),
+              (id) => spaceReader(levels, spaces.store, agents, id),
               spaceSession(spaces.store),
             ),
             spaceAgents,

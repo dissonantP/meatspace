@@ -1,9 +1,13 @@
 import {
   AGENT_CLIS,
+  ChangeFlowRequest,
+  ChangeFlowStepRequest,
+  CreateFlowRequest,
   CreateSiteRequest,
   CreateSpaceRequest,
   CreateTaskRequest,
   DEFAULT_AGENT_CLI,
+  FlowDefinition,
   HOME_SPACE_ID,
   MoveSpaceRequest,
   SetModelRequest,
@@ -14,6 +18,7 @@ import type { Context } from "hono";
 import type { AgentManager } from "../agents/manager";
 import { allowsAsMuch, callerMode, DEFAULT_MODE } from "../agents/modes";
 import { hostOf, RateLimit } from "../agents/off-machine";
+import { sessionReader, withheld } from "../flows/session";
 import type { FlowStore } from "../flows/store";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
 import type { RoleStore } from "../roles/store";
@@ -32,6 +37,8 @@ export type OwnOnly = {
   host: string;
   /** Whether it administers the space: its own, or one below it that is, and whose agent is, on its machine. */
   has(id: string): boolean;
+  /** Whether it may read and change that workflow; set for the routes under /api/flows. */
+  mayUse?: (flow: string) => boolean;
 };
 
 declare module "hono" {
@@ -153,7 +160,7 @@ const siteFolder: Check = async ({ c, own, deps }) => {
 };
 
 /** Whether the workflow is already one of the space's, so running it gives the machine nothing new. */
-const usesWorkflow = ({ deps }: Call, space: string, id: string) =>
+const usesWorkflow = ({ deps }: Pick<Call, "deps">, space: string, id: string) =>
   !!deps.flows?.uses.of(space).includes(id) ||
   !!deps.tasks?.list().some((t) => t.spaceId === space && t.action.kind === "workflow" && t.action.workflow === id);
 
@@ -268,6 +275,119 @@ const remove: Check = async (call) => {
     : undefined;
 };
 
+/** The spaces there are that use the workflow: by the record, or by a schedule. */
+const usersOf = (deps: OwnSpaceDeps, id: string) =>
+  (deps.spaces?.list() ?? []).map((s) => s.id).filter((s) => usesWorkflow({ deps }, s, id));
+
+/** Why the workflow isn't such an agent's to read or change. */
+function notItsWorkflow({ c, own, deps }: Pick<Call, "c" | "own" | "deps">, id: string): string | undefined {
+  const users = usersOf(deps, id);
+  if (!users.some((s) => own.has(s))) return "none of your spaces uses that workflow: only the user can change it";
+  const followers = (deps.spaces?.list() ?? []).filter((s) => deps.flows?.follows.of(s.id).includes(id));
+  if (![...users, ...followers.map((s) => s.id)].every((s) => own.has(s)))
+    return "a space outside your own and those below it uses that workflow too: only the user can change it";
+  return withheld(
+    (deps.flows as FlowStore).get(id),
+    sessionReader(deps.levels, deps.agents.get(c.get("agentSession") ?? "")),
+  );
+}
+
+/** Why workflows are closed to it altogether. */
+const noWorkflows = ({ own, deps }: Call) =>
+  deps.flows && deps.levels.heard(own)
+    ? undefined
+    : `the user's setting for ${deps.levels.whose(own)} is "${LEVEL_NAMES[deps.levels.of(own)]}": only the user can read or change workflows`;
+
+const listWorkflows: Check = (call) => {
+  const no = noWorkflows(call);
+  if (!no) call.own.mayUse = (id) => !notItsWorkflow(call, id);
+  return no;
+};
+
+/** One there is; a missing one is the route's to answer. */
+const oneWorkflow: Check = (call) => {
+  const no = noWorkflows(call);
+  if (no) return no;
+  const id = call.params.flow as string;
+  return call.deps.flows?.list().some((f) => f.id === id) ? notItsWorkflow(call, id) : undefined;
+};
+
+/** The roles a step names: its linked one, and a built-in agent that's really a role. */
+const rolesNamed = (data: Record<string, unknown>) =>
+  [
+    typeof data.commandFilePath === "string" ? data.commandFilePath.match(/^role:(.+)$/)?.[1] : undefined,
+    typeof data.builtInType === "string" ? data.builtInType : undefined,
+  ].filter((r): r is string => !!r);
+
+/** Why a step run by that role could do more unasked than the space's agent. */
+function looserStep(call: Call, space: string, role: string): string | undefined {
+  const found = roleOf(call, role);
+  if (!found) return undefined;
+  const { permissionMode, role: old } = call.deps.spaces?.get(space).settings ?? {};
+  const only = roleOf(call, old)?.tools;
+  if (only && !found.tools?.every((t) => only.includes(t)))
+    return `your role limits its tools, and a step run by ${role} would have others`;
+  const mode =
+    permissionMode ?? call.deps.agents.ofSpace(space)?.modes?.currentModeId ?? roleOf(call, old)?.permissionMode;
+  return !found.permissionMode || allowsAsMuch(mode ?? DEFAULT_MODE, found.permissionMode)
+    ? undefined
+    : `a step run by ${role} would run in a looser permission mode: only the user can add it`;
+}
+
+/** Why the steps being saved aren't the agent's to save: only what they newly name is checked. */
+function stepsNo(call: Call, steps: Record<string, unknown>[], id?: string, into = call.own.spaceId) {
+  const before = id ? (call.deps.flows?.get(id).definition.nodes ?? []) : [];
+  const had = new Set(before.flatMap((n) => rolesNamed(n.data as Record<string, unknown>)));
+  const added = steps.flatMap(rolesNamed).filter((r) => !had.has(r));
+  const spaces = id ? usersOf(call.deps, id) : [into];
+  for (const role of added) {
+    if (!roleOf(call, role) && steps.some((s) => s.commandFilePath === `role:${role}`)) return "there's no such role";
+    for (const space of spaces) {
+      const no = looserStep(call, space, role);
+      if (no) return no;
+    }
+  }
+  return undefined;
+}
+
+/** Agents on other machines are told a description, so the user's alone stands. */
+const DESCRIBED = "only the user writes a workflow's description: leave it as it is";
+
+const newWorkflow: Check = async (call) => {
+  const no = noWorkflows(call);
+  if (no) return no;
+  const body = await bodyOf(call.c, CreateFlowRequest);
+  if (!body) return undefined;
+  if (body.space !== undefined && !call.own.has(body.space))
+    return "you can only make a workflow in your own space or one below it";
+  if (!body.from || !call.deps.flows?.list().some((f) => f.id === body.from)) return undefined;
+  const steps = call.deps.flows.get(body.from).definition.nodes.map((n) => n.data as Record<string, unknown>);
+  return notItsWorkflow(call, body.from) ?? stepsNo(call, steps, undefined, body.space);
+};
+
+const saveWorkflow: Check = async (call) => {
+  const no = await oneWorkflow(call);
+  const id = call.params.flow as string;
+  if (no || !call.deps.flows?.list().some((f) => f.id === id)) return no;
+  const old = call.deps.flows.get(id).definition;
+  if (call.c.req.method === "PUT") {
+    const body = await bodyOf(call.c, FlowDefinition);
+    if (!body) return undefined;
+    if (body.description !== undefined && body.description !== old.description) return DESCRIBED;
+    return stepsNo(
+      call,
+      body.nodes.map((n) => n.data as Record<string, unknown>),
+      id,
+    );
+  }
+  if (call.params.step !== undefined) {
+    const data = (await bodyOf(call.c, ChangeFlowStepRequest))?.data;
+    return data && stepsNo(call, [data], id);
+  }
+  const description = (await bodyOf(call.c, ChangeFlowRequest))?.description;
+  return description !== undefined && description !== old.description ? DESCRIBED : undefined;
+};
+
 /**
  * Everything such an agent has, and what's checked beside the path. `:space` is its own space, `:any` that or one below
  * it on its machine, `:below` only one below; `:task` is a schedule of an `:any`, `:log` the log of one, `*` the rest
@@ -319,6 +439,14 @@ const OWN: [method: string, path: string, check?: Check][] = [
   ["GET", "spaces/:any/workflows"],
   ["DELETE", "spaces/:any/workflows/:workflow"],
   ["POST", "spaces/:any/workflows/:workflow/run", runWorkflow],
+  ["GET", "flows", listWorkflows],
+  ["POST", "flows", newWorkflow],
+  ["GET", "flows/:flow", oneWorkflow],
+  ["GET", "flows/:flow/prompt", oneWorkflow],
+  ["PUT", "flows/:flow", saveWorkflow],
+  ["PATCH", "flows/:flow", saveWorkflow],
+  ["PATCH", "flows/:flow/steps/:step", saveWorkflow],
+  ["DELETE", "flows/:flow", oneWorkflow],
   ["GET", "tasks"],
   ["POST", "tasks", schedule],
   ["GET", "tasks/:task"],

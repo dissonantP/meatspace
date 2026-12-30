@@ -3,7 +3,7 @@ import type { Once } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
 import { isRemote } from "../agents/off-machine";
 import { noteRun, workflowCommand, workflowNews, workflowReminder } from "../flows/context";
-import { SessionFlows } from "../flows/session";
+import { SessionFlows, sessionReader } from "../flows/session";
 import type { FlowStore } from "../flows/store";
 import { chatOnly, type MachineLevels } from "../machines/levels";
 import type { Tracker } from "../requests/tracker";
@@ -52,8 +52,11 @@ export function sessionContext({ agents, roles, flows, tracker, replySettings, l
         get: following.get,
         set: (next: Parameters<typeof following.set>[0]) => {
           following.set(next);
-          const space = agents.get(id)?.spaceId;
-          if (space) flows?.uses.add(space, next.id);
+          const session = agents.get(id);
+          if (!session?.spaceId || !flows) return;
+          // A use lets a machine without full access change a workflow, so what it follows is kept apart.
+          const record = isRemote(session) && !levels.trusted(session) ? flows.follows : flows.uses;
+          record.add(session.spaceId, next.id);
         },
       },
       once,
@@ -62,7 +65,7 @@ export function sessionContext({ agents, roles, flows, tracker, replySettings, l
   const cliOf = (id: string) => agents.get(id)?.cli ?? "claude";
   const flowSession = (id: string) => ({ cli: cliOf(id), mode: agents.get(id)?.modes?.currentModeId });
   /** The workflows the session may be given; all that follows reads them through this. */
-  const seenBy = (id: string, all: FlowStore) => new SessionFlows(all, isRemote(agents.get(id)));
+  const seenBy = (id: string, all: FlowStore) => new SessionFlows(all, sessionReader(levels, agents.get(id)));
   const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined;
   const tasks = (id: string, once: Once) => trackerNews(tracker, levels, agents.get(id), once);
   const format = (id: string, once: Once) =>

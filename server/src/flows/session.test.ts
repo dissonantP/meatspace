@@ -34,7 +34,9 @@ test("a workflow an agent saved reaches no session on another machine, by any wa
   const seen = context.seenBy("far", flows);
   expect(() => fetchWorkflow(seen, roles, "theirs", context.followed("far"))).toThrow(FlowUnreviewedError);
   expect(fetchWorkflow(seen, roles, "mine", context.followed("far"))).not.toContain("MINE-ABOUT");
-  expect(() => runnableWorkflow(flows, roles, () => true)("theirs", "space")).toThrow(FlowUnreviewedError);
+  expect(() => runnableWorkflow(flows, roles, () => ({ remote: true, near: () => false }))("theirs", "space")).toThrow(
+    FlowUnreviewedError,
+  );
 
   // Here they're all given.
   told = undefined;

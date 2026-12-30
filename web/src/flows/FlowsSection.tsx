@@ -5,7 +5,7 @@ import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useFlows } from "./api";
-import { ManualMark, NO_FLOWS, useFlowActions } from "./FlowActions";
+import { FlowMarks, NO_FLOWS, useFlowActions } from "./FlowActions";
 
 const open = (id: string) => navigate({ view: "admin", section: "workflows", item: id });
 
@@ -32,7 +32,7 @@ export function FlowsSection({ spaces }: { spaces: Spaces }) {
                 icons={<Icon name="layers" />}
                 onOpen={() => open(f.id)}
                 menu={actions.menu(f)}
-                actions={<ManualMark flow={f} />}
+                actions={<FlowMarks flow={f} />}
               >
                 {f.name}
               </Row>
