@@ -92,8 +92,7 @@ test("as narrow as it goes, Folders still shows the tree and the child sits a le
   expect((down?.x ?? 0) - (up?.x ?? 0)).toBeGreaterThan(4);
 });
 
-// A real fault (task 551's log): at the narrowest width, names read "Me…". Drop `fail` once fixed.
-test.fail("as narrow as it goes, names have most of the row", async ({ page }, info) => {
+test("as narrow as it goes, names have most of the row", async ({ page }, info) => {
   const { name, stamp, width } = await narrowest(page, info);
   const down = await name(`Meat ${stamp}`).boundingBox();
   // Its name has most of the row, not the slots around it.

@@ -24,7 +24,7 @@ import { useSpaceActions } from "../spaces/useSpaceActions";
 import { Tracker } from "../tracker/Tracker";
 import { ErrorState } from "../ui/StatePatterns";
 import { ZoomHint } from "../ui/ZoomHint";
-import { ActivityToasts } from "./ActivityToasts";
+import { ActivityToasts, NeedsPopup } from "./ActivityToasts";
 import { useActivity } from "./activity";
 import { ConnectionLost } from "./ConnectionLost";
 import { lastPlace, useLastPlace } from "./lastPlace";
@@ -95,12 +95,12 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
           />
           {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
           <ConnectionLost notice={notice} routeTo={nav.routeTo} />
+          <NeedsPopup {...popups} open={(id) => navigate(id ? needPath(id) : { view: "admin", section: "overview" })} />
           <div className="ms-toasts-place">
             <ActivityToasts
               shown={activity.shown}
               onOpen={(id) => navigate(nav.routeTo(id))}
               onDismiss={activity.dismiss}
-              needs={{ ...popups, open: (id) => navigate(id ? needPath(id) : { view: "admin", section: "overview" }) }}
             />
           </div>
           <main className="ms-body">

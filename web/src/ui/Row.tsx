@@ -25,6 +25,8 @@ export type RowProps = {
   expanded?: boolean;
   /** The row's ⋯ menu, after any other actions. */
   menu?: MenuItem[];
+  /** Heads the ⋯ menu, e.g. with a name the row may cut short. */
+  menuHeading?: string;
   /** Trailing actions or status marks, right after the text. */
   actions?: ReactNode;
   /** A strong accent wash, a thick left accent bar and bold text, e.g. the open space. */
@@ -72,6 +74,7 @@ export function Row({
   onOpen,
   expanded,
   menu,
+  menuHeading,
   actions,
   selected,
   raised,
@@ -135,7 +138,9 @@ export function Row({
         </span>
       )}
       {actions}
-      {menu && <Menu label="More" items={menu} className="ghost ms-row-more" disabled={disabled} />}
+      {menu && (
+        <Menu label="More" items={menu} heading={menuHeading} className="ghost ms-row-more" disabled={disabled} />
+      )}
     </div>
   );
 }

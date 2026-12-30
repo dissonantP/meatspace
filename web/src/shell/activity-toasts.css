@@ -1,4 +1,7 @@
-/* Pop-ups for news in spaces you aren't looking at (ActivityToasts.tsx). Only tokens. */
+/* Pop-ups for what needs you and for news in spaces you aren't looking at (ActivityToasts.tsx). Only tokens. */
+.ms-needs-popup {
+  flex: none;
+}
 /* Takes no room: where the top bar, and any server notice under it, ends. */
 .ms-toasts-place {
   position: relative;
@@ -28,6 +31,17 @@
 .ms-toast[data-reason="blocked"],
 .ms-toast[data-reason="crashed"] {
   border-color: var(--st-blocked);
+}
+.ms-needs-popup .ms-toast {
+  border-width: 0 0 var(--bw);
+  border-radius: 0;
+}
+.ms-needs-popup .ms-toast,
+.ms-needs-popup .ms-toast-open {
+  align-items: center;
+}
+.ms-needs-popup .ms-toast-open .ms-st {
+  margin-top: 0;
 }
 .ms-toast-open {
   display: flex;
@@ -63,6 +77,7 @@
   color: var(--muted);
 }
 /* While a touch screen's keyboard is up (keyboard.ts) the window is too short to spare room: no pop-ups. */
-:root[data-keyboard] .ms-toasts {
+:root[data-keyboard] .ms-toasts,
+:root[data-keyboard] .ms-needs-popup {
   display: none;
 }

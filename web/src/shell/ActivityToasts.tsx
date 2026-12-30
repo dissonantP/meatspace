@@ -14,42 +14,55 @@ const WORDS = { blocked: "is blocked", crashed: "crashed", new_updates: "has new
 const STATES = { blocked: "blocked", crashed: "crashed", new_updates: "new" } as const;
 
 /**
- * Pop-ups under the top bar, at the right: what's new on the list of what needs you, and news in spaces you aren't
- * looking at; a click opens it.
+ * What's new on the list of what needs you, in a row of its own under the top bar: it stays until it's closed, so it
+ * takes room rather than cover anything. One for all that's new: it says the first and how many more.
  */
-export function ActivityToasts({
+export function NeedsPopup({
   shown,
-  onOpen,
-  onDismiss,
-  needs,
+  open,
+  dismiss,
 }: {
-  shown: Activity[];
-  onOpen: (spaceId: string) => void;
-  onDismiss: (spaceId: string) => void;
-  needs: { shown: Need[]; open: (id?: string) => void; dismiss: (id: string) => void };
+  shown: Need[];
+  open: (id?: string) => void;
+  dismiss: (id: string) => void;
 }) {
-  // One pop-up for all that's new: it says the first and how many more.
-  const [first, ...more] = needs.shown;
-  const dismissNeeds = () => {
-    for (const n of needs.shown) needs.dismiss(n.id);
+  const [first, ...more] = shown;
+  const dismissAll = () => {
+    for (const n of shown) dismiss(n.id);
   };
   return (
-    <section className="ms-toasts" aria-label="Activity" aria-live="polite">
+    <section className="ms-needs-popup" aria-label="Needs you" aria-live="polite">
       {first && (
         <Toast
           reason="needs"
           name={first.title}
           mark={<Icon name="alert" />}
           onOpen={() => {
-            needs.open(more.length ? undefined : first.id);
-            dismissNeeds();
+            open(more.length ? undefined : first.id);
+            dismissAll();
           }}
-          onDismiss={dismissNeeds}
+          onDismiss={dismissAll}
         >
           {first.title}
           {more.length > 0 && <span className="ms-toast-detail"> · and {more.length} more</span>}
         </Toast>
       )}
+    </section>
+  );
+}
+
+/** Pop-ups over the page under the top bar, at the right, for news in spaces you aren't looking at; a click opens it. */
+export function ActivityToasts({
+  shown,
+  onOpen,
+  onDismiss,
+}: {
+  shown: Activity[];
+  onOpen: (spaceId: string) => void;
+  onDismiss: (spaceId: string) => void;
+}) {
+  return (
+    <section className="ms-toasts" aria-label="Activity" aria-live="polite">
       {shown.slice(-MAX_SHOWN).map((a) => (
         <SpaceToast key={a.spaceId} activity={a} onOpen={onOpen} onDismiss={onDismiss} />
       ))}

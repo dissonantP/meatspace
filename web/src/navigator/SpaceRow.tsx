@@ -87,6 +87,7 @@ export function SpaceRow({
         </>
       }
       menu={menuFor(s)}
+      menuHeading={s.name}
       icons={
         <>
           <Lines lines={lines} />

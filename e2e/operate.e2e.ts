@@ -31,7 +31,7 @@ async function say(page: Page, text: string) {
   await page.getByRole("button", { name: "Send" }).click();
 }
 
-/** A new server's notifications reach nobody, and the pop-up saying so covers the tabs on a phone. */
+/** A new server's notifications reach nobody, and the pop-up saying so takes a row on a phone. */
 const quietly = (page: Page) =>
   page.addInitScript(() =>
     localStorage.setItem("meatspace.popped", JSON.stringify({ notifications: ["device", Date.now()] })),

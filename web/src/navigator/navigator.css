@@ -198,9 +198,11 @@
 /* The folder tree is an outline: a row is [indent with connectors][state slot][name][caret], each slot its own fixed width
    (a dot's), so a state mark (and its ring) never shares room with the caret. A level down steps more than the parent's
    state slot, so a child's fill, dot and chip start right of its parent's name, not level with it; dragged narrow (below) the
-   step shrinks but stays above one --icon. An idle state is hidden, its slot kept. */
+   step and then the slot shrink. An idle state is hidden, its slot kept. */
 .ms-nav-list {
   --tree-step: calc(var(--icon) / 2);
+  /* The state slot's width. */
+  --state-w: var(--icon);
 }
 /* A machine's spaces are inside its part: in from its header. */
 .ms-nav-tree section > .ms-row:not(.raised) {
@@ -223,6 +225,9 @@
 .ms-nav-list .ms-row > .ms-icon,
 .ms-nav-list .ms-row > button.icon {
   width: var(--icon);
+}
+.ms-nav-list .ms-row > .ms-icon {
+  width: var(--state-w);
 }
 .ms-nav-list .ms-row > .ms-icon > .ms-st[data-state="idle"] {
   visibility: hidden;
@@ -278,7 +283,7 @@
 /* With no state mark showing, the stub runs on through the empty slot to the name (not over the selection fill, nor
    through a machine's letter there). */
 .ms-row:not(.selected, :has(> .ms-machine)):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
-  right: calc(-1 * (var(--icon) + var(--tree-gap)));
+  right: calc(-1 * (var(--state-w) + var(--tree-gap)));
 }
 /* The caret sits right after the name: small and muted. On touch the name gets the room, so a control takes only a row's
    height in width (--row-h, as icon buttons do elsewhere), and its hit area (a ::after) is taller than the row. The caret's
@@ -329,7 +334,15 @@
    on the row you're on (hovered or focused; on touch, on every row) and is no wider than its glyph, and the bars and the search tighten. */
 @container nav (max-width: 16rem) {
   .ms-nav-tree {
+    /* More than the state slot, so a child's row starts right of its parent's name. */
     --tree-step: calc(1.25 * var(--icon));
+  }
+  /* Under a machine's header, its spaces aren't in from it. */
+  .ms-nav-tree section > .ms-row:not(.raised) {
+    margin-left: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap));
+  }
+  .ms-nav-list .ms-row-text {
+    padding: 0 var(--sp-1);
   }
   .ms-nav-list .ms-row .ms-row-more {
     display: none;
@@ -357,10 +370,50 @@
     }
   }
 }
-/* Narrower still, the search's glyph goes too. */
+/* Narrower still, a name has all but the dot and the caret: the search and the pages over the tree lose their glyphs,
+   the slots shrink, and ⋯ shows only under a mouse or keyboard focus (a long press still opens its menu). */
 @container nav (max-width: 9rem) {
-  .ms-search > .i {
+  .ms-search > .i,
+  .ms-navigator > .ms-row > .ms-icon {
     display: none;
+  }
+  .ms-nav-tree {
+    --tree-step: calc(var(--icon) / 2);
+    --tree-gap: var(--sp-1);
+  }
+  .ms-nav-list {
+    --state-w: calc(var(--icon) * 0.75);
+  }
+  .ms-nav-list .ms-needs-you {
+    width: var(--state-w);
+    height: var(--state-w);
+  }
+  .ms-nav-list .ms-row > button.icon.ms-nav-caret {
+    --caret-w: var(--icon);
+    width: var(--caret-w);
+  }
+  .ms-nav-caret .i {
+    width: var(--icon);
+    height: var(--icon);
+  }
+  .ms-nav-list .ms-row .ms-row-more,
+  .ms-nav-list .ms-row:focus-within .ms-row-more {
+    display: none;
+  }
+  .ms-nav-list .ms-row:has(:focus-visible) .ms-row-more,
+  .ms-nav-list .ms-row .ms-row-more[aria-expanded="true"] {
+    display: inline-flex;
+  }
+  @media (hover: hover) {
+    .ms-nav-list .ms-row:hover .ms-row-more {
+      display: inline-flex;
+    }
+  }
+  /* Pinned rows can't be dragged, so iOS gives them no long press: they keep their ⋯ on touch. */
+  @media (hover: none) {
+    .ms-nav-list:not(.ms-nav-tree) .ms-row .ms-row-more {
+      display: inline-flex;
+    }
   }
 }
 

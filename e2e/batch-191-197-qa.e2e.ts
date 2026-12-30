@@ -223,8 +223,7 @@ test.describe("194 the navigator dragged narrow, on a touch screen", () => {
     for (const mode of ["Folders", "Pinned"]) await expect(modes).not.toContainText(mode);
   });
 
-  // A real fault (task 551's log): at 200px on touch, short names are cut off. Drop `fail` once fixed.
-  test.fail("names keep the room", async ({ page }, info) => {
+  test("names keep the room", async ({ page }, info) => {
     test.skip(info.project.name !== "laptop");
     const { name, row } = await narrowRows(page);
     const text = row(name).getByRole("button", { name, exact: true });
