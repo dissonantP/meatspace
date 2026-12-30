@@ -631,9 +631,13 @@ export class Chain {
               title: entry.taskName ?? entry.text,
               fromHost: this.opts.levels.trustedFrom(saidElsewhere(entry)) ? undefined : saidElsewhere(entry),
             };
+      // Forced, not just asked of it (chatOnlyNote).
+      const askFirst = isLinkedOrigin(hostIn(this.limitedSource(entry, to) ?? ""));
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
+      // Not one that must run in Ask mode, which waits for a turn of its own.
       const steered =
         steering &&
+        !askFirst &&
         session.state === "running" &&
         (await this.opts.agents.steer(to, text, {
           fromUser: byUser,
@@ -659,6 +663,7 @@ export class Chain {
           conversation: entry.conversation,
           about,
           entry: entry.id,
+          askFirst,
         });
       this.unreachable.delete(to);
       this.setFailure(to);
@@ -695,6 +700,20 @@ export class Chain {
     const { spaceId } = session;
     const title = spaceId && spaces.has(spaceId) ? spaces.get(spaceId).name : session.title;
     return `${agentName({ ...session, title })} (agent ${id})`;
+  }
+
+  /**
+   * Where `entry` was said, if that's somewhere that may only chat with `to`: what's said there isn't to be acted on.
+   * On one machine, agents may ask each other for anything, unless the one asked may do more than the one asking.
+   */
+  private limitedSource(entry: InboxEntry, to: string): string | undefined {
+    const saidAt = saidElsewhere(entry);
+    const { levels, agents } = this.opts;
+    if (!saidAt || levels.trustedFrom(saidAt)) return undefined;
+    const reader = agents.get(to);
+    // A Site's handlers can be run by anything on the machine, which may do less than the space they belong to.
+    if (entry.kind === "site" && !levels.trusted(reader)) return undefined;
+    return levels.sameSide(originOf(reader), saidAt) ? undefined : saidAt;
   }
 
   /**
@@ -760,15 +779,10 @@ export class Chain {
     const author = authors[entry.kind] ?? (entry.from === null ? "Meatspace" : "the sender");
     // One with full access is as good as this machine; a Site's says what it is itself.
     const { fromSpace } = entry;
-    const fromHost = saidAt;
-    const reader = this.opts.agents.get(to);
-    // A Site's handlers can be run by anything on the machine, which may do less than the space they belong to.
-    const limited = fromHost && !levels.trustedFrom(fromHost) && (entry.kind !== "site" || levels.trusted(reader));
-    // On one machine, agents may ask each other for anything, unless the one asked may do more than the one asking.
-    const note =
-      limited && !levels.sameSide(originOf(reader), fromHost)
-        ? ` ${chatOnlyNote(hostIn(fromHost), hostIn(fromHost) === this.hostOf(to))}`
-        : "";
+    const limitedAt = this.limitedSource(entry, to);
+    const note = limitedAt ? ` ${chatOnlyNote(hostIn(limitedAt), hostIn(limitedAt) === this.hostOf(to))}` : "";
+    const limited =
+      saidAt && !levels.trustedFrom(saidAt) && (entry.kind !== "site" || levels.trusted(this.opts.agents.get(to)));
     const remote = limited && fromSpace ? `${note} To answer, its space is ${fromSpace}.` : note;
     const unanswerable =
       mute && entry.from !== null && entry.from !== to

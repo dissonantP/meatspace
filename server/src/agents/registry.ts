@@ -23,6 +23,8 @@ export const SessionRecord = AgentSession.pick({
 }).extend({
   /** The permission mode it was last in, restored when it's loaded. */
   mode: z.string().optional(),
+  /** The mode to go back to, while it's in Ask mode for a turn over a link. */
+  modeBefore: z.string().optional(),
   /** The model picked for it in the App, restored when it's loaded. */
   model: z.string().optional(),
   /** The thinking level picked for it in the App, restored when it's loaded. */

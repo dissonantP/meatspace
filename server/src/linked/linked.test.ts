@@ -136,6 +136,45 @@ test("agents message each other both ways and answer, heard as chat only", async
   await until(async () => (await a.inbox(lead)).find((e) => e.text === "and from me"), "it");
 });
 
+test("at Chat only, a turn started over the link runs in Ask mode, until the user writes", async () => {
+  const { a, b, support, builder, ours, lead, onA, onB, given } = await ownLink();
+  await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });
+  const mode = () => b.s.agents.get(builder)?.modes?.currentModeId;
+  const say = (text: string) => a.s.result(lead, "message_agent", { spaceId: `linked:${onA}:${support.id}`, text });
+  const got = (text: string) => until(() => b.s.agents.lastMessage(builder)?.includes(text), text);
+  const own = mode();
+  expect(own).not.toBe("default");
+
+  await say("from the link");
+  await got("from the link");
+  expect(mode()).toBe("default");
+  await b.s.idle(builder);
+  expect(mode()).toBe("default");
+  // Nor does anyone else's turn end it: an agent's, a schedule's, Meatspace's.
+  await b.s.agents.prompt(builder, "not the user");
+  await b.s.idle(builder);
+  expect(mode()).toBe("default");
+  await b.s.agents.prompt(builder, "the user here", { fromUser: true });
+  await b.s.idle(builder);
+  expect(mode()).toBe(own);
+
+  // One the user picks meanwhile stays.
+  await say("again");
+  await got("again");
+  await b.s.idle(builder);
+  await b.s.agents.setMode(builder, "default");
+  await b.s.agents.prompt(builder, "the user once more", { fromUser: true });
+  await b.s.idle(builder);
+  expect(mode()).toBe("default");
+
+  // With full access it's the user's own words.
+  await b.s.agents.setMode(builder, own as string);
+  b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "full" }) });
+  await say("with full access");
+  await got("with full access");
+  expect(mode()).toBe(own);
+});
+
 test("the side asked enforces its own settings: spaces, levels and the user", async () => {
   const { a, b, support, private_, builder, ours, lead, onA, onB, given } = await ownLink();
   await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });

@@ -573,8 +573,8 @@ export class SpaceAgents {
       model = undefined;
       effort = undefined;
     }
-    if (permissionMode !== undefined && agent.modes?.currentModeId !== permissionMode)
-      await this.opts.agents.setMode(agent.id, permissionMode);
+    // Even to the mode it's in, which may be Ask just for a turn: picked, it stays.
+    if (permissionMode !== undefined) await this.opts.agents.setMode(agent.id, permissionMode);
     const to = model === null && agent.model?.options.some((o) => o.value === CLI_MODEL) ? CLI_MODEL : model;
     if (to && agent.model?.current !== to) await this.opts.agents.setModel(agent.id, to);
     // After the model, which decides the levels on offer; a level it doesn't offer is left.

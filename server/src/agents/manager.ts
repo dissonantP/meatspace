@@ -29,6 +29,7 @@ import { type BackgroundTask, backgroundTaskOf, endedAmong, wakeupOf } from "./a
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
+import { looseness } from "./cli/loosest";
 import {
   chatFromLog,
   compactedInTurn,
@@ -97,6 +98,9 @@ export class SessionOptionError extends Error {}
 
 /** Where a session goes when it can't get the mode it should start in: the agent asks first. */
 const SAFE_MODE = "default";
+
+/** The mode a session is put back in: Ask if a turn over a link may still have it there (see setTurnMode). */
+const modeOf = ({ mode, modeBefore }: SessionRecord) => (modeBefore ? SAFE_MODE : (mode ?? DEFAULT_MODE));
 
 const AUTONOMOUS_GRACE_MS = 60_000;
 /** How long after the time an agent has itself woken at its process stays, for the turn to begin. */
@@ -847,6 +851,8 @@ export class AgentManager {
     this.refuseDisconnected(host);
     this.touch(id);
     await this.applyMode(live, runtime, modeId);
+    // What was picked stays: nothing goes back to the mode from before.
+    this.opts.registry.update(id, { modeBefore: undefined });
   }
 
   /**
@@ -861,7 +867,7 @@ export class AgentManager {
       what === "mode" ? session.modes?.availableModes.map((m) => m.id) : session[what]?.options.map((o) => o.value);
     if (!offered) throw new ConflictError(`session is not loaded and its ${what}s aren't known yet`);
     if (!offered.includes(value)) throw new SessionOptionError(`no ${what} ${value}`);
-    this.opts.registry.update(id, { [what]: value });
+    this.opts.registry.update(id, { [what]: value, ...(what === "mode" && { modeBefore: undefined }) });
     this.refreshShown(id);
     return true;
   }
@@ -1116,6 +1122,7 @@ export class AgentManager {
       conversation = false,
       about,
       entry,
+      askFirst = false,
     }: {
       fromUser?: boolean;
       update?: boolean;
@@ -1135,6 +1142,8 @@ export class AgentManager {
       about?: TurnAbout | undefined;
       /** The inbox entry it delivers. */
       entry?: string;
+      /** Runs this turn, and those after it until the user writes, in Ask mode; see `setTurnMode`. */
+      askFirst?: boolean;
     } = {},
   ) {
     const update = news ?? fromUser;
@@ -1159,7 +1168,8 @@ export class AgentManager {
       if (s.briefing) throw new ConflictError("session is taking another prompt");
       // Claude Code is in a turn of its own that we haven't seen start: a prompt now would be folded into it
       // without a turn of its own. The user's message goes anyway; anything else waits for that turn's end.
-      if (s.turn.current && !fromUser) throw new ConflictError("session is in a turn Claude Code started");
+      if (s.turn.current && (!fromUser || askFirst))
+        throw new ConflictError("session is in a turn Claude Code started");
       return loaded;
     };
     let briefing: Briefing | undefined;
@@ -1232,7 +1242,14 @@ export class AgentManager {
       [...context, ...prompt],
       { fromUser, update, fast },
       { answersUser, byAgent },
-      { command, sent, about: about ?? (goesOn ? undefined : {}) },
+      // One that goes on with the last turn stays in the mode that had.
+      {
+        command,
+        sent,
+        about: about ?? (goesOn ? undefined : {}),
+        // Only what the user sends goes back from Ask: the link's words are still in the conversation, whatever starts the next turn.
+        askFirst: askFirst || ((sentByUser ?? fromUser) && !continues ? false : undefined),
+      },
     );
   }
 
@@ -1445,7 +1462,12 @@ export class AgentManager {
     prompt: acp.ContentBlock[],
     what: PromptedFor,
     repliesTo: RepliesTo,
-    { command, sent, about }: { command: string; sent?: () => void; about?: TurnAbout | undefined },
+    {
+      command,
+      sent,
+      about,
+      askFirst,
+    }: { command: string; sent?: () => void; about?: TurnAbout | undefined; askFirst?: boolean | undefined },
   ) {
     const { id } = s;
     const { live, runtime } = loaded;
@@ -1460,12 +1482,44 @@ export class AgentManager {
       runtime.prompt(id, prompt, done, command);
       sent?.();
     };
-    if (!turn.fast && !loaded.lowered) return send();
-    void this.setTurnEffort(id, loaded, turn).then(() => {
-      // Stopped before the prompt went, when the agent had no turn yet to stop.
-      if (turn.stopped) done({ stopReason: "cancelled" });
-      else send();
-    });
+    const setsMode = askFirst || (askFirst === false && !!this.opts.registry.get(id)?.modeBefore);
+    if (!turn.fast && !loaded.lowered && !setsMode) return send();
+    void (setsMode ? this.setTurnMode(id, loaded, !!askFirst) : Promise.resolve())
+      .then(() => this.setTurnEffort(id, loaded, turn))
+      .then(
+        () => {
+          // Stopped before the prompt went, when the agent had no turn yet to stop.
+          if (turn.stopped) done({ stopReason: "cancelled" });
+          else send();
+        },
+        // It couldn't be put in Ask mode, so it isn't sent.
+        (error: Error) => done({ error }),
+      );
+  }
+
+  /**
+   * Puts the session in Ask mode for a turn with `askFirst`, where its mode is looser. It stays so until the user
+   * writes (or picks a mode), which goes back to the mode it had.
+   */
+  private async setTurnMode(id: string, { live, runtime }: Loaded, askFirst: boolean) {
+    const before = this.opts.registry.get(id)?.modeBefore;
+    const current = () => live.session.modes?.currentModeId;
+    const loose = () => looseness(current() ?? "") > looseness(SAFE_MODE);
+    if (askFirst) {
+      if (!loose()) return;
+      // An agent without modes can't be made to ask.
+      const own = current();
+      if (own) {
+        this.opts.registry.update(id, { modeBefore: own });
+        await this.applyMode(live, runtime, SAFE_MODE);
+      }
+      if (loose()) throw new SessionOptionError("it couldn't be put in Ask mode, so the message wasn't given to it");
+    } else if (before) {
+      this.opts.registry.update(id, { modeBefore: undefined });
+      // Unless it has left Ask by itself meanwhile.
+      if (current() === SAFE_MODE)
+        await this.applyMode(live, runtime, before).catch((e: Error) => live.addError(e.message));
+    }
   }
 
   /** Within the event of the turn's end, so the log has all that comes of it with that event. */
@@ -2198,7 +2252,7 @@ export class AgentManager {
       this.touch(id);
       // The agent restores a mode only from the last prompt, so put back the one we recorded.
       // Sessions from before modes were recorded start in the default.
-      await this.startIn(live, runtime, record.mode ?? DEFAULT_MODE);
+      await this.startIn(live, runtime, modeOf(record));
       // Likewise the model picked in the App, over the role's.
       if (record.model) await this.startOn(live, runtime, record.model);
       if (record.effort) await this.startEffort(live, runtime, record.effort);
@@ -2975,7 +3029,7 @@ export class AgentManager {
       if (turn?.kind === "own" && !turn.worked) this.endIfBare(s, live, turn);
       if (!s.turn.current) void this.restoreEffort(id, loaded);
       // Picked just as the server stopped.
-      const mode = record.mode ?? DEFAULT_MODE;
+      const mode = modeOf(record);
       const changed = left.some((e) => e.type === "update" && e.update.update.sessionUpdate === "current_mode_update");
       if (!changed && this.cliOn(host, cli).agentModeId(mode) !== session.mode)
         void runtime.setMode(id, mode).catch((e: Error) => live.addError(`setting the mode failed: ${e.message}`));
@@ -2989,11 +3043,18 @@ export class AgentManager {
     const { text } = turn;
     const context = [...this.contextFor(loaded, id, text), ...conversationBlocks(!!turn.conversation)];
     const prompt: acp.ContentBlock[] = [...context, { type: "text", text }];
-    void (turn.fast ? this.setTurnEffort(id, loaded, turn) : Promise.resolve()).then(() => {
-      const done = (end: PromptEnd) => this.promptEnded(s, loaded, turn, end);
-      if (turn.stopped) done({ stopReason: "cancelled" });
-      else runtime.prompt(id, prompt, done, command);
-    });
+    const done = (end: PromptEnd) => this.promptEnded(s, loaded, turn, end);
+    // The server may have stopped before the agent was put in Ask mode for it.
+    const asks = !!this.opts.registry.get(id)?.modeBefore;
+    void (asks ? this.applyMode(live, runtime, SAFE_MODE) : Promise.resolve())
+      .then(() => (turn.fast ? this.setTurnEffort(id, loaded, turn) : undefined))
+      .then(
+        () => {
+          if (turn.stopped) done({ stopReason: "cancelled" });
+          else runtime.prompt(id, prompt, done, command);
+        },
+        (error: Error) => done({ error }),
+      );
     const { handover } = live.session;
     if (!handover || !text.includes(handover)) return;
     this.opts.registry.update(id, { handover: undefined });
