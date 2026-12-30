@@ -179,6 +179,19 @@ test("an option of a reply from there is picked into the box, and too long a mes
   await expect(box).toHaveValue("Beta");
 });
 
+test("over a machine's client too, its spaces are operated once it lets this one", async () => {
+  const api = (path: string) => `/api/linked/${onA}/api${path}`;
+  expect((await a.api.get(api("/spaces"))).status()).toBe(403);
+  const gives = { user: true, spaces: "all", level: "full", operate: true };
+  expect((await b.api.patch(`/api/linked/${onB}`, { data: { gives } })).status()).toBe(204);
+  await expect.poll(async () => (await a.api.get(api("/spaces"))).status(), { timeout: 30_000 }).toBe(200);
+  expect(await (await a.api.get(api("/spaces"))).text()).toContain("Support");
+  expect((await a.api.post(api(`/spaces/${support}/agent/new-conversation`))).ok()).toBe(true);
+  // One that answers with nothing, which the client has to pass on and live through.
+  expect((await a.api.post(api(`/spaces/${support}/agent/cancel`))).ok()).toBe(true);
+  expect((await a.api.get(api("/spaces"))).status()).toBe(200);
+});
+
 async function logIn(page: Page) {
   await page.context().clearCookies();
   const res = await page.request.post(`${a.base}/api/login`, { data: { password } });

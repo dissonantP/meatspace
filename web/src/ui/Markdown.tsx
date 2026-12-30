@@ -3,9 +3,11 @@ import type { Element, ElementContent, Root, RootContent } from "hast";
 import {
   Component,
   type ComponentProps,
+  createContext,
   isValidElement,
   memo,
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -147,6 +149,9 @@ const linkPaths = (links: ImageLinks) => () => (tree: Root) => {
   walk(tree);
 };
 
+/** Set around what's drawn of another Meatspace's: all the Markdown in it is foreign. */
+export const ForeignText = createContext(false);
+
 /** Shows the text as it was written if it can't be drawn, so no message can take the App down with it. */
 class Drawn extends Component<{ text: string; children: ReactNode }, { failed?: boolean; text?: string }> {
   override state: { failed?: boolean; text?: string } = {};
@@ -204,7 +209,7 @@ export const Markdown = memo(function Markdown({
   className,
   styled,
   streaming = false,
-  foreign = false,
+  foreign: said = false,
 }: {
   text: string;
   className?: string;
@@ -213,6 +218,7 @@ export const Markdown = memo(function Markdown({
   /** It's from another Meatspace: its links aren't resolved here. */
   foreign?: boolean;
 }) {
+  const foreign = useContext(ForeignText) || said;
   const links = useImageLinks();
   useEffect(() => links?.check(text.match(FILE_PATH) ?? []), [links, text]);
   const [plugins, parts] = useMemo(() => {

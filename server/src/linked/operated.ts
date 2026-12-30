@@ -1,0 +1,228 @@
+import {
+  AgentSession,
+  type ChatItem,
+  type InboxEntry,
+  inboxEntryOf,
+  type LinkApiCall,
+  type LinkGuard,
+  type LoosestMode,
+  linkApiRoute,
+  PermissionAnswer,
+  type SessionEvent,
+  SetModeRequest,
+  SpaceTree,
+  splitBriefings,
+  type WaitingRequest,
+} from "@meatspace/shared";
+import { allowsAnswer, allowsMode } from "../agents/cli/loosest";
+import { RateLimit } from "../agents/off-machine";
+import type { InboxStore } from "../chain/inbox";
+import { LinkedError, type Links } from "./links";
+import { changedEvents, type Event } from "./sse";
+import type { LinkRecord } from "./store";
+
+export type OperatedOptions = {
+  links: Links;
+  inbox: Pick<InboxStore, "get" | "of">;
+  /** This Meatspace's own API, asked as its user: the one at the other end of `link`. */
+  api: (request: Request, link: string) => Response | Promise<Response>;
+  agentOf: (space: string) => string | undefined;
+  /** Whether the entry holds what came over a link other than `link`, which isn't passed on to it. */
+  another: (link: string, entry: InboxEntry) => boolean;
+  /** Whether the turn the space's agent is on was begun by such words. */
+  anotherTurn: (link: string, space: string) => boolean;
+};
+
+type Route = NonNullable<ReturnType<typeof linkApiRoute>>;
+
+const ANOTHER = "A turn with another Meatspace";
+/** The most streams one link holds open at once: the oldest ends for one more. */
+const STREAMS = 20;
+
+const mayOperate = ({ gives }: LinkRecord) => gives.user && gives.operate;
+
+function read(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new LinkedError("that call can't be read", 400);
+  }
+}
+
+/** A permission request with only the answers the link's loosest mode lets through. */
+function offered<T extends WaitingRequest | ChatItem>(cap: LoosestMode, asked: T): T {
+  if (asked.kind !== "permission") return asked;
+  return { ...asked, options: asked.options.filter((o) => allowsAnswer(cap, o.optionId)) };
+}
+
+/**
+ * A session offering only the modes and answers the link may pick. `hidden`: the turn is another link's, so what it
+ * asks isn't passed on.
+ */
+function offeredSession(cap: LoosestMode, all: AgentSession, hidden: () => boolean): AgentSession {
+  const { waiting: asked, ...session } = all;
+  const waiting = asked && !hidden() ? asked : undefined;
+  const { modes } = session;
+  return {
+    ...session,
+    ...(modes && { modes: { ...modes, availableModes: modes.availableModes.filter((m) => allowsMode(cap, m.id)) } }),
+    ...(waiting && { waiting: { ...waiting, request: offered(cap, waiting.request) } }),
+  };
+}
+
+const passedTree = (cap: LoosestMode, tree: SpaceTree, hidden: (space: string) => boolean): SpaceTree => {
+  const { waiting, waitingSince, children, ...space } = tree;
+  return {
+    ...space,
+    ...(waiting && !hidden(space.id) && { waiting: offered(cap, waiting), waitingSince }),
+    children: children.map((child) => passedTree(cap, child, hidden)),
+  };
+};
+
+/**
+ * What the user at the other end of a link does here, when they're let: calls of this one's API, only those listed
+ * (shared/linked-api.ts), and within the loosest mode the link is given. Whatever they ask, this side decides.
+ */
+export class Operated {
+  /** The streams under way, oldest first, each ended once its link no longer lets it be. */
+  private readonly streams = new Map<AbortController, string>();
+  /** What changes something here. */
+  private readonly limit = new RateLimit(300);
+
+  constructor(private readonly opts: OperatedOptions) {
+    const look = (id: string) => {
+      const link = opts.links.get(id);
+      if (link && opts.links.live(link) && mayOperate(link)) return;
+      for (const [stream, of] of this.streams) if (of === id) stream.abort();
+    };
+    opts.links.on("change", look);
+    opts.links.on("removed", ({ id }) => look(id));
+  }
+
+  async call(linkId: string, { method, path, body }: LinkApiCall, gone?: AbortSignal): Promise<Response> {
+    const link = this.opts.links.must(linkId);
+    if (!this.opts.links.live(link)) throw new LinkedError("this link is off there", 403);
+    if (!mayOperate(link)) throw new LinkedError("the user there hasn't let you operate its spaces", 403);
+    // What's matched is what's asked: the path as a URL has it, with no query of the asker's (a resumed stream would
+    // start in the middle, without the prompts that say whose each turn is).
+    const { pathname } = new URL(`http://link/api/${path}`);
+    const route = linkApiRoute(method, pathname.slice("/api/".length));
+    if (!route) throw new LinkedError("update needed: that can't be done over a link on the Meatspace there", 403);
+    if (method !== "GET" && !this.limit.allow(linkId))
+      throw new LinkedError("too much at once: try a little later", 429);
+    // What's checked is what's passed on, written anew, so the route can't read it another way.
+    const said = body === undefined ? undefined : read(body);
+    this.guard(link, route, said);
+    const request = new Request(`http://link${pathname}`, {
+      method,
+      ...(said !== undefined && { body: JSON.stringify(said), headers: { "content-type": "application/json" } }),
+      ...(gone && { signal: gone }),
+    });
+    const answer = await this.opts.api(request, linkId);
+    if (!answer.ok) return answer;
+    // The client on a machine, which passes this on, can't build an answer with a 204: it takes the client down.
+    if (answer.status === 204) return new Response(null, { status: 202 });
+    if (route.answer === "events") return this.stream(linkId, route, answer, gone);
+    return this.kept(link, route, answer);
+  }
+
+  private guard(link: LinkRecord, { guard, params }: Route, body: unknown) {
+    const cap = link.gives.loosestMode;
+    const loose = () => new LinkedError(`the link there doesn't allow a permission mode looser than ${cap}`, 403);
+    if (guard === "mode") {
+      const asked = SetModeRequest.safeParse(body);
+      if (!asked.success || !allowsMode(cap, asked.data.modeId)) throw loose();
+    }
+    if (guard === "permission") {
+      const asked = PermissionAnswer.safeParse(body);
+      if (!asked.success || !allowsAnswer(cap, asked.data.optionId)) throw loose();
+    }
+    if (guard === "entry" || guard === "own") this.guardEntry(link.id, guard, decodeURIComponent(params.entry ?? ""));
+  }
+
+  private guardEntry(link: string, guard: LinkGuard, id: string) {
+    // Another's words changed here would be delivered as theirs.
+    if (guard === "own" && !id.startsWith(`linked.${link}.`))
+      throw new LinkedError("only a message sent from there can be edited from there", 403);
+    const entry = this.opts.inbox.get(id);
+    if (entry && this.opts.another(link, entry)) throw new LinkedError("that message isn't yours there", 403);
+  }
+
+  /** An answer without what a turn with another link would show. */
+  private async kept({ id, gives }: LinkRecord, { guard, params }: Route, answer: Response): Promise<Response> {
+    const hidden = (space: string) => this.opts.anotherTurn(id, space);
+    if (guard === "tree")
+      return Response.json(passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden));
+    if (guard === "session") {
+      const session = AgentSession.nullable().parse(await answer.json());
+      return Response.json(session && offeredSession(gives.loosestMode, session, () => hidden(params.space ?? "")));
+    }
+    const space = decodeURIComponent(params.space ?? "");
+    if ((guard === "work" || guard === "runs") && hidden(space))
+      return Response.json(guard === "work" ? { workflows: [], subagents: [] } : []);
+    return answer;
+  }
+
+  private stream(link: string, { params }: Route, answer: Response, gone?: AbortSignal): Response {
+    if (!answer.body) return answer;
+    const held = [...this.streams].filter(([, of]) => of === link);
+    for (const [old] of held.slice(0, Math.max(0, held.length - STREAMS + 1))) old.abort();
+    const stop = new AbortController();
+    this.streams.set(stop, link);
+    gone?.addEventListener("abort", () => stop.abort(), { once: true });
+    const change = this.passedOn(link, decodeURIComponent(params.space ?? ""));
+    return changedEvents(answer.body, change, stop.signal, () => this.streams.delete(stop));
+  }
+
+  /**
+   * Whether the prompt `text` is another link's words. An entry an agent wrote names itself on top; a user's is its
+   * text alone, maybe under a space's preamble.
+   */
+  private theirs(link: string, space: string, text: string): boolean {
+    const another = (entry: InboxEntry | undefined) => !!entry && this.opts.another(link, entry);
+    const named = inboxEntryOf(text);
+    if (named !== undefined) return another(this.opts.inbox.get(named));
+    const agent = this.opts.agentOf(space);
+    if (agent === undefined) return false;
+    return this.opts.inbox.of(agent).some((e) => another(e) && (text === e.text || text.endsWith(`\n\n${e.text}`)));
+  }
+
+  /**
+   * A session's events as the other end gets them: a turn another link's words began is left out, and so is what waits
+   * or was delivered of such words. Items keep their places, which later updates name.
+   */
+  private passedOn(link: string, space: string) {
+    /** For each prompt's place, whether another link's words are there. */
+    const prompts = new Map<number, boolean>();
+    const kept = (entry: string) => {
+      const found = this.opts.inbox.get(entry);
+      return !found || !this.opts.another(link, found);
+    };
+    const under = (index: number) => {
+      let at = -1;
+      for (const prompt of prompts.keys()) if (prompt <= index && prompt > at) at = prompt;
+      return prompts.get(at) ?? false;
+    };
+    const changed = (event: SessionEvent): SessionEvent => {
+      const cap = this.opts.links.get(link)?.gives.loosestMode ?? "default";
+      if (event.type === "reset") prompts.clear();
+      if (event.type === "session")
+        return { ...event, session: offeredSession(cap, event.session, () => this.opts.anotherTurn(link, space)) };
+      if (event.type === "queue" || event.type === "delivered")
+        return { ...event, entries: event.entries.filter((e) => kept(e.id)) } as SessionEvent;
+      if (event.type !== "item") return event;
+      const { item, index } = event;
+      const prompt = item.kind === "message" && item.role === "user";
+      if (prompt) {
+        const text = item.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+        const theirs = this.theirs(link, space, splitBriefings(text).text);
+        // Words sent into a running turn don't make the rest of it the sender's.
+        prompts.set(index, theirs || (!!item.steering && under(index - 1)));
+      }
+      if (!under(index)) return { ...event, item: offered(cap, item) };
+      const content = prompt ? [{ type: "text" as const, text: ANOTHER }] : [];
+      return { ...event, item: { kind: "message", role: "agent", content } };
+    };
+    return ({ data, id }: Event): Event => ({ data: JSON.stringify(changed(JSON.parse(data))), ...(id && { id }) });
+  }
+}

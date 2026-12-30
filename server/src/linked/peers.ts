@@ -4,7 +4,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { endsWithServer } from "../machines/dial";
-import { answer, Link, plain, socketOver, type Wire } from "../machines/link";
+import { answer, Link, type LinkRequest, plain, socketOver, type Wire } from "../machines/link";
 import {
   hearDialer,
   hearServer,
@@ -96,6 +96,12 @@ export class Peers {
     const link = this.connections.get(id)?.link;
     if (!link) return undefined;
     return (path, schema, init, limits) => link.ask(path, schema, init, limits ?? ANSWER);
+  }
+
+  /** Calls the other end of the link, with a body and answer that stream, while it's connected. */
+  fetcher(id: string): ((path: string, init: LinkRequest) => Promise<Response>) | undefined {
+    const link = this.connections.get(id)?.link;
+    return link && ((path, init) => link.fetch(path, init));
   }
 
   /** Why the link isn't connected, if that's known. */

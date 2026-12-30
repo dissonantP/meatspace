@@ -18,6 +18,7 @@ export * from "./heartbeat";
 export * from "./inbox";
 export * from "./instructions";
 export * from "./linked";
+export * from "./linked-api";
 export * from "./machines";
 export * from "./notifications";
 export * from "./origin";

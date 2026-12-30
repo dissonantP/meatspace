@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   LINK_LIMITS,
   LINK_PATH,
+  type LinkApiCall,
   LinkChat,
   type LinkContact,
   type LinkedSpace,
@@ -23,6 +24,7 @@ import type { Machines } from "../machines/machines";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
+import { callInit } from "./operate";
 import { freeName } from "./served";
 import { type LinkRecord, MACHINE_GIVES, nothingYet, type Sender, type Sent } from "./store";
 
@@ -46,8 +48,10 @@ export type { Sender };
 export type Channel = <T>(path: string, schema: z.ZodType<T>, init?: LinkRequest, limits?: AnswerLimits) => Promise<T>;
 
 export type OthersOptions = {
+  /** Calls the other end of a link of its own, while it's connected. */
+  peerFetch?: (id: string) => ((path: string, init: LinkRequest) => Promise<Response>) | undefined;
   links: Links;
-  machines: Pick<Machines, "ask" | "connected" | "has" | "wake" | "list" | "on">;
+  machines: Pick<Machines, "ask" | "connected" | "fetch" | "has" | "wake" | "list" | "on">;
   /** The connection of a link this side dials or the other does, while it's up. */
   peers: (link: string) => Channel | undefined;
   spaces: SpaceStore;
@@ -130,6 +134,30 @@ export class Others {
         if (asked) asked.reachable = false;
       } else if (!asked || Date.now() >= asked.next) void this.sync(link.id);
     }
+  }
+
+  /** Calls the API of the other end of the link, for this one's user, who it lets operate it. */
+  async call(id: string, call: LinkApiCall, signal?: AbortSignal): Promise<{ answer: Response; name: string }> {
+    const link = this.opts.links.must(id);
+    const { name } = link;
+    if (!link.operate) throw new LinkedError(`${name} doesn't let you operate its spaces`, 403);
+    await this.wake(link);
+    const fetch = this.fetcher(link);
+    if (!fetch) throw new LinkedError(needsApproval(link) ?? `${name} can't be reached`, 409);
+    const { path, init } = callInit(call, signal);
+    const answer = await fetch(path, init).catch((e) => {
+      if (signal?.aborted) throw e;
+      throw new LinkedError(`${name} can't be reached`, 409);
+    });
+    return { answer, name };
+  }
+
+  private fetcher(link: LinkRecord): ((path: string, init: LinkRequest) => Promise<Response>) | undefined {
+    if (!this.opts.links.live(link)) return undefined;
+    const { way } = link;
+    if (way.kind === "dial" || way.kind === "accept") return this.opts.peerFetch?.(link.id);
+    if (way.kind !== "client" || !this.opts.machines.connected(way.machine)) return undefined;
+    return (path, init) => this.opts.machines.fetch(way.machine, `/linked${path}`, init);
   }
 
   /** Asks the other end of the link, while that can be done. */
@@ -232,6 +260,7 @@ export class Others {
     link.ack = link.ack.filter((m) => !body.ack.includes(m));
     link.refused = link.refused.filter((m) => !body.ack.includes(m));
     link.spaces = synced.spaces;
+    link.operate = synced.operate === true;
     link.contacts =
       synced.contacts ??
       synced.spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
@@ -398,10 +427,10 @@ export class Others {
   }
 
   /** What the App is shown of the link's other end. */
-  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting"> {
+  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate"> {
     const waiting = link.sent.filter((s) => s.state === "waiting").length + link.outbox.length;
     const spaces = link.spaces.map((s) => ({ ...s, unread: (s.repliedAt ?? "") > (link.seen[s.id] ?? "") }));
-    return { waiting, spaces };
+    return { waiting, spaces, operate: link.operate };
   }
 
   /** The chat of a space there, which the user now has seen, with what was sent that isn't in it yet. */
@@ -443,6 +472,13 @@ export class Others {
         .filter((s) => s.state === "waiting" || s.state === "queued" || s.state === "failed")
         .map(({ id, text, state, error }) => ({ id, text, state, ...(error && { error }) })),
     };
+  }
+
+  /** Forgets a message the user took back out of the queue there, so it doesn't count as one that didn't arrive. */
+  withdrawn(linkId: string, entry: string) {
+    const link = this.opts.links.must(linkId);
+    link.sent = link.sent.filter((s) => !(s.by.kind === "user" && entry.endsWith(`.${s.id}`)));
+    this.opts.links.save();
   }
 
   /** Drops a message of the user's that wasn't sent, once they've seen it. */

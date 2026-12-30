@@ -1,6 +1,7 @@
 import { BriefingText, briefingBody, PendingBriefing, splitBriefings } from "@meatspace/shared";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../api";
+import { linkedParts } from "../linked/address";
 import { POLL_MS } from "../spaces/spaces";
 import { Dialog } from "../ui/Dialog";
 import { Glyph, IconButton } from "../ui/Icon";
@@ -18,7 +19,8 @@ const briefingUrl = (spaceId: string) => `/api/spaces/${encodeURIComponent(space
 export function usePendingBriefing(spaceId: string, agentId: string | undefined) {
   const [briefing, setBriefing] = useState<PendingBriefing | null>(null);
   const refresh = useCallback(async () => {
-    if (!agentId) return setBriefing(null);
+    // Over a link a message takes its briefing as it comes: there is none to show or skip.
+    if (!agentId || linkedParts(spaceId)) return setBriefing(null);
     try {
       const res = await api(briefingUrl(spaceId));
       setBriefing(PendingBriefing.nullable().parse(await res.json()));

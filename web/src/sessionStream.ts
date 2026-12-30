@@ -7,6 +7,7 @@ import {
   type SpaceInboxEntry,
 } from "@meatspace/shared";
 import { useEffect, useState } from "react";
+import { atLink } from "./linked/address";
 import { useRestarts } from "./serverRestart";
 
 export type SessionView = {
@@ -56,6 +57,9 @@ export function applyEvents(view: SessionView, events: SessionEvent[]): SessionV
  */
 const kept = new Map<string, { view: SessionView; lastEventId?: string; generation: string }>();
 
+/** How long before a refused stream of a linked Meatspace is opened again. */
+const RETRY_MS = 3000;
+
 /**
  * Opens a session's event stream at `url` (a session's or a space's agent's `/events`), if there is one yet, and keeps its view. EventSource reconnects by itself with
  * Last-Event-ID; a `reset` (another epoch) rebuilds the view from scratch. Changing `generation`
@@ -65,22 +69,31 @@ const kept = new Map<string, { view: SessionView; lastEventId?: string; generati
 export function useSessionStream(url: string | undefined, generation: unknown): SessionView {
   // A restart can leave a stream closed (a failed reconnect isn't retried): it opens again, from where it was.
   const restarts = useRestarts();
+  const [retries, setRetries] = useState(0);
   const [shown, setShown] = useState<{ url?: string; view: SessionView }>({ url, view: EMPTY });
   // Right after a switch, before the effect has run: what was kept (or nothing), never the other chat.
   const view = shown.url === url ? shown.view : (kept.get(url ?? "")?.view ?? EMPTY);
 
   useEffect(() => {
     void restarts;
+    void retries;
     // No session any more (a new conversation): nothing of the old one stays.
     if (!url) return setShown({ url, view: EMPTY });
     const was = kept.get(url);
     const gen = String(generation);
     let current = { view: was?.view ?? EMPTY, lastEventId: was?.generation === gen ? was.lastEventId : undefined };
     setShown({ url, view: current.view });
+    const at = atLink(url);
     const source = new EventSource(
-      current.lastEventId ? `${url}?lastEventId=${encodeURIComponent(current.lastEventId)}` : url,
+      current.lastEventId ? `${at}?lastEventId=${encodeURIComponent(current.lastEventId)}` : at,
     );
     let pending: SessionEvent[] = [];
+    // A linked Meatspace that can't be reached refuses the stream, which EventSource then gives up on.
+    let again: ReturnType<typeof setTimeout> | undefined;
+    if (at !== url)
+      source.onerror = () => {
+        if (source.readyState === EventSource.CLOSED) again ??= setTimeout(() => setRetries((n) => n + 1), RETRY_MS);
+      };
     let lastEventId = current.lastEventId;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -98,10 +111,11 @@ export function useSessionStream(url: string | undefined, generation: unknown): 
     return () => {
       source.close();
       clearTimeout(timer);
+      clearTimeout(again);
       // What arrived but wasn't shown yet is kept too, so what's kept matches its id.
       if (pending.length) flush();
     };
-  }, [url, generation, restarts]);
+  }, [url, generation, restarts, retries]);
 
   return view;
 }

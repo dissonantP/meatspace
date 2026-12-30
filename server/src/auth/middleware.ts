@@ -1,3 +1,4 @@
+import { linkApiRoute } from "@meatspace/shared";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AgentTokens } from "../agent-api/tokens";
@@ -8,6 +9,14 @@ declare module "hono" {
   interface ContextVariableMap {
     /** The agent session a request came from, when it came with that session's token rather than the user's cookie. */
     agentSession: string;
+  }
+}
+
+/** What a request made inside the server can say of itself; nothing that comes over the network can set it. */
+declare module "hono" {
+  interface ContextVariableMap {
+    /** The link whose user it is, who this Meatspace's user lets operate it (see linked/operated.ts). */
+    linkUser: string;
   }
 }
 
@@ -24,6 +33,13 @@ export const requireSession = (
   }: { refuse?: (c: Context) => Response; agents?: Pick<AgentTokens, "sessionOf"> } = {},
 ) =>
   createMiddleware(async (c, next) => {
+    const link = (c.env as { linkUser?: string } | undefined)?.linkUser;
+    if (link !== undefined) {
+      // Again here, though only a listed route is ever asked: one pattern too wide mustn't be the whole account.
+      if (!linkApiRoute(c.req.method, c.req.path.slice("/api/".length))) return refuse(c);
+      c.set("linkUser", link);
+      return next();
+    }
     const bearer = c.req.header("authorization")?.match(/^Bearer (\S+)$/)?.[1];
     const agent = bearer && agents?.sessionOf(bearer);
     if (agent) c.set("agentSession", agent);

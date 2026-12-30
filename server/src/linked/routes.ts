@@ -5,6 +5,7 @@ import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
 import type { LinkAdmin } from "./admin";
 import { LinkedError } from "./links";
+import { operateRoutes } from "./operate";
 import type { Others } from "./others";
 
 /** The links, under /api/linked: the user's alone, as agents reach the other ends by message_agent. */
@@ -16,6 +17,8 @@ export const linkedRoutes = (admin: LinkAdmin, others: Others) =>
       throw e;
     })
     .use(usersOnly)
+    // Another Meatspace's user operating this one reaches nothing of its links, nor through them a third.
+    .route("/", operateRoutes(others))
     .get("/", (c) => c.json(admin.list()))
     .get("/requests", (c) => c.json(admin.requests()))
     .post("/requests/:id/approve", (c) => c.json(admin.approveRequest(c.req.param("id")), 201))

@@ -31,7 +31,18 @@ async function two() {
   write(a, "workflows/ship.js", "export default 1;\n");
   const { onA, onB, state } = link(a, b, "laptop", "server");
   const offer = (items: string[], more: Partial<LinkGives> = {}) =>
-    a.links.change(onA, { gives: { user: false, spaces: [], level: "chat-only", account: false, items, ...more } });
+    a.links.change(onA, {
+      gives: {
+        user: false,
+        spaces: [],
+        level: "chat-only",
+        account: false,
+        operate: false,
+        loosestMode: "auto",
+        items,
+        ...more,
+      },
+    });
   const items = async () => (await b.taking.info()).links[0]?.items ?? [];
   const item = async (id: string) => (await items()).find((i) => i.id === id);
   return { a, b, onA, onB, state, offer, items, item };

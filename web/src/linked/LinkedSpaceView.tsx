@@ -1,7 +1,7 @@
-import type { LinkChatItem, LinkedSpaceChat } from "@meatspace/shared";
+import type { LinkChatItem } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
-import { loadDraftText, saveDraftText } from "../chat/drafts";
+import { loadDraftFiles, loadDraftText, saveDraftText } from "../chat/drafts";
 import { InboxRow } from "../chat/InboxRow";
 import { MessageBox } from "../chat/MessageBox";
 import { DraftContext, draftStore, useDraftText } from "../replies/draft";
@@ -12,21 +12,14 @@ import { Markdown } from "../ui/Markdown";
 import { usePhone } from "../ui/phone";
 import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { linkedId } from "./address";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
+import { type Pending, PendingSent } from "./PendingSent";
 import "../space/space.css";
 import "../chat/chat.css";
 import "../chat/composer.css";
 import "../spaces/machine.css";
 import "./linked.css";
-
-/** How a message that isn't in the chat there yet stands. */
-const STATES: Record<Exclude<Pending["state"], "failed">, string> = {
-  waiting: "Waiting for the connection",
-  queued: "Queued there",
-  delivered: "Delivered",
-  answered: "Answered",
-};
-type Pending = LinkedSpaceChat["pending"][number];
 
 /** The items as turns, each begun by what the agent was told. */
 function turnsOf(items: LinkChatItem[]): LinkChatItem[][] {
@@ -77,28 +70,6 @@ function Turn({ items, ended }: { items: LinkChatItem[]; ended: boolean }) {
   );
 }
 
-type PendingProps = { message: Pending; onRetry: () => void; onDismiss: () => void };
-
-function PendingSent({ message, onRetry, onDismiss }: PendingProps) {
-  const { text, state, error } = message;
-  return (
-    <div className="ms-chat-pending" aria-busy={state !== "failed"}>
-      <div className="ms-chat-user">
-        <div className="ms-chat-said">{text}</div>
-      </div>
-      {state === "failed" ? (
-        <div className="ms-chat-pending-failed" role="alert">
-          <span>Not sent: {error}</span>
-          <IconButton name="reset" label="Retry" className="ghost" onClick={onRetry} />
-          <IconButton name="x" label="Dismiss" className="ghost" onClick={onDismiss} />
-        </div>
-      ) : (
-        <span className="ms-linked-state">{STATES[state]}</span>
-      )}
-    </div>
-  );
-}
-
 /** Keeps the newest in view while you're at the end. */
 function useStaysAtEnd(changes: unknown) {
   const log = useRef<HTMLDivElement>(null);
@@ -119,7 +90,7 @@ export function LinkedSpaceView({ link, name: linkName, space }: { link: string;
   const { value: chat, error, refresh } = useLinkedChat(link, space);
   const on = linkName ?? "the other Meatspace";
   // The view is made anew for each space.
-  const kept = `linked:${link}:${space}`;
+  const kept = linkedId(link, space);
   // Held where a reply's options can reach it too, as in this Meatspace's own chat.
   const [draft] = useState(() => draftStore(loadDraftText(kept)));
   const text = useDraftText(draft);
@@ -130,6 +101,8 @@ export function LinkedSpaceView({ link, name: linkName, space }: { link: string;
   const send = () => {
     const message = text.trim();
     if (!message) return;
+    // Attached while the space could be operated: they'd be left behind.
+    if (loadDraftFiles(kept).length) return setFailed(`What's attached can only go once ${on} can be reached`);
     draft.set("");
     setFailed(undefined);
     sendLinked(link, space, message)

@@ -4,7 +4,7 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { Admin } from "../admin/Admin";
 import { Daily } from "../daily/Daily";
-import { LinkedSpaceView } from "../linked/LinkedSpaceView";
+import { LinkedSpace } from "../linked/LinkedSpace";
 import { useLinked } from "../linked/linked";
 import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
@@ -122,10 +122,10 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                 }
               >
                 {route.view === "linked" ? (
-                  <LinkedSpaceView
+                  <LinkedSpace
                     key={`${route.link}/${route.space}`}
                     link={route.link}
-                    name={linked.value?.find((l) => l.id === route.link)?.name}
+                    info={linked.value?.find((l) => l.id === route.link)}
                     space={route.space}
                   />
                 ) : route.view === "tracker" ? (

@@ -24,7 +24,9 @@ const textOf = (blocks: acp.ContentBlock[]) => blocks.map((b) => (b.type === "te
 
 /** Whether the stream has `message` by now: as a prompt the agent took (maybe with a preamble or briefing on top), or waiting in the queue. */
 export function arrived(message: PendingMessage, items: ChatItem[], queue: SpaceInboxEntry[]): boolean {
-  if (message.entryId && queue.some((e) => e.id === message.entryId)) return true;
+  // Sent over a link, its entry there is named after it, under the link's id.
+  const { entryId } = message;
+  if (entryId && queue.some((e) => e.id === entryId || e.id.endsWith(`.${entryId}`))) return true;
   return items.some(
     (item, i) =>
       i >= message.base &&
@@ -59,7 +61,12 @@ export function usePendingMessages(items: ChatItem[], queue: SpaceInboxEntry[]) 
     async (message: PendingMessage) => {
       update(message.key, { status: "sending", error: undefined });
       try {
-        const entry: { id?: string } | undefined = await (await message.post()).json().catch(() => undefined);
+        const entry: { id?: string; state?: string } | undefined = await (await message.post())
+          .json()
+          .catch(() => undefined);
+        // Kept to be sent over a link that's down: what waits for it shows it.
+        if (entry?.state === "waiting" || entry?.state === "failed")
+          return setPending((all) => all.filter((m) => m.key !== message.key));
         update(message.key, { entryId: entry?.id });
         // Whatever the stream shows it as, it has by now; this is for a message it shows as something else.
         setTimeout(

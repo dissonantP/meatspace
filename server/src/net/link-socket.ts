@@ -1,5 +1,14 @@
 import type { Server } from "node:http";
-import { LINK_PATH, LinkItemAsk, LinkMessage, LinkSync, SpaceId, ZodError } from "@meatspace/shared";
+import {
+  LINK_API_BODY,
+  LINK_PATH,
+  LinkApiCall,
+  LinkItemAsk,
+  LinkMessage,
+  LinkSync,
+  SpaceId,
+  ZodError,
+} from "@meatspace/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ChainError } from "../chain/chain";
@@ -23,7 +32,11 @@ export const linkRoutes = (served: Served, linkOf: (asker?: string) => string) =
       console.error("the linked Meatspace asked:", e);
       return c.json({ error: "it failed" }, 500);
     })
-    .use(bodyLimit({ maxSize: 2 * 1024 * 1024 }))
+    // A call of the API carries what that route takes, an attached file among it.
+    .use((c, next) =>
+      bodyLimit({ maxSize: c.req.path === `${LINK_PATH}/api` ? LINK_API_BODY : 2 * 1024 * 1024 })(c, next),
+    )
+    .post("/api", withBody(LinkApiCall), (c) => served.operate(linkOf(), c.var.body, c.req.raw.signal))
     .post("/sync", withBody(LinkSync), (c) => c.json(served.sync(linkOf(c.var.body.id), c.var.body)))
     .post("/messages", withBody(LinkMessage), async (c) => c.json({ state: await served.take(linkOf(), c.var.body) }))
     .get("/spaces/:id/chat", (c) => c.json(served.chat(linkOf(), SpaceId.parse(c.req.param("id")))))

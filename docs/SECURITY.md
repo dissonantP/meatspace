@@ -118,7 +118,7 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 
 ### Linked Meatspaces
 
-A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user. **Agents there**: which spaces they can message, at one of the four levels above. **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Operating another installation isn't offered. Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
+A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user; and, on top of that, operate them ([below](#operating-over-a-link)). **Agents there**: which spaces they can message, at one of the four levels above. **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
 
 A link of its own (Admin › Links, `linked/`):
 
@@ -139,6 +139,15 @@ For either kind:
 - A machine that's Isolated as a host has its Meatspace count for nothing, whatever the link gives.
 - **This holds for the link only.** An agent that Meatspace runs on the other's machine is that machine's account. If a machine has Full access as a host, the Meatspace on it can reach the one that added it through those agents ([above](#a-spaces-own-level)).
 - Permission and question cards are answered in the App of the Meatspace whose agent asks.
+
+### Operating over a link
+
+Off until the owning side's user turns it on for a link, after being asked. It lets whoever controls the other Meatspace do there what its user could in a space's chat: answer permission requests and questions, stop, restart, start a new conversation, change the mode, model and effort, work the queue and attach files. **That gets commands run on this machine.**
+
+- Only the routes listed in `shared/src/linked-api.ts` are answered (`linked/operated.ts`), asked of this server's own API as a link's user. That kind of session is made inside the server, never from anything on the network, and is checked against the list a second time.
+- Modes, and answers that switch the mode or hold for good, stay within the link's loosest permission mode (Auto unless changed). What's checked is what's passed on, written anew. That limits what the link can set, not what a space is already set to: a space running looser is operated as it is.
+- A turn begun by another link's words is left out of what's shown, its waiting messages can't be touched, and only messages sent from that link can be edited. An answer to a question counts as that Meatspace's user's words.
+- The asking side checks every answer against the shared schemas, sets the content type itself, strips control characters and follows only web links in the text. An agent there is refused these routes.
 
 ### Taking from a link
 

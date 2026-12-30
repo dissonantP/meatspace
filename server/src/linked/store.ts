@@ -57,6 +57,8 @@ export const LinkRecord = z.object({
   /** Another one that has turned up in its place, until the user approves it. */
   changed: z.string().optional(),
   gives: LinkGives,
+  /** Whether it lets the user here operate its spaces. */
+  operate: z.boolean().default(false),
   /** Its spaces that the user here sees. */
   spaces: z.array(LinkedSpace).default([]),
   /** Its spaces that the agents here can message. */
@@ -79,6 +81,7 @@ export type LinkRecord = z.infer<typeof LinkRecord>;
 
 /** All a link keeps of the Meatspace at its other end, as it is before there's anything: another one starts so. */
 export const nothingYet = () => ({
+  operate: false,
   spaces: [],
   contacts: [],
   seen: {},
@@ -117,7 +120,15 @@ export const newLinkId = () => `l${randomBytes(5).toString("hex")}`;
  * Nothing for the other side yet. Its level opens no space; once one that does is picked, every space is
  * open unless the user limits it.
  */
-export const NOTHING: LinkGives = { user: false, spaces: "all", level: "isolated", items: [], account: false };
+export const NOTHING: LinkGives = {
+  user: false,
+  spaces: "all",
+  level: "isolated",
+  items: [],
+  account: false,
+  operate: false,
+  loosestMode: "auto",
+};
 
 /**
  * What the link a machine gives starts with, instead: that machine's level is the setting, so its answers come back and

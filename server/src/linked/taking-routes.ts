@@ -1,6 +1,6 @@
 import { ApproveTakenRequest, TakeAccountRequest, TakeItemRequest } from "@meatspace/shared";
 import { Hono } from "hono";
-import { z } from "zod";
+import { ZodError, z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody, withQuery } from "../http";
 import { ChangedItemError } from "../instructions/sharing";
@@ -13,6 +13,7 @@ export const takingRoutes = (taking: Taking) =>
   new Hono()
     .onError((e, c) => {
       if (e instanceof LinkedError) return c.json({ error: e.message }, e.status);
+      if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
       if (e instanceof ChangedItemError) return c.json({ error: e.message }, 409);
       if (e instanceof AnswerError || e instanceof DisconnectedError) return c.json({ error: e.message }, 409);
       throw e;

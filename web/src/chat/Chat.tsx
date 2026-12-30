@@ -30,6 +30,7 @@ import { errorText } from "../api";
 import { ConversationMode } from "../conversation/ConversationMode";
 import { markOf as readFrom } from "../conversation/news";
 import { useSpeechAvailable } from "../conversation/useSpeechAvailable";
+import { linkedParts } from "../linked/address";
 import { hostOf, isMeatspaceHost } from "../meatspaceHost";
 import { DraftContext, draftStore } from "../replies/draft";
 import { useReplyTheme } from "../replies/store";
@@ -86,9 +87,11 @@ export function Chat(props: ChatProps) {
 type ChatProps = {
   space: Space;
   onChange: () => Promise<void>;
+  /** What shows at the end of the log, after what's in the chat. */
+  tail?: ReactNode;
 } & Pick<QueueProps, "spaceOf" | "routeTo">;
 
-function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
+function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -246,6 +249,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
               {m === sendingMessage && workingRow}
             </PendingRow>
           ))}
+          {tail}
           {firstContext && (
             <div className="ms-chat-context">
               <div className="ms-chat-context-label">Context, sent with your first message</div>
@@ -277,11 +281,15 @@ function ChatTab({ space, onChange, spaceOf, routeTo }: ChatProps) {
         busy={busy}
         session={session}
         commands={commands}
-        remote={!isMeatspaceHost(hostOf(space))}
+        remote={!!linkedParts(space.id) || !isMeatspaceHost(hostOf(space))}
         attachments={attachments}
         disabled={down}
         // Not before the chat is here, or all of it would pass for new and be read out.
-        onTalk={speech && (!url || session) ? () => setTalking({ mark: readFrom(items) }) : undefined}
+        onTalk={
+          speech && !linkedParts(space.id) && (!url || session)
+            ? () => setTalking({ mark: readFrom(items) })
+            : undefined
+        }
         onSent={() => void onChange()}
         onSending={setSending}
         onSend={(...args: Parameters<typeof sent.send>) => {

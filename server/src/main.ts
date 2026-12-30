@@ -358,6 +358,7 @@ const served = new Served({
   descriptions,
   levels,
   offering,
+  api: (request, link) => app.fetch(request, { linkUser: link }),
   lend: async () => {
     const lent = await claudeAccounts().lend();
     if (!("not" in lent) || lent.not !== "ran-out") return lent;
@@ -382,6 +383,7 @@ const others = new Others({
   links,
   machines,
   peers: (link) => peers.channel(link),
+  peerFetch: (link) => peers.fetcher(link),
   spaces,
   spaceAgents,
   inbox,

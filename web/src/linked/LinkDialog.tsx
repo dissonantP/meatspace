@@ -1,8 +1,9 @@
-import { type LinkGives, type LinkInfo, type MachineLevel, opensSpaces } from "@meatspace/shared";
+import { type LinkGives, type LinkInfo, LoosestMode, type MachineLevel, opensSpaces } from "@meatspace/shared";
 import { useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
 import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
+import { modeName } from "../roles";
 import type { Spaces } from "../spaces/spaces";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
@@ -11,6 +12,8 @@ import { ErrorState } from "../ui/StatePatterns";
 import { approveLink, askToApprove, changeLink, removeLink, setUpByHand } from "./linked";
 import { OfferPick } from "./OfferPick";
 import { SpacePick } from "./SpacePick";
+
+const MODES = LoosestMode.options.map((value) => ({ value, label: modeName(value) }));
 
 const LEVELS: { value: MachineLevel; label: string }[] = [
   { value: "isolated", label: "Isolated" },
@@ -30,6 +33,11 @@ const ASKS = {
     title: (name: string) => `Give ${name} full access?`,
     primary: "Give full access",
     text: "What its agents write will count like an agent's here, so it can get commands run on this machine.",
+  },
+  operate: {
+    title: (name: string) => `Let ${name} operate your spaces?`,
+    primary: "Let it operate them",
+    text: "Whoever controls that Meatspace can approve what the agents here ask to do, stop them and switch their modes, and so get commands run on this machine.",
   },
   account: {
     title: (name: string) => `Lend ${name} your Claude login?`,
@@ -156,6 +164,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
   const asks: (keyof typeof ASKS)[] = [
     ...(gives.user && !link.gives.user ? (["user"] as const) : []),
     ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
+    ...(gives.operate && !link.gives.operate ? (["operate"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
   const change = (of: Partial<LinkGives>) => setGives({ ...gives, ...of });
@@ -193,6 +202,18 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         <Switch label="On" checked={on} onChange={setOn} />
         {itAsks && (
           <Switch label="See and chat with spaces here" checked={gives.user} onChange={(user) => change({ user })} />
+        )}
+        {itAsks && gives.user && (
+          <Switch label="Operate spaces here" checked={gives.operate} onChange={(operate) => change({ operate })} />
+        )}
+        {itAsks && gives.user && gives.operate && (
+          <RadioOptions
+            label="Loosest permission mode it can set here"
+            options={MODES}
+            value={gives.loosestMode}
+            onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
+            stacked
+          />
         )}
         <RadioOptions
           label="What its agents can do"

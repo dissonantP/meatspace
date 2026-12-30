@@ -10,6 +10,8 @@ import type {
   SetModeRequest,
 } from "@meatspace/shared";
 import { api, patchJson, postJson, putJson } from "./api";
+import { linkedParts } from "./linked/address";
+import { sendLinked } from "./linked/linked";
 
 /** The actions on one agent session, under /api/agents/sessions/:id. */
 export function sessionApi(id: string) {
@@ -38,15 +40,19 @@ export function sessionApi(id: string) {
 /** The actions on a space's agent, under /api/spaces/:id/agent. */
 export function spaceAgentApi(spaceId: string) {
   const base = `/api/spaces/${encodeURIComponent(spaceId)}/agent`;
+  const linked = linkedParts(spaceId);
   return {
     /** Starts the agent if the space has none; waits in its inbox while it works. `skipBriefing`: see PromptRequest. */
     prompt: (text: string, { skipBriefing = false, fast = false, conversation = false } = {}) =>
-      postJson(`${base}/prompt`, {
-        text,
-        ...(skipBriefing && { skipBriefing }),
-        ...(fast && { fast }),
-        ...(conversation && { conversation }),
-      } satisfies PromptRequest),
+      // Over a link it's sent as any message there is: kept while it can't be reached, and marked as from here.
+      linked
+        ? sendLinked(linked.link, linked.space, text)
+        : postJson(`${base}/prompt`, {
+            text,
+            ...(skipBriefing && { skipBriefing }),
+            ...(fast && { fast }),
+            ...(conversation && { conversation }),
+          } satisfies PromptRequest),
     cancel: () => api(`${base}/cancel`, { method: "POST" }),
     /** A fresh agent takes over from the space's, with nothing of its conversation. */
     newConversation: () => postJson(`${base}/new-conversation`, {}),

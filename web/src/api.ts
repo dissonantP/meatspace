@@ -1,4 +1,5 @@
 import { ZodError } from "@meatspace/shared";
+import { atLink } from "./linked/address";
 
 /** Thrown on a 401: the session is missing or expired, so the UI shows the login page. */
 export class Unauthorized extends Error {
@@ -19,7 +20,7 @@ export class ApiError extends Error {
 
 /** fetch() for /api routes: throws Unauthorized on a 401 and ApiError on any other failure. */
 export async function api(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(path, init);
+  const res = await fetch(atLink(path), init);
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) {
     const body = await res.json().catch(() => null);

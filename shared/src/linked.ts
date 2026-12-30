@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MachineLevel } from "./agents";
+import { LoosestMode } from "./machines";
 import { SHARED_LIMITS, SharedFile, SharedTypeId } from "./shared-instructions";
 import { SpaceState } from "./space-state";
 import { SpaceId } from "./spaces";
@@ -119,6 +120,8 @@ export const LinkSynced = z.object({
    */
   contacts: known(LinkContact, LINK_LIMITS.spaces).optional(),
   states: z.record(z.string(), LinkSentState.optional().catch(undefined)).catch({}),
+  /** Whether the asker's user may operate the spaces; a release from before doesn't say. */
+  operate: z.boolean().optional().catch(undefined),
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -206,6 +209,10 @@ export const LinkGives = z.object({
     .default([]),
   /** Whether it may be lent the Claude login of this machine. */
   account: z.boolean().default(false),
+  /** Whether its user, who sees the spaces here, also operates them: approvals, stop, the queue, modes and so on. */
+  operate: z.boolean().default(false),
+  /** The loosest permission mode it can switch to or approve here, which nothing said over the link changes. */
+  loosestMode: LoosestMode.default("auto"),
 });
 export type LinkGives = z.infer<typeof LinkGives>;
 
@@ -243,6 +250,8 @@ export const LinkInfo = z.object({
   /** For a `dial` or `accept` link: the command that reaches the other side, or serves it. */
   command: z.array(z.string()).optional(),
   gives: LinkGives,
+  /** Whether it lets this one operate its spaces. */
+  operate: z.boolean(),
   /** How many messages wait to go there. */
   waiting: z.number().int(),
   /** Its spaces that the user here sees. */

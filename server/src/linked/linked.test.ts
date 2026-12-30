@@ -21,6 +21,8 @@ const gives = (of: Partial<LinkGives>): LinkGives => ({
   level: "chat-only",
   items: [],
   account: false,
+  operate: false,
+  loosestMode: "auto" as const,
   ...of,
 });
 const ids = (...spaces: string[]) => spaces.map((s) => SpaceId.parse(s));

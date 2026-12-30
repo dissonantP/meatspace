@@ -3,6 +3,7 @@ import {
   type ActivityEvent,
   type InboxEntry,
   LINK_LIMITS,
+  type LinkApiCall,
   type LinkChat,
   type LinkChatItem,
   type LinkContact,
@@ -29,6 +30,7 @@ import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
+import { Operated } from "./operated";
 import { type LinkRecord, NOTHING, nothingYet, type Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
@@ -54,6 +56,8 @@ export type ServedOptions = {
   offering?: Pick<Offering, "offer" | "files">;
   /** This machine's Claude login without what renews it, for the links that are lent it. */
   lend?: () => Promise<{ login: unknown } | { not: string }>;
+  /** This one's API, asked as its user by a link that may operate it (see operated.ts). */
+  api?: (request: Request, link: string) => Response | Promise<Response>;
 };
 
 /**
@@ -68,7 +72,20 @@ export class Served {
   /** What's asked about what may be taken reads the whole Claude folder, or takes Claude's locks. */
   private readonly shareLimit = new RateLimit(120);
 
+  private readonly operated: Operated | undefined;
+
   constructor(private readonly opts: ServedOptions) {
+    const { links, inbox, api } = opts;
+    this.operated =
+      api &&
+      new Operated({
+        links,
+        inbox,
+        api,
+        agentOf: (space) => opts.spaceAgents.of(space)?.id,
+        another: (link, entry) => this.fromAnotherLink(link, entry),
+        anotherTurn: (link, space) => this.anotherTurn(link, space),
+      });
     const asked = opts.links.asked();
     // Whoever asked before a restart still has this one's turn to ask.
     if (asked?.peer !== undefined) this.askedAt.set(asked.id, Date.now());
@@ -79,6 +96,12 @@ export class Served {
       opts.links.repliedAt[space] = new Date().toISOString();
       opts.links.save();
     });
+  }
+
+  /** A call of this one's API by the user at the other end. */
+  operate(link: string, call: LinkApiCall, gone?: AbortSignal): Promise<Response> {
+    if (!this.operated) throw new LinkedError("nothing here can be operated", 403);
+    return this.operated.call(link, call, gone);
   }
 
   /** Whether the other end of a link that can't be asked has asked for what waits lately. */
@@ -170,6 +193,7 @@ export class Served {
             .map((s) => this.shown(s))
         : [],
       contacts: this.contactsFor(link),
+      operate: link.gives.user && link.gives.operate,
       outbox: outbox
         .filter((m) => !asked.holding.includes(m.id))
         .slice(0, LINK_LIMITS.collect)
@@ -340,12 +364,21 @@ export class Served {
     let from = Math.max(0, said.length - LINK_LIMITS.items);
     while (from > 0 && said[from]?.type !== "prompt") from--;
     const items = this.shownItems(linkId, said.slice(from));
-    const last = said.findLast((e) => e.type === "prompt");
-    const entry = last?.entry ? this.opts.inbox.get(last.entry) : undefined;
     // What a turn of another link's asks isn't this one's to see either.
-    const another = !!entry && this.fromAnotherLink(linkId, entry);
-    const waiting = another ? undefined : this.opts.spaceAgents.stateOf(spaceId).waiting;
+    const waiting = this.anotherTurn(linkId, spaceId, said)
+      ? undefined
+      : this.opts.spaceAgents.stateOf(spaceId).waiting;
     return { items: newest(items), ...(waiting && { waiting: asked(waiting).slice(0, LINK_LIMITS.description) }) };
+  }
+
+  /** Whether the turn the space's agent is on, or ended with, was begun by another link's words. */
+  private anotherTurn(linkId: string, spaceId: string, events?: ActivityEvent[]): boolean {
+    const agent = this.opts.spaceAgents.of(spaceId);
+    if (!agent) return false;
+    const read = events ?? this.opts.activity.read(agent.id, 0, Number.MAX_SAFE_INTEGER).events;
+    const last = read.findLast((e) => e.type === "prompt");
+    const entry = last?.entry ? this.opts.inbox.get(last.entry) : undefined;
+    return !!entry && this.fromAnotherLink(linkId, entry);
   }
 
   /** A turn that another link's words began isn't passed on: neither they nor what the agent said to them. */
