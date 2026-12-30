@@ -1,4 +1,3 @@
-import { SHARING_POLL_MS, useSharing, waitingItems } from "../admin/sharing";
 import "./shell.css";
 import "./activity-toasts.css";
 import { HOME_SPACE_ID } from "@meatspace/shared";
@@ -9,6 +8,8 @@ import { Navigator } from "../navigator/Navigator";
 import { NavigatorLayout } from "../navigator/NavigatorLayout";
 import { useNavigator } from "../navigator/useNavigator";
 import { useNavShortcuts } from "../navigator/useNavShortcuts";
+import { active, needPath, OVERVIEW_POLL_MS, OverviewContext, usePolledOverview } from "../overview/overview";
+import { useNeedPopups } from "../overview/popups";
 import { clearActivePane, usePaneZoom, useZoom } from "../paneZoom";
 import { backTo, goBack, navigate, type Route } from "../route";
 import { ShortcutsOverlay } from "../shortcuts/ShortcutsOverlay";
@@ -47,9 +48,13 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const spaces = useMemo(() => withSeen(polled, reviewing), [polled, reviewing]);
   const tab = route.view === "space" ? route.tab : undefined;
   const pins = usePinList(onError);
-  const sharing = useSharing(SHARING_POLL_MS.elsewhere).value;
   const actions = useSpaceActions(spaces, nav);
   const admin = route.view === "admin";
+  const overview = usePolledOverview(admin ? OVERVIEW_POLL_MS.admin : OVERVIEW_POLL_MS.elsewhere);
+  const needs = active(overview.value?.needs);
+  // Admin shows the list on Overview, its first section.
+  const reading = admin && (route.section === "overview" || route.section === undefined);
+  const popups = useNeedPopups(overview.value?.needs, reading);
   /** The space and tab showing, which a pin of them marks. */
   const openPin = route.view === "space" ? { space: route.space, tab: tabOf(route.tab) } : undefined;
   useShortcutSettings();
@@ -64,89 +69,95 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const closeAdmin = () => goBack(lastPlace());
   return (
     <PinsContext value={pins}>
-      <div className="ms ms-shell" {...(admin ? undefined : frame)} style={sizes}>
-        <TopBar
-          nav={admin ? { open: false, toggle: closeAdmin } : nav}
-          spaces={spaces}
-          onNewSpace={() => actions.newSpace(HOME_SPACE_ID)}
-          admin={admin}
-          onAdmin={() => (admin ? closeAdmin() : navigate({ view: "admin" }))}
-          tracker={route.view === "tracker"}
-          onTracker={() => nav.openPage("tracker")}
-          openPin={openPin}
-          onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
-          review={{
-            waiting: waitingItems(sharing).length,
-            open: () => navigate({ view: "admin", section: "sharing" }),
-          }}
-        />
-        {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
-        <ConnectionLost notice={notice} routeTo={nav.routeTo} />
-        <div className="ms-toasts-place">
-          <ActivityToasts
-            shown={activity.shown}
-            onOpen={(id) => navigate(nav.routeTo(id))}
-            onDismiss={activity.dismiss}
+      <OverviewContext value={overview}>
+        <div className="ms ms-shell" {...(admin ? undefined : frame)} style={sizes}>
+          <TopBar
+            nav={admin ? { open: false, toggle: closeAdmin } : nav}
+            spaces={spaces}
+            onNewSpace={() => actions.newSpace(HOME_SPACE_ID)}
+            admin={admin}
+            onAdmin={() => (admin ? closeAdmin() : navigate({ view: "admin" }))}
+            tracker={route.view === "tracker"}
+            onTracker={() => nav.openPage("tracker")}
+            openPin={openPin}
+            onOpenPin={({ pin, space }) => nav.openSpace(space, pin.tab)}
+            needs={{
+              count: needs.length,
+              open: () =>
+                navigate(
+                  needs.length === 1 && needs[0] ? needPath(needs[0].id) : { view: "admin", section: "overview" },
+                ),
+            }}
           />
+          {pins.error && <ErrorState message={pins.error} onDismiss={pins.dismissError} />}
+          <ConnectionLost notice={notice} routeTo={nav.routeTo} />
+          <div className="ms-toasts-place">
+            <ActivityToasts
+              shown={activity.shown}
+              onOpen={(id) => navigate(nav.routeTo(id))}
+              onDismiss={activity.dismiss}
+              needs={{ ...popups, open: (id) => navigate(id ? needPath(id) : { view: "admin", section: "overview" }) }}
+            />
+          </div>
+          <main className="ms-body">
+            {admin ? (
+              <Admin section={route.section} item={route.item} spaces={spaces} close={closeAdmin} />
+            ) : (
+              <NavigatorLayout
+                nav={nav}
+                navigator={
+                  <Navigator
+                    data={spaces}
+                    open={open}
+                    openPin={openPin}
+                    page={route.view === "tracker" || route.view === "daily" ? route.view : undefined}
+                    nav={nav}
+                    actions={actions}
+                  />
+                }
+              >
+                {route.view === "tracker" ? (
+                  <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />
+                ) : route.view === "daily" ? (
+                  <Daily spaces={spaces} day={route.day} />
+                ) : (
+                  <OpenSpace
+                    spaces={spaces}
+                    open={open}
+                    routeTo={nav.routeTo}
+                    tab={tab}
+                    menuFor={actions.menuFor}
+                    onTab={(t) => route.view === "space" && navigate({ ...route, tab: t })}
+                    files={route.view === "space" ? route.files : undefined}
+                    onFiles={(files, replace) =>
+                      route.view === "space" && navigate({ ...route, tab: "files", files }, { replace })
+                    }
+                    page={route.view === "space" ? route.page : undefined}
+                    onLeftPage={() =>
+                      route.view === "space" && navigate({ ...route, page: undefined }, { replace: true })
+                    }
+                    terminal={route.view === "space" ? route.terminal : undefined}
+                    onTerminal={(terminal, replace) =>
+                      route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
+                    }
+                    workflow={route.view === "space" ? route.workflow : undefined}
+                    onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
+                    onWorkflowList={() =>
+                      route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })
+                    }
+                    onNewSpace={actions.newSpace}
+                    onDeleteSpace={actions.deleteSpace}
+                  />
+                )}
+              </NavigatorLayout>
+            )}
+          </main>
+          <StatusBar />
+          {actions.dialogs}
+          <ZoomHint />
+          <ShortcutsOverlay />
         </div>
-        <main className="ms-body">
-          {admin ? (
-            <Admin section={route.section} item={route.item} spaces={spaces} close={closeAdmin} />
-          ) : (
-            <NavigatorLayout
-              nav={nav}
-              navigator={
-                <Navigator
-                  data={spaces}
-                  open={open}
-                  openPin={openPin}
-                  page={route.view === "tracker" || route.view === "daily" ? route.view : undefined}
-                  nav={nav}
-                  actions={actions}
-                />
-              }
-            >
-              {route.view === "tracker" ? (
-                <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />
-              ) : route.view === "daily" ? (
-                <Daily spaces={spaces} day={route.day} />
-              ) : (
-                <OpenSpace
-                  spaces={spaces}
-                  open={open}
-                  routeTo={nav.routeTo}
-                  tab={tab}
-                  menuFor={actions.menuFor}
-                  onTab={(t) => route.view === "space" && navigate({ ...route, tab: t })}
-                  files={route.view === "space" ? route.files : undefined}
-                  onFiles={(files, replace) =>
-                    route.view === "space" && navigate({ ...route, tab: "files", files }, { replace })
-                  }
-                  page={route.view === "space" ? route.page : undefined}
-                  onLeftPage={() =>
-                    route.view === "space" && navigate({ ...route, page: undefined }, { replace: true })
-                  }
-                  terminal={route.view === "space" ? route.terminal : undefined}
-                  onTerminal={(terminal, replace) =>
-                    route.view === "space" && navigate({ ...route, tab: "terminals", terminal }, { replace })
-                  }
-                  workflow={route.view === "space" ? route.workflow : undefined}
-                  onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
-                  onWorkflowList={() =>
-                    route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })
-                  }
-                  onNewSpace={actions.newSpace}
-                  onDeleteSpace={actions.deleteSpace}
-                />
-              )}
-            </NavigatorLayout>
-          )}
-        </main>
-        <StatusBar />
-        {actions.dialogs}
-        <ZoomHint />
-        <ShortcutsOverlay />
-      </div>
+      </OverviewContext>
     </PinsContext>
   );
 }

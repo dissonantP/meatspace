@@ -1,19 +1,20 @@
 import { InstructionFile, type MachineInfo } from "@meatspace/shared";
 import { useState } from "react";
-import { api, errorText, postJson, putJson } from "../api";
+import { api, putJson } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
+import { active, ownFilesOf, useOverview } from "../overview/overview";
+import { TurnOn } from "../overview/TurnOn";
+import { UseShared } from "../overview/UseShared";
 import { useAutosavedFile } from "../ui/autosave";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
-import { CLIENT, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
 import { Panel } from "./Panel";
 
 const url = (name: string) => `/api/machines/${encodeURIComponent(name)}/instructions`;
-const COMMAND = `${CLIENT} shared-instructions`;
 
 /** How sharing with the machine stands, in a few words. */
 function sharingOf({ connected, sharedInstructions, shared }: MachineInfo): string {
@@ -30,6 +31,7 @@ function sharingOf({ connected, sharedInstructions, shared }: MachineInfo): stri
 export function MachineInstructions() {
   const { value, error, refresh } = useMachines();
   const [open, setOpen] = useState<string>();
+  const overview = useOverview().value;
   if (error && !value)
     return (
       <Panel title="Each machine's own instructions">
@@ -37,9 +39,11 @@ export function MachineInstructions() {
       </Panel>
     );
   if (!value?.machines.length) return null;
+  const needs = active(overview?.needs);
+  const said = (name: string) => needs.filter((n) => n.machine === name).map((n) => n.short);
   const rows = [
     { name: meatspaceHost(), detail: "Meatspace's machine" },
-    ...value.machines.map((m) => ({ name: m.name, detail: sharingOf(m) })),
+    ...value.machines.map((m) => ({ name: m.name, detail: said(m.name).join(", ") || sharingOf(m) })),
   ];
   return (
     <>
@@ -55,16 +59,17 @@ export function MachineInstructions() {
           name={open}
           machine={value.machines.find((m) => m.name === open)}
           onClose={() => setOpen(undefined)}
+          done={() => void refresh()}
         />
       )}
     </>
   );
 }
 
-type OwnProps = { name: string; machine?: MachineInfo | undefined; onClose: () => void };
+type OwnProps = { name: string; machine?: MachineInfo | undefined; onClose: () => void; done: () => void };
 
 /** One machine's own instructions, saved as they're typed, over how sharing with it stands. */
-function OwnDialog({ name, machine, onClose }: OwnProps) {
+function OwnDialog({ name, machine, onClose, done }: OwnProps) {
   const { draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: async () => InstructionFile.parse(await (await api(url(name))).json()),
     save: async (body: string, file: InstructionFile) =>
@@ -94,31 +99,18 @@ function OwnDialog({ name, machine, onClose }: OwnProps) {
           onChange={(e) => setDraft(e.target.value)}
         />
       )}
-      {machine && <Sharing machine={machine} />}
+      {machine && <Sharing machine={machine} done={done} />}
     </Dialog>
   );
 }
 
-const replaceLabel = (paths: string[]) =>
-  paths.length === 1
-    ? `Replace ${paths[0]} with the shared one`
-    : `Replace ${paths.length} text files with the shared ones`;
-
 /** Whether the machine gets the shared instructions, and what of them it doesn't have as they are here. */
-function Sharing({ machine }: { machine: MachineInfo }) {
+function Sharing({ machine, done }: { machine: MachineInfo; done: () => void }) {
   const { name, connected, sharedInstructions, shared } = machine;
-  const [taking, setTaking] = useState(false);
-  const [takeError, setTakeError] = useState<string>();
   const kept = shared?.kept ?? [];
   const left = shared?.left ?? [];
-  const takeable = kept.filter((k) => k.take).map((k) => k.path);
-  const take = () => {
-    setTaking(true);
-    setTakeError(undefined);
-    postJson(`/api/machines/${encodeURIComponent(name)}/take`, { paths: takeable })
-      .catch((e) => setTakeError(errorText(e)))
-      .finally(() => setTaking(false));
-  };
+  const { take, all } = ownFilesOf(useOverview().value?.needs, name);
+  const replaceable = all.length || take.length;
   if (!connected) return <p className="ms-dialog-text">It gets them when it's connected.</p>;
   if (sharedInstructions === undefined)
     return <p className="ms-dialog-text">Update its client, in Hosts, to share instructions with it.</p>;
@@ -126,10 +118,10 @@ function Sharing({ machine }: { machine: MachineInfo }) {
     return (
       <>
         <p className="ms-dialog-text">
-          Sharing is off, so none of this reaches it. Once it's on, a hacked Meatspace could also steer the Claude
-          sessions you start yourself on {name}.
+          Sharing is off, so none of this reaches it. Once it's on, Meatspace can run anything on {name}, through the
+          Claude sessions there.
         </p>
-        <ToCopy label={`To turn it on, run on ${name}`} text={`${COMMAND} on`} />
+        <TurnOn machine={name} what="text" done={done} />
       </>
     );
   return (
@@ -138,19 +130,18 @@ function Sharing({ machine }: { machine: MachineInfo }) {
       {kept.length > 0 && (
         <>
           <Paths title="Its own versions, kept as they are" items={kept.map((k) => ({ path: k.path }))} />
-          {takeable.length > 0 && (
-            <button type="button" className="ms-take" disabled={taking} onClick={take}>
-              {taking ? "Replacing…" : replaceLabel(takeable)}
-            </button>
+          {replaceable > 0 && (
+            <>
+              <UseShared
+                machine={name}
+                take={take}
+                all={all}
+                label={replaceable === 1 ? "Use the shared one" : "Use the shared ones"}
+                done={done}
+              />
+              <p className="ms-dialog-text">A copy of each replaced file stays on {name}.</p>
+            </>
           )}
-          {takeable.length < kept.length && (
-            <ToCopy
-              label={`To replace ${takeable.length ? "the rest too" : "them"}, run on ${name}`}
-              text={`${COMMAND} take`}
-            />
-          )}
-          <p className="ms-dialog-text">A copy of each replaced file stays on {name}.</p>
-          {takeError && <ErrorState message={takeError} />}
         </>
       )}
       {left.length > 0 && <Paths title="Left out" items={left} />}

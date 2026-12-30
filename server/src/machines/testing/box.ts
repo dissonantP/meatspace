@@ -24,7 +24,7 @@ export function fakeBox(
   const install = (first = "") => {
     writeFileSync(
       join(bin, "meatspace-client"),
-      `#!/bin/sh\n${first}if [ "$1" = move-source ]; then MEATSPACE_CLIENT_DIR='${dir}' exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${MAIN}' move-source; fi\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
+      `#!/bin/sh\n${first}case "$1" in move-source|shared-instructions|shared-code) MEATSPACE_CLIENT_DIR='${dir}' exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${MAIN}' "$@";; esac\necho $$ > '${home}/pid'\necho "Welcome to box"\nexec '${process.execPath}' '${home}/attach.mjs'\n`,
     );
     chmodSync(join(bin, "meatspace-client"), 0o755);
   };

@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { IconButton } from "../ui/Icon";
+import type { Need } from "@meatspace/shared";
+import { type ReactNode, useEffect } from "react";
+import { Icon, IconButton } from "../ui/Icon";
 import { StateIndicator } from "../ui/State";
 import type { Activity } from "./activity";
 
@@ -12,26 +13,52 @@ const MAX_SHOWN = 3;
 const WORDS = { blocked: "is blocked", crashed: "crashed", new_updates: "has new updates" } as const;
 const STATES = { blocked: "blocked", crashed: "crashed", new_updates: "new" } as const;
 
-/** Pop-ups under the top bar, at the right for news in spaces you aren't looking at; a click opens that space. */
+/**
+ * Pop-ups under the top bar, at the right: what's new on the list of what needs you, and news in spaces you aren't
+ * looking at; a click opens it.
+ */
 export function ActivityToasts({
   shown,
   onOpen,
   onDismiss,
+  needs,
 }: {
   shown: Activity[];
   onOpen: (spaceId: string) => void;
   onDismiss: (spaceId: string) => void;
+  needs: { shown: Need[]; open: (id?: string) => void; dismiss: (id: string) => void };
 }) {
+  // One pop-up for all that's new: it says the first and how many more.
+  const [first, ...more] = needs.shown;
+  const dismissNeeds = () => {
+    for (const n of needs.shown) needs.dismiss(n.id);
+  };
   return (
     <section className="ms-toasts" aria-label="Activity" aria-live="polite">
+      {first && (
+        <Toast
+          reason="needs"
+          name={first.title}
+          mark={<Icon name="alert" />}
+          onOpen={() => {
+            needs.open(more.length ? undefined : first.id);
+            dismissNeeds();
+          }}
+          onDismiss={dismissNeeds}
+        >
+          {first.title}
+          {more.length > 0 && <span className="ms-toast-detail"> · and {more.length} more</span>}
+        </Toast>
+      )}
       {shown.slice(-MAX_SHOWN).map((a) => (
-        <Toast key={a.spaceId} activity={a} onOpen={onOpen} onDismiss={onDismiss} />
+        <SpaceToast key={a.spaceId} activity={a} onOpen={onOpen} onDismiss={onDismiss} />
       ))}
     </section>
   );
 }
 
-function Toast({
+/** A space's news, which goes by itself after a while. */
+function SpaceToast({
   activity: a,
   onOpen,
   onDismiss,
@@ -45,22 +72,44 @@ function Toast({
     return () => clearTimeout(timer);
   }, [a, onDismiss]);
   return (
-    <div className="ms-toast" data-reason={a.reason}>
-      <button
-        type="button"
-        className="ms-toast-open"
-        onClick={() => {
-          onOpen(a.spaceId);
-          onDismiss(a.spaceId);
-        }}
-      >
-        <StateIndicator state={STATES[a.reason]} dot />
-        <span className="ms-toast-text">
-          <b>{a.name}</b> {WORDS[a.reason]}
-          {a.text && <span className="ms-toast-detail">: {a.text}</span>}
-        </span>
+    <Toast
+      reason={a.reason}
+      name={a.name}
+      mark={<StateIndicator state={STATES[a.reason]} dot />}
+      onOpen={() => {
+        onOpen(a.spaceId);
+        onDismiss(a.spaceId);
+      }}
+      onDismiss={() => onDismiss(a.spaceId)}
+    >
+      <b>{a.name}</b> {WORDS[a.reason]}
+      {a.text && <span className="ms-toast-detail">: {a.text}</span>}
+    </Toast>
+  );
+}
+
+function Toast({
+  reason,
+  name,
+  mark,
+  onOpen,
+  onDismiss,
+  children,
+}: {
+  reason: string;
+  name: string;
+  mark: ReactNode;
+  onOpen: () => void;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="ms-toast" data-reason={reason}>
+      <button type="button" className="ms-toast-open" onClick={onOpen}>
+        {mark}
+        <span className="ms-toast-text">{children}</span>
       </button>
-      <IconButton name="x" label={`Dismiss ${a.name}`} className="ghost" onClick={() => onDismiss(a.spaceId)} />
+      <IconButton name="x" label={`Dismiss ${name}`} className="ghost" onClick={onDismiss} />
     </div>
   );
 }

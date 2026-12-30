@@ -44,6 +44,13 @@
   border: 0;
   color: var(--fg);
 }
+.ms-toast-open > .ms-icon {
+  flex-shrink: 0;
+  color: var(--danger);
+}
+.ms-toast[data-reason="needs"] {
+  border-color: var(--danger);
+}
 .ms-toast-open .ms-st {
   margin-top: var(--sp-2);
   flex-shrink: 0;

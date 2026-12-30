@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createReadStream, existsSync } from "node:fs";
+import type { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import type { ClientUpdate, MachineInfo } from "@meatspace/shared";
 import type { CommandPrefix } from "../agents/host-exec";
@@ -62,6 +63,17 @@ export function runInstaller(
   ms = UPDATE_MS,
 ): Promise<string | undefined> {
   if (!existsSync(installer)) return Promise.resolve(`There's no installer at ${installer}: run npm run build.`);
+  return runScript(prefix, createReadStream(installer), { flags, ms, notRun: NOT_RUN });
+}
+
+type How = { flags?: readonly string[]; ms: number /** Why it ended well without running it. */; notRun: string };
+
+/** Gives `script` to a shell on the machine; why it didn't run to its end, in the command's own words, if it didn't. */
+export function runScript(
+  prefix: CommandPrefix,
+  script: Readable,
+  { flags = [], ms, notRun }: How,
+): Promise<string | undefined> {
   const [program, ...args] = shellThere(prefix);
   const child = spawn(program, [...args, ...(flags.length ? ["-s", "--", ...flags] : [])], { detached: true });
   endsWithServer(child);
@@ -73,7 +85,7 @@ export function runInstaller(
     said.err = (said.err + chunk).slice(-READ);
   });
   for (const stream of [child.stdin, child.stdout, child.stderr]) stream.on("error", () => undefined);
-  createReadStream(installer)
+  script
     .on("error", () => endGroup(child, "SIGTERM"))
     .on("end", () => child.stdin.end(`\necho ${DONE}\n`))
     .pipe(child.stdin, { end: false });
@@ -98,7 +110,7 @@ export function runInstaller(
       const ran = said.out.split("\n").includes(DONE);
       const words = lastWords(said.err) || lastWords(said.out.replace(DONE, ""));
       if (late) return done([words, "It took too long, so Meatspace stopped waiting."].filter(Boolean).join("\n"));
-      if (code === 0) return done(ran ? undefined : NOT_RUN);
+      if (code === 0) return done(ran ? undefined : notRun);
       done(words || `the command ended with ${code ?? signal}`);
     });
   });
@@ -132,6 +144,8 @@ export class ClientUpdates {
     private readonly installer: string,
     private readonly ms = UPDATE_MS,
     private readonly backMs = BACK_MS,
+    /** Whether something else is being run there, which an update would restart the client under. */
+    private readonly busy: (name: string) => boolean = () => false,
   ) {}
 
   /**
@@ -164,6 +178,7 @@ export class ClientUpdates {
     if (!prefix || !(needs === "update" || (connected && updateAvailable)))
       throw new CantUpdate(`there's no update for ${name} to run now`);
     if (this.updates.get(name)?.update.state === "running") throw new CantUpdate(`${name} is being updated already`);
+    if (this.busy(name)) throw new CantUpdate(`something is being run on ${name} already`);
     const started: Started = { update: { state: "running" }, prefix };
     this.updates.set(name, started);
     // One from before it could be: its owner was never asked, so the dialog says by the button what this does.
@@ -179,4 +194,14 @@ export class ClientUpdates {
       if (said === undefined) void this.machines.tryNow(name);
     });
   }
+}
+
+/** Whether an update of the machine's client is running. */
+export function isUpdating(
+  updates: Pick<ClientUpdates, "of"> | undefined,
+  machines: Pick<Machines, "list">,
+  name: string,
+): boolean {
+  const machine = machines.list().find((m) => m.name === name);
+  return !!machine && updates?.of(machine)?.state === "running";
 }

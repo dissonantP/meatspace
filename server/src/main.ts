@@ -3,7 +3,7 @@ import { mkdirSync, watchFile } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
-import { type AgentCliId, DEFAULT_HOST, HOME_SPACE_ID, isReady } from "@meatspace/shared";
+import { type AgentCliId, type AgentCliStatus, DEFAULT_HOST, HOME_SPACE_ID, isReady } from "@meatspace/shared";
 import { ActivityLog } from "./activity/log";
 import { AgentTokens } from "./agent-api/tokens";
 import { endedAmong } from "./agents/async-tasks";
@@ -147,7 +147,12 @@ if (onHold) console.log("on hold: nothing starts by itself");
 const codexHomeDir = join(config.configDir, "codex-home");
 const codexLogins = codexLogin(codexHomeDir, () => readCodexUsage(codexHomeDir));
 /** The agent CLIs on this machine; Codex's login is asked about too. */
-const detectHere = oneAtATime(async () => codexLogins.checked(await detectClis()));
+let seenClis: AgentCliStatus[] | undefined;
+const detectHere = oneAtATime(async () => {
+  const seen = await codexLogins.checked(await detectClis());
+  seenClis = seen;
+  return seen;
+});
 const detect: DetectClis = (work, host) => (isMeatspaceHost(host) ? detectHere() : work.clis());
 const ready = readyClis(detectHere);
 const lookForClis = () => void ready.refresh().catch((e) => console.error("agent CLIs:", e));
@@ -709,6 +714,7 @@ const app = createApp({
   ...config,
   environments,
   prewarmDocs: true,
+  clis: () => seenClis,
   auth,
   agentTokens,
   scriptToken,

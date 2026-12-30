@@ -1,4 +1,10 @@
-import { HostId, type HostInfo, type HostSettings, type MachineLevel } from "@meatspace/shared";
+import {
+  CLIENT_COMMAND as CLIENT,
+  HostId,
+  type HostInfo,
+  type HostSettings,
+  type MachineLevel,
+} from "@meatspace/shared";
 import { useState } from "react";
 import { errorText } from "../api";
 import { isMeatspaceHost } from "../meatspaceHost";
@@ -25,7 +31,7 @@ import {
   withPrefix,
 } from "./hosts";
 import { ConfirmFullAccess, LevelPicker } from "./LevelPicker";
-import { CLIENT, MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
+import { MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
 import { OwnLevels } from "./OwnLevels";
 import { splitWords } from "./shellWords";

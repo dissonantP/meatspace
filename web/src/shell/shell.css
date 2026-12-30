@@ -224,11 +224,11 @@
 
 /* What's new's count on the sidebar toggle, after its icon, so it shows with the navigator closed; the button is as wide as both. */
 /* What waits for review sits at the far right, there only while something does. */
-.ms-topbar > .ms-review-toggle {
+.ms-topbar > .ms-needs-toggle {
   margin-left: auto;
 }
 .ms-topbar > .ms-nav-toggle:has(> .ms-count),
-.ms-topbar > .ms-review-toggle {
+.ms-topbar > .ms-needs-toggle {
   gap: var(--sp-2);
   width: auto;
   padding: 0 var(--sp-3);

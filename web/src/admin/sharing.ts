@@ -1,8 +1,8 @@
 import { SHARED_TYPES, type SharedItem, type SharedState, type SharedType, Sharing } from "@meatspace/shared";
 import { usePolled } from "../usePolled";
 
-/** How often what waits and how the machines stand is read again: on its own page, and elsewhere. */
-export const SHARING_POLL_MS = { page: 5000, elsewhere: 15_000 };
+/** How often what waits and how the machines stand is read again on its page. */
+export const SHARING_POLL_MS = { page: 5000 };
 
 const parse = (body: unknown) => Sharing.parse(body);
 
@@ -28,7 +28,7 @@ export const typeName = (type: SharedType) => SINGULAR[type];
 export const typeLabel = (type: SharedType) => SHARED_TYPES.find((t) => t.id === type)?.label ?? type;
 
 /** Where an item's files are, to match what a machine says of a path. */
-function pathsOf({ type, name }: SharedItem): (path: string) => boolean {
+export function pathsOf({ type, name }: SharedItem): (path: string) => boolean {
   if (type === "skills" || type === "hooks") return (path) => path.startsWith(`skills/${name}/`);
   const file = {
     instructions: name,
@@ -54,7 +54,8 @@ export function onMachine(
   if (hook?.broken) return { word: "broken", why: hook.broken, bad: true };
   const left = state?.left?.find((l) => here(l.path));
   if (left) return { word: "left out", why: left.why, bad: true };
-  if (state?.kept?.some((k) => here(k.path))) return { word: "its own", why: "It has its own version, kept as it is." };
+  if (item.own.includes(machine.name) || state?.kept?.some((k) => here(k.path)))
+    return { word: "its own", why: "It has its own version, kept as it is." };
   if (hook) return { word: hook.tested ? "tested" : "checked", why: hook.tested ? undefined : "Checked, not run." };
   return undefined;
 }

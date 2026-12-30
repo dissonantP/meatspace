@@ -31,6 +31,8 @@ const Settings = z.object({
   review: z.partialRecord(SharedTypeId, z.boolean()).default({}),
   /** By item, the machines it's unticked for. */
   off: z.record(z.string(), z.array(z.string())).default({}),
+  /** By item, the machines that keep their own version of it. */
+  own: z.record(z.string(), z.array(z.string())).default({}),
   /** By machine, how sharing with it went last. */
   machines: z.record(z.string(), SharedState).default({}),
 });
@@ -86,6 +88,7 @@ export class Sharing {
     const settings = this.settings();
     const { live, approved, left } = this.look();
     const files: SharedFile[] = [];
+    const held = left.map((l) => l.path);
     /** The folders already taken, so that what's approved and what's there now don't end up in one. */
     const taken = new Set<string>();
     for (const [reviewed, from] of [
@@ -99,9 +102,14 @@ export class Sharing {
         if (taken.has(folder)) continue;
         taken.add(folder);
         if ((runsCode(item.type) && !code) || settings.off[item.id]?.includes(machine)) continue;
-        files.push(...item.files);
+        // Held rather than left out, which would take away what was written there.
+        if (settings.own[item.id]?.includes(machine))
+          held.push(
+            item.type === "skills" || item.type === "hooks" ? `skills/${item.name}` : (item.files[0]?.path ?? ""),
+          );
+        else files.push(...item.files);
       }
-    return { set: { files, held: left.map((l) => l.path) }, left };
+    return { set: { files, held: held.filter(Boolean) }, left };
   }
 
   /** Every item, there now or only approved, and whether it waits. */
@@ -116,7 +124,9 @@ export class Sharing {
       items: [...all.values()]
         .map(({ id, type, name }): SharedItem => {
           const waiting = this.reviewed(type, settings) && waitingOf(live.get(id), approved.get(id), left);
-          return { id, type, name, off: settings.off[id] ?? [], ...(waiting && { waiting }) };
+          const hash = waiting ? hashOf(live.get(id)) : undefined;
+          const [off, own] = [settings.off[id] ?? [], settings.own[id] ?? []];
+          return { id, type, name, off, own, ...(waiting && { waiting, hash }) };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
       left,
@@ -184,6 +194,22 @@ export class Sharing {
     if (off.length) settings.off[id] = off;
     else delete settings.off[id];
     this.save(settings);
+  }
+
+  /** Has a machine keep its own version of an item, or take the shared one again. */
+  keepOwn(id: string, machine: string, keep: boolean) {
+    const settings = this.settings();
+    const others = (settings.own[id] ?? []).filter((name) => name !== machine);
+    const own = keep ? [...others, machine] : others;
+    if (own.length) settings.own[id] = own;
+    else delete settings.own[id];
+    this.save(settings);
+  }
+
+  /** The paths of an item's files, as they are and as they were approved. */
+  paths(id: string): string[] {
+    const { live, approved } = this.look();
+    return [...new Set([live.get(id), approved.get(id)].flatMap((i) => i?.files.map((f) => f.path) ?? []))];
   }
 
   /** Has a type wait for approval, or not. What's there when review starts counts as approved. */

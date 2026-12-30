@@ -1,7 +1,8 @@
-import type { HostInfo, MachineInfo } from "@meatspace/shared";
+import { CLIENT_COMMAND as CLIENT, type HostInfo, type MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
+import { useMachineNeeds } from "../overview/overview";
 import { modeName } from "../roles";
 import { Switch, TextArea, TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
@@ -40,9 +41,6 @@ function statusOf({ connected, asleep, error, needs, folders }: MachineInfo): St
   return { text: folders ? "Not connected" : "Can't connect", tone: "bad" };
 }
 
-/** The client's own command, as typed on the machine: it may not be on the PATH there. */
-export const CLIENT = "~/.local/bin/meatspace-client";
-
 type FactsProps = {
   host: HostInfo;
   machine: MachineInfo;
@@ -65,7 +63,14 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
   const prefix = host.prefix ?? [];
   const updating = machine.update?.state === "running";
   // The client restarts in the middle of it, which is no failure.
-  const status: Status = updating ? { text: "Updating…", tone: "unknown" } : statusOf(machine);
+  const short = useMachineNeeds(name).short;
+  const basic = statusOf(machine);
+  // Connected isn't all there is to say while something there needs the user.
+  const status: Status = updating
+    ? { text: "Updating…", tone: "unknown" }
+    : short && connected
+      ? { text: `Connected · ${short}`, tone: "bad" }
+      : basic;
   // What the status says already, and what comes next is right below it.
   const said = needs === "update" || status.tone === "unknown";
   const install = !updating && !connected && (needs === "install" || (!folders && !!error && needs === undefined));

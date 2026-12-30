@@ -128,7 +128,7 @@ Other machines are put on the account this machine is logged in to, unless the u
 
 ### Shared instructions
 
-A machine's owner can have Meatspace keep its Claude folder's instructions, skills, roles and output styles the same as on Meatspace's machine, with `meatspace-client shared-instructions on`, run there. It's off at first, and the server can't turn it on. The trade: **a hacked Meatspace can then also steer the Claude sessions you start yourself on that machine, until you turn sharing off there**, in any folder or permission mode, and what it wrote stays after sharing is off or the client is gone. `shared-instructions remove` deletes what the client wrote, apart from files changed there since.
+A machine's owner can have Meatspace keep its Claude folder's instructions, skills, roles and output styles the same as on Meatspace's machine, with `meatspace-client shared-instructions on`, run there. It's off at first, and the server can't turn it on over its connection; the user can, from Admin ([below](#turn-on-and-the-clients-other-commands)). The trade: **a hacked Meatspace can then also steer the Claude sessions you start yourself on that machine, until you turn sharing off there**, in any folder or permission mode, and what it wrote stays after sharing is off or the client is gone. `shared-instructions remove` deletes what the client wrote, apart from files changed there since.
 
 While it's on, the client (`client/shared-instructions.ts`), which doesn't trust the server:
 
@@ -137,11 +137,24 @@ While it's on, the client (`client/shared-instructions.ts`), which doesn't trust
 - never gives a file a mode above 0755;
 - keeps a file that was changed there, though the server can replace a Markdown one, with a copy kept on the machine. A file that isn't Markdown and was there before, or belongs to a skill the machine's `settings*.json` names, is replaced only on the machine; no script or other non-Markdown file is added to or changed in a skill folder holding files of the machine's own (`shared-instructions take`), as a hook or allow rule may run it unasked.
 
-What that leaves: the text itself is instructions, and a skill can bring a script an agent is talked into running. Which output style is active stays the machine's own setting, but the server can change the text of that style, or add one under its name. Once the machine's `settings*.json` names a skill, the server can't add, change or remove files there; a hook or rule that reaches a shared script another way isn't noticed. Every machine with sharing on gets the whole set, so don't keep in it what one of them shouldn't read. And an agent on Meatspace's machine that's talked into editing a skill changes it on all of them within a minute, also where the SSH key is limited and terminals are off.
+What that leaves: the text itself is instructions, and a skill can bring a script an agent is talked into running. Which output style is active stays the machine's own setting, but the server can change the text of that style, or add one under its name. Once the machine's `settings*.json` names a skill, the server can't add, change or remove files there, except when the user has them replaced ([below](#turn-on-and-the-clients-other-commands)); a hook or rule that reaches a shared script another way isn't noticed. Every machine with sharing on gets the whole set, so don't keep in it what one of them shouldn't read. And an agent on Meatspace's machine that's talked into editing a skill changes it on all of them within a minute, also where the SSH key is limited and terminals are off.
+
+### Turn on and the client's other commands
+
+Admin's Turn on (sharing text, or hooks and workflows) and Use the shared ones (where only the machine's owner may replace a file) run the client's own commands there for the user (`machines/owner-commands.ts`): `shared-instructions on`, then `shared-code on`; or `shared-instructions take`. They go to a shell reached by the host's command prefix, as Update does. The words are fixed; a request names a machine and which of the two to turn on, only the user's own login can make it, never an agent's token, and one runs at a time on a machine.
+
+What the command on the machine protects, then, is narrow:
+
+`take` gives up, once, the guard the client keeps on files that may run unasked there (a script in a skill of the machine's own, any file of a skill its `settings*.json` names): whatever is in the shared set when it's applied replaces them and runs there, without `shared-code` and without review. The button says so and lists the files. The request stays armed on the machine until a send applies it.
+
+- **With an SSH key limited to the client**, the button runs nothing (it says so), and the client's connection can't turn anything on. A hacked Meatspace has only what the client already allows.
+- **With an ordinary key**, which Update needs, the key opens a shell, so whoever controls Meatspace's machine could run these commands, or anything else, without the button. The button adds no access; it uses what the key already gives.
+
+As with everything that is the user's login only, an agent running as the server's own account can forge that login, and could use the SSH key itself.
 
 ### Hooks, workflows and the review
 
-Hooks and workflows run code. A machine takes them only after `meatspace-client shared-code on` there, which updates don't turn on. From then on **whoever controls Meatspace's machine can run anything on that one, as its user**, in every Claude session there.
+Hooks and workflows run code. A machine takes them only after `meatspace-client shared-code on` there, typed by its owner or run by Turn on ([below](#turn-on-and-the-clients-other-commands)); updates don't turn it on. From then on **whoever controls Meatspace's machine can run anything on that one, as its user**, in every Claude session there.
 
 In Admin › Sharing a new, changed or removed hook or workflow waits until the user approves it, by the content they saw; machines keep the last approved one. Every route there takes the user's login only, never an agent's token. What that protects against: changes going out unseen, by accident or by an agent that doesn't set out to get round it. What it doesn't: a hacked Meatspace, or an agent running as the server's user, can write the approved files (`<config>/approved/`) or forge a login, and the other machine can't tell. With review switched off for a type, whatever writes those files on Meatspace's machine runs on the others unseen.
 

@@ -35,8 +35,8 @@ test("the gear opens Admin, sections switch, and closing goes back to the space"
     await expect(sections(page)).toBeVisible();
   } else {
     // The first section beside the list.
-    await expect(title(page)).toHaveText("All schedules");
-    await expect(sections(page).getByRole("button", { name: "All schedules" })).toHaveAttribute("aria-current", "true");
+    await expect(title(page)).toHaveText("Overview");
+    await expect(sections(page).getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "true");
     await sections(page).getByRole("button", { name: "Instructions & skills" }).click();
     await expect(title(page)).toHaveText("Instructions & skills");
     await page.screenshot({ path: info.outputPath("section.png") });

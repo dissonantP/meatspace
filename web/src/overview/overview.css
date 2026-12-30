@@ -1,0 +1,62 @@
+/* Admin › Overview: what needs the user, a line each, and what works. Only tokens. */
+/* Named twice over to win against the old pages' rules for lists in a section (styles.css). */
+ul.ms-needs.ms-needs,
+ul.ms-working.ms-working {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+ul.ms-needs > .ms-need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4);
+  border-bottom: var(--bw) solid var(--hair);
+}
+ul.ms-needs > .ms-need:last-child {
+  border-bottom: 0;
+}
+ul.ms-needs > .ms-need[data-linked] {
+  background: var(--raised);
+  box-shadow: inset var(--sp-1) 0 0 var(--accent);
+}
+.ms-need-text {
+  flex: 1 1 calc(20 * var(--u));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ms-need-text p,
+.ms-need-gone {
+  margin: 0;
+}
+.ms-need-detail,
+.ms-need-gone {
+  color: var(--muted);
+}
+.ms-need-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+/* What a button says when it didn't work goes under them all. */
+.ms-need-actions > :not(button, dialog) {
+  order: 1;
+  flex: 1 1 100%;
+}
+.ms-need-failed {
+  max-width: calc(40 * var(--u));
+}
+ul.ms-working > li {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-4) 0 0;
+  border-bottom: var(--bw) solid var(--hair);
+  overflow-wrap: anywhere;
+}
+ul.ms-working > li:last-child {
+  border-bottom: 0;
+}

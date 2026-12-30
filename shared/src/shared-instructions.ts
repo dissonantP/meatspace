@@ -34,14 +34,15 @@ const goodSegment = (s: string) =>
   s !== "node_modules";
 
 /** What's shared, by type, in the order it's listed. One that `runsCode` is reviewed unless the user says otherwise,
- * and a machine takes it only if its owner said so for code too. */
+ * and a machine takes it only if its owner said so for code too. `since` is the client release that first took it,
+ * for one that didn't from the start. */
 export const SHARED_TYPES = [
   { id: "instructions", label: "Instructions", runsCode: false },
   { id: "skills", label: "Skills", runsCode: false },
   { id: "roles", label: "Roles", runsCode: false },
-  { id: "styles", label: "Output styles", runsCode: false },
-  { id: "workflows", label: "Workflows", runsCode: true },
-  { id: "hooks", label: "Hooks", runsCode: true },
+  { id: "styles", label: "Output styles", runsCode: false, since: 16 },
+  { id: "workflows", label: "Workflows", runsCode: true, since: 17 },
+  { id: "hooks", label: "Hooks", runsCode: true, since: 17 },
 ] as const;
 export type SharedType = (typeof SHARED_TYPES)[number]["id"];
 export const SharedTypeId = z.enum(SHARED_TYPES.map((t) => t.id));
@@ -239,6 +240,10 @@ export const SharedItem = z.object({
   waiting: Waiting.optional(),
   /** The machines it's unticked for. */
   off: z.array(z.string()),
+  /** The machines the user has keep their own version of it: it isn't sent there, and what they have stays. */
+  own: z.array(z.string()),
+  /** Changes with what's in it, on one that waits. */
+  hash: z.string().optional(),
 });
 export type SharedItem = z.infer<typeof SharedItem>;
 

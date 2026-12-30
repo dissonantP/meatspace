@@ -47,18 +47,24 @@ import type { InstructionsStore } from "./instructions/store";
 import type { AccountShare } from "./machines/account-share";
 import { chatOnly, type MachineLevels } from "./machines/levels";
 import type { Machines } from "./machines/machines";
-import { machineRoutes } from "./machines/routes";
+import { OwnerCommands } from "./machines/owner-commands";
+import { machineInfos, machineRoutes } from "./machines/routes";
 import type { SharedSync } from "./machines/shared-sync";
 import { sharingRoutes } from "./machines/sharing-routes";
 import type { MachineSites } from "./machines/sites";
 import { spaceLevelRoutes } from "./machines/space-level-routes";
+import { ClientUpdates, isUpdating } from "./machines/update";
 import type { Notifications } from "./notify";
 import { notificationRoutes } from "./notify/routes";
+import { gather } from "./overview/gather";
+import { Overview } from "./overview/overview";
+import { overviewRoutes } from "./overview/routes";
 import { type RepliesSetting, repliesRoutes } from "./replies";
 import { requestRoutes } from "./requests/routes";
 import type { Tracker } from "./requests/tracker";
 import { roleRoutes } from "./roles/routes";
 import type { RoleStore } from "./roles/store";
+import { loadSettings } from "./settings";
 import { type ShortcutsSetting, shortcutsRoutes } from "./shortcuts";
 import { siteApiRoutes, siteRoutes } from "./site/routes";
 import { Sites } from "./site/sites";
@@ -154,6 +160,8 @@ export function createApp({
   speechTimings,
   webDist,
   prewarmDocs,
+  configDir,
+  clis,
 }: {
   auth: Auth;
   /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
@@ -244,6 +252,10 @@ export function createApp({
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
+  /** Where the list of what needs the user keeps what they left as it is; without it there's no list. */
+  configDir?: string;
+  /** The agent CLIs on this machine, as last looked at. */
+  clis?: () => import("@meatspace/shared").AgentCliStatus[] | undefined;
 }) {
   // Without the user's setting it's closed.
   const decides =
@@ -252,6 +264,40 @@ export function createApp({
   const sites = spaces && new Sites(spaces.store, spaces.folders);
   const approve = askOnPermissionCard(agents, spaces?.store);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
+  const atWork = (name: string) => agents.workingOn(name);
+  const updates: ClientUpdates | undefined =
+    machines &&
+    new ClientUpdates(machines, CLIENT_INSTALLER, undefined, undefined, (name) => !!commands?.isRunning(name));
+  const commands: OwnerCommands | undefined =
+    machines && shared && new OwnerCommands(machines, shared, (name) => isUpdating(updates, machines, name));
+  const overview =
+    configDir === undefined
+      ? undefined
+      : new Overview(
+          configDir,
+          () =>
+            gather({
+              agents,
+              roles,
+              spaceDefaults,
+              machines,
+              infos: () => (machines && updates ? machineInfos(machines, updates, shared, atWork) : []),
+              shared,
+              ownAccount: (name) => {
+                const host = loadSettings(configDir).hosts[name];
+                return !!host?.client && host.ownClaudeAccount === true;
+              },
+              clis,
+              accountWatch,
+              notifications: notifications?.store,
+              background: reporting?.background,
+              environments,
+            }),
+          (id, machine, keep) => {
+            shared?.sharing.keepOwn(id, machine, keep);
+            void shared?.send(machine);
+          },
+        );
   const app = new Hono()
     .use(framedOnlyBy(() => mayEmbed?.now() ?? { origins: [], anyone: false }))
     // SameSite=Strict still lets same-site pages (other ports on this host) post forms; check their origin.
@@ -358,9 +404,15 @@ export function createApp({
     .route(
       "/api/machines",
       machines
-        ? machineRoutes(machines, CLIENT_INSTALLER, { shared, working: (name) => agents.workingOn(name) })
+        ? machineRoutes(machines, CLIENT_INSTALLER, {
+            shared,
+            working: atWork,
+            ...(updates && { updates }),
+            commands,
+          })
         : new Hono(),
     )
+    .route("/api/overview", overview ? overviewRoutes(overview) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

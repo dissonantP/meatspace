@@ -59,7 +59,26 @@
   color: var(--danger);
 }
 .ms-share-command {
-  padding: 0 var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-3);
+}
+
+.ms-share-command p {
+  margin: 0;
+}
+
+.ms-share-command > :is(.ms-field, .ms-need-failed) {
+  align-self: stretch;
+}
+
+.ms-share-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
 }
 /* A review takes the width code needs. */
 .ms-dialog:has(.ms-share-file) {

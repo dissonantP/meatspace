@@ -1,5 +1,6 @@
 import "./admin.css";
 import { FlowEditor } from "../flows/FlowEditor";
+import { OverviewSection } from "../overview/OverviewSection";
 import { goBack, navigate, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
@@ -48,7 +49,9 @@ export function Admin({
           <IconButton name="back" label="Close admin" className="ghost" onClick={close} />
           <h1>Admin</h1>
         </div>
-        {ADMIN_SECTIONS.map((s) => (
+        {/* On a phone the list is where Admin opens, so what Overview says is over it. */}
+        {phone && !given && <OverviewSection />}
+        {ADMIN_SECTIONS.filter((s) => !phone || s.id !== "overview").map((s) => (
           <Row key={s.id} icons={<Icon name={s.icon} />} selected={s === shown} onOpen={() => open(s.id)}>
             {s.label}
           </Row>
@@ -62,7 +65,7 @@ export function Admin({
             )}
             <h1 id="ms-admin-title">{shown.label}</h1>
           </div>
-          <shown.Body spaces={spaces} />
+          <shown.Body spaces={spaces} item={item} />
         </section>
       )}
     </div>

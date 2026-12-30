@@ -1,6 +1,7 @@
 import type { HostInfo } from "@meatspace/shared";
 import { type ReactNode, useState } from "react";
 import { isMeatspaceHost } from "../meatspaceHost";
+import { useMachineNeeds } from "../overview/overview";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
@@ -59,6 +60,17 @@ export function HostsSection() {
   );
 }
 
+function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
+  const { short } = useMachineNeeds(host.name);
+  const said = host.error ?? short;
+  return (
+    <Row icons={<HostStatus host={host} />} title={host.name} onOpen={onOpen}>
+      {host.name}
+      {said && <span className="ms-row-error"> · {said}</span>}
+    </Row>
+  );
+}
+
 /** This machine, then the other hosts agents can run on, with Add host. */
 export function HostsList({ title, othersOnly, children }: Props) {
   const { list: hosts, error, refresh } = useHosts();
@@ -82,12 +94,7 @@ export function HostsList({ title, othersOnly, children }: Props) {
         ) : (
           hosts
             .filter((h) => !(othersOnly && isMeatspaceHost(h.name)))
-            .map((h) => (
-              <Row key={h.name} icons={<HostStatus host={h} />} title={h.name} onOpen={() => setOpen({ edit: h })}>
-                {h.name}
-                {h.error && <span className="ms-row-error"> · {h.error}</span>}
-              </Row>
-            ))
+            .map((h) => <HostRow key={h.name} host={h} onOpen={() => setOpen({ edit: h })} />)
         )}
         <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
           Add host

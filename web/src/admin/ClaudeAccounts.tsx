@@ -1,4 +1,5 @@
 import {
+  CLIENT_COMMAND as CLIENT,
   type ClaudeAccount,
   ClaudeAccountList,
   type KeepAccountRequest,
@@ -20,7 +21,7 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { StatusMark, type StatusTone } from "../ui/StatusMark";
 import { useList } from "../useList";
 import { usePolled } from "../usePolled";
-import { CLIENT, ToCopy } from "./MachineStatus";
+import { ToCopy } from "./MachineStatus";
 import { Panel } from "./Panel";
 
 const parseAccounts = (body: unknown) => ClaudeAccountList.parse(body);

@@ -1,4 +1,5 @@
 import type { HostInfo } from "@meatspace/shared";
+import { useMachineNeeds } from "../overview/overview";
 import { StatusMark } from "../ui/StatusMark";
 
 /** A host's status in words: connected, not connected (with why, if it failed), or not checked yet. */
@@ -15,6 +16,7 @@ export const hostStatusText = (host: HostInfo) =>
 
 /** A host's status in a row's leading slot. */
 export function HostStatus({ host }: { host: HostInfo }) {
-  const label = hostStatusText(host);
-  return <StatusMark tone={host.connected ? "ok" : host.error ? "bad" : "unknown"} label={label} />;
+  const { short } = useMachineNeeds(host.name);
+  const label = short ? `${hostStatusText(host)}: ${short}` : hostStatusText(host);
+  return <StatusMark tone={short || host.error ? "bad" : host.connected ? "ok" : "unknown"} label={label} />;
 }

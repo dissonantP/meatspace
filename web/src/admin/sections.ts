@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { FlowsSection } from "../flows/FlowsSection";
+import { OverviewSection } from "../overview/OverviewSection";
 import type { Spaces } from "../spaces/spaces";
 import { TasksTable } from "../tasks/TasksTable";
 import type { IconName } from "../ui/icons";
@@ -17,10 +18,17 @@ import { ShortcutsSection } from "./ShortcutsSection";
 import { SpacesFolderSection } from "./SpacesFolderSection";
 
 /** One of Admin's sections: its id (in the URL), its name and icon in the list, and what it shows. */
-export type AdminSection = { id: string; label: string; icon: IconName; Body: ComponentType<{ spaces: Spaces }> };
+export type AdminSection = {
+  id: string;
+  label: string;
+  icon: IconName;
+  /** `item` is what the address names within the section. */
+  Body: ComponentType<{ spaces: Spaces; item?: string | undefined }>;
+};
 
 /** Admin's sections, in the order its list shows them. */
 export const ADMIN_SECTIONS: AdminSection[] = [
+  { id: "overview", label: "Overview", icon: "alert", Body: OverviewSection },
   { id: "tasks", label: "All schedules", icon: "clock", Body: TasksTable },
   { id: "workflows", label: "Workflows", icon: "layers", Body: FlowsSection },
   { id: "roles", label: "Roles", icon: "role", Body: RolesSection },

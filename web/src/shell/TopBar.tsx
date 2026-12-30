@@ -18,7 +18,7 @@ export function TopBar({
   onTracker,
   openPin,
   onOpenPin,
-  review,
+  needs,
 }: {
   /** The navigator: whether it's showing, and its toggle. */
   nav: { open: boolean; toggle: () => void; jumpToSearch?: () => void };
@@ -33,8 +33,8 @@ export function TopBar({
   /** The space and tab showing. */
   openPin?: Pin;
   onOpenPin: (pinned: ShownPin) => void;
-  /** How many shared items wait for the user's review, and the way to it. */
-  review: { waiting: number; open: () => void };
+  /** How many things need the user, and the way to them. */
+  needs: { count: number; open: () => void };
 }) {
   const waiting = spaces.whatsNew.length;
   const [sidebarKeys] = keysFor("toggleSidebar", useChangedShortcuts());
@@ -71,14 +71,14 @@ export function TopBar({
       )}
       {pins}
       <IconButton name="plus" label="New space" className="ghost" onClick={onNewSpace} />
-      {review.waiting > 0 && (
+      {needs.count > 0 && (
         <IconButton
-          name="shield"
-          label={`Review ${review.waiting} shared ${review.waiting === 1 ? "change" : "changes"}`}
-          className="ghost ms-review-toggle"
-          onClick={review.open}
+          name="alert"
+          label={`${needs.count} ${needs.count === 1 ? "thing needs" : "things need"} you`}
+          className="ghost ms-needs-toggle"
+          onClick={needs.open}
         >
-          <Count n={review.waiting} />
+          <Count n={needs.count} />
         </IconButton>
       )}
     </header>

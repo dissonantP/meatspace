@@ -36,9 +36,12 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     await page.request.put(`/api/hosts/${machine}`, { data: { client: true, prefix: box.prefix } });
 
     await page.goto("/");
-    const icon = page.getByRole("button", { name: /^Review \d+ shared/ });
+    const icon = page.getByRole("banner").getByRole("button", { name: /needs? you$/ });
     await expect(icon).toBeVisible({ timeout: 30_000 });
     await icon.click();
+    await expect(page).toHaveURL(/\/admin\/overview/);
+    await expect(page.getByText(`New hook to review: ${hook}`).first()).toBeVisible({ timeout: 30_000 });
+    await page.goto("/admin/sharing");
     await expect(page.getByRole("heading", { name: "Sharing" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
     expect(existsSync(join(there, folder))).toBe(false);

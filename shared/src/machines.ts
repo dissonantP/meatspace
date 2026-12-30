@@ -2,6 +2,9 @@ import { z } from "zod";
 import { HostId } from "./agents";
 import { SharedState } from "./shared-instructions";
 
+/** The client's own command, as typed on the machine: it may not be on the PATH there. */
+export const CLIENT_COMMAND = "~/.local/bin/meatspace-client";
+
 /** Codex on a machine: the name of its Ask permission profile, and the skills its sessions can be given. */
 export const CodexInfo = z.object({
   askProfile: z.string().regex(/^meatspace_ask_[0-9a-f]{16}$/),

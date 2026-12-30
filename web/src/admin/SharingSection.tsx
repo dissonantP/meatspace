@@ -1,6 +1,9 @@
 import { SHARED_TYPES, type SharedItem, type SharedType, type Sharing } from "@meatspace/shared";
 import { type CSSProperties, useState } from "react";
 import { errorText, putJson } from "../api";
+import { ownFilesOf, useMachineNeeds, useOverview } from "../overview/overview";
+import { TurnOn } from "../overview/TurnOn";
+import { UseShared } from "../overview/UseShared";
 import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/Field";
 import { Icon } from "../ui/Icon";
@@ -8,11 +11,19 @@ import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { when } from "../ui/time";
-import { CLIENT, ToCopy } from "./MachineStatus";
 import { Panel } from "./Panel";
 import { ReviewDialog } from "./ReviewDialog";
 import { SettingsHooks } from "./SettingsHooks";
-import { type Machine, onMachine, SHARING_POLL_MS, typeLabel, typeName, useSharing, waitingItems } from "./sharing";
+import {
+  type Machine,
+  onMachine,
+  pathsOf,
+  SHARING_POLL_MS,
+  typeLabel,
+  typeName,
+  useSharing,
+  waitingItems,
+} from "./sharing";
 import "./sharing.css";
 
 /** What switching review off for a type that runs code gives up. */
@@ -53,7 +64,7 @@ export function SharingSection() {
           ))}
         </Panel>
       )}
-      <Machines machines={value.machines} />
+      <Machines machines={value.machines} done={refresh} />
       {SHARED_TYPES.map(({ id, runsCode }) => {
         const items = value.items.filter((i) => i.type === id);
         return (
@@ -68,7 +79,9 @@ export function SharingSection() {
               />
             }
           >
-            {items.length > 0 && <Items items={items} machines={value.machines} tick={tick} open={setOpened} />}
+            {items.length > 0 && (
+              <Items items={items} machines={value.machines} tick={tick} open={setOpened} done={refresh} />
+            )}
             {id === "hooks" && value.settingsHooks.length > 0 && (
               <SettingsHooks hooks={value.settingsHooks} onMoved={refresh} />
             )}
@@ -94,6 +107,7 @@ export function SharingSection() {
             setReviewing(item);
           }}
           onClose={() => setOpened(undefined)}
+          done={refresh}
         />
       )}
       {reviewing && (
@@ -125,35 +139,42 @@ export function SharingSection() {
   );
 }
 
-/** How each machine stands, with what to run on one that doesn't take everything yet. */
-function Machines({ machines }: { machines: Machine[] }) {
+/** How each machine stands, with the button that turns on what it doesn't take yet. */
+function Machines({ machines, done }: { machines: Machine[]; done: () => void }) {
   return (
     <Panel title="Machines">
       {machines.map((m) => (
-        <div key={m.name}>
-          <Row icons={<Icon name="server" />}>
-            {m.name} <span className="ms-row-detail">· {standing(m)}</span>
-          </Row>
-          {m.sharedInstructions === false && (
-            <div className="ms-share-command">
-              <ToCopy label={`For text, run on ${m.name}`} text={`${CLIENT} shared-instructions on`} />
-            </div>
-          )}
-          {m.connected && m.sharedCode !== true && (
-            <div className="ms-share-command">
-              {m.sharedInstructions !== undefined && m.sharedCode === undefined ? (
-                <p className="ms-dialog-text">Update its client, in Hosts, for hooks and workflows.</p>
-              ) : (
-                <ToCopy
-                  label={`For hooks and workflows${m.sharedInstructions ? "" : ", then"}, run on ${m.name}. Meatspace can then run anything there.`}
-                  text={`${CLIENT} shared-code on`}
-                />
-              )}
-            </div>
-          )}
-        </div>
+        <MachineRow key={m.name} machine={m} done={done} />
       ))}
     </Panel>
+  );
+}
+
+function MachineRow({ machine: m, done }: { machine: Machine; done: () => void }) {
+  const { short } = useMachineNeeds(m.name);
+  // What it takes next: code is refused until text is on.
+  const next = m.sharedInstructions === false ? "text" : m.sharedCode === false ? "code" : undefined;
+  return (
+    <div>
+      <Row icons={<Icon name={short ? "alert" : "server"} />}>
+        {m.name} <span className="ms-row-detail">· {short ?? standing(m)}</span>
+      </Row>
+      {next && (
+        <div className="ms-share-command">
+          <p className="ms-dialog-text">
+            {next === "text"
+              ? `Turn on copying your instructions, skills, roles and output styles. Meatspace can then run anything on ${m.name}, through the Claude sessions there.`
+              : `Turn on copying your hooks and workflows. Meatspace can then run anything on ${m.name}.`}
+          </p>
+          <TurnOn machine={m.name} what={next} done={done} />
+        </div>
+      )}
+      {m.connected && m.sharedInstructions !== undefined && m.sharedCode === undefined && (
+        <div className="ms-share-command">
+          <p className="ms-dialog-text">Update its client, in Hosts, for hooks and workflows.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -164,10 +185,16 @@ function standing({ connected, sharedInstructions, state }: Machine): string {
   return state?.error ? `couldn't send: ${state.error}` : "connected";
 }
 
-type ItemsProps = { items: SharedItem[]; machines: Machine[]; tick: Tick; open: (id: string) => void };
+type ItemsProps = {
+  items: SharedItem[];
+  machines: Machine[];
+  tick: Tick;
+  open: (id: string) => void;
+  done: () => void;
+};
 
 /** The items against the machines; on a phone, each item opens to them. */
-function Items({ items, machines, tick, open }: ItemsProps) {
+function Items({ items, machines, tick, open, done }: ItemsProps) {
   const phone = usePhone();
   if (phone)
     return items.map((item) => {
@@ -212,15 +239,18 @@ function Items({ items, machines, tick, open }: ItemsProps) {
                 const state = onMachine(item, m);
                 return (
                   <td key={m.name} title={state?.why}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        aria-label={`${item.name} on ${m.name}`}
-                        checked={!item.off.includes(m.name)}
-                        onChange={(e) => tick(item, m.name, e.currentTarget.checked)}
-                      />
-                      {state && <span className={state.bad ? "ms-share-bad" : "ms-row-detail"}>{state.word}</span>}
-                    </label>
+                    <div className="ms-share-cell">
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={`${item.name} on ${m.name}`}
+                          checked={!item.off.includes(m.name)}
+                          onChange={(e) => tick(item, m.name, e.currentTarget.checked)}
+                        />
+                        {state && <span className={state.bad ? "ms-share-bad" : "ms-row-detail"}>{state.word}</span>}
+                      </label>
+                      <Replace item={item} machine={m} done={done} />
+                    </div>
                   </td>
                 );
               })}
@@ -238,10 +268,40 @@ type ItemDialogProps = {
   tick: Tick;
   onReview: () => void;
   onClose: () => void;
+  done: () => void;
 };
 
+/** The button by a machine that has its own version of the item: the shared one takes its place. */
+function Replace({ item, machine, done }: { item: SharedItem; machine: Machine; done: () => void }) {
+  const [failed, setFailed] = useState<string>();
+  const files = ownFilesOf(useOverview().value?.needs, machine.name);
+  if (onMachine(item, machine)?.word !== "its own") return null;
+  const label = "Use shared";
+  // Held back by the user's choice: lifting that sends it.
+  if (item.own.includes(machine.name)) {
+    const lift = () =>
+      putJson("/api/sharing/own", { id: item.id, machine: machine.name, keep: false }).then(done, (e) =>
+        setFailed(errorText(e)),
+      );
+    return (
+      <>
+        <button type="button" onClick={() => void lift()}>
+          {label}
+        </button>
+        {failed && <ErrorState message={failed} />}
+      </>
+    );
+  }
+  const here = pathsOf(item);
+  const take = files.take.filter(here);
+  // Where one can only be replaced by the command there, that replaces every file it kept.
+  const all = files.all.some((path) => here(path) && !files.take.includes(path)) ? files.all : [];
+  if (!take.length && !all.length) return null;
+  return <UseShared machine={machine.name} take={take} all={all} label={label} done={done} plain />;
+}
+
 /** One item on each machine, with why where it isn't simply there. */
-function ItemDialog({ item, machines, tick, onReview, onClose }: ItemDialogProps) {
+function ItemDialog({ item, machines, tick, onReview, onClose, done }: ItemDialogProps) {
   const broken = item.type === "hooks" && machines.some((m) => onMachine(item, m)?.word === "broken");
   return (
     <Dialog title={`${typeName(item.type)} ${item.name}`} narrow onClose={onClose}>
@@ -260,6 +320,7 @@ function ItemDialog({ item, machines, tick, onReview, onClose }: ItemDialogProps
                 {state.why ? `${state.word}: ${state.why}` : state.word}
               </p>
             )}
+            <Replace item={item} machine={m} done={done} />
           </div>
         );
       })}

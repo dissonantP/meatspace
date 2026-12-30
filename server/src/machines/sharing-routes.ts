@@ -1,5 +1,6 @@
 import {
   ApproveSharedRequest,
+  KeepOwnRequest,
   MoveHookRequest,
   ReviewSharedRequest,
   type Sharing,
@@ -56,6 +57,15 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines) => {
       if (!machines.has(machine)) return c.json({ error: `no machine ${machine}` }, 404);
       sharing.tick(id, machine, on);
       send();
+      return c.body(null, 204);
+    })
+    .put("/own", withBody(KeepOwnRequest), (c) => {
+      const { id, machine, keep } = c.var.body;
+      if (!machines.has(machine)) return c.json({ error: `no machine ${machine}` }, 404);
+      sharing.keepOwn(id, machine, keep);
+      // Taking the shared one again replaces it, as far as the client lets that be asked.
+      if (keep) send();
+      else void shared.send(machine, sharing.paths(id));
       return c.body(null, 204);
     })
     .post("/move", withBody(MoveHookRequest), (c) => {

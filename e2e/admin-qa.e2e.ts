@@ -56,7 +56,7 @@ test.describe("123 Admin shell", () => {
     } else {
       // The first section beside the list, its name the page title; switching replaces it.
       await expect(sections(page)).toBeVisible();
-      await expect(title(page)).toHaveText("All schedules");
+      await expect(title(page)).toHaveText("Overview");
       await sections(page).getByRole("button", { name: "Instructions & skills" }).click();
       await expect(page).toHaveURL(/\/admin\/instructions$/);
       await expect(title(page)).toHaveText("Instructions & skills");
