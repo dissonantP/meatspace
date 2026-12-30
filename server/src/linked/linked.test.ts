@@ -79,7 +79,7 @@ test("a link gives nothing until the user says so, and each way has its own sett
   expect(a.links.must(onA).spaces).toEqual([]);
   expect(await listed(a, lead)).toEqual([]);
   expect(await tool(a, lead, `linked:${onA}:${support.id}`, "let me in")).toContain("no space");
-  await expect(a.others.send(onA, { space: support.id }, "let me in", { kind: "user" })).rejects.toThrow("removed");
+  await expect(a.others.send(onA, { space: support.id }, "let me in", { kind: "user" })).rejects.toThrow("isn't open");
 
   await given({ spaces: ids(ours.id) }, { user: true, spaces: ids(support.id) });
   // B lets A's user see everything, and A's agents message Support; A lets B's agents message one space, B's user none.
@@ -211,9 +211,30 @@ test("another Meatspace at the other end gets nothing until the user approves it
   await given({}, { user: true });
   expect(a.links.pin(onA, "someone-else")).toBe(false);
   expect(a.links.live(a.links.must(onA))).toBe(false);
-  await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow("off");
+  await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow(
+    "needs your approval in Admin › Links: another Meatspace is there than before",
+  );
   a.links.approve(onA);
   expect(a.links.must(onA)).toMatchObject({ peer: "someone-else", gives: { user: false, spaces: [] }, spaces: [] });
+});
+
+test("a linked chat says why it can't be used: access taken back, or a changed host key", async () => {
+  const { a, b, support, onA, onB, given, sync } = await ownLink();
+  await given({}, { user: true });
+  await a.others.chat(onA, support.id);
+
+  b.links.change(onB, { gives: gives({}) });
+  await sync();
+  const closed = "this space isn't open to you on server any more";
+  await expect(a.others.chat(onA, support.id)).rejects.toThrow(closed);
+  await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow(closed);
+
+  b.links.change(onB, { gives: gives({ user: true }) });
+  await sync();
+  a.links.hostChanged(onA);
+  const waits = "the link server needs your approval in Admin › Links: its host key has changed";
+  expect(await a.others.chat(onA, support.id)).toMatchObject({ reachable: false, error: waits });
+  await expect(a.others.send(onA, { space: support.id }, "x", { kind: "user" })).rejects.toThrow(waits);
 });
 
 // The machine-made links, as task 527 had them.

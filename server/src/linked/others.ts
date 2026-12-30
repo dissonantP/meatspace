@@ -22,7 +22,7 @@ import { AnswerError, type AnswerLimits, DisconnectedError, type LinkRequest } f
 import type { Machines } from "../machines/machines";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
-import { HOST_KEY, LinkedError, type Links } from "./links";
+import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { freeName } from "./served";
 import { type LinkRecord, NOTHING, nothingYet, type Sender, type Sent } from "./store";
 
@@ -61,6 +61,11 @@ export type OthersOptions = {
 
 /** Where a message goes: a space there, or the answer to a message from there. */
 export type Target = { space: string; replyTo?: string } | { replyTo: string };
+
+function needsApproval(link: LinkRecord): string | undefined {
+  const why = unapproved(link);
+  return why && `the link ${link.name} needs your approval in Admin › Links: ${why}`;
+}
 
 /**
  * The asking side of the links: the other ends' spaces, messages to them, and, over a machine's client, what their
@@ -383,7 +388,8 @@ export class Others {
 
   private space(link: LinkRecord, id: string): LinkedSpace {
     const space = link.spaces.find((s) => s.id === id);
-    if (!space) throw new LinkedError(`this space was removed on ${link.name}`, 404);
+    // Removed there, or what the other side lets this one see has changed: which of the two it does not say.
+    if (!space) throw new LinkedError(`this space isn't open to you on ${link.name} any more`, 404);
     return space;
   }
 
@@ -408,7 +414,7 @@ export class Others {
     let error: string | undefined;
     try {
       const channel = this.channel(link);
-      if (!channel) throw new DisconnectedError(`${link.name} can't be reached`);
+      if (!channel) throw new DisconnectedError(needsApproval(link) ?? `${link.name} can't be reached`);
       chat = await channel(`${LINK_PATH}/spaces/${id}/chat`, LinkChat, {}, ANSWER);
       this.chats.delete(key);
       this.chats.set(key, chat);
@@ -449,6 +455,8 @@ export class Others {
   /** Sends over the link; kept and tried again while it can't be reached. `call`: a tool call, which sends once. */
   async send(linkId: string, to: Target, text: string, by: Sender, call?: string) {
     const link = this.opts.links.must(linkId);
+    const waits = needsApproval(link);
+    if (waits) throw new LinkedError(waits, 409);
     if (!this.opts.links.live(link)) throw new LinkedError(`the link ${link.name} is off`, 409);
     if (by.kind === "user") this.space(link, "space" in to ? to.space : "");
     let sent = call === undefined ? undefined : link.sent.find((s) => s.call === call);

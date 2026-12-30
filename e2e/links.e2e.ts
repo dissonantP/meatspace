@@ -225,6 +225,15 @@ test("after A restarts, the link comes back by itself", async () => {
   await expect.poll(() => timesToldB("after the restart"), { timeout: 30_000 }).toBe(1);
 });
 
+test("a link turned off on the other side says it may be off there", async () => {
+  expect((await b.api.patch(`/api/linked/${onB}`, { data: { on: false } })).status()).toBe(204);
+  await expect
+    .poll(async () => (await linkNamed(a, "server")).error, { timeout: 60_000 })
+    .toBe("it closed the connection: the link may be off, removed or waiting for approval there");
+  expect((await b.api.patch(`/api/linked/${onB}`, { data: { on: true } })).status()).toBe(204);
+  await expect.poll(async () => (await linkNamed(a, "server")).reachable, { timeout: 60_000 }).toBe(true);
+});
+
 test("removing a link says what goes, and ends it on the side that did", async ({ page }, info) => {
   await logIn(page, b);
   await page.goto(`${b.base}/admin/links`);

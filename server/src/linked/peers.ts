@@ -275,8 +275,9 @@ function whyNot(stderr: string, code: number | null): string {
     .split("\n")
     .map((line) => plain(line).trim())
     .findLast(Boolean);
-  return (
-    last?.slice(0, 300) ??
-    (code === null ? "no Meatspace answered there" : `the command that reaches it ended with ${code}`)
-  );
+  if (last) return last.slice(0, 300);
+  if (code === null) return "no Meatspace answered there";
+  // A link that is off, gone or waiting for approval there is closed without a word.
+  if (code === 0) return "it closed the connection: the link may be off, removed or waiting for approval there";
+  return `the command that reaches it ended with ${code}`;
 }

@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { LinkChange, LinkInfo, NewLink } from "@meatspace/shared";
-import { HOST_KEY, LinkedError, type Links } from "./links";
+import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import type { Others } from "./others";
 import type { Peers } from "./peers";
 import type { Served } from "./served";
@@ -48,14 +48,7 @@ export class LinkAdmin {
       way.kind === "asked"
         ? !off && served.collecting(id)
         : (!dialled || peers.connected(id)) && others.reachable(link);
-    const error =
-      changed === HOST_KEY
-        ? "its host key has changed"
-        : changed !== undefined
-          ? "another Meatspace is there than before"
-          : reachable || off
-            ? undefined
-            : peers.error(id);
+    const error = unapproved(link) ?? (reachable || off ? undefined : peers.error(id));
     return {
       id,
       name,

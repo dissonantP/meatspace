@@ -20,6 +20,12 @@ const atMostChatOnly = (level: MachineLevel) => (RANK.indexOf(level) > 2 ? "chat
 /** In `changed`, in place of another Meatspace's id. */
 export const HOST_KEY = "host-key";
 
+/** Why the link waits for the user's approval, if it does. */
+export function unapproved({ changed }: LinkRecord): string | undefined {
+  if (changed === undefined) return undefined;
+  return changed === HOST_KEY ? "its host key has changed" : "another Meatspace is there than before";
+}
+
 /**
  * The links between this Meatspace and others, and what the user lets each have: rights hang on the link, never on an id
  * or an origin the other side states. Emits `change` with a link's id when what it is or gives has changed.
