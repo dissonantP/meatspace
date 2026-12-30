@@ -429,7 +429,10 @@ export function makeTools(
       "after_compaction",
       "Called by Meatspace's own hook after a compaction, not by you.",
       {},
-      () => hookContext("SessionStart", [context.compacted(self(), onceAnswered)]),
+      () => {
+        agents.compacted(self());
+        return hookContext("SessionStart", [context.compacted(self(), onceAnswered)]);
+      },
       "freely",
     );
     tool(

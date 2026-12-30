@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { HOME_SPACE_ID } from "@meatspace/shared";
+import { HOME_SPACE_ID, REPLACES_EARLIER } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
 import { makeServer, stopServers, until } from "./testing/server";
 
@@ -69,6 +69,26 @@ test("a report lands in the manager's inbox and is delivered as a prompt, and lo
   expect(reply).toContain(`[Meatspace inbox, entry ${entryId}] A report from`);
   expect(reply).toContain("finished the task");
   expect((await s.activityOf(manager)).some((e) => e.type === "inbox_delivered" && e.entryId === entryId)).toBe(true);
+}, 30_000);
+
+test("from the second message the user hasn't answered, the agent is told its reply replaces the last", async () => {
+  const s = makeServer();
+  const { lead: manager, worker } = await s.spaceTeam();
+  const told = async (text: string) => {
+    await s.result(worker, "report", { text });
+    const prompt = () => s.agents.lastMessage(manager) ?? "";
+    await until(() => prompt().includes(text), "delivery");
+    await s.idle(manager);
+    return prompt().includes(REPLACES_EARLIER);
+  };
+
+  expect(await told("one")).toBe(false);
+  expect(await told("two")).toBe(true);
+  expect(await told("three")).toBe(true);
+  await s.agents.prompt(manager, "thanks", { fromUser: true });
+  await s.idle(manager);
+  expect(await told("four")).toBe(false);
+  expect(await told("five")).toBe(true);
 }, 30_000);
 
 test("a message wakes a sleeping agent", async () => {

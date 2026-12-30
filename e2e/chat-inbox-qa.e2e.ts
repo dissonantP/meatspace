@@ -55,6 +55,10 @@ test("reports: a grandchild's goes to its own parent, one sent while the parent 
   expect((await page.request.post(`/api/spaces/${parent.id}/agent/cancel`)).ok()).toBe(true);
   await settled(page, parent.id);
 
+  // Yours in between, or the two would be one run, each behind its row (task 547).
+  await prompt(page, parent.id, "thanks");
+  await settled(page, parent.id);
+
   const task = await page.request.post("/api/tasks", {
     data: { name: "Gone task", spaceId: parent.id, schedule: "0 3 * * *", action: { kind: "prompt", text: "run it" } },
   });

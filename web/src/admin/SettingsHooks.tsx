@@ -6,6 +6,7 @@ import { TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { DASHED_PATTERN, dashedNameProblem } from "./names";
 
 type Props = { hooks: SettingsHook[]; onMoved: () => void };
 
@@ -60,14 +61,19 @@ function MoveDialog({ hook, onMoved, onClose }: MoveProps) {
       {shows}
       <TextField
         label="Name"
+        hint="Lowercase letters, digits and dashes, like run-tests."
         required
-        pattern="[a-z0-9]+(-[a-z0-9]+)*"
+        pattern={DASHED_PATTERN}
+        error={dashedNameProblem(name)}
+        autoCapitalize="none"
+        spellCheck={false}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <p className="ms-dialog-text">
-        It moves out of your Claude settings file into its own folder, ~/.claude/skills/{name || "<name>"}, and runs
-        from there. Claude sessions already open don't run it until restarted.
+      <p className="ms-dialog-text ms-share-moves">
+        It moves out of your Claude settings file into its own folder, ~/.claude/skills/
+        {dashedNameProblem(name) ? "<name>" : name}, and runs from there. Claude sessions already open don't run it
+        until restarted.
       </p>
       {error && <ErrorState message={error} />}
     </Dialog>

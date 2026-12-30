@@ -31,6 +31,11 @@
   color: var(--danger);
 }
 
+/* A hint sits right under its control: the error's line shows only while there's something to say. */
+.ms-field:has(> .ms-field-hint) > .ms-field-error:empty {
+  display: none;
+}
+
 /* Two fields side by side, stacked on a phone. */
 .ms-field-pair {
   display: grid;

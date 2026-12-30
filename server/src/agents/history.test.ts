@@ -1,6 +1,6 @@
 import { ACTIVITY_VERSION, type ActivityEvent, type ActivityPayload } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { chatFromLog, interruptsFromLog, lastTurnFromLog, repliesFromLog } from "./history";
+import { chatFromLog, interruptsFromLog, lastTurnFromLog, repliesFromLog, updateStands } from "./history";
 
 const log = (...payloads: ActivityPayload[]): ActivityEvent[] =>
   payloads.map((p, i) => ({ v: ACTIVITY_VERSION, sessionId: "s", seq: i + 1, pos: i + 1, ts: "", ...p }));
@@ -47,7 +47,7 @@ test("a logged session reads back as its chat: prompts, replies, thoughts and to
         content: [{ type: "content", content: { type: "text", text: "no such file" } }],
       },
     },
-    { kind: "message", role: "agent", reply: true, content: [{ type: "text", text: "a and b" }] },
+    { kind: "message", role: "agent", reply: true, whole: true, content: [{ type: "text", text: "a and b" }] },
     { kind: "error", message: "turn stopped: max_tokens" },
   ]);
 });
@@ -146,7 +146,7 @@ test("each turn's last text is marked as its reply, once the turn is over", () =
   const say = (text: string): ActivityPayload => ({ type: "message", role: "agent", text });
   const end: ActivityPayload = { type: "turn_end", stopReason: "end_turn" };
   const prompt: ActivityPayload = { type: "prompt", text: "hi" };
-  const replies = (...payloads: ActivityPayload[]) => [...repliesFromLog(log(...payloads))];
+  const replies = (...payloads: ActivityPayload[]) => [...repliesFromLog(log(...payloads)).keys()];
   expect(replies(prompt, say("Looking."), say("<nothing-new/> Same."), end)).toEqual(["<nothing-new/> Same."]);
   // A turn Claude Code starts itself leaves the reply before it as one.
   expect(replies(prompt, say("First."), end, say("Second."), end)).toEqual(["First.", "Second."]);
@@ -160,6 +160,44 @@ test("each turn's last text is marked as its reply, once the turn is over", () =
   // Cut off, then asked again.
   expect(replies(prompt, say("Half."), prompt, say("Still going."))).toEqual(["Half."]);
   expect(replies(prompt, say("Bye."), { type: "session_crashed", reason: "boom" })).toEqual(["Bye."]);
+});
+
+test("a reply is whole only if it closed a turn that ended normally, with something to say", () => {
+  const say = (text: string): ActivityPayload => ({ type: "message", role: "agent", text });
+  const end = (stopReason = "end_turn"): ActivityPayload => ({ type: "turn_end", stopReason });
+  const prompt: ActivityPayload = { type: "prompt", text: "hi" };
+  const tool: ActivityPayload = { type: "tool_call", toolCallId: "t", title: "ls" };
+  const whole = (...payloads: ActivityPayload[]) =>
+    [...repliesFromLog(log(prompt, ...payloads))].filter(([, is]) => is).map(([text]) => text);
+  expect(whole(say("Done."), end())).toEqual(["Done."]);
+  expect(whole(say("Half"), end("cancelled"))).toEqual([]);
+  expect(whole(say("Half"), end("max_tokens"))).toEqual([]);
+  expect(whole(say("Half"), { type: "session_crashed", reason: "boom" })).toEqual([]);
+  expect(whole(say("Half"), prompt)).toEqual([]);
+  // A remark along the way, then nothing to say.
+  expect(whole(say("Looking."), tool, say("<nothing-new/>"), end())).toEqual([]);
+  expect(whole(say("Looking."), tool, end())).toEqual([]);
+  expect(whole(say("<nothing-new/> Noted."), end())).toEqual([]);
+  expect(whole(say("<nothing-new/> Still waiting on you.<needs-you/>"), end())).toEqual([]);
+  expect(whole(say("<nothing-new/> Did you run it?"), end())).toEqual([]);
+  expect(whole(say("Run it."), say("<nothing-new/><needs-you/>"), end())).toEqual([]);
+  // What it wrote from a summary of the earlier ones doesn't stand in for them.
+  expect(whole({ type: "compacted" }, say("Done."), end())).toEqual([]);
+});
+
+test("a reply stands in for earlier ones only after others' turns the user has said nothing since", () => {
+  const others: ActivityPayload = { type: "prompt", text: "[Meatspace inbox, entry e1] A report.\n\nx", byAgent: true };
+  const yours: ActivityPayload = { type: "prompt", text: "hi", answersUser: true };
+  const stands = (...payloads: ActivityPayload[]) => updateStands(log(...payloads));
+  expect(stands()).toBe(false);
+  expect(stands(others)).toBe(true);
+  expect(stands(others, yours)).toBe(false);
+  expect(stands(others, { type: "prompt", text: "wait", steering: true, answersUser: true })).toBe(false);
+  expect(stands(others, { type: "question_answer", requestId: "q", action: "accept" })).toBe(false);
+  expect(stands(others, { type: "compacted" })).toBe(false);
+  expect(stands(yours, others, { type: "prompt", text: "steered", steering: true })).toBe(true);
+  // A prompt that isn't an inbox entry's, e.g. one resumed after a restart.
+  expect(stands(others, { type: "prompt", text: "Go on." })).toBe(false);
 });
 
 test("whose turn the last one was, for one that's resumed", () => {

@@ -10,15 +10,20 @@ export function useCollapseAgentCalls() {
   return useStoredFlag(KEY);
 }
 
-/** Another agent's message and everything done because of it, as one closed row that opens to them. */
-export function AgentTurn({ from, children }: { from: string; children: ReactNode }) {
-  const name = `Received message from ${from}`;
+/** What another sent and everything done because of it, as one closed row that opens to them. */
+export function AgentTurn({ name, preview, children }: { name: string; preview?: string; children: ReactNode }) {
   return (
     <ExpandRow
-      className="ms-agent-turn"
+      // With a preview, to tell the rows of a run apart.
+      className={preview ? "ms-agent-turn ms-agent-turn-previewed" : "ms-agent-turn"}
       icon="send"
-      title={name}
-      label={<b className="ms-xrow-name">{name}</b>}
+      title={preview ? `${name}: ${preview}` : name}
+      label={(open) => (
+        <>
+          <b className="ms-xrow-name">{name}</b>
+          {!open && preview && ` ${preview}`}
+        </>
+      )}
       // Laid out as a turn is, so what's inside looks as it does with the setting off.
       body={<div className="ms-chat-turn ms-agent-turn-body">{children}</div>}
     />

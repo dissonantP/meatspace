@@ -38,3 +38,17 @@ test("the command that reaches a machine says what to type", async ({ page }) =>
     /claude-agent-acp/,
   );
 });
+
+test("a field that can't be used says why", async ({ page }) => {
+  await page.goto("/admin/hosts");
+  await page.getByRole("button", { name: "Add host" }).click();
+  const add = page.getByRole("dialog", { name: "Add host" });
+  const name = add.getByRole("textbox", { name: "Name" });
+  await name.fill("my box");
+  await expect(name).toHaveAccessibleDescription(/Use only lowercase letters, digits and dashes/);
+  const reach = add.getByRole("textbox", { name: /^Command to reach/ });
+  await reach.fill('ssh "box');
+  await expect(reach).toHaveAccessibleDescription(/A quote isn't closed/);
+  await reach.fill('ssh "box"');
+  await expect(reach).not.toHaveAccessibleDescription(/A quote isn't closed/);
+});

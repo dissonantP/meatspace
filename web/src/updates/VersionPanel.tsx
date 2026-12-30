@@ -58,7 +58,7 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
         <p>
           {updated ? `Updated on ${day(run.startedAt)}. ` : ""}Running <code>{running.commit}</code> from{" "}
           {day(running.date)}.
-          {kind === "developed" && " Meatspace is developed in this checkout, so it's updated with deploy.sh."}
+          {kind === "developed" && " This install was set up with deploy.sh, so run that to update it."}
         </p>
         {updating && <p role="status">{run.step}… The page comes back by itself after the restart.</p>}
         {run?.state === "failed" && !need && <ErrorState message={run.error ?? "The update failed."} />}

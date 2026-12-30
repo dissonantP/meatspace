@@ -10,6 +10,7 @@ import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { Segmented } from "../ui/Segmented";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { getDescribed, saveDescribed } from "./api";
+import { DASHED_PATTERN, dashedNameProblem } from "./names";
 
 /** The fields of a skill or output style: what it says about itself, and its instructions. */
 export type DescribedDraft = { description: string; body: string };
@@ -133,7 +134,7 @@ export function EditDescribed({
 /** A new skill or output style: its name, then its fields; `create` makes it. */
 export function NewDescribed({
   title,
-  namePattern,
+  dashedName,
   nameHint,
   descriptionLabel,
   descriptionHint,
@@ -143,8 +144,8 @@ export function NewDescribed({
   onClose,
 }: {
   title: string;
-  /** What a name must look like, if not anything. */
-  namePattern?: string;
+  /** The name is lowercase words joined by dashes, not just anything. */
+  dashedName?: boolean;
   nameHint?: string;
   descriptionLabel: string;
   descriptionHint?: string;
@@ -180,7 +181,8 @@ export function NewDescribed({
         label="Name"
         hint={nameHint}
         required
-        pattern={namePattern}
+        pattern={dashedName ? DASHED_PATTERN : undefined}
+        {...(dashedName && { error: name ? dashedNameProblem(name) : undefined })}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />

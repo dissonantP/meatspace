@@ -273,3 +273,20 @@ test("a steering message is a user message marked as steering, and the reply aft
     { kind: "message", role: "agent", content: [text("ok")] },
   ]);
 });
+
+test("a turn's closing reply is whole if it ended normally, and bare markers change nothing", () => {
+  const live = make();
+  const say = (t: string) => live.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text(t) });
+  const who = { answersUser: false, byAgent: true, asked: false };
+  const whole = () => items(collect(live)).map((e) => e.item.kind === "message" && !!e.item.whole);
+  live.addUserMessage([text("one")]);
+  say("Done.");
+  live.endTurn("end_turn", who, true);
+  live.addUserMessage([text("two")]);
+  say("Half");
+  live.endTurn("cancelled", who, false);
+  expect(whole()).toEqual([false, true, false, false]);
+  live.addUserMessage([text("three")]);
+  say("<nothing-new/>\n\n<needs-you/>");
+  expect(live.endTurn("end_turn", who, true)).toEqual({ by: "agent", reply: "", quiet: true });
+});

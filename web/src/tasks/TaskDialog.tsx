@@ -344,7 +344,11 @@ function TaskFields({
                   min={1}
                   max={MOST_TIMEOUT_MINUTES}
                   placeholder="Never"
-                  invalid={!validMinutes(draft.minutes)}
+                  error={
+                    validMinutes(draft.minutes)
+                      ? undefined
+                      : `Enter a whole number from 1 to ${MOST_TIMEOUT_MINUTES}, or leave it empty.`
+                  }
                   value={draft.minutes}
                   onChange={(e) => set({ minutes: e.target.value })}
                 />
@@ -354,7 +358,7 @@ function TaskFields({
               label="Schedule"
               className="ms-mono"
               required
-              invalid={badSchedule}
+              error={badSchedule ? "Enter a cron schedule, like 0 9 * * *." : undefined}
               aside={<InfoCard label="Schedule">{SCHEDULE_INFO}</InfoCard>}
               value={draft.schedule}
               onChange={(e) => set({ schedule: e.target.value })}

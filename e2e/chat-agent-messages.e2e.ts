@@ -55,6 +55,8 @@ test("incoming messages are whole, sent ones are among the collapsed steps", asy
   await prompt(page, child.id, `mcp report ${JSON.stringify({ text: long("The shed is ready") })}`);
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
   for (const text of ["The hose is drained.", "The straw is down."]) {
+    // Yours in between, or they'd be one run, each message behind its row (task 547).
+    await prompt(page, parent.id, turn("Noted."));
     await prompt(page, child.id, `mcp message_agent ${JSON.stringify({ spaceId: parent.id, text })}`);
     await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
   }

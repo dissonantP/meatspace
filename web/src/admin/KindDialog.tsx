@@ -15,7 +15,7 @@ import { Switch, TextArea, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
 import { FOLDERS, lines, SLEEP_HINT, WAKE_HINT } from "./hosts";
 import { LevelPicker } from "./LevelPicker";
-import { joinWords, splitWords } from "./shellWords";
+import { joinWords, quoteProblem, splitWords } from "./shellWords";
 
 type Kind = EnvironmentList["kinds"][number];
 
@@ -131,7 +131,7 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
       required={required}
       autoCapitalize="none"
       spellCheck={false}
-      aria-invalid={!splitWords(draft[key]) || undefined}
+      error={quoteProblem(draft[key])}
       className="ms-lines"
       value={draft[key]}
       onChange={(e) => set({ [key]: e.target.value })}

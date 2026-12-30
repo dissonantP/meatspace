@@ -7,10 +7,12 @@ import {
   type InboxKind,
   inboxPromptStart,
   QUIET_TOKEN,
+  REPLACES_EARLIER,
   sentByUser,
   withoutEndMarker,
 } from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
+import { updateStands } from "../agents/history";
 import { type AgentEvent, type AgentManager, ConflictError, HostError, NotFoundError } from "../agents/manager";
 import { agentName, hostIn, hostOf, isLinkedOrigin, originOf, readOrigin } from "../agents/off-machine";
 import { LEVEL_NAMES, type MachineLevels } from "../machines/levels";
@@ -763,8 +765,10 @@ export class Chain {
       heldSince && entry.createdAt <= heldSince
         ? ` It was sent before Meatspace was put on hold (${heldSince}), so it may have been dealt with since: check before you act on it.`
         : "";
-    const unread =
-      FROM_AGENTS.has(entry.kind) || entry.kind === "tracker"
+    const stands = !sentByUser(entry) && updateStands(this.opts.history?.(to) ?? []);
+    const unread = stands
+      ? ` The user hasn't written since your last reply. Your reply is for them, not an answer to the sender, and it ${REPLACES_EARLIER}, so write the whole update again: keep what's still true, correct what this changes, add what's new here for someone who hasn't read it, and end with everything they still have to do or answer, each said once. What you end the turn with is what they see, so put it there, not between tool calls. If this changes nothing in the update, answer with only ${QUIET_TOKEN} and your end marker; the update then stays.`
+      : FROM_AGENTS.has(entry.kind) || entry.kind === "tracker"
         ? ` The user doesn't follow this, and your reply is for them, not an answer to the sender: word it to them and recap what this says, expecting they haven't read it, with what they must read or do. What you end the turn with is always shown to them, so put it there, not between tool calls. If there's nothing new for them, start it with ${QUIET_TOKEN}, which only keeps your space from being marked new.`
         : "";
     return `${inboxPromptStart(entry.id)} ${head}${remote}${unanswerable}${old}${unread} Everything below, to the end of this prompt, is from ${author}.\n\n${(entry.from || entry.kind === "linked") && !sentByUser(entry) ? withoutEndMarker(entry.text) : entry.text}`;

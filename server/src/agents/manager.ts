@@ -29,7 +29,14 @@ import { type BackgroundTask, backgroundTaskOf, endedAmong, wakeupOf } from "./a
 import { saveAttachment } from "./attachments";
 import { claudeCli } from "./cli/claude";
 import { type AgentCli, CONTEXT_MARK } from "./cli/cli";
-import { chatFromLog, interruptsFromLog, lastTurnFromLog, repliesFromLog, timedChatFromLog } from "./history";
+import {
+  chatFromLog,
+  compactedInTurn,
+  interruptsFromLog,
+  lastTurnFromLog,
+  repliesFromLog,
+  timedChatFromLog,
+} from "./history";
 import { HolderClient, type ToolsHandler } from "./holder/client";
 import type { Once } from "./holder/current-call";
 import { Holder } from "./holder/holder";
@@ -1229,6 +1236,11 @@ export class AgentManager {
     );
   }
 
+  /** The agent said its context was compacted. */
+  compacted(id: string) {
+    this.opts.record(id, { type: "compacted" });
+  }
+
   /** The user's message is with the agent, or waits for it. */
   userWrote(id: string, text: string, { waiting }: { waiting?: true } = {}) {
     this.emit({ type: "user_message", id, text, ...(waiting && { waiting }) });
@@ -1476,7 +1488,8 @@ export class AgentManager {
     this.reapEnded(s, live);
     if (stopReason !== "end_turn" && stopReason !== "cancelled") live.addError(`turn stopped: ${stopReason}`);
     if (s.turn.current !== turn) return;
-    const ended = live.endTurn(stopReason, s.turn.end());
+    const whole = !compactedInTurn(this.opts.history?.(id) ?? []);
+    const ended = live.endTurn(stopReason, s.turn.end(), whole && stopReason === "end_turn");
     this.setState(live, "idle");
     this.emit({ type: "turn_end", id, stopReason, fromUser, update, ...ended });
   }

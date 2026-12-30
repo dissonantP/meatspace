@@ -200,7 +200,7 @@ function Heartbeat({
             label="Time"
             type="time"
             required
-            invalid={!TIME.test(draft.time)}
+            error={TIME.test(draft.time) ? undefined : "Enter a time."}
             value={draft.time}
             onChange={(e) => set({ time: e.target.value })}
           />

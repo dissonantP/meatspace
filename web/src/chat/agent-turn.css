@@ -19,3 +19,12 @@
   overflow: visible;
   font-size: inherit;
 }
+.ms-chat-turn > .ms-agent-turn-previewed > .ms-row .ms-xrow-name {
+  color: var(--fg);
+}
+/* The message itself, gray as any between agents. */
+.ms-run-msg {
+  max-width: var(--chat-text-w);
+  color: color-mix(in srgb, var(--fg) 70%, var(--muted));
+  overflow-wrap: anywhere;
+}

@@ -2,6 +2,10 @@ import type { IconName } from "../ui/icons";
 import { Markdown } from "../ui/Markdown";
 import { ExpandRow } from "./ExpandRow";
 
+// Without Markdown's marks, as texts often open with a bold heading.
+const plain = (line: string) => line.replace(/[*_#`]/g, "").trim();
+export const firstLine = (text: string) => plain(text.trim().split("\n")[0] ?? "");
+
 /**
  * A text as one row: its name in bold and, while closed, the text's first line (unless that only
  * repeats the name), opening to the whole text as Markdown.
@@ -22,9 +26,7 @@ export function TextRow({
   /** The text is from another Meatspace: its links aren't resolved here. */
   foreign?: boolean;
 }) {
-  // Without Markdown's marks, as texts often open with a bold heading.
-  const plain = (line: string) => line.replace(/[*_#`]/g, "").trim();
-  const line = plain(text.trim().split("\n")[0] ?? "");
+  const line = firstLine(text);
   const first = line === plain(name) ? "" : line;
   return (
     <ExpandRow

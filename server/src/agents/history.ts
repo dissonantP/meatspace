@@ -1,7 +1,14 @@
 import type * as acp from "@agentclientprotocol/sdk";
-import { type ActivityEvent, type ChatItem, type QuestionAnswer, withoutMarkers } from "@meatspace/shared";
+import {
+  type ActivityEvent,
+  type ChatItem,
+  inboxEntryOf,
+  type QuestionAnswer,
+  splitBriefings,
+  withoutMarkers,
+} from "@meatspace/shared";
 
-import { CUT_OFF_BY_RESTART, STOPPED } from "./session";
+import { CUT_OFF_BY_RESTART, STOPPED, wholeReplyOf } from "./session";
 
 const text = (t: string): acp.ContentBlock => ({ type: "text", text: t });
 
@@ -62,7 +69,9 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
   };
   // Where the running turn began, to mark its last text once it's over, as LiveSession does.
   let turnFrom = 0;
-  const newTurn = () => {
+  /** `ended`: the turn ended normally, so its closing reply may be whole. */
+  const newTurn = (ended = false) => {
+    const closing = ended ? wholeReplyOf(items.slice(turnFrom).map((e) => e.item)) : -1;
     const last = items.findLastIndex(
       (entry, i) =>
         i >= turnFrom &&
@@ -71,9 +80,11 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
         entry.item.content.some((b) => b.type === "text" && withoutMarkers(b.text).trim() !== ""),
     );
     const entry = items[last];
-    if (entry?.item.kind === "message") entry.item = { ...entry.item, reply: true };
+    if (entry?.item.kind === "message")
+      entry.item = { ...entry.item, reply: true, ...(closing >= 0 && { whole: true }) };
     turnFrom = items.length;
   };
+  let compacted = false;
   for (const e of events) {
     ts = e.ts;
     // Every way a turn begins or ends, as a turn the agent ran by itself logs no `turn_end`.
@@ -84,7 +95,9 @@ export function timedChatFromLog(events: readonly ActivityEvent[]): { item: Chat
       e.type === "turn_over" ||
       e.type === "session_crashed"
     )
-      newTurn();
+      newTurn(e.type === "turn_end" && e.stopReason === "end_turn" && !compacted);
+    if (e.type === "compacted") compacted = true;
+    else if ((e.type === "prompt" && !e.steering) || e.type === "background_task") compacted = false;
     switch (e.type) {
       case "prompt":
         put(undefined, {
@@ -231,15 +244,39 @@ export function turnCutOffByRestart(events: readonly ActivityEvent[]): boolean {
   return open;
 }
 
-/** The texts that were the last of a logged turn. */
-export const repliesFromLog = (events: readonly ActivityEvent[]): Set<string> =>
-  new Set(
-    chatFromLog(events).flatMap((item) =>
+/** The texts that were the last of a logged turn, and whether each was whole. */
+export const repliesFromLog = (events: readonly ActivityEvent[]): Map<string, boolean> =>
+  new Map(
+    chatFromLog(events).flatMap((item): [string, boolean][] =>
       item.kind === "message" && item.reply
-        ? [item.content.map((b) => (b.type === "text" ? b.text : "")).join("")]
+        ? [[item.content.map((b) => (b.type === "text" ? b.text : "")).join(""), !!item.whole]]
         : [],
     ),
   );
+
+/** Whether the context was compacted since the log's last prompt that started a turn. */
+export const compactedInTurn = (events: readonly ActivityEvent[]): boolean =>
+  events.findLastIndex((e) => e.type === "compacted") > events.findLastIndex((e) => e.type === "prompt" && !e.steering);
+
+/**
+ * Whether a reply to what others send now would stand in for earlier ones (task 547): the last turn prompted was for an
+ * inbox entry the user didn't send, the user has said nothing since, and nothing was compacted, so the agent still has
+ * what it wrote.
+ */
+export function updateStands(events: readonly ActivityEvent[]): boolean {
+  let stands = false;
+  for (const e of events) {
+    if (e.type === "prompt" && !e.steering)
+      stands = !e.answersUser && inboxEntryOf(splitBriefings(e.text).text) !== undefined;
+    else if (
+      (e.type === "prompt" && e.answersUser) ||
+      (e.type === "question_answer" && e.action === "accept") ||
+      e.type === "compacted"
+    )
+      stands = false;
+  }
+  return stands;
+}
 
 /** Whether the user is owed the reply of the last turn logged, and whether another agent started it. */
 export function lastTurnFromLog(events: readonly ActivityEvent[]): { answersUser: boolean; byAgent: boolean } {

@@ -94,6 +94,8 @@ export const ActivityPayload = z.discriminatedUnion("type", [
   z.object({ type: z.literal("own_turn") }),
   /** The turn is over though the agent didn't say so with a `turn_end`: the prompt failed, or the turn had only a hook. */
   z.object({ type: z.literal("turn_over") }),
+  /** The agent's context was compacted: it may no longer have what it last wrote word for word. */
+  z.object({ type: z.literal("compacted") }),
   /**
    * A turn's end is about to set off what waits for it (reports, notifications, held messages), and has. With only the
    * first, the server ended in between, and the next one does it again. `replied`: the turn wrote a reply.

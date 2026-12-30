@@ -151,7 +151,7 @@ function SummarizerPanel() {
             <TextField
               label="Model"
               value={draft.codexModel}
-              invalid={!draft.codexModel.trim() || undefined}
+              error={draft.codexModel.trim() ? undefined : "Enter a model name."}
               onChange={(e) => set({ codexModel: e.currentTarget.value })}
             />
           ) : (
@@ -168,7 +168,7 @@ function SummarizerPanel() {
               type="number"
               min={1}
               value={draft.timeout}
-              invalid={!positive(draft.timeout) || undefined}
+              error={positive(draft.timeout) ? undefined : "Enter a number above 0."}
               onChange={(e) => set({ timeout: e.currentTarget.value })}
             />
             <TextField
@@ -178,7 +178,7 @@ function SummarizerPanel() {
               min={1}
               step={1}
               value={draft.concurrency}
-              invalid={!positive(draft.concurrency, true) || undefined}
+              error={positive(draft.concurrency, true) ? undefined : "Enter a whole number above 0."}
               onChange={(e) => set({ concurrency: e.currentTarget.value })}
             />
           </div>

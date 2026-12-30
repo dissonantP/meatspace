@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
-import { isQuiet, type Marker, markerOf, plainReply, withoutMarkers } from "@meatspace/shared";
+import { isQuiet, type Marker, markerOf, plainReply, QUIET_TOKEN, withoutMarkers } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import type { AgentRequest, RequestAnswer } from "./holder/protocol";
@@ -45,6 +45,20 @@ export type TurnEnd = { quiet?: true; by?: "user" | "agent"; reply?: string; nee
 
 /** Whether a message has anything to show besides its markers. */
 const saysSomething = (item: ChatItem) => item.kind === "message" && withoutMarkers(textOf(item.content)).trim() !== "";
+
+/**
+ * Where in `items`, one turn's, its closing reply is, if that can stand in for earlier ones: with nothing but markers
+ * and no tool call after it, and not flagged as not news. -1 if there's none.
+ */
+export function wholeReplyOf(items: readonly ChatItem[]): number {
+  const at = items.findLastIndex((i) => isAgentReply(i) && saysSomething(i));
+  if (at < 0 || items.slice(at).some((i) => i.kind === "tool_call")) return -1;
+  // The flag itself, not isQuiet: one that goes on asking is news all the same, but it isn't the update written again.
+  const flagged = [items[at], items.findLast(isAgentReply)].some(
+    (i) => i?.kind === "message" && textOf(i.content).trimStart().startsWith(QUIET_TOKEN),
+  );
+  return flagged ? -1 : at;
+}
 
 export class AnswerError extends Error {}
 
@@ -222,7 +236,9 @@ export class LiveSession {
     // Not in ACP's schema yet; only Codex sends it.
     const { sessionUpdate: kind, status } = update as { sessionUpdate: string; status?: string };
     if (kind === "compaction_update") {
-      if (status === "completed") this.put({ kind: "notice", notice: { severity: "info", title: "Compacted" } });
+      if (status !== "completed") return;
+      if (!this.replaying) this.record({ type: "compacted" });
+      this.put({ kind: "notice", notice: { severity: "info", title: "Compacted" } });
       return;
     }
     switch (update.sessionUpdate) {
@@ -287,7 +303,7 @@ export class LiveSession {
     load: () => Promise<void>,
     requests: readonly ChatItem[] = [],
     interrupts: readonly string[] = [],
-    replies: ReadonlySet<string> = new Set(),
+    replies: ReadonlyMap<string, boolean> = new Map(),
   ) {
     this.replaying = true;
     this.replayRequests = new Map();
@@ -309,16 +325,19 @@ export class LiveSession {
   }
 
   /**
-   * The transcript doesn't say where its turns ended, so `replies` (from the log) says which texts were a turn's last.
+   * The transcript doesn't say where its turns ended, so `replies` (from the log) says which texts were a turn's last,
+   * and whether whole.
    */
-  private markReplayed(replies: ReadonlySet<string>) {
-    for (const [i, { item }] of this.entries.entries())
-      if (item.kind === "message" && isAgentReply(item) && replies.has(textOf(item.content))) this.markReply(i);
+  private markReplayed(replies: ReadonlyMap<string, boolean>) {
+    for (const [i, { item }] of this.entries.entries()) {
+      const whole = item.kind === "message" && isAgentReply(item) ? replies.get(textOf(item.content)) : undefined;
+      if (whole !== undefined) this.markReply(i, whole);
+    }
   }
 
-  private markReply(index: number) {
+  private markReply(index: number, whole = false) {
     const item = this.entries[index]?.item;
-    if (item?.kind === "message") this.put({ ...item, reply: true }, index);
+    if (item?.kind === "message") this.put({ ...item, reply: true, ...(whole && { whole }) }, index);
   }
 
   /** Shows `items` as history, e.g. a sleeping session's chat from the activity log. */
@@ -357,13 +376,15 @@ export class LiveSession {
     if (!steering) this.startTurn();
   }
 
-  /** Says how the turn that's over ended, its reply being for `reply`. */
-  endTurn(stopReason: string, { answersUser, byAgent, asked }: Reply): TurnEnd {
+  /** Says how the turn that's over ended, its reply being for `reply`; `whole`: its closing reply may be one. */
+  endTurn(stopReason: string, { answersUser, byAgent, asked }: Reply, whole = false): TurnEnd {
     const at = this.entries.findLastIndex((e, i) => i >= this.turnFrom && isAgentReply(e.item));
     // One that's only a marker leaves the text before it as what's shown.
-    this.markReply(
-      this.entries.findLastIndex((e, i) => i >= this.turnFrom && isAgentReply(e.item) && saysSomething(e.item)),
+    const said = this.entries.findLastIndex(
+      (e, i) => i >= this.turnFrom && isAgentReply(e.item) && saysSomething(e.item),
     );
+    const closing = whole ? wholeReplyOf(this.entries.slice(this.turnFrom).map((e) => e.item)) : -1;
+    this.markReply(said, closing >= 0);
     this.startTurn();
     const by = answersUser ? "user" : byAgent ? "agent" : undefined;
     const last = this.entries[at]?.item;
@@ -371,7 +392,11 @@ export class LiveSession {
     const text = textOf(last.content);
     const needs = markerOf(text);
     // Its reply is whole now: one that ended up asking something is news, as is any of a turn that failed.
-    const quiet = stopReason === "end_turn" && !answersUser && !asked && isQuiet(text);
+    const unasked = stopReason === "end_turn" && !answersUser && !asked;
+    // A turn with nothing but markers to show, flagged as not news, leaves what stands standing: a need for the user with it.
+    if (unasked && said < 0 && text.trimStart().startsWith(QUIET_TOKEN))
+      return { ...(by && { by }), reply: "", quiet: true };
+    const quiet = unasked && isQuiet(text);
     return {
       ...(by && { by }),
       reply: plainReply(text),

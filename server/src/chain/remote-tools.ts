@@ -190,6 +190,7 @@ export function remoteTools(
     "Called by Meatspace's own hook after a compaction, not by you.",
     {},
     () => {
+      agents.compacted(self());
       // A compaction may have lost a change it was told of.
       const told = agents.replyFormatTold(self());
       if (told.get()) told.set("stale");

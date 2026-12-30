@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { deleteScheme, updateScheme } from "../appearance/look";
 import { type ColorToken, HEX_COLOR, type Scheme, TOKEN_GROUPS } from "../appearance/schemes";
 import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
-import { TextField } from "../ui/Field";
+import { FieldError, TextField } from "../ui/Field";
 import { StateIndicator } from "../ui/State";
 
 /**
@@ -47,7 +47,7 @@ export function SchemeEditor({
             setName(e.currentTarget.value);
             if (e.currentTarget.value.trim()) updateScheme(id, { ...scheme, name: e.currentTarget.value.trim() });
           }}
-          invalid={!name.trim()}
+          error={name.trim() ? undefined : "Enter a name."}
         />
         <Preview />
         {TOKEN_GROUPS.map((group) => (
@@ -105,6 +105,8 @@ function TokenRow({ label, color, onChange }: { label: string; color: string; on
   // What's typed in the hex field while it isn't a color yet.
   const [typed, setTyped] = useState<string>();
   const hex = typed ?? color;
+  const bad = !HEX_COLOR.test(hex);
+  const id = useId();
   return (
     <div className="ms-token">
       <span className="ms-token-pick">
@@ -122,7 +124,8 @@ function TokenRow({ label, color, onChange }: { label: string; color: string; on
         aria-label={`${label} hex`}
         spellCheck={false}
         value={hex}
-        aria-invalid={!HEX_COLOR.test(hex) || undefined}
+        aria-invalid={bad || undefined}
+        aria-describedby={bad ? `${id}-error` : undefined}
         onChange={(e) => {
           const v = e.currentTarget.value.trim().toLowerCase();
           setTyped(e.currentTarget.value);
@@ -130,6 +133,11 @@ function TokenRow({ label, color, onChange }: { label: string; color: string; on
         }}
         onBlur={() => setTyped(undefined)}
       />
+      {bad && (
+        <div className="ms-token-error">
+          <FieldError id={id} error="Enter a color as #rrggbb or #rrggbbaa." />
+        </div>
+      )}
     </div>
   );
 }

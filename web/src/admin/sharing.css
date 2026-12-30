@@ -49,6 +49,11 @@
   background: none;
   color: inherit;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ms-share-moves {
+  overflow-wrap: anywhere;
 }
 .ms-share-matrix label {
   display: flex;

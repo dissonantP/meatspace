@@ -27,7 +27,11 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
   const stop = new AbortController();
   const running = run(box.dir, { log: () => undefined, signal: stop.signal });
   const folder = `skills/${hook}`;
+  // A skill the machine already has its own version of.
+  const own = `own-${stamp}`;
   try {
+    put(CLAUDE, `skills/${own}/SKILL.md`, "shared");
+    put(there, `skills/${own}/SKILL.md`, "the machine's");
     put(CLAUDE, `${folder}/.claude-plugin/plugin.json`, JSON.stringify({ name: hook }));
     const command = '"${CLAUDE_PLUGIN_ROOT}/scripts/check"';
     const handler = { type: "command", command };
@@ -62,6 +66,8 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     const hooks = page.getByRole("region", { name: "Hooks" });
     if ((page.viewportSize()?.width ?? 0) <= 700) {
       await expect(hooks.getByRole("button", { name: new RegExp(`${hook}.*broken`) })).toBeVisible({ timeout: 20_000 });
+      const skills = page.getByRole("region", { name: "Skills" });
+      await expect(skills.getByRole("button", { name: new RegExp(`${own}.*its own, 0 of 1`) })).toBeVisible();
       await hooks.getByRole("button", { name: new RegExp(hook) }).click();
       await expect(dialog).toContainText("isn't installed");
     } else {
@@ -83,7 +89,11 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
       };
       put(CLAUDE, "settings.json", JSON.stringify(settings));
       await hooks.getByRole("button", { name: new RegExp(`^${moved}`) }).click();
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await name.fill("Bad Name");
+      await expect(name).toHaveAccessibleDescription(/Use only lowercase letters, digits and dashes/);
       await page.screenshot({ path: info.outputPath("share.png") });
+      await name.fill(moved);
       await dialog.getByRole("button", { name: "Share" }).click();
       await expect(dialog).toBeHidden();
       // Other tests write other settings there.
@@ -102,6 +112,7 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     await running;
     delete process.env.CLAUDE_CONFIG_DIR;
     rmSync(join(CLAUDE, folder), { recursive: true, force: true });
+    rmSync(join(CLAUDE, "skills", own), { recursive: true, force: true });
     rmSync(there, { recursive: true, force: true });
   }
 });

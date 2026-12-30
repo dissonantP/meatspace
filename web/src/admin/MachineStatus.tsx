@@ -1,4 +1,4 @@
-import { CLIENT_COMMAND as CLIENT, type HostInfo, type MachineInfo } from "@meatspace/shared";
+import { CLIENT_COMMAND as CLIENT, ClientHostSettings, type HostInfo, type MachineInfo } from "@meatspace/shared";
 import { Fragment, type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
@@ -13,9 +13,9 @@ import { ErrorState } from "../ui/StatePatterns";
 import { StatusMark } from "../ui/StatusMark";
 import { when } from "../ui/time";
 import { CheckPanel, type Status } from "./CheckPanel";
-import { clientSettings, FOLDERS, type HostDraft, lines, SLEEP_HINT, WAKE_HINT } from "./hosts";
+import { FOLDERS, type HostDraft, lines, SLEEP_HINT, WAKE_HINT } from "./hosts";
 import { installCommand, startUpdate } from "./machines";
-import { splitWords } from "./shellWords";
+import { quoteProblem } from "./shellWords";
 
 /** A command to copy: a label over it, and a button that copies it. */
 export function ToCopy({ label, text }: { label: string; text: string }) {
@@ -266,8 +266,7 @@ function CommandLine({ label, hint, value, failed, onSet }: CommandLineProps) {
       hint={hint}
       autoCapitalize="none"
       spellCheck={false}
-      invalid={!splitWords(shown)}
-      {...(failed && { error: `It failed: ${failed}` })}
+      error={quoteProblem(shown) ?? (failed && `It failed: ${failed}`)}
       value={shown}
       onChange={(e) => setTyped(e.target.value)}
       onBlur={() => {
@@ -280,6 +279,12 @@ function CommandLine({ label, hint, value, failed, onSet }: CommandLineProps) {
 
 type SitesAddressProps = { name: string; draft: HostDraft; onChange: (d: HostDraft) => void };
 
+function sitesAddressProblem(typed: string) {
+  const address = typed.trim();
+  if (!address || ClientHostSettings.shape.sitesAddress.safeParse(address).success) return undefined;
+  return "Enter an https address without a path.";
+}
+
 /** Where the browser finds the Sites of the spaces there. */
 export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
   <TextField
@@ -289,7 +294,7 @@ export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
     autoCapitalize="none"
     spellCheck={false}
     placeholder="https://sites.example.com"
-    invalid={!clientSettings(draft)}
+    error={sitesAddressProblem(draft.sitesAddress)}
     value={draft.sitesAddress}
     onChange={(e) => onChange({ ...draft, sitesAddress: e.target.value })}
     hint={`Sites are web pages agents make. To open those on ${name}, enter the https address, without a path, that your web server there forwards to port 8466 (unless changed).`}

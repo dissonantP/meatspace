@@ -57,6 +57,13 @@ export const FieldHint = ({ id, children }: { id: string; children: ReactNode })
 export const describedBy = (id: string, hint?: string, error?: string) =>
   [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
 
+/** Why the control `id` is invalid, under it; empty while it's fine, keeping the line. */
+export const FieldError = ({ id, error }: { id: string; error: string | undefined }) => (
+  <span className="ms-field-error" id={`${id}-error`}>
+    {error}
+  </span>
+);
+
 type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "onInvalid" | "aria-invalid"> & {
   label: string;
   /** Beside the label, e.g. an info card. */
@@ -69,7 +76,7 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "onInva
    * Why it's invalid, under it; marks it invalid too. A field given this prop at all keeps the line
    * for it, so whatever is below doesn't move as it comes and goes.
    */
-  error?: string;
+  error?: string | undefined;
 };
 
 /**
@@ -94,11 +101,7 @@ export function TextField(props: TextFieldProps) {
         onChange={change}
         onInvalid={() => setInvalid(true)}
       />
-      {"error" in props && (
-        <span className="ms-field-error" id={`${id}-error`}>
-          {error}
-        </span>
-      )}
+      {"error" in props && <FieldError id={id} error={error} />}
     </Field>
   );
 }
@@ -111,19 +114,24 @@ type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> & {
   hint?: string;
   /** In the monospace font, for text kept exactly as typed, such as instructions. */
   mono?: boolean;
+  /** As TextField's `error`. */
+  error?: string | undefined;
 };
 
 /** A labelled multi-line input. */
-export function TextArea({ label, aside, hint, mono, className, ...textarea }: TextAreaProps) {
+export function TextArea(props: TextAreaProps) {
+  const { label, aside, hint, mono, className, error, ...textarea } = props;
   const id = useId();
   return (
     <Field label={label} id={id} aside={aside} hint={hint}>
       <textarea
         {...textarea}
         id={id}
-        aria-describedby={describedBy(id, hint)}
+        aria-invalid={!!error || undefined}
+        aria-describedby={describedBy(id, hint, error)}
         className={[mono && "ms-mono", className].filter(Boolean).join(" ") || undefined}
       />
+      {"error" in props && <FieldError id={id} error={error} />}
     </Field>
   );
 }

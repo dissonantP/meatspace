@@ -241,15 +241,17 @@ function Items({ items, machines, tick, open, done }: ItemsProps) {
     return items.map((item) => {
       const states = machines.map((m) => onMachine(item, m));
       const bad = states.find((s) => s?.bad)?.word;
+      const own = states.some((s) => s?.word === "its own") && "its own";
       // Those that have it or will: ticked, and nothing in the way.
       const on = machines.filter(
-        (m, i) => !item.off.includes(m.name) && !["off there", "left out", "broken"].includes(states[i]?.word ?? ""),
+        (m, i) =>
+          !item.off.includes(m.name) && !["off there", "left out", "broken", "its own"].includes(states[i]?.word ?? ""),
       ).length;
       return (
         <Row key={item.id} icons={<Icon name={bad ? "alert" : "file"} />} onOpen={() => open(item.id)}>
           {item.name}{" "}
           <span className="ms-row-detail">
-            · {[item.waiting && "waiting", bad, `${on} of ${machines.length}`].filter(Boolean).join(", ")}
+            · {[item.waiting && "waiting", bad, own, `${on} of ${machines.length}`].filter(Boolean).join(", ")}
           </span>
         </Row>
       );

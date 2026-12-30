@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Field, SelectControl } from "../ui/Field";
+import { Field, FieldError, SelectControl } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
 import { HEAR_INFO, HEAR_MODES, type HearDraft, hearingOf } from "./hearing";
 import "./hear-field.css";
@@ -22,7 +22,13 @@ const OPTIONS = Object.entries(HEAR_MODES).map(([value, label]) => ({ value, lab
 export function HearField({ draft, onChange }: { draft: HearDraft; onChange: (d: HearDraft) => void }) {
   const id = useId();
   // Marked once something's typed that isn't valid.
-  const invalid = (typed: string) => (typed !== "" && !hearingOf(draft)) || undefined;
+  const wrong = (typed: string) => typed !== "" && !hearingOf(draft);
+  const badSchedule = draft.hear === "schedule" && wrong(draft.schedule);
+  const badTurns = draft.hear === "after-turns" && wrong(draft.turns);
+  const error =
+    (badSchedule && "Enter a cron schedule, like 0 9 * * *.") ||
+    (badTurns && "Enter a whole number above 0.") ||
+    undefined;
   return (
     <Field label="Hear about subspaces" id={id} aside={<InfoCard label="Hear about subspaces">{HEAR_INFO}</InfoCard>}>
       <div className="ms-hear">
@@ -38,7 +44,8 @@ export function HearField({ draft, onChange }: { draft: HearDraft; onChange: (d:
             aria-label="Schedule"
             value={draft.schedule}
             onChange={(e) => onChange({ ...draft, schedule: e.currentTarget.value })}
-            aria-invalid={invalid(draft.schedule)}
+            aria-invalid={badSchedule || undefined}
+            aria-describedby={badSchedule ? `${id}-error` : undefined}
           />
         )}
         {draft.hear === "after-turns" && (
@@ -52,12 +59,14 @@ export function HearField({ draft, onChange }: { draft: HearDraft; onChange: (d:
               aria-label="Turns"
               value={draft.turns}
               onChange={(e) => onChange({ ...draft, turns: e.currentTarget.value })}
-              aria-invalid={invalid(draft.turns)}
+              aria-invalid={badTurns || undefined}
+              aria-describedby={badTurns ? `${id}-error` : undefined}
             />
             <span className="ms-hear-word">turns</span>
           </>
         )}
       </div>
+      {error && <FieldError id={id} error={error} />}
     </Field>
   );
 }

@@ -59,6 +59,9 @@ test("a child's report and a scheduled task's turn are compact rows in the paren
   await expect(report).not.toContainText("Tests pass");
   await expect(report).toContainText(`From ${child.name} Dock bar renders.`);
 
+  // Yours in between, or the two would be one run, each behind its row (task 547).
+  await prompt(page, parent.id, "thanks");
+  await settled(page, parent.id);
   expect((await page.request.post(`/api/tasks/${((await task.json()) as { id: string }).id}/run`)).ok()).toBe(true);
   const run = chat(page).locator(".ms-inbox-row", { hasText: "Nightly check" });
   await expect(run).toContainText("Nightly check check the build");

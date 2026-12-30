@@ -1,7 +1,8 @@
 import { briefingBody, FROM_AGENTS, type InboxKind, whatOfAutoReport } from "@meatspace/shared";
 import type { IconName } from "../ui/icons";
+import { Markdown } from "../ui/Markdown";
 import { entryText } from "./inboxEntries";
-import { TextRow } from "./TextRow";
+import { firstLine, TextRow } from "./TextRow";
 import "./inbox-row.css";
 
 const ICONS: Record<InboxKind, IconName> = {
@@ -28,7 +29,7 @@ const ICONS: Record<InboxKind, IconName> = {
  */
 export function InboxRow({ kind, name, text }: { kind?: InboxKind; name: string; text: string }) {
   if (kind === "briefing") return <BriefingRow briefing={text} />;
-  const shown = entryText(kind, kind === "auto_report" ? whatOfAutoReport(text) : text);
+  const shown = shownText(kind, text);
   // Another agent's words show whole; a task's prompt, a script's and the like open on request.
   const agents = FROM_AGENTS.has(kind);
   return (
@@ -42,6 +43,19 @@ export function InboxRow({ kind, name, text }: { kind?: InboxKind; name: string;
     />
   );
 }
+
+const shownText = (kind: InboxKind | undefined, text: string) =>
+  entryText(kind, kind === "auto_report" ? whatOfAutoReport(text) : text);
+
+/** An entry's first line, for the row of a run that holds it (task 547). */
+export const previewOf = (kind: InboxKind | undefined, text: string) => firstLine(shownText(kind, text));
+
+/** An entry's words alone, under a row that says who they're from already. */
+export const InboxText = ({ kind, text }: { kind?: InboxKind | undefined; text: string }) => (
+  <div className="ms-run-msg">
+    <Markdown text={shownText(kind, text)} foreign={kind === "linked"} />
+  </div>
+);
 
 /** A briefing on the agent's subspaces, on top of a prompt or from its inbox, as one row. */
 export function BriefingRow({ briefing }: { briefing: string }) {

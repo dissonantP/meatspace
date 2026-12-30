@@ -116,7 +116,7 @@ function Skills({ folder }: { folder?: string }) {
       {open && "edit" in open && open.edit === "new" && (
         <NewDescribed
           title="New skill"
-          namePattern="[a-z0-9]+(-[a-z0-9]+)*"
+          dashedName
           nameHint="Lowercase with dashes, like release-notes."
           {...SKILL}
           create={(name, d) => createSkill(name, d.description, d.body)}

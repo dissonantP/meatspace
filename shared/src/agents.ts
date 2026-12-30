@@ -368,6 +368,8 @@ export const ChatItem = z.discriminatedUnion("kind", [
     steering: z.boolean().optional(),
     /** The last thing the agent wrote in a turn that's over: what it left the user with, so it never folds away. */
     reply: z.boolean().optional(),
+    /** A reply its turn closed with, ending normally and not flagged quiet: it can stand in for earlier ones. */
+    whole: z.boolean().optional(),
   }),
   /** A tool call with all its updates applied; `name` is the agent's name for the tool (e.g. `Read`), when it gives one. */
   z.object({ kind: z.literal("tool_call"), toolCall: acpValue<acp.ToolCall>(), name: z.string().optional() }),

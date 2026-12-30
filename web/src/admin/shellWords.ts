@@ -34,6 +34,9 @@ export function splitWords(line: string): string[] | undefined {
   return words;
 }
 
+/** What's wrong with a command line as typed, if anything. */
+export const quoteProblem = (line: string) => (splitWords(line) ? undefined : "A quote isn't closed.");
+
 /** Words as one command line that splitWords reads back the same: a word with anything special in it is single-quoted. */
 export const joinWords = (words: readonly string[]) =>
   words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", `'\\''`)}'`)).join(" ");

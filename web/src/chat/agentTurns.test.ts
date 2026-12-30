@@ -66,9 +66,11 @@ describe("another agent's turn as one row", () => {
     expect(shape(runs)).toEqual([[{ in: ["1", ["2"]] }], ["3", ["4"], "5"]]);
   });
 
-  it("stacks neighbours in one block, until something for you is between them", () => {
-    const runs = [message("1"), tool("2"), message("3"), tool("4"), message("5"), say("6"), message("7")];
-    expect(shape(runs)).toEqual([[{ in: ["1", ["2"]] }, { in: ["3", ["4"]] }, { in: ["5"] }, "6"], [{ in: ["7"] }]]);
+  it("is one row of its own until a message is told it goes on", () => {
+    const runs = [message("1"), tool("2"), message("3"), say("4")];
+    expect(shape(runs)).toEqual([[{ in: ["1", ["2"]] }], [{ in: ["3"] }, "4"]]);
+    const told = row("3", { kind: "inbox", entry: { kind: "message" }, text: "", told: true });
+    expect(shape([message("1"), tool("2"), told, say("4")])).toEqual([[{ in: ["1", ["2"]] }, { in: ["3"] }, "4"]]);
   });
 
   it("holds the running turn's current step, by itself", () => {

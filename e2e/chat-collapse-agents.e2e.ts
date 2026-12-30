@@ -43,8 +43,11 @@ test("another agent's turns are one row each, and what's for you stays out", asy
   // The first turn ends on a reply flagged `<nothing-new/>`, after a remark: the reply shows all the same.
   await send(page, child.id, parent.id, "aside");
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
+  // Yours in between, or they'd be one run, each message behind its row (task 547).
+  await prompt(page, parent.id, "reply with Ready.");
   await send(page, gate.id, parent.id, "The latch is fixed.");
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
+  await prompt(page, parent.id, "reply with Ready.");
   await send(page, child.id, parent.id, "The ladder is back.");
   await expect.poll(() => stateOf(page, parent.id)).toBe("idle");
 

@@ -1,10 +1,4 @@
-import {
-  CLIENT_COMMAND as CLIENT,
-  HostId,
-  type HostInfo,
-  type HostSettings,
-  type MachineLevel,
-} from "@meatspace/shared";
+import { CLIENT_COMMAND as CLIENT, type HostInfo, type HostSettings, type MachineLevel } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText } from "../api";
 import { isMeatspaceHost } from "../meatspaceHost";
@@ -33,8 +27,9 @@ import {
 import { ConfirmFullAccess, LevelPicker } from "./LevelPicker";
 import { MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
+import { hostNameProblem } from "./names";
 import { OwnLevels } from "./OwnLevels";
-import { splitWords } from "./shellWords";
+import { quoteProblem } from "./shellWords";
 
 type Props = {
   /** The host to show, or none for Add host. */
@@ -99,7 +94,7 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
   const [draft, setDraft] = useState(newHostDraft);
   const { save, saving, error, clearError } = useSave(onAdded);
   const settings = settingsOf(way, draft);
-  const badName = !!name && !HostId.safeParse(name).success;
+  const badName = hostNameProblem(name);
   const pick = (next: Way) => {
     clearError();
     setWay(next);
@@ -108,7 +103,7 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
     <Dialog
       title="Add host"
       primary={saving ? "Adding…" : "Add"}
-      primaryDisabled={saving || !name || badName || !settings}
+      primaryDisabled={saving || !name || !!badName || !settings}
       onPrimary={() => settings && void save(name, settings, true)}
       onClose={onClose}
     >
@@ -119,7 +114,7 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
         // Lower case, as phones start a field with a capital.
         autoCapitalize="none"
         spellCheck={false}
-        invalid={badName}
+        error={badName}
         value={name}
         onChange={(e) => setName(e.target.value.trim().toLowerCase())}
       />
@@ -364,7 +359,7 @@ const PrefixField = ({ name, draft, onChange, onBlur }: FieldsProps & { name: st
     autoCapitalize="none"
     spellCheck={false}
     placeholder="ssh user@host"
-    aria-invalid={!splitWords(draft.prefix) || undefined}
+    error={quoteProblem(draft.prefix)}
     className="ms-lines"
     value={draft.prefix}
     onChange={(e) => onChange(withPrefix(draft, e.target.value))}
@@ -382,8 +377,7 @@ function CommandFields({ draft, onChange }: FieldsProps) {
       required={required}
       autoCapitalize="none"
       spellCheck={false}
-      // A command line with a quote left open.
-      aria-invalid={(key !== "roots" && !splitWords(draft[key])) || undefined}
+      {...(key !== "roots" && { error: quoteProblem(draft[key]) })}
       className="ms-lines"
       value={draft[key]}
       onChange={(e) =>

@@ -135,6 +135,13 @@ export const whatOfAutoReport = (text: string) => {
 /** The start of the prompt an inbox entry is delivered as (see the server's Chain). */
 export const inboxPromptStart = (entryId: string) => `[Meatspace inbox, entry ${entryId}]`;
 
+/**
+ * What a prompt says when the reply to it stands in for the earlier ones (task 547). The agent is told by it, and the
+ * chat goes by it too, so it never takes a reply out of sight that its agent wasn't told it replaces.
+ */
+export const REPLACES_EARLIER =
+  "replaces on their screen everything you've replied since they last wrote, after your own background work too";
+
 /** A prompt's slash command's name, if it starts with one of `commands` (which then takes no briefing). */
 export function commandOf(prompt: string, commands: readonly { name: string }[]) {
   const name = /^\/(\S+)/.exec(prompt)?.[1];
