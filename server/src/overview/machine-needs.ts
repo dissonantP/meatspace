@@ -100,13 +100,17 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
   const paths = kept.map((k) => k.path);
   const take = kept.filter((k) => k.take).map((k) => k.path);
   const all = take.length < kept.length ? paths : [];
+  const items = itemsAt(paths, sent);
   return {
     id: `own-files:${name}`,
     version: versionOf(paths.toSorted()),
     machine: name,
     short: `${plural(kept.length, "file")} of its own`,
-    title: `${plural(kept.length, "file")} on ${name} ${kept.length === 1 ? "differs" : "differ"} from your shared ones`,
-    detail: `${capital(listed(itemsAt(paths, sent).map(named)))}. ${name} keeps using its own. If you replace ${kept.length === 1 ? "it" : "them"}, ${name} keeps a backup.`,
+    title:
+      items.length === 1 && items[0]
+        ? `${name} has its own version of ${named(items[0])}`
+        : `${name} has its own versions of ${items.length} things you share`,
+    detail: `${items.length === 1 ? "It differs" : `${capital(listed(items.map(named)))} differ`} from your shared ${items.length === 1 ? "one" : "ones"}. If you use the shared ${items.length === 1 ? "version" : "versions"}, a backup stays on ${name}.`,
     actions: [
       { do: "use-shared", take, all },
       { do: "dismiss", label: "Keep its own" },

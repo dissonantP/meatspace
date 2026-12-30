@@ -50,10 +50,10 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
 
     await off.getByRole("button", { name: "Turn on" }).click();
     await expect(off).toHaveCount(0, { timeout: 40_000 });
-    const own = line(/differs? from your shared/);
+    const own = line(/has its own version/);
     await expect(own).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: info.outputPath("own.png") });
-    await own.getByRole("button", { name: /^Use the shared ones?$/ }).click();
+    await own.getByRole("button", { name: "Use shared version" }).click();
     await expect(own).toHaveCount(0, { timeout: 40_000 });
     expect(readFileSync(join(there, file), "utf8")).toContain("shared");
 

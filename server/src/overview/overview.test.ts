@@ -99,8 +99,10 @@ test("a machine's own files are one line, and keeping them stops those items bei
   const kept: string[] = [];
   const it = overview(facts({ machines, items: [item("styles", "brief")] }), kept);
   const [need] = (await it.list()).needs;
-  expect(need?.title).toBe("1 file on box differs from your shared ones");
-  expect(need?.detail).toContain("The output style “brief”.");
+  expect(need?.title).toBe("box has its own version of the output style “brief”");
+  expect(need?.detail).toContain(
+    "It differs from your shared one. If you use the shared version, a backup stays on box.",
+  );
   expect(need?.actions[0]).toEqual({ do: "use-shared", take: ["output-styles/brief.md"], all: [] });
   expect(await it.dismiss("own-files:box")).toBe(true);
   expect(kept).toEqual(["styles:brief box"]);

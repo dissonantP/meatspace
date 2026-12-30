@@ -14,11 +14,16 @@ type Props = {
   done: () => void;
 };
 
+/** What the files are called, each once: a skill by its folder, not by every file in it. */
+const namesIn = (paths: string[]) => [
+  ...new Set(paths.map((path) => (path.split("/")[1] ?? path).replace(/\.md$/, ""))),
+];
+
 /**
  * Replaces a machine's own versions with the shared ones. Where that takes the command on the machine, which replaces
  * every file it kept, those are listed first.
  */
-export function UseShared({ machine, take, all, label = "Use the shared ones", plain, done }: Props) {
+export function UseShared({ machine, take, all, label = "Use shared version", plain, done }: Props) {
   const { running, failed, run } = useMachineCommand(machine, done);
   const [asking, setAsking] = useState(false);
   const start = () => (all.length ? setAsking(true) : void run("take", { paths: take }));
@@ -30,7 +35,7 @@ export function UseShared({ machine, take, all, label = "Use the shared ones", p
       {failed && <CommandFailed machine={machine} failed={failed} />}
       {asking && (
         <Dialog
-          title={`Replace ${all.length === 1 ? "this file" : "these files"} on ${machine}?`}
+          title={`Use your shared versions on ${machine}?`}
           primary="Replace"
           onPrimary={() => {
             setAsking(false);
@@ -39,18 +44,12 @@ export function UseShared({ machine, take, all, label = "Use the shared ones", p
           onClose={() => setAsking(false)}
         >
           <p className="ms-dialog-text">
-            Meatspace runs <code>shared-instructions take</code> there, which replaces every file of its own below with
-            the shared one, as it is now. A copy of each stays on {machine}.
-          </p>
-          <p className="ms-dialog-text">
-            Some of these are scripts, or belong to a skill that {machine}'s own settings run. The shared versions will
-            run there.
+            {machine}'s own versions of these are replaced, and a backup of each stays on {machine}. Some of them
+            include programs, so your shared programs will run there.
           </p>
           <ul>
-            {all.map((path) => (
-              <li key={path}>
-                <code>{path}</code>
-              </li>
+            {namesIn(all).map((name) => (
+              <li key={name}>{name}</li>
             ))}
           </ul>
         </Dialog>

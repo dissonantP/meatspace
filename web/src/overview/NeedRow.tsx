@@ -88,15 +88,7 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
     case "turn-on":
       return <TurnOn machine={machine} what={action.what} done={done} />;
     case "use-shared":
-      return (
-        <UseShared
-          machine={machine}
-          take={action.take}
-          all={action.all}
-          label={(action.all.length || action.take.length) === 1 ? "Use the shared one" : "Use the shared ones"}
-          done={done}
-        />
-      );
+      return <UseShared machine={machine} take={action.take} all={action.all} done={done} />;
     case "dismiss":
       return button(action.label, () => send(() => postJson("/api/overview/dismiss", { id: need.id })));
     case "retry":
