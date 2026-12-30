@@ -25,11 +25,15 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { url } = event.notification.data;
-  // Another site opens beside the App, which stays where it is. At once: the tap allows it only briefly.
-  if (new URL(url).origin !== self.location.origin) return event.waitUntil(self.clients.openWindow(url));
+  // Another site, or a space's Site page (by itself, not on the App's Site tab), opens beside the App, which
+  // stays where it is. At once: the tap allows it only briefly.
+  const { origin, pathname } = new URL(url);
+  if (origin !== self.location.origin || pathname.startsWith("/site/"))
+    return event.waitUntil(self.clients.openWindow(url));
   event.waitUntil(
     (async () => {
-      const [open] = await windows();
+      // A Site page open by itself is no App window: it couldn't move there.
+      const open = (await windows()).find((w) => !new URL(w.url).pathname.startsWith("/site/"));
       if (!open) return self.clients.openWindow(url);
       // The App moves there itself, keeping its state (see web/src/admin/push.ts).
       open.postMessage({ type: "open", url });

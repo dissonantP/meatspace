@@ -275,7 +275,8 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
 }
 
 /* The status bar along the bottom: usage limits, then a machine's load at the far end. It steps aside
-   while a touch screen's keyboard is up (keyboard.ts), so what you type into sits right on the keyboard. */
+   while a touch screen's keyboard is up (keyboard.ts), so what you type into sits right on the keyboard,
+   but not under a dialog opened from it, which would go with it. */
 .ms-statusbar {
   display: flex;
   align-items: center;
@@ -288,7 +289,7 @@ header.ms-topbar > .ms-nav-tracker[aria-current="page"] {
   white-space: nowrap;
   overflow: hidden;
 }
-:root[data-keyboard] .ms-statusbar {
+:root[data-keyboard] .ms-statusbar:not(:has(dialog[open])) {
   display: none;
 }
 /* The limits and the load are buttons that look like the bar's text; the rules after this add their borders. */

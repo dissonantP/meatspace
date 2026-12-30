@@ -140,3 +140,18 @@ test("No theme takes the tiles away, and a prompt is written from the menu and k
   await menu.click();
   await expect(page.getByRole("menuitem", { name: "Edit prompt…" })).toBeVisible();
 });
+
+test("the prompt can be typed with a phone's keyboard up", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "the phone's keyboard");
+  await replied(page, REPLY);
+  await page.getByRole("button", { name: /^Reply style/ }).click();
+  await page.getByRole("menuitem", { name: /^(Add a|Edit) prompt…$/ }).click();
+  const text = page.getByRole("dialog", { name: "Reply prompt" }).getByRole("textbox");
+  await text.focus();
+  // The keyboard, as Android Chrome opens it: the window shrinks.
+  await page.setViewportSize({ width: 375, height: 300 });
+  await expect(page.locator("html")).toHaveAttribute("data-keyboard");
+  await expect(text).toBeVisible();
+  await text.pressSequentially("Short.");
+  await expect(text).toHaveValue(/Short\.$/);
+});

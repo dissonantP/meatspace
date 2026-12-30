@@ -27,7 +27,7 @@ function worker(windows: unknown[]) {
   return { self, fire, tap };
 }
 
-const openApp = () => ({ postMessage: vi.fn(), focus: vi.fn(async () => {}) });
+const openApp = (url = `${APP}/`) => ({ url, postMessage: vi.fn(), focus: vi.fn(async () => {}) });
 
 test("a tap on another site's address opens it at once and leaves the open App alone", async () => {
   const app = openApp();
@@ -50,6 +50,32 @@ test("a tap on the App's own page moves the open App, or opens it", async () => 
   const closed = worker([]);
   await closed.tap(`${APP}/s/x`);
   expect(closed.self.clients.openWindow).toHaveBeenCalledWith(`${APP}/s/x`);
+});
+
+test("a tap on a Site page opens that page by itself, with the App open or closed", async () => {
+  const page = `${APP}/site/x/articles/one?at=2#top`;
+  for (const windows of [[openApp()], []]) {
+    const { self, tap } = worker(windows);
+    const tapped = tap(page);
+    expect(self.clients.openWindow).toHaveBeenCalledWith(page);
+    await tapped;
+    for (const app of windows) {
+      expect(app.postMessage).not.toHaveBeenCalled();
+      expect(app.focus).not.toHaveBeenCalled();
+    }
+  }
+});
+
+test("a tap on the App's own page passes over an open Site page", async () => {
+  const site = openApp(`${APP}/site/x/`);
+  const app = openApp();
+  await worker([site, app]).tap(`${APP}/s/x`);
+  expect(app.postMessage).toHaveBeenCalled();
+  expect(site.postMessage).not.toHaveBeenCalled();
+
+  const alone = worker([site]);
+  await alone.tap(`${APP}/s/x`);
+  expect(alone.self.clients.openWindow).toHaveBeenCalledWith(`${APP}/s/x`);
 });
 
 test("an outside address that is one the device knows the App by opens only its start", async () => {
