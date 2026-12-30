@@ -11,7 +11,7 @@ import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { when } from "../ui/time";
-import { DifferencesDialog } from "./DifferencesDialog";
+import { DifferencesDialog, StillOwn } from "./DifferencesDialog";
 import { Panel } from "./Panel";
 import { ReviewDialog } from "./ReviewDialog";
 import { SettingsHooks } from "./SettingsHooks";
@@ -353,15 +353,15 @@ function useOwn(item: SharedItem, machine: string) {
   // Where one can only be replaced by the command there, that replaces every file it kept.
   const all = files.all.some((path) => here(path) && !files.take.includes(path)) ? files.all : [];
   const keep = (keep: boolean) => putJson("/api/sharing/own", { id: item.id, machine, keep });
-  return { held, take, all, keep };
+  const kept = files.all.length ? files.all : files.take;
+  return { held, take, all, kept, keep, here };
 }
 
 type ReplaceProps = { item: SharedItem; machine: Machine; compare: Compare; done: () => void };
 
 /** The buttons by a machine that has its own version of the item: see how it differs, or have the shared one. */
 function Replace({ item, machine, compare, done }: ReplaceProps) {
-  const [failed, setFailed] = useState<string>();
-  const { held, take, all, keep } = useOwn(item, machine.name);
+  const { held, take, all } = useOwn(item, machine.name);
   if (onMachine(item, machine)?.word !== "its own") return null;
   const label = "Use shared";
   const replaces = held || take.length > 0 || all.length > 0;
@@ -375,28 +375,39 @@ function Replace({ item, machine, compare, done }: ReplaceProps) {
         </button>
       )}
       {held ? (
-        // Held back by the user's choice: lifting that sends it.
-        <button type="button" onClick={() => void keep(false).then(done, (e) => setFailed(errorText(e)))}>
+        // Held back by the user's choice: what lifting that takes is said in the dialog.
+        <button type="button" onClick={() => compare(item, machine.name)}>
           {label}
         </button>
       ) : (
         replaces && <UseShared machine={machine.name} take={take} all={all} label={label} done={done} plain />
       )}
-      {failed && <ErrorState message={failed} />}
     </>
   );
 }
 
 /** How a machine's own version of an item differs, opened from its buttons. */
 function ItemDifferences({ item, machine, onClose }: { item: SharedItem; machine: string; onClose: () => void }) {
-  const { held, take, all, keep } = useOwn(item, machine);
+  const { held, take, all, kept, keep, here } = useOwn(item, machine);
+  const { refresh } = useOverview();
+  const [lifted, setLifted] = useState(false);
+  const lift = async () => {
+    await keep(false);
+    const overview = await refresh();
+    if (!overview) throw new Error(`Couldn't check whether ${machine}'s version was replaced.`);
+    const now = ownFilesOf(overview.needs, machine);
+    if (![...now.take, ...now.all].some(here)) return;
+    setLifted(true);
+    throw new StillOwn(`${machine} still has its own version. Use shared version again to replace it.`);
+  };
   return (
     <DifferencesDialog
       machine={machine}
       of={all.length ? { paths: all } : { item: item.id }}
       take={take}
       all={all}
-      lift={held ? () => keep(false) : undefined}
+      lift={held && !lifted ? lift : undefined}
+      kept={kept}
       keep={() => keep(true)}
       onClose={onClose}
     />

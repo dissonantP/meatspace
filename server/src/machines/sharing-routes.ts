@@ -74,13 +74,18 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines, write?: Su
       send();
       return c.body(null, 204);
     })
-    .put("/own", withBody(KeepOwnRequest), (c) => {
+    .put("/own", withBody(KeepOwnRequest), async (c) => {
       const { id, machine, keep } = c.var.body;
       if (!machines.has(machine)) return c.json({ error: `no machine ${machine}` }, 404);
+      if (!keep && !machines.shares(machine))
+        return c.json({ error: `${machine} can't be sent to now, so its version wasn't replaced.` }, 409);
       sharing.keepOwn(id, machine, keep);
       // Taking the shared one again replaces it, as far as the client lets that be asked.
       if (keep) send();
-      else void shared.send(machine, sharing.paths(id));
+      // Waited for: what the machine still keeps of it is read right after.
+      else await shared.send(machine, sharing.paths(id));
+      const error = !keep && shared.state(machine)?.error;
+      if (error) return c.json({ error: `Couldn't send it to ${machine}: ${error}` }, 502);
       return c.body(null, 204);
     })
     .post("/move", withBody(MoveHookRequest), (c) => {

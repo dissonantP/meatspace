@@ -22,6 +22,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
   const stamp = `${info.project.name}-${Date.now().toString(36).slice(-4)}`;
   const [machine, file] = [`box-${stamp}`, `output-styles/brief-${stamp}.md`];
   const box = fakeBox();
+  const skill = `tool-${stamp}`;
   const there = mkdtempSync(join(realpathSync(tmpdir()), "box-claude-"));
   process.env.CLAUDE_CONFIG_DIR = there;
   // The client takes a Meatspace under its home for one on the box, which isn't offered sharing: the box has none.
@@ -111,6 +112,30 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await differences.getByRole("button", { name: "Use shared version" }).click();
     await expect(differences).toBeHidden();
     await expect.poll(() => readFileSync(join(there, file), "utf8"), { timeout: 40_000 }).toContain("shared anew");
+
+    // A kept script is only replaced by the command there, which one press does, having said so.
+    const script = `skills/${skill}/run.sh`;
+    put(there, script, "echo its own\n");
+    put(CLAUDE, script, "echo shared\n");
+    put(CLAUDE, `skills/${skill}/SKILL.md`, `---\nname: ${skill}\ndescription: Runs\n---\nRun it.\n`);
+    await page.goto("/admin/overview");
+    await expect(own).toBeVisible({ timeout: 60_000 });
+    await own.getByRole("button", { name: "Show differences" }).click();
+    await dialog.getByRole("button", { name: "Keep its own" }).click();
+    await expect(own).toHaveCount(0, { timeout: 40_000 });
+    await page.goto("/admin/sharing");
+    const skills = page.getByRole("region", { name: "Skills" });
+    if ((page.viewportSize()?.width ?? 0) <= 700) await skills.getByRole("button", { name: new RegExp(skill) }).click();
+    const row =
+      (page.viewportSize()?.width ?? 0) <= 700 ? dialog : skills.getByRole("row", { name: new RegExp(skill) });
+    await row.getByRole("button", { name: "Use shared", exact: true }).click();
+    await expect(differences).toContainText(`replaces all of ${machine}'s own versions of ${skill}`, {
+      timeout: 20_000,
+    });
+    await page.screenshot({ path: info.outputPath("script.png") });
+    await differences.getByRole("button", { name: "Use shared version" }).click();
+    await expect(differences).toBeHidden({ timeout: 40_000 });
+    await expect.poll(() => readFileSync(join(there, script), "utf8"), { timeout: 40_000 }).toBe("echo shared\n");
     await page.goto("/admin/hosts");
     await page.screenshot({ path: info.outputPath("hosts.png") });
     await page.goto("/admin");
@@ -122,6 +147,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     delete process.env.CLAUDE_CONFIG_DIR;
     process.env.HOME = home;
     rmSync(join(CLAUDE, file), { force: true });
+    rmSync(join(CLAUDE, "skills", skill), { recursive: true, force: true });
     rmSync(there, { recursive: true, force: true });
   }
 });

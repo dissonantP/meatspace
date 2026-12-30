@@ -16,11 +16,16 @@ type Props = {
   /** The files the server may ask to have replaced, and every file kept where some take the command there. */
   take: string[];
   all: string[];
-  /** Taking the shared version is only lifting the user's choice to keep the machine's. */
+  /** Where the user chose to keep the machine's: lifts that, and fails where that alone didn't replace it. */
   lift?: (() => Promise<unknown>) | undefined;
+  /** Every other file the machine kept, which the command there replaces too. */
+  kept?: string[];
   keep: () => Promise<unknown>;
   onClose: () => void;
 };
+
+/** Lifting the choice to keep it left some of it the machine's own. */
+export class StillOwn extends Error {}
 
 const parseFiles = (answer: unknown) => Differences.parse(answer);
 
@@ -48,28 +53,37 @@ function newer(machine: string, own?: string, shared?: string) {
 }
 
 /** A machine's own files against the shared ones, with the choice between them, and an agent's reading on request. */
-export function DifferencesDialog({ machine, of, take, all, lift, keep, onClose }: Props) {
+export function DifferencesDialog({ machine, of, take, all, lift, kept = [], keep, onClose }: Props) {
   const body = { machine, of };
   const found = useDifferences(body);
   const command = useMachineCommand(machine, () => undefined);
   const [failed, setFailed] = useState<string>();
-  const close = (request: Promise<unknown>) => request.then(onClose, (e) => setFailed(errorText(e)));
+  const report = (e: unknown) => setFailed(errorText(e));
+  const files = found.value?.files;
+  // What isn't Markdown is only replaced by the command on the machine.
+  const scripts = !!lift && !!files?.some((file) => !file.path.toLowerCase().endsWith(".md"));
+  const replaced = lift ? (scripts ? [...(files ?? []).map((file) => file.path), ...kept] : []) : all;
   const takeShared = async () => {
     setFailed(undefined);
-    if (lift) return close(lift());
-    const done = await (all.length ? command.run("take-all") : command.run("take", { paths: take }));
+    try {
+      await lift?.();
+    } catch (e) {
+      // A script is still its own after lifting, as expected: the command is next.
+      if (!(scripts && e instanceof StillOwn)) return report(e);
+    }
+    if (lift && !scripts) return onClose();
+    const done = await (lift || all.length ? command.run("take-all") : command.run("take", { paths: take }));
     if (done) onClose();
   };
-  const files = found.value?.files;
   return (
     <Dialog
       title={`How ${machine}'s version differs`}
       primary={command.running ? "Replacing…" : "Use shared version"}
-      primaryDisabled={command.running || (!lift && !take.length && !all.length)}
+      primaryDisabled={command.running || (lift ? !files && !found.error : !take.length && !all.length)}
       onPrimary={() => void takeShared()}
       onClose={onClose}
       footer={
-        <button type="button" disabled={command.running} onClick={() => void close(keep())}>
+        <button type="button" disabled={command.running} onClick={() => void keep().then(onClose, report)}>
           Keep its own
         </button>
       }
@@ -78,10 +92,10 @@ export function DifferencesDialog({ machine, of, take, all, lift, keep, onClose 
         <span className="del">- {machine}'s own</span>
         <span className="ins">+ yours, shared</span>
       </p>
-      {all.length > 0 && !lift && (
+      {replaced.length > 0 && (
         <p className="ms-dialog-text">
-          Use shared version replaces all of {machine}'s own versions of {namesIn(all).join(", ")}, with a backup of
-          each there. Some include programs, so your shared programs will run on {machine}.
+          Use shared version replaces all of {machine}'s own versions of {namesIn(replaced).join(", ")}, with a backup
+          of each there. Some include programs, so your shared programs will run on {machine}.
         </p>
       )}
       {!!files?.length && (
