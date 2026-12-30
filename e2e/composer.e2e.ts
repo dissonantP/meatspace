@@ -62,7 +62,7 @@ test("Enter sends on a desktop and adds a line on a touch screen; Shift-Enter ad
   }
 });
 
-test("while the agent works, an empty box offers Stop, which cancels the turn; typing brings back Send, which queues", async ({
+test("while the agent works, Stop is beside Send, with text in the box too, and cancels the turn; Send queues", async ({
   page,
 }) => {
   await openSpace(page);
@@ -71,15 +71,20 @@ test("while the agent works, an empty box offers Stop, which cancels the turn; t
   const stop = chat(page).getByRole("button", { name: "Stop" });
   await expect(stop).toBeVisible();
 
+  await expect(stop).toHaveText("Stop");
   await box(page).fill("queued");
-  await expect(stop).toBeHidden();
+  await expect(stop).toBeVisible();
   await chat(page).getByRole("button", { name: "Send" }).click();
   await expect(box(page)).toHaveValue("");
   await expect(chat(page).locator(".ms-chat-user")).toHaveCount(1);
 
+  // With text in the box, Stop stops the turn and leaves the text.
+  await box(page).fill("half typed");
   await stop.click();
+  await expect(box(page)).toHaveValue("half typed");
   // The cancelled turn ends, and the queued message goes next.
   await expect(chat(page).locator(".ms-chat-agent").last()).toContainText("queued");
+  await box(page).fill("");
   await expect(stop).toBeHidden();
   await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
 });

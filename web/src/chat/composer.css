@@ -12,6 +12,16 @@
   /* Clear of a phone's home indicator. */
   padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));
 }
+/* Stop, with its word, as tall as Send beside it. */
+:where(.ms) .ms-composer button.ms-composer-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--row-h);
+  /* Apart from Send, so a thumb aimed at Send doesn't end the turn. */
+  margin-inline-end: var(--sp-3);
+}
 /* On a phone the buttons sit closer, leaving the text the room. */
 @media (max-width: 700px) {
   .ms-composer .ms-message-box-row {

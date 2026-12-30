@@ -59,16 +59,17 @@ test("the user flow: first message starts the agent, Stop cancels, a message typ
   await send(page).click();
   await expect(chat(page).locator(".ms-chat-agent")).toHaveText("echo: hello");
 
-  // A held turn: an empty or blank box offers Stop.
+  // A held turn offers Stop, with the box empty, blank or typed in.
   await box(page).fill("wait");
   await box(page).press("Control+Enter");
   await expect(stop(page)).toBeVisible();
   await box(page).fill("   ");
   await expect(stop(page)).toBeVisible();
 
-  // Typing brings back Send; Ctrl-Enter queues the message without showing it as sent yet.
+  // Ctrl-Enter queues the message without showing it as sent yet.
   await box(page).fill("after the wait");
-  await expect(stop(page)).toBeHidden();
+  await expect(stop(page)).toBeVisible();
+  await expect(send(page)).toBeEnabled();
   await box(page).press("Control+Enter");
   await expect(box(page)).toHaveValue("");
   await expect(chat(page).locator(".ms-chat-user")).toHaveCount(2);

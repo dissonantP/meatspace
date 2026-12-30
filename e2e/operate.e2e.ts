@@ -88,7 +88,7 @@ test("its chat is operated: a question answered, a turn stopped", async ({ page 
   await page.getByText("Postgres").click();
   await page.getByText("Redis").click();
   await page.getByRole("textbox", { name: "Note" }).fill("x");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.locator(".ms-ask").getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(/answer: .*"db":"pg"/)).toBeVisible();
 
   await say(page, "wait");

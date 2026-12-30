@@ -4,7 +4,7 @@ import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { useWorkflowCommands } from "../flows/commands";
 import { type DraftStore, useDraftText } from "../replies/draft";
-import { IconButton } from "../ui/Icon";
+import { Glyph, IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { ErrorState } from "../ui/StatePatterns";
 import { AgentChips } from "./AgentChips";
@@ -26,7 +26,7 @@ type Props = {
   draft: DraftStore;
   /** The space's name, for the placeholder. */
   name: string;
-  /** The agent is taking a turn: an empty box offers Stop instead of Send. */
+  /** The agent is taking a turn: Stop shows beside Send. */
   busy: boolean;
   /** The space's agent, once it has one: its mode and model show as chips. */
   session?: AgentSession;
@@ -55,7 +55,8 @@ type Props = {
  * the message waits in its queue. A "/" at the start opens the slash-command picker. Files come
  * from the paperclip or a paste, and show as removable chips over the text until it's sent, under
  * the chip for the briefing that goes with it (unless it's a slash command), which you can skip. One row
- * holds the paperclip, the text, the agent's mode and model chips, and Send or Stop.
+ * holds the paperclip, the text, the agent's mode and model chips, and Send, with Stop before it
+ * while the agent works.
  */
 export function Composer({
   spaceId,
@@ -210,17 +211,19 @@ export function Composer({
       >
         <AgentChips spaceId={spaceId} session={session} disabled={disabled} compact={phone} onError={setError} />
         <ContextMeter context={session?.context} />
-        {busy && empty ? (
-          <IconButton name="stop" label="Stop" className="danger" onClick={() => void stop()} />
-        ) : (
-          <IconButton
-            name="send"
-            label="Send"
-            className="primary"
-            type="submit"
-            disabled={empty || attachments.uploading || disabled}
-          />
+        {busy && (
+          <button type="button" className="danger ms-composer-stop" onClick={() => void stop()}>
+            <Glyph name="stop" />
+            Stop
+          </button>
         )}
+        <IconButton
+          name="send"
+          label="Send"
+          className="primary"
+          type="submit"
+          disabled={empty || attachments.uploading || disabled}
+        />
       </MessageBox>
       {/* Outside the message box: a dialog's form can't sit inside another. */}
       {showBriefing && <BriefingDialog spaceId={spaceId} onClose={() => setShowBriefing(false)} />}
