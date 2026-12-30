@@ -128,3 +128,21 @@ main form .ms-linked-offer label {
   color: var(--fg);
   white-space: nowrap;
 }
+
+/* The two there that settings are about, the person and the agents, each set apart under its name. */
+.ms-linked-who {
+  border-top: var(--bw) solid var(--border);
+  padding-top: var(--sp-3);
+}
+
+.ms-linked-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.ms-linked-who > .ms-field:first-child > legend {
+  font-size: var(--fs);
+  font-weight: var(--fw-bold);
+  color: var(--fg);
+}

@@ -71,8 +71,8 @@ test("operating is turned on in the link's settings, after asking", async ({ pag
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
   await page
-    .getByRole("dialog", { name: /operate your spaces/ })
-    .getByRole("button", { name: "Let it operate them" })
+    .getByRole("dialog", { name: /Turn on “Operate spaces here”/ })
+    .getByRole("button", { name: "Let them operate" })
     .click();
   await expect.poll(operates, { timeout: 15_000 }).toBe(true);
 });

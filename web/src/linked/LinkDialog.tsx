@@ -22,29 +22,37 @@ const LEVELS: { value: MachineLevel; label: string }[] = [
   { value: "full", label: "Full access" },
 ];
 
+/** The settings asked about, in the words they have in the dialog, so it's clear which one to turn off. */
+const USER = "See and write here as you";
+const OPERATE = "Operate spaces here";
+const LOGIN = "This machine's Claude login";
+
 /** What's asked about before it's given. */
 const ASKS = {
   user: {
-    title: (name: string) => `Let ${name} write here as you?`,
-    primary: "Let it write as you",
-    text: "Whoever controls that Meatspace can write to every space here as you, and so get commands run on this machine.",
+    title: (name: string) => `Turn on “${USER}” for ${name}?`,
+    primary: "Let them write as you",
+    text: "Whoever uses that Meatspace can write in every space here, and it counts as you writing, so they can get commands run on this machine.",
   },
   full: {
-    title: (name: string) => `Give ${name} full access?`,
-    primary: "Give full access",
-    text: "What its agents write will count like an agent's here, so it can get commands run on this machine.",
+    title: (name: string) => `Give agents on ${name} “Full access”?`,
+    primary: "Give its agents full access",
+    text: "What its agents write will count like an agent's here, so they can get commands run on this machine.",
   },
   operate: {
-    title: (name: string) => `Let ${name} operate your spaces?`,
-    primary: "Let it operate them",
-    text: "Whoever controls that Meatspace can approve what the agents here ask to do, stop them and switch their modes, and so get commands run on this machine.",
+    title: (name: string) => `Turn on “${OPERATE}” for ${name}?`,
+    primary: "Let them operate",
+    text: "Whoever uses that Meatspace can approve what the agents here ask to do, stop them and switch their modes, and so get commands run on this machine.",
   },
   account: {
-    title: (name: string) => `Lend ${name} your Claude login?`,
+    title: (name: string) => `Lend ${name} “${LOGIN}”?`,
     primary: "Lend it",
     text: "Whoever controls that machine can use your Claude account while it has the login, which lasts some hours.",
   },
 };
+
+/** Operating comes with seeing and writing here: without that, its switch gives nothing. */
+const operates = (gives: LinkGives) => gives.user && gives.operate;
 
 /** What it takes by hand for the other end to be let in; only until it has been, and only if asking there can't. */
 function Setup({ link }: { link: LinkInfo }) {
@@ -164,7 +172,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
   const asks: (keyof typeof ASKS)[] = [
     ...(gives.user && !link.gives.user ? (["user"] as const) : []),
     ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
-    ...(gives.operate && !link.gives.operate ? (["operate"] as const) : []),
+    ...(operates(gives) && !operates(link.gives) ? (["operate"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
   const change = (of: Partial<LinkGives>) => setGives({ ...gives, ...of });
@@ -201,33 +209,40 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         <TextField label="Name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
         <Switch label="On" checked={on} onChange={setOn} />
         {itAsks && (
-          <Switch label="See and chat with spaces here" checked={gives.user} onChange={(user) => change({ user })} />
+          <div className="ms-linked-who">
+            <fieldset className="ms-field ms-linked-spaces">
+              <legend>A person on {link.name}</legend>
+              <Switch label={USER} checked={gives.user} onChange={(user) => change({ user })} />
+              {gives.user && (
+                <Switch label={OPERATE} checked={gives.operate} onChange={(operate) => change({ operate })} />
+              )}
+              {gives.user && gives.operate && (
+                <RadioOptions
+                  label="Loosest permission mode they can set here"
+                  options={MODES}
+                  value={gives.loosestMode}
+                  onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
+                  stacked
+                />
+              )}
+            </fieldset>
+          </div>
         )}
-        {itAsks && gives.user && (
-          <Switch label="Operate spaces here" checked={gives.operate} onChange={(operate) => change({ operate })} />
-        )}
-        {itAsks && gives.user && gives.operate && (
+        <div className="ms-linked-who">
           <RadioOptions
-            label="Loosest permission mode it can set here"
-            options={MODES}
-            value={gives.loosestMode}
-            onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
+            label={`Agents on ${link.name}`}
+            options={LEVELS}
+            value={gives.level}
+            onChange={(level) => change({ level: level as MachineLevel })}
             stacked
           />
-        )}
-        <RadioOptions
-          label="What its agents can do"
-          options={LEVELS}
-          value={gives.level}
-          onChange={(level) => change({ level: level as MachineLevel })}
-          stacked
-        />
-        {opensSpaces(gives.level) && (
-          <fieldset className="ms-field ms-linked-spaces">
-            <legend>Spaces its agents can message</legend>
-            <SpacePick data={data} spaces={gives.spaces} onChange={(spaces) => change({ spaces })} />
-          </fieldset>
-        )}
+          {opensSpaces(gives.level) && (
+            <fieldset className="ms-field ms-linked-spaces">
+              <legend>Spaces they can message</legend>
+              <SpacePick data={data} spaces={gives.spaces} onChange={(spaces) => change({ spaces })} />
+            </fieldset>
+          )}
+        </div>
         {itAsks && (
           <fieldset className="ms-field ms-linked-spaces">
             <legend>What it can take</legend>
@@ -237,11 +252,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
               aren't ticked.
             </p>
             {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
-            <Switch
-              label="This machine's Claude login"
-              checked={gives.account}
-              onChange={(account) => change({ account })}
-            />
+            <Switch label={LOGIN} checked={gives.account} onChange={(account) => change({ account })} />
           </fieldset>
         )}
         {error && <ErrorState message={error} />}
@@ -257,7 +268,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
           }}
           onClose={() => setConfirming([])}
         >
-          <p className="ms-dialog-text">{ASKS[confirming[0]].text} Only do this if you trust it completely.</p>
+          <p className="ms-dialog-text">{ASKS[confirming[0]].text} Only do this if you trust them completely.</p>
         </Dialog>
       )}
       {removing && (

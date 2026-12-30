@@ -128,7 +128,7 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
   const dialog = page.getByRole("dialog", { name: "laptop" });
-  await dialog.getByRole("switch", { name: /See and chat/ }).check();
+  await dialog.getByRole("switch", { name: "See and write here as you" }).check();
   // A new link opens nothing until a level is picked; then every space, unless limited.
   const limit = dialog.getByRole("switch", { name: "Limit to chosen spaces" });
   await expect(limit).toBeHidden();
@@ -145,7 +145,10 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
   // Letting its user write here is asked about first.
-  await page.getByRole("button", { name: "Let it write as you" }).click();
+  const asked = page.getByRole("dialog", { name: /Turn on “See and write here as you”/ });
+  await expect(asked).toBeVisible();
+  await shot("confirm");
+  await asked.getByRole("button", { name: "Let them write as you" }).click();
   await expect(dialog).toBeHidden();
   // A shares "Meatspace" with B's agents the same way.
   expect(
