@@ -24,6 +24,9 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
   const box = fakeBox();
   const there = mkdtempSync(join(realpathSync(tmpdir()), "box-claude-"));
   process.env.CLAUDE_CONFIG_DIR = there;
+  // The client takes a Meatspace under its home for one on the box, which isn't offered sharing: the box has none.
+  const home = process.env.HOME;
+  process.env.HOME = box.home;
   saveClientConfig(box.dir, { folders: [box.home], terminals: false });
   put(CLAUDE, file, style("shared"));
   put(there, file, style("its own"));
@@ -69,6 +72,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     stop.abort();
     await running;
     delete process.env.CLAUDE_CONFIG_DIR;
+    process.env.HOME = home;
     rmSync(join(CLAUDE, file), { force: true });
     rmSync(there, { recursive: true, force: true });
   }

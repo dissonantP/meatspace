@@ -13,39 +13,48 @@ import { approveLink, askToApprove, changeLink, removeLink, setUpByHand } from "
 import { OfferPick } from "./OfferPick";
 import { SpacePick } from "./SpacePick";
 
-const MODES = LoosestMode.options.map((value) => ({ value, label: modeName(value) }));
+const MODE_ABOUTS: Record<LoosestMode, string> = {
+  default: "Agents ask before they change files or run commands.",
+  acceptEdits: "Agents change files without asking, and ask before they run commands.",
+  auto: "Agents decide by themselves what's safe to do without asking.",
+  bypassPermissions: "Agents never ask.",
+};
+const MODES = LoosestMode.options.map((value) => ({ value, label: modeName(value), about: MODE_ABOUTS[value] }));
 
-const LEVELS: { value: MachineLevel; label: string }[] = [
-  { value: "isolated", label: "Isolated" },
-  { value: "replies-only", label: "Replies only" },
-  { value: "chat-only", label: "Chat only" },
-  { value: "full", label: "Full access" },
+const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
+  { value: "isolated", label: "Isolated", about: "Nothing, not even replies." },
+  { value: "replies-only", label: "Replies only", about: "Only answers to agents that wrote to them first." },
+  {
+    value: "chat-only",
+    label: "Chat only",
+    about: "Messages to any agent. Agents are told not to run commands or change files for them.",
+  },
+  {
+    value: "full",
+    label: "Full access",
+    about: "Messages that agents act on as if from each other, so they can get commands run on this machine.",
+  },
 ];
 
-/** The settings asked about, in the words they have in the dialog, so it's clear which one to turn off. */
-const USER = "See and write here as you";
-const OPERATE = "Operate spaces here";
-const LOGIN = "This machine's Claude login";
-
-/** What's asked about before it's given. */
+/** What's asked about before it's given, in the words the setting has in the dialog, so it's clear which one to turn off. */
 const ASKS = {
   user: {
-    title: (name: string) => `Turn on “${USER}” for ${name}?`,
-    primary: "Let them write as you",
-    text: "Whoever uses that Meatspace can write in every space here, and it counts as you writing, so they can get commands run on this machine.",
+    title: (name: string) => `Let people using Meatspace on ${name} read and write in this one's chats?`,
+    primary: "Let them read and write",
+    text: "Agents treat what they write as coming from you, so they can get commands run on this machine.",
   },
   full: {
-    title: (name: string) => `Give agents on ${name} “Full access”?`,
-    primary: "Give its agents full access",
-    text: "What its agents write will count like an agent's here, so they can get commands run on this machine.",
+    title: (name: string) => `Give agents on ${name} full access?`,
+    primary: "Give full access",
+    text: "This Meatspace's agents will act on their messages as if from each other, so they can get commands run on this machine.",
   },
   operate: {
-    title: (name: string) => `Turn on “${OPERATE}” for ${name}?`,
-    primary: "Let them operate",
-    text: "Whoever uses that Meatspace can approve what the agents here ask to do, stop them and switch their modes, and so get commands run on this machine.",
+    title: (name: string) => `Let people using Meatspace on ${name} approve, stop and change this one's agents?`,
+    primary: "Let them",
+    text: "By approving what agents ask to do, and changing how much they do without asking, they can get commands run on this machine.",
   },
   account: {
-    title: (name: string) => `Lend ${name} “${LOGIN}”?`,
+    title: (name: string) => `Let ${name} use this machine's Claude login?`,
     primary: "Lend it",
     text: "Whoever controls that machine can use your Claude account while it has the login, which lasts some hours.",
   },
@@ -211,14 +220,24 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         {itAsks && (
           <div className="ms-linked-who">
             <fieldset className="ms-field ms-linked-spaces">
-              <legend>A person on {link.name}</legend>
-              <Switch label={USER} checked={gives.user} onChange={(user) => change({ user })} />
+              <legend>People using Meatspace on {link.name}</legend>
+              <Switch
+                label="Can read and write in this Meatspace's chats"
+                hint={`Its spaces show in the sidebar on ${link.name}, and agents treat what's written there as coming from you.`}
+                checked={gives.user}
+                onChange={(user) => change({ user })}
+              />
               {gives.user && (
-                <Switch label={OPERATE} checked={gives.operate} onChange={(operate) => change({ operate })} />
+                <Switch
+                  label="Can also approve what agents do, and stop or change them"
+                  hint="Everything you can do in a chat, such as answering their questions, switching their model and attaching files."
+                  checked={gives.operate}
+                  onChange={(operate) => change({ operate })}
+                />
               )}
               {gives.user && gives.operate && (
                 <RadioOptions
-                  label="Loosest permission mode they can set here"
+                  label="How much they can let an agent do without asking, at most"
                   options={MODES}
                   value={gives.loosestMode}
                   onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
@@ -230,7 +249,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         )}
         <div className="ms-linked-who">
           <RadioOptions
-            label={`Agents on ${link.name}`}
+            label={`What agents on ${link.name} can send to this Meatspace's agents`}
             options={LEVELS}
             value={gives.level}
             onChange={(level) => change({ level: level as MachineLevel })}
@@ -238,21 +257,25 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
           />
           {opensSpaces(gives.level) && (
             <fieldset className="ms-field ms-linked-spaces">
-              <legend>Spaces they can message</legend>
+              <legend>Spaces that agents on {link.name} can message</legend>
               <SpacePick data={data} spaces={gives.spaces} onChange={(spaces) => change({ spaces })} />
             </fieldset>
           )}
         </div>
         {itAsks && (
           <fieldset className="ms-field ms-linked-spaces">
-            <legend>What it can take</legend>
+            <legend>What {link.name} can copy from this Meatspace</legend>
             <p className="ms-dialog-text ms-linked-note">
-              Only an offer: nothing is copied until it's picked on {link.name}, under Admin › Sharing. Both sides can
-              tick everything: what one takes from the other isn't offered back while it follows. Items you add later
-              aren't ticked.
+              Tick what it may copy. Nothing is copied until it's picked on {link.name}, under Admin › Sharing. Both
+              sides can offer everything, as copies aren't offered back. What you add later isn't ticked.
             </p>
             {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
-            <Switch label={LOGIN} checked={gives.account} onChange={(account) => change({ account })} />
+            <Switch
+              label="Can use this machine's Claude login"
+              hint={`Agents on ${link.name} then use your Claude account and its limits.`}
+              checked={gives.account}
+              onChange={(account) => change({ account })}
+            />
           </fieldset>
         )}
         {error && <ErrorState message={error} />}

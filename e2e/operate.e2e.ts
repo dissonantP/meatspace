@@ -67,12 +67,12 @@ test("operating is turned on in the link's settings, after asking", async ({ pag
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
   const dialog = page.getByRole("dialog", { name: "laptop" });
-  await dialog.getByRole("switch", { name: "Operate spaces here" }).check();
+  await dialog.getByRole("switch", { name: "Can also approve what agents do, and stop or change them" }).check();
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
   await page
-    .getByRole("dialog", { name: /Turn on “Operate spaces here”/ })
-    .getByRole("button", { name: "Let them operate" })
+    .getByRole("dialog", { name: /approve, stop and change this one's agents/ })
+    .getByRole("button", { name: "Let them" })
     .click();
   await expect.poll(operates, { timeout: 15_000 }).toBe(true);
 });

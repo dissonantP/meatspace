@@ -300,10 +300,17 @@ export function RadioOptions({
   );
 }
 
-type SwitchProps = { label: string; checked: boolean; onChange: (checked: boolean) => void };
+type SwitchProps = {
+  label: string;
+  /** What it does, under the label. */
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+};
 
 /** An on/off switch with its label after it; bigger on touch screens. */
-export function Switch({ label, checked, onChange }: SwitchProps) {
+export function Switch({ label, hint, checked, onChange }: SwitchProps) {
+  const id = useId();
   return (
     <label className="ms-switch-row">
       <input
@@ -312,9 +319,18 @@ export function Switch({ label, checked, onChange }: SwitchProps) {
         className="ms-switch"
         checked={checked}
         aria-checked={checked}
+        aria-label={hint && label}
+        aria-describedby={hint && `${id}-hint`}
         onChange={(e) => onChange(e.currentTarget.checked)}
       />
-      {label}
+      {hint ? (
+        <span className="ms-switch-text">
+          {label}
+          <small id={`${id}-hint`}>{hint}</small>
+        </span>
+      ) : (
+        label
+      )}
     </label>
   );
 }

@@ -220,6 +220,15 @@
   font-size: var(--fs);
   color: var(--fg);
 }
+.ms .ms-switch-row:has(.ms-switch-text) {
+  align-items: flex-start;
+  margin-block: var(--sp-2);
+}
+.ms-switch-text small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
 
 /* The invalid mark keeps its red when focused, with a red ring for the focus. */
 .ms :is(input, textarea)[aria-invalid="true"]:focus {

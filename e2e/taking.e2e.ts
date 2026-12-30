@@ -90,7 +90,7 @@ test("what may be taken is picked in the link's settings, one by one", async ({ 
   await all.uncheck();
   await expect(dialog.getByRole("checkbox", { name: "notes", exact: true })).not.toBeChecked();
   await all.check();
-  await dialog.getByRole("switch", { name: "This machine's Claude login" }).check();
+  await dialog.getByRole("switch", { name: "Can use this machine's Claude login" }).check();
   await shot(page, "offer");
   await dialog.getByRole("button", { name: "Save" }).click();
   await page.getByRole("button", { name: "Lend it" }).click();
