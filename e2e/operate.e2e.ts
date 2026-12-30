@@ -1,11 +1,15 @@
 // Two Meatspaces on this machine (see linked-servers.ts): A dials B, and B gives A full access.
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { saveClientConfig } from "../server/src/client/config";
+import { fakeBox } from "../server/src/machines/testing/box";
 import { json, linkNamed, linkUp, logIn, type Server, started } from "./linked-servers";
 
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
+const root = join(import.meta.dirname, "..");
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
@@ -17,6 +21,8 @@ let onA: string;
 let onB: string;
 /** The folder of the space Support, on B. */
 let at: string;
+let client: ChildProcess | undefined;
+let ports: string;
 
 const gives = { spaces: "all", level: "chat-only", items: [], account: false };
 const give = async (more: object) =>
@@ -42,6 +48,7 @@ test.beforeAll(async () => {
   const folder = join(tmpdir(), `meatspace-e2e-operate-${port}`);
   rmSync(folder, { recursive: true, force: true });
   at = join(folder, "support");
+  ports = folder;
   mkdirSync(join(at, ".git"), { recursive: true });
   writeFileSync(join(at, "notes.md"), "# Notes\n\nfrom the server\n\n![a picture](http://elsewhere.invalid/x.png)\n");
   writeFileSync(join(at, "a.txt"), "plain\u200Btext\n");
@@ -60,6 +67,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  client?.kill();
   await a?.stop();
   await b?.stop();
 });
@@ -387,4 +395,133 @@ test("taken back there, nothing can be operated again", async () => {
   await give({});
   await expect.poll(operates, { timeout: 30_000 }).toBe(false);
   expect((await a.api.get(api("/agent"))).status()).toBe(403);
+});
+
+/**
+ * A space of B's on a machine of its own, whose client holds its terminals: real shells, without herdr-core, which not
+ * every machine that runs these has.
+ */
+async function boxSpace() {
+  const box = fakeBox(join(ports, "box"), join(ports, "box-home"));
+  const work = join(box.home, "work");
+  mkdirSync(box.dir, { recursive: true });
+  mkdirSync(work, { recursive: true });
+  saveClientConfig(box.dir, { folders: [work], terminals: true });
+  const env = {
+    ...b.env,
+    HOME: box.home,
+    XDG_CONFIG_HOME: join(box.home, ".config"),
+    CLAUDE_CONFIG_DIR: join(box.home, ".claude"),
+    MEATSPACE_CLIENT_DIR: box.dir,
+  };
+  // Node itself, not tsx's wrapper, so that stopping it leaves nothing running.
+  const args = ["--import", "tsx", "server/src/client/main.ts", "run"];
+  client = spawn(process.execPath, args, { cwd: root, env, stdio: "ignore" });
+  const host = { client: true, prefix: box.prefix, level: "full" };
+  expect((await b.api.put("/api/hosts/box", { data: host })).ok()).toBe(true);
+  const data = { name: "Shells", settings: { host: "box", folder: { kind: "existing", path: work } } };
+  let id = "";
+  await expect
+    .poll(async () => {
+      const res = await b.api.post("/api/spaces", { data });
+      if (res.ok()) id = ((await res.json()) as { id: string }).id;
+      return res.ok();
+    })
+    .toBe(true);
+  return { id, work };
+}
+
+type Shell = { id: string; name: string; spaceId: string };
+const shellsOnB = async () => json<Shell[]>(await b.api.get("/api/terminals"));
+
+/** Waits for the open terminal's screen to show `text`, which may wrap on a narrow one. */
+const prints = (page: Page, text: string) =>
+  expect
+    .poll(async () => (await page.getByTestId("terminal-text").textContent())?.replace(/\s/g, ""))
+    .toContain(text.replace(/\s/g, ""));
+
+/** Types a line into the open terminal, once it's connected. */
+async function run(page: Page, line: string) {
+  await expect(page.getByTestId("terminal-view")).toHaveAttribute("data-state", "live");
+  await page.getByTestId("terminal").click();
+  await page.keyboard.type(line);
+  await page.keyboard.press("Enter");
+}
+
+test("its terminals are operated once switched on there, and those opened from here end with that", async ({
+  page,
+}, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/operate-${name}-${info.project.name}.png` });
+  const { id, work } = await boxSpace();
+  await json<Shell>(await b.api.post("/api/terminals", { data: { spaceId: id, name: "theirs" } }));
+  // Full access alone opens none.
+  await give({ level: "full" });
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/linked/${onA}/${id}`);
+  await page.getByRole("tab", { name: "Terminals" }).click();
+  await expect(page.getByText(/doesn't let this one open terminals/)).toBeVisible({ timeout: 30_000 });
+  await shot("terminals-off");
+
+  await logIn(page, b);
+  await quietly(page);
+  await page.goto(`${b.base}/admin/links`);
+  await page.getByRole("button", { name: "laptop" }).click();
+  const dialog = page.getByRole("dialog", { name: "laptop" });
+  const open = dialog.getByRole("switch", { name: /Let laptop open terminals here/ });
+  await expect(open).not.toBeChecked();
+  await open.click();
+  await shot("terminals-switch");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  const asked = page.getByRole("dialog", { name: "Let laptop open terminals here?" });
+  await expect(asked).toBeVisible();
+  await shot("terminals-confirm");
+  await asked.getByRole("button", { name: "Allow terminals" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await logIn(page, a);
+  await page.goto(`${a.base}/linked/${onA}/${id}`);
+  await page.getByRole("tab", { name: "Terminals" }).click();
+  const strip = page.getByRole("tablist", { name: "Terminals" });
+  await expect(strip.getByRole("tab", { name: "theirs" })).toBeVisible();
+
+  await page.getByRole("button", { name: "New terminal" }).click();
+  await expect(strip.getByRole("tab")).toHaveCount(2);
+  await run(page, "pwd");
+  await prints(page, work);
+  // Typed here, run there.
+  await run(page, "echo from''here");
+  await prints(page, "fromhere");
+  await shot("terminal");
+  await strip.getByRole("button", { name: "Rename" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename terminal" });
+  await rename.getByLabel("Name").fill("mine");
+  await rename.getByRole("button", { name: "Rename" }).click();
+  await expect(strip.getByRole("tab", { name: "mine" })).toBeVisible();
+
+  // Its screen is painted again for another view.
+  await page.reload();
+  await page.getByRole("tab", { name: "Terminals" }).click();
+  await strip.getByRole("tab", { name: "mine" }).click();
+  await prints(page, "fromhere");
+  // The program ends: said here.
+  await strip.getByRole("button", { name: "Close" }).click();
+  await expect(strip.getByRole("tab")).toHaveCount(1);
+  // One made there stays meanwhile: without herdr-core, a list with no terminal at all is refused.
+  const kept = await json<Shell>(await b.api.post("/api/terminals", { data: { spaceId: id, name: "kept" } }));
+  await run(page, "exit");
+  await expect(strip.getByRole("tab", { name: "theirs" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(strip.getByRole("tab", { name: "kept" })).toBeVisible();
+
+  await page.getByRole("button", { name: "New terminal" }).click();
+  await expect.poll(async () => (await shellsOnB()).length).toBe(2);
+  await run(page, "echo still''there");
+  await prints(page, "stillthere");
+
+  await give({ level: "full", terminals: false });
+  await expect.poll(async () => (await shellsOnB()).map((t) => t.id), { timeout: 15_000 }).toEqual([kept.id]);
+  await expect(page.getByText(/doesn't let this one open terminals/)).toBeVisible({ timeout: 30_000 });
+  await shot("terminal-access-ended");
+  expect((await a.api.get(`/api/linked/${onA}/api/terminals`)).status()).toBe(403);
 });

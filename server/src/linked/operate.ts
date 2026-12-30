@@ -42,7 +42,12 @@ const cleanEvent = ({ data, id }: Event): Event | undefined => {
 };
 
 /** An answer of the other side's as this one gives it to its own web app: checked, and with a type of its own saying. */
-async function checked(answer: Response, expected: LinkAnswer, name: string, asked: Asked): Promise<Response> {
+async function checked(
+  answer: Response,
+  expected: Exclude<LinkAnswer, "terminal">,
+  name: string,
+  asked: Asked,
+): Promise<Response> {
   const status = answer.status;
   if (!answer.ok) {
     const said = await readAnswer(answer, "a call", 64 * 1024).then(
@@ -101,7 +106,9 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn">) =>
     const path = url.pathname.replace(/^.*?\/api\/linked\/[^/]+\/api\//, "");
     const method = c.req.method as LinkApiCall["method"];
     const route = linkApiRoute(method, path);
-    if (!route) return c.json({ error: "that can't be done over a link" }, 404);
+    // A terminal's output, input and size are called by the WebSocket's side here alone (terminal-attach.ts).
+    if (!route || route.answer === "terminal" || route.guard === "typed")
+      return c.json({ error: "that can't be done over a link" }, 404);
     const bare = method === "GET" || method === "HEAD" || method === "DELETE";
     const body = bare ? undefined : await c.req.text();
     const ifMatch = c.req.header("if-match");

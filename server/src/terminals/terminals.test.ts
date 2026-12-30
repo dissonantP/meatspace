@@ -2,8 +2,9 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { HOME_SPACE_ID, Terminal } from "@meatspace/shared";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
+import { AgentTokens } from "../agent-api/tokens";
 import { FolderError } from "../agents/registry";
 import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
@@ -23,6 +24,8 @@ import {
   type TerminalSockets,
 } from "./socket";
 import { FakeTerminalBackend } from "./testing/fake";
+
+type LinkedPart = NonNullable<Parameters<typeof createApp>[0]["linked"]>;
 
 const auth = await makeTestAuth();
 const terminals = new FakeTerminalBackend();
@@ -151,6 +154,62 @@ describe("/api/terminals", () => {
     expect(await (await post({ spaceId: noPrefix.id })).json()).toEqual({
       error: "bare has no command prefix in settings, so terminals can't be opened there",
     });
+  });
+});
+
+describe("an agent, with its own token", async () => {
+  const space = store.create({ parentId: HOME_SPACE_ID, name: "Agent's" });
+  const agent = await kit.agents.create(kit.dir, { spaceId: space.id });
+  const agentTokens = new AgentTokens((id) => kit.agents.get(id) !== undefined);
+  const call = vi.fn();
+  const change = vi.fn();
+  const linked = { admin: { change }, others: { call } } as unknown as LinkedPart;
+  const withLinks = createApp({ auth, ...kit, spaces: { store, folders }, terminals, agentTokens, linked });
+  const as = (method: string, path: string, body?: unknown) =>
+    withLinks.request(path, {
+      method,
+      headers: { authorization: `Bearer ${agentTokens.of(agent.id)}`, "content-type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+
+  test.each<[string, string, (object | undefined)?]>([
+    // The side that operates: nothing over a link, a terminal's listing, opening or typing among it.
+    ["GET", "/api/linked/l1/api/terminals"],
+    ["POST", "/api/linked/l1/api/terminals", { spaceId: HOME_SPACE_ID }],
+    ["GET", "/api/linked/l1/api/terminals/t1/output"],
+    ["POST", "/api/linked/l1/api/terminals/t1/input", { data: "bHMK" }],
+    // The switch is the user's to turn on.
+    ["PATCH", "/api/linked/l1", { gives: { spaces: "all", level: "full", terminals: true } }],
+    // The side asked: the routes a link's stream is made of aren't an agent's.
+    ["GET", "/api/terminals/t1/output"],
+    ["POST", "/api/terminals/t1/input", { data: "bHMK" }],
+    ["POST", "/api/terminals/t1/size", { cols: 80, rows: 24 }],
+  ])("is refused %s %s", async (method, path, body) => {
+    expect((await as(method, path, body)).status).toBe(403);
+    expect(call).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  test("can't open the live stream of a linked terminal, which takes the user's login", async () => {
+    const attach = vi.fn();
+    const server = serve({ fetch: withLinks.fetch, hostname: "127.0.0.1", port: 0 });
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    const sockets = attachTerminalSockets(
+      server,
+      terminals,
+      { loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret) },
+      undefined,
+      () => ({ get: async () => true, attach }),
+    );
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/linked/l1/api/terminals/t1/stream`, {
+      headers: { authorization: `Bearer ${agentTokens.of(agent.id)}`, origin: `http://127.0.0.1:${port}` },
+    });
+    const status = await new Promise((resolve) => ws.on("unexpected-response", (_, res) => resolve(res.statusCode)));
+    expect(status).toBe(401);
+    expect(attach).not.toHaveBeenCalled();
+    sockets.closeAll();
+    server.close();
   });
 });
 

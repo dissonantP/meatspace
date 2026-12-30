@@ -32,7 +32,7 @@ import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
-import { Operated } from "./operated";
+import { Operated, type OperatedOptions } from "./operated";
 import { type LinkRecord, nothingYet, type Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
@@ -62,6 +62,7 @@ export type ServedOptions = {
   api?: (request: Request, link: string) => Response | Promise<Response>;
   /** See `OperatedOptions`. */
   folderOf?: (space: string) => string | undefined;
+  terminals?: OperatedOptions["terminals"];
 };
 
 /**
@@ -87,11 +88,13 @@ export class Served {
         inbox,
         api,
         folderOf: (space) => opts.folderOf?.(space),
+        ...(opts.terminals && { terminals: opts.terminals }),
         full: (link) => this.levelOf(link) === "full",
         agentOf: (space) => opts.spaceAgents.of(space)?.id,
         another: (link, entry) => this.fromAnotherLink(link, entry),
         anotherTurn: (link, space) => this.anotherTurn(link, space),
       });
+    opts.levels.onChange(() => this.operated?.levelsChanged());
     const asked = opts.links.asked();
     // Whoever asked before a restart still has this one's turn to ask.
     if (asked?.peer !== undefined) this.askedAt.set(asked.id, Date.now());

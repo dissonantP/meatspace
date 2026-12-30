@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { openAddress } from "../route";
+import { openAddress, openOutside } from "../route";
 import { KeysBar } from "./KeysBar";
 import { encodeMobileTerminalChord, mobileTerminalPrintableKey } from "./terminal/mobileTerminalControls";
 import { type ConnectionState, connectTerminal, type TerminalConnection } from "./terminal/terminalConnection";
@@ -23,13 +23,15 @@ const LABELS: Record<ConnectionState, string> = {
 
 export interface TerminalViewProps {
   readonly paneId: string;
+  /** A linked Meatspace's terminal: what it prints is that side's word, so its links open nothing of this App. */
+  readonly link?: string | undefined;
   /** The socket dropped (not the terminal ending): maybe the login is gone. */
   readonly onDrop?: () => void;
   /** The terminal itself ended, e.g. the program it ran exited. */
   readonly onEnded?: () => void;
 }
 
-export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
+export function TerminalView({ paneId, link, onDrop, onEnded }: TerminalViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const connection = useRef<TerminalConnection | null>(null);
   const ctrlRef = useRef(false);
@@ -80,6 +82,8 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
       undefined,
       readTerminalTheme(element),
     );
+    const open = link === undefined ? openAddress : openOutside;
+    renderer.openLink = open;
     rendererRef.current = renderer;
     let disposed = false;
     let stopInput = () => {};
@@ -116,7 +120,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
                 () => flash("Copied"),
                 () => undefined,
               );
-            else openAddress(event.url);
+            else open(event.url);
           },
           1500,
         );
@@ -129,7 +133,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
           }
           connection.current?.sendInput(data);
         });
-        connection.current = connectTerminal(paneId, {
+        const handlers: Parameters<typeof connectTerminal>[1] = {
           onOutput: (bytes) => renderer.write(bytes),
           // Every attach starts with a full paint of the screen: reset first so a reconnect doesn't double it.
           onFreshStart: () => renderer.write("\x1bc"),
@@ -139,7 +143,8 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
           },
           onOpen: sendSize,
           onDrop: () => onDropRef.current?.(),
-        });
+        };
+        connection.current = connectTerminal(paneId, handlers, link);
         observer = new ResizeObserver(sendSize);
         observer.observe(element);
         if (window.matchMedia("(pointer: fine)").matches) renderer.focus();
@@ -162,7 +167,7 @@ export function TerminalView({ paneId, onDrop, onEnded }: TerminalViewProps) {
       window.clearTimeout(noticeTimer.current);
       renderer.dispose();
     };
-  }, [paneId]);
+  }, [paneId, link]);
 
   return (
     <div className="terminal-view" data-testid="terminal-view" data-state={state} data-zoom={zoom}>

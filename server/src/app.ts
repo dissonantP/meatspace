@@ -96,6 +96,7 @@ import { type System, systemRoutes } from "./system/routes";
 import { spaceMovesApproved, taskRoutes } from "./tasks/routes";
 import type { Tasks } from "./tasks/tasks";
 import type { TerminalBackend } from "./terminals/backend";
+import { linkTerminalRoutes } from "./terminals/link-routes";
 import { terminalRoutes } from "./terminals/routes";
 import { updateRoutes } from "./updates/routes";
 import type { Updates } from "./updates/updates";
@@ -507,6 +508,7 @@ export function createApp({
         ? terminalRoutes(terminals, spaces.store, spaces.folders, agents, (id) => levels.ownOther(agents.get(id)))
         : new Hono(),
     )
+    .route("/api/terminals", linkTerminalRoutes(terminals))
     // Unknown API paths must not fall through to the UI's index.html.
     .all("/api/*", (c) => c.json({ error: "not found" }, 404))
     // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.

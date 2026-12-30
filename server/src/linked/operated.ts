@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  ADD_ACCOUNT_TERMINAL,
   AgentSession,
   type ChatItem,
   type InboxEntry,
@@ -9,12 +10,17 @@ import {
   type LoosestMode,
   linkApiRoute,
   PermissionAnswer,
+  RenameTerminalRequest,
   type SessionEvent,
   SetModeRequest,
   SpaceTree,
   splitBriefings,
   TaskView,
   TaskViewList,
+  TERMINAL_GUARDS,
+  Terminal,
+  TerminalList,
+  TerminalOutput,
   type WaitingRequest,
 } from "@meatspace/shared";
 import { allowsAnswer, allowsMode } from "../agents/cli/loosest";
@@ -24,6 +30,7 @@ import { notSettings } from "../client/work";
 import { followed } from "../spaces/docs";
 import { LinkedError, type Links } from "./links";
 import { guardSchedule, isScheduleGuard, shownSchedules, told } from "./operated-schedules";
+import { type LinkTerminals, linkSeesTerminal, NAME_TAKEN, newTerminal, toldTerminal } from "./operated-terminals";
 import { changedEvents, type Event } from "./sse";
 import type { LinkRecord } from "./store";
 
@@ -41,13 +48,25 @@ export type OperatedOptions = {
   another: (link: string, entry: InboxEntry) => boolean;
   /** Whether the turn the space's agent is on was begun by such words. */
   anotherTurn: (link: string, space: string) => boolean;
+  /** Keeps the terminals opened over a link, to end them with what lets it. */
+  terminals?: Pick<LinkTerminals, "start" | "add" | "sweep">;
 };
 
 type Route = NonNullable<ReturnType<typeof linkApiRoute>>;
 
 const ANOTHER = "A turn with another Meatspace";
+const terminalsOff = (name: string) =>
+  `That machine doesn't let this one open terminals. To allow it, go to Admin › Links there and turn on “Let ${name} open terminals here”.`;
+const isTerminalGuard = (guard: LinkGuard | undefined) =>
+  (TERMINAL_GUARDS as readonly (string | undefined)[]).includes(guard);
 /** The most streams one link holds open at once: the oldest ends for one more. */
 const STREAMS = 20;
+/** The most terminals one link holds open at once, as a browser's are limited (terminals/socket.ts). */
+const TERMINALS = 16;
+/** What of a terminal's output may wait for the other end before the stream is ended: it opens it again. */
+const BACKLOG = 8 * 1024 * 1024;
+
+type Stream = { link: string; space: string; terminal?: string | undefined };
 
 function read(body: string): unknown {
   try {
@@ -135,19 +154,43 @@ function shownTree(root: SpaceTree, shows: (space: string) => boolean): SpaceTre
  */
 export class Operated {
   /** The streams under way, oldest first, each ended once its link no longer lets it be. */
-  private readonly streams = new Map<AbortController, { link: string; space: string }>();
+  private readonly streams = new Map<AbortController, Stream>();
   /** What changes something here. */
   private readonly limit = new RateLimit(300);
 
   constructor(private readonly opts: OperatedOptions) {
     const look = (id: string) => {
-      const link = opts.links.get(id);
-      const may = !!link && opts.links.live(link) && opts.full(id);
-      for (const [stream, of] of this.streams)
-        if (of.link === id && !(may && opts.links.shows(link, of.space))) stream.abort();
+      this.end((of) => of.link === id);
+      void opts.terminals?.sweep();
     };
     opts.links.on("change", look);
     opts.links.on("removed", ({ id }) => look(id));
+    opts.terminals?.start((link, space) => this.allowsTerminal(link, space));
+  }
+
+  /** Whether the link lets its user operate the space just now. */
+  private allows(id: string, space: string): boolean {
+    const link = this.opts.links.get(id);
+    return !!link && this.opts.links.live(link) && this.opts.full(id) && this.opts.links.shows(link, space);
+  }
+
+  /** Whether it lets the user have terminals in the space too, which has its own switch. */
+  private allowsTerminal(id: string, space: string): boolean {
+    return this.allows(id, space) && !!this.opts.links.get(id)?.gives.terminals;
+  }
+
+  private end(which: (of: Stream) => boolean) {
+    for (const [stream, of] of this.streams) {
+      if (!which(of)) continue;
+      const may = of.terminal === undefined ? this.allows(of.link, of.space) : this.allowsTerminal(of.link, of.space);
+      if (!may) stream.abort();
+    }
+  }
+
+  /** What a machine is trusted with has changed, which a link that came with one goes by: terminals end at once. */
+  levelsChanged() {
+    this.end((of) => of.terminal !== undefined);
+    void this.opts.terminals?.sweep();
   }
 
   async call(linkId: string, { method, path, body, ifMatch }: LinkApiCall, gone?: AbortSignal): Promise<Response> {
@@ -159,7 +202,8 @@ export class Operated {
     const { pathname, searchParams } = new URL(`http://link/api/${path}`);
     const route = linkApiRoute(method, pathname.slice("/api/".length));
     if (!route) throw new LinkedError("update needed: that can't be done over a link on the Meatspace there", 403);
-    if (method !== "GET" && method !== "HEAD" && !this.limit.allow(linkId))
+    // Typing is many small calls, and no more than the shell it goes to allows anyway.
+    if (method !== "GET" && method !== "HEAD" && route.guard !== "typed" && !this.limit.allow(linkId))
       throw new LinkedError("too much at once: try a little later", 429);
     const space = route.params.space;
     if (space !== undefined && !this.opts.links.shows(link, decodeURIComponent(space)))
@@ -169,7 +213,7 @@ export class Operated {
     this.guard(link, route, said);
     const passed = isScheduleGuard(route.guard)
       ? ((await guardSchedule(route.guard, this.schedulesOf(link), route.params, said)) ?? said)
-      : said;
+      : ((await this.guardTerminal(link, route, said)) ?? said);
     const query = new URLSearchParams([...searchParams].filter(([name]) => route.query.includes(name))).toString();
     const headers = {
       ...(said !== undefined && { "content-type": "application/json" }),
@@ -188,7 +232,74 @@ export class Operated {
     // The client on a machine, which passes this on, can't build an answer with a 204: it takes the client down.
     if (answer.status === 204) return new Response(null, { status: 202 });
     if (route.answer === "events") return this.stream(linkId, route, answer, gone);
+    if (route.answer === "terminal") return this.terminalStream(link, route, answer, gone);
     return this.kept(link, route, answer);
+  }
+
+  private shows(link: LinkRecord) {
+    return (space: string) => this.opts.links.shows(link, space);
+  }
+
+  /** This Meatspace's terminal by the id a path has, if the link's user may reach it. */
+  private async terminal(link: LinkRecord, id: string): Promise<Terminal> {
+    const answer = await this.opts.api(new Request(`http://link/api/terminals/${id}`), link.id);
+    const found = answer.ok ? Terminal.parse(await answer.json()) : undefined;
+    // A 503 is what holds it being away, which the other end is to hear as that.
+    if (answer.status >= 500) throw new LinkedError("that terminal can't be reached there just now", 503);
+    if (!found || !linkSeesTerminal(found, this.shows(link)))
+      throw new LinkedError("there's no such terminal there", 404);
+    return found;
+  }
+
+  /** Throws unless the link's user may do this to a terminal; answers with the body to pass on, if it's another. */
+  private async guardTerminal(link: LinkRecord, { guard, params }: Route, body: unknown): Promise<unknown> {
+    if (!isTerminalGuard(guard)) return undefined;
+    if (!link.gives.terminals) throw new LinkedError(terminalsOff(link.name), 403);
+    const id = params.terminal ?? "";
+    if (guard === "new-terminal") return newTerminal(body, this.shows(link));
+    if (RenameTerminalRequest.safeParse(body).data?.name === ADD_ACCOUNT_TERMINAL)
+      throw new LinkedError(NAME_TAKEN, 403);
+    if (guard === "terminal") await this.terminal(link, id);
+    // Typed into one the link has open, which was looked at then: not again for every key.
+    if (guard === "typed") {
+      const open = [...this.streams.values()].find((s) => s.link === link.id && s.terminal === id);
+      if (!open) throw new LinkedError("the terminal isn't open", 409);
+      if (!this.allowsTerminal(link.id, open.space)) throw new LinkedError("that space isn't open to you", 403);
+    }
+    return undefined;
+  }
+
+  private async terminalStream(link: LinkRecord, { params }: Route, answer: Response, gone?: AbortSignal) {
+    const id = params.terminal ?? "";
+    try {
+      // Looked up again: the link may have changed, or the terminal gone, while it was opened.
+      const { spaceId } = await this.terminal(link, id);
+      if (!answer.body || !this.allowsTerminal(link.id, spaceId))
+        throw new LinkedError("that terminal isn't open to you", 403);
+      if ([...this.streams.values()].filter((s) => s.link === link.id && s.terminal !== undefined).length >= TERMINALS)
+        throw new LinkedError("too many terminals are open over the link", 429);
+      const same = (event: Event) => (TerminalOutput.safeParse(JSON.parse(event.data)).success ? event : undefined);
+      return this.held(answer.body, { link: link.id, space: spaceId, terminal: id }, same, gone, BACKLOG);
+    } catch (e) {
+      // Not handed on: its attach is let go.
+      void answer.body?.cancel();
+      throw e;
+    }
+  }
+
+  /** A stream that ends with what lets the link have it. */
+  private held(
+    body: ReadableStream<Uint8Array>,
+    of: Stream,
+    change: (event: Event) => Event | undefined,
+    gone?: AbortSignal,
+    backlog?: number,
+  ): Response {
+    const stop = new AbortController();
+    this.streams.set(stop, of);
+    if (gone?.aborted) stop.abort();
+    else gone?.addEventListener("abort", () => stop.abort(), { once: true });
+    return changedEvents(body, change, stop.signal, () => this.streams.delete(stop), backlog);
   }
 
   /** What a link's user is judged by for a schedule: what the link shows, and the schedule as it is. */
@@ -232,6 +343,15 @@ export class Operated {
   ): Promise<Response> {
     const { id, gives } = link;
     const hidden = (space: string) => this.opts.anotherTurn(id, space);
+    if (guard === "terminals") {
+      const all = TerminalList.parse(await answer.json());
+      return Response.json(all.filter((t) => linkSeesTerminal(t, this.shows(link))).map(toldTerminal));
+    }
+    if (answerOf === Terminal) {
+      const terminal = Terminal.parse(await answer.json());
+      if (guard === "new-terminal") await this.opts.terminals?.add(id, terminal);
+      return Response.json(toldTerminal(terminal), { status: answer.status });
+    }
     if (guard === "schedules") {
       const all = TaskViewList.parse(await answer.json());
       return Response.json(shownSchedules(all, this.schedulesOf(link)).map(told));
@@ -257,13 +377,9 @@ export class Operated {
   private stream(link: string, { params }: Route, answer: Response, gone?: AbortSignal): Response {
     if (!answer.body) return answer;
     const space = decodeURIComponent(params.space ?? "");
-    const held = [...this.streams].filter(([, of]) => of.link === link);
+    const held = [...this.streams].filter(([, of]) => of.link === link && of.terminal === undefined);
     for (const [old] of held.slice(0, Math.max(0, held.length - STREAMS + 1))) old.abort();
-    const stop = new AbortController();
-    this.streams.set(stop, { link, space });
-    gone?.addEventListener("abort", () => stop.abort(), { once: true });
-    const change = this.passedOn(link, space);
-    return changedEvents(answer.body, change, stop.signal, () => this.streams.delete(stop));
+    return this.held(answer.body, { link, space }, this.passedOn(link, space), gone);
   }
 
   /**

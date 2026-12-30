@@ -35,11 +35,21 @@ const LIFETIME_REACHED = 4001;
 /** Attempts in a row that never got a connection (a pane that is gone) before giving up. */
 const MAX_FAILED_ATTEMPTS = 8;
 
-export function socketUrl(paneId: string, location: Pick<Location, "protocol" | "host"> = window.location): string {
-  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminals/${encodeURIComponent(paneId)}/stream`;
+/** `link`: the terminal is a linked Meatspace's, streamed through this one. */
+export function socketUrl(
+  paneId: string,
+  location: Pick<Location, "protocol" | "host"> = window.location,
+  link?: string,
+): string {
+  const base = link === undefined ? "/api" : `/api/linked/${encodeURIComponent(link)}/api`;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/terminals/${encodeURIComponent(paneId)}/stream`;
 }
 
-export function connectTerminal(paneId: string, handlers: TerminalConnectionHandlers): TerminalConnection {
+export function connectTerminal(
+  paneId: string,
+  handlers: TerminalConnectionHandlers,
+  link?: string,
+): TerminalConnection {
   const encoder = new TextEncoder();
   let socket: WebSocket | null = null;
   let attempt = 0;
@@ -50,7 +60,7 @@ export function connectTerminal(paneId: string, handlers: TerminalConnectionHand
   const open = () => {
     if (!silentReopen) handlers.onState(attempt === 0 ? "connecting" : "reconnecting");
     silentReopen = false;
-    const ws = new WebSocket(socketUrl(paneId));
+    const ws = new WebSocket(socketUrl(paneId, window.location, link));
     ws.binaryType = "arraybuffer";
     socket = ws;
     ws.onopen = () => {

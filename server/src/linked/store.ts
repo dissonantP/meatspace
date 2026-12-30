@@ -159,6 +159,7 @@ export const NOTHING: LinkGives = {
   items: [],
   account: false,
   loosestMode: "auto",
+  terminals: false,
 };
 
 export const newRecord = (of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord =>

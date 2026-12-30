@@ -4,13 +4,15 @@ import type { Duplex } from "node:stream";
 import type { TLSSocket } from "node:tls";
 import { type WebSocket, WebSocketServer } from "ws";
 import { viaHttps } from "../auth/session";
+import type { TerminalViews } from "../linked/terminal-attach";
 import { closeNow, keepAlive, upgradePath } from "../net/web-sockets";
 import type { TerminalBackend } from "./backend";
 
 // Copied from herdr's packages/server/src/terminal-socket.ts (the author's own code), adapted to the
 // TerminalBackend seam and meatspace's cookie login.
 //
-// The live terminal over a WebSocket: `GET /api/terminals/<id>/stream` upgrades to a stream.
+// The live terminal over a WebSocket: `GET /api/terminals/<id>/stream` upgrades to a stream. A linked Meatspace's is at
+// `/api/linked/<link>/api/terminals/<id>/stream`, the same stream, which this server gets over the link.
 //
 //   server -> browser   binary messages: the terminal's raw VT output
 //   browser -> server   binary messages: raw input bytes, typed as they are
@@ -20,7 +22,7 @@ import type { TerminalBackend } from "./backend";
 // another origin. The server holds one backend attach per open socket and nothing else: the
 // terminal itself lives in the backend. Browser side: web/src/debug/terminals/terminal/terminalConnection.ts.
 
-const PATH = /^\/api\/terminals\/([^/]+)\/stream$/u;
+const PATH = /^\/api\/(?:linked\/([^/]+)\/api\/)?terminals\/([^/]+)\/stream$/u;
 /** A browser that stops reading must not make the backend hold unbounded output. */
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 /** One input message (a paste) at most. */
@@ -67,7 +69,7 @@ const MAX_SOCKETS_PER_PANE = 4;
 /** How long a socket lives before it is closed and the browser reconnects (re-checking its login). */
 export const DEFAULT_STREAM_MAX_MS = 15 * 60_000;
 
-function bridge(ws: WebSocket, paneId: string, backend: TerminalBackend, maxMs: number): void {
+function bridge(ws: WebSocket, paneId: string, backend: Pick<TerminalBackend, "attach">, maxMs: number): void {
   keepAlive(ws);
   const stream = backend.attach(paneId, {
     onData: (bytes) => {
@@ -97,12 +99,16 @@ function bridge(ws: WebSocket, paneId: string, backend: TerminalBackend, maxMs: 
   ws.on("error", done);
 }
 
-/** The pane id in a terminal socket path, or `null` when the path is not one (or is malformed). */
-export function paneIdOf(pathname: string): string | null {
+/**
+ * The pane id in a terminal socket path, and the link if it's a linked Meatspace's; `null` when the path is not one (or
+ * is malformed).
+ */
+export function paneOf(pathname: string): { link: string | undefined; id: string } | null {
   const match = PATH.exec(pathname);
   if (match === null) return null;
   try {
-    return decodeURIComponent(match[1] ?? "");
+    const link = match[1] === undefined ? undefined : decodeURIComponent(match[1]);
+    return { link, id: decodeURIComponent(match[2] ?? "") };
   } catch {
     return null;
   }
@@ -141,6 +147,8 @@ export function attachTerminalSockets(
   backend: TerminalBackend,
   gate: TerminalSocketGate,
   streamMaxMs = DEFAULT_STREAM_MAX_MS,
+  /** The terminals of a linked Meatspace (linked/terminal-attach.ts). */
+  linked?: (link: string) => TerminalViews,
 ): TerminalSockets {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_INPUT_BYTES });
   const perPane = new Map<string, number>();
@@ -151,25 +159,29 @@ export function attachTerminalSockets(
     if (!PATH.test(path)) return reject(socket, "404 Not Found");
     // A missing Origin is refused too: browsers always send it on a WebSocket.
     if (!sameOrigin(req)) return reject(socket, "403 Forbidden");
-    const id = paneIdOf(path);
-    if (id === null) return reject(socket, "400 Bad Request");
+    const pane = paneOf(path);
+    if (pane === null) return reject(socket, "400 Bad Request");
+    const { link, id } = pane;
+    const held = link === undefined ? backend : linked?.(link);
+    if (!held) return reject(socket, "404 Not Found");
+    const key = link === undefined ? id : `${link} ${id}`;
     gate
       .loggedIn(req)
       .then(async (ok) => {
         if (!ok) return reject(socket, "401 Unauthorized");
-        if ((await backend.get(id)) === null) return reject(socket, "404 Not Found");
+        if ((await held.get(id)) === null) return reject(socket, "404 Not Found");
         // Again: a password change during the lookup logs this cookie out, and closeAll can't see this socket yet.
         if (!(await gate.loggedIn(req))) return reject(socket, "401 Unauthorized");
-        if (sockets.clients.size >= MAX_SOCKETS || (perPane.get(id) ?? 0) >= MAX_SOCKETS_PER_PANE)
+        if (sockets.clients.size >= MAX_SOCKETS || (perPane.get(key) ?? 0) >= MAX_SOCKETS_PER_PANE)
           return reject(socket, "503 Service Unavailable");
         sockets.handleUpgrade(req, socket, head, (ws) => {
-          perPane.set(id, (perPane.get(id) ?? 0) + 1);
+          perPane.set(key, (perPane.get(key) ?? 0) + 1);
           ws.on("close", () => {
-            const left = (perPane.get(id) ?? 1) - 1;
-            if (left > 0) perPane.set(id, left);
-            else perPane.delete(id);
+            const left = (perPane.get(key) ?? 1) - 1;
+            if (left > 0) perPane.set(key, left);
+            else perPane.delete(key);
           });
-          bridge(ws, id, backend, streamMaxMs);
+          bridge(ws, id, held, streamMaxMs);
         });
       })
       .catch(() => reject(socket, "503 Service Unavailable"));

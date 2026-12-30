@@ -282,7 +282,12 @@ export const isPlainClick = (e: {
 export function openAddress(url: string) {
   const site = siteRoute(url);
   if (site) navigate(keepingNav(site));
-  else window.open(url, "_blank", "noopener,noreferrer");
+  else openOutside(url);
+}
+
+/** Opens `url` in a tab of its own, never as a place in this App. */
+export function openOutside(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 /**

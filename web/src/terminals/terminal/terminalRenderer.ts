@@ -213,6 +213,8 @@ export class GhosttyRenderer implements TerminalRenderer {
   #textInputTapGraceUntil = 0;
   #fontSizePx: number;
   #cursorBlink: boolean;
+  /** What a plain click on a link does. */
+  openLink: (url: string) => void = openAddress;
   #eventDrivenRendering: boolean;
   #renderFrameId: number | null = null;
   #renderInteractionCleanup: (() => void) | null = null;
@@ -1237,7 +1239,7 @@ export class GhosttyRenderer implements TerminalRenderer {
         event.stopImmediatePropagation();
       }
       terminal.textarea?.blur();
-      if (isPlainClick(event)) openAddress(linkText);
+      if (isPlainClick(event)) this.openLink(linkText);
       else window.open(linkText, "_blank", "noopener,noreferrer");
     };
 

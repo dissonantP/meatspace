@@ -5,6 +5,7 @@ import { DocFile, DocFolderContents, DocTree, FileEntry } from "./docs";
 import { SpaceTree } from "./space-state";
 import { Attachment } from "./spaces";
 import { TaskView, TaskViewList } from "./tasks";
+import { Terminal, TerminalList } from "./terminals";
 import { FinishedAgents, SessionWork } from "./workflows";
 
 /**
@@ -13,14 +14,15 @@ import { FinishedAgents, SessionWork } from "./workflows";
  * before its own web app sees it. A route is added here and nowhere else.
  */
 
-/** What a route answers with: JSON of a shape, a stream of session events, or nothing to read. */
-export type LinkAnswer = z.ZodType | "events" | "nothing" | "bytes";
+/** What a route answers with: JSON of a shape, a stream of session events or of a terminal, or nothing to read. */
+export type LinkAnswer = z.ZodType | "events" | "terminal" | "nothing" | "bytes";
 
 /**
  * What the side asked checks or keeps back on a route, beyond the link letting its user operate: the mode or the answer
  * against the loosest mode given, a queued message that's another link's (`entry`) or that this link didn't send
- * (`own`), and what a turn with another link shows (`tree`, `work`). Schedules aren't under their space's path, so
- * which space each is of is looked up (see server/src/linked/operated-schedules.ts).
+ * (`own`), and what a turn with another link shows (`tree`, `work`). Schedules and terminals aren't under their space's
+ * path, so which space each is of is looked up (see server/src/linked/operated-schedules.ts and operated-terminals.ts).
+ * `typed`, what goes into a terminal, is of one the link has open.
  */
 export type LinkGuard =
   | "mode"
@@ -32,7 +34,11 @@ export type LinkGuard =
   | "work"
   | "runs"
   | "write"
+  | TerminalGuard
   | ScheduleGuard;
+
+export const TERMINAL_GUARDS = ["terminals", "new-terminal", "terminal", "typed"] as const;
+export type TerminalGuard = (typeof TERMINAL_GUARDS)[number];
 
 export const SCHEDULE_GUARDS = [
   "schedules",
@@ -94,6 +100,15 @@ const ROUTES: Route[] = [
   ["POST", "tasks/:task/run", "nothing", "run-schedule"],
   ["POST", "tasks/:task/stop", "nothing", "schedule"],
   ["GET", "activity/sessions/:log", ActivityPage, "schedule-log", ["latest"]],
+  ["GET", "terminals", TerminalList, "terminals", ["space"]],
+  ["POST", "terminals", Terminal, "new-terminal"],
+  ["GET", "terminals/:terminal", Terminal, "terminal"],
+  ["PATCH", "terminals/:terminal", Terminal, "terminal"],
+  ["DELETE", "terminals/:terminal", "nothing", "terminal"],
+  // Over a link the stream is these three, as only calls of the API go over one, not a WebSocket.
+  ["GET", "terminals/:terminal/output", "terminal", "terminal"],
+  ["POST", "terminals/:terminal/input", "nothing", "typed"],
+  ["POST", "terminals/:terminal/size", "nothing", "typed"],
 ];
 
 /** A part of a path: an id, never one that would climb out of its place or start a query. */

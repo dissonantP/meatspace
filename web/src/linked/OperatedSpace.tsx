@@ -7,6 +7,7 @@ import { arrived } from "../chat/pendingMessages";
 import { Files } from "../files/Files";
 import { FILES_START, type FilesPlace, type Route } from "../route";
 import { OpenFileContext } from "../space/openFile";
+import { Terminals } from "../space/Terminals";
 import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
 import { type Space, type Spaces, spacesFrom, viewOf } from "../spaces/spaces";
@@ -25,9 +26,10 @@ import "../space/space.css";
 import "../spaces/machine.css";
 
 /** What of a space there can be opened from here. */
-const PARTS: { value: "chat" | "files" | "scheduled"; label: string }[] = [
+const PARTS: { value: "chat" | "files" | "terminals" | "scheduled"; label: string }[] = [
   { value: "chat", label: "Chat" },
   { value: "files", label: "Files" },
+  { value: "terminals", label: "Terminals" },
   { value: "scheduled", label: "Scheduled" },
 ];
 
@@ -118,6 +120,7 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   const panel = useId();
   const [tab, setTab] = useState<(typeof PARTS)[number]["value"]>("chat");
   const [place, setPlace] = useState<FilesPlace>(FILES_START);
+  const [terminal, setTerminal] = useState<string>();
   // Once opened, Files stays behind the chat: what's being written there isn't lost.
   const [filesOpened, setFilesOpened] = useState(false);
   if (tab === "files" && !filesOpened) setFilesOpened(true);
@@ -175,6 +178,12 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
                 <Scheduled spaces={all} spaceId={space.id} there={on} unreachable={gone} />
               </>
             )}
+            {tab === "terminals" &&
+              (gone ? (
+                <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />
+              ) : (
+                <Terminals space={space} open={terminal} onOpen={setTerminal} />
+              ))}
             {(tab === "files" || filesOpened) && (
               <div style={{ display: tab === "files" ? "contents" : "none" }}>
                 {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}

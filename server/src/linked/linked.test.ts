@@ -30,6 +30,7 @@ const gives = (of: Partial<LinkGives>): LinkGives => ({
   items: [],
   account: false,
   loosestMode: "auto" as const,
+  terminals: false,
   ...of,
 });
 const ids = (...spaces: string[]) => spaces.map((s) => SpaceId.parse(s));

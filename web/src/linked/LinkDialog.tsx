@@ -43,7 +43,7 @@ const levels = (name: string, itAsks: boolean): { value: MachineLevel; label: st
     value: "full",
     label: "Full access",
     about: itAsks
-      ? `${name} can do everything you can do here. If ${name} gets hacked, this machine is too.`
+      ? `${name} can write as you in them, answer what agents ask, and stop agents or change their settings. If ${name} gets hacked, this machine is too.`
       : `Agents here act on their messages as if from each other. If ${name} gets hacked, this machine is too.`,
   },
 ];
@@ -53,10 +53,16 @@ const ASKS = {
   full: {
     title: (name: string) => `Give ${name} full access?`,
     primary: "Give full access",
-    text: (name: string, itAsks: boolean) =>
+    text: (name: string, itAsks: boolean, terminals: boolean) =>
       itAsks
-        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, and stop agents or change their settings. So it can run commands on this machine. If ${name} gets hacked, this machine is too.`
+        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, and stop agents or change their settings. So it can run commands on this machine.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`} If ${name} gets hacked, this machine is too.`
         : `Agents here will act on messages from agents on ${name} as if from each other, so those can get commands run on this machine.`,
+  },
+  terminals: {
+    title: (name: string) => `Let ${name} open terminals here?`,
+    primary: "Allow terminals",
+    text: (name: string) =>
+      `From ${name}, a terminal can be opened in the spaces shared with it. What's typed there runs on this machine without asking, whatever the permission mode, and can reach more than those spaces. An agent on ${name} could also find a way to run commands here this way, through a Site page on ${name} or the account its Meatspace runs as.`,
   },
   account: {
     title: (name: string) => `Let ${name} use this machine's Claude login?`,
@@ -171,6 +177,9 @@ function RemoveLink({
   );
 }
 
+/** Whether these let the other end's user open terminals here. */
+const opensTerminals = ({ level, terminals }: LinkGives) => level === "full" && terminals;
+
 type Props = { link: LinkInfo; data: Spaces; onChanged: () => void; onClose: () => void };
 
 /** One link's settings: what the other end gets, and how to let it in. */
@@ -191,6 +200,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
   // What lets the other side get commands run here is asked about first.
   const asks: (keyof typeof ASKS)[] = [
     ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
+    ...(opensTerminals(gives) && !opensTerminals(link.gives) ? (["terminals"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
   const change = (of: Partial<LinkGives>) => setGives({ ...gives, ...of });
@@ -244,6 +254,14 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
             onChange={(level) => change({ level: level as MachineLevel })}
             stacked
           />
+          {itAsks && gives.level === "full" && (
+            <Switch
+              label={`Let ${link.name} open terminals here`}
+              hint={`From ${link.name}, you can open a terminal in the spaces shared with it. What's typed there runs on this machine without asking.`}
+              checked={gives.terminals}
+              onChange={(terminals) => change({ terminals })}
+            />
+          )}
           {itAsks && (
             <Select
               label="Loosest permission mode it can reach"
@@ -284,7 +302,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
           onClose={() => setConfirming([])}
         >
           <p className="ms-dialog-text">
-            {ASKS[confirming[0]].text(link.name, itAsks)} Only do this if you trust them completely.
+            {ASKS[confirming[0]].text(link.name, itAsks, gives.terminals)} Only do this if you trust them completely.
           </p>
         </Dialog>
       )}

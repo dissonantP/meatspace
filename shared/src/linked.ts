@@ -214,6 +214,11 @@ export const LinkGives = z.object({
   account: z.boolean().default(false),
   /** The loosest permission mode it can switch to or approve here, which nothing said over the link changes. */
   loosestMode: LoosestMode.default("auto"),
+  /**
+   * Whether its user can open and type into terminals here, on top of full access: nothing asks before what runs in
+   * one, whatever the loosest mode.
+   */
+  terminals: z.boolean().default(false),
 });
 
 export type LinkGives = z.infer<typeof LinkGives>;

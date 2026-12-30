@@ -37,6 +37,7 @@ async function two() {
         level: "chat-only",
         account: false,
         loosestMode: "auto",
+        terminals: false,
         items,
         ...more,
       },

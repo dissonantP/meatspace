@@ -1,6 +1,7 @@
 import type { Terminal } from "@meatspace/shared";
 import { useEffect, useId, useState } from "react";
 import { errorText } from "../api";
+import { linkedParts } from "../linked/address";
 import type { Space } from "../spaces/spaces";
 import { TerminalView } from "../terminals/TerminalView";
 import { checkLogin, closeTerminal, createTerminal, renameTerminal, useTerminals } from "../terminals/terminals";
@@ -23,11 +24,15 @@ type Props = {
 
 /** A space's Terminals tab: a tab per terminal, with rename and close on the open one, New terminal (opens at once in the space's folder), and the open terminal. */
 export function Terminals({ space, open, onOpen }: Props) {
-  const { terminals: all, error: listError, refresh } = useTerminals();
+  // A linked Meatspace's space is under both ids here, and its terminals are asked of that one, by its own.
+  const linked = linkedParts(space.id);
+  const link = linked?.link;
+  const spaceId = linked?.space ?? space.id;
+  const { terminals: all, error: listError, refresh } = useTerminals(link);
   const [dialog, setDialog] = useState<Terminal>();
   const [error, setError] = useState<string>();
   const panel = useId();
-  const terminals = all?.filter((t) => t.spaceId === space.id);
+  const terminals = all?.filter((t) => t.spaceId === spaceId);
   const shown = terminals?.find((t) => t.id === open) ?? terminals?.[0];
 
   // A URL naming a terminal that's gone shows the first one, and says so.
@@ -39,7 +44,7 @@ export function Terminals({ space, open, onOpen }: Props) {
     setError(undefined);
     const next = terminals?.filter((x) => x.id !== t.id)[0];
     try {
-      await closeTerminal(t.id);
+      await closeTerminal(t.id, link);
       onOpen(next?.id, true);
     } catch (e) {
       setError(errorText(e));
@@ -50,7 +55,7 @@ export function Terminals({ space, open, onOpen }: Props) {
   const add = async () => {
     setError(undefined);
     try {
-      onOpen((await createTerminal({ spaceId: space.id })).id);
+      onOpen((await createTerminal({ spaceId }, link)).id);
     } catch (e) {
       setError(errorText(e));
     }
@@ -82,7 +87,7 @@ export function Terminals({ space, open, onOpen }: Props) {
       {error && <ErrorState message={error} />}
       {shown ? (
         <div className="ms-terminals-view" role="tabpanel" id={panel} aria-labelledby={tabId(panel, shown.id)}>
-          <TerminalView key={shown.id} paneId={shown.id} onDrop={checkLogin} />
+          <TerminalView key={shown.id} paneId={shown.id} link={link} onDrop={checkLogin} />
         </div>
       ) : (
         <EmptyState label="No terminals" />
@@ -91,7 +96,7 @@ export function Terminals({ space, open, onOpen }: Props) {
         <RenameDialog
           title="Rename terminal"
           name={dialog.name}
-          onRename={(to) => renameTerminal(dialog.id, to)}
+          onRename={(to) => renameTerminal(dialog.id, to, link)}
           onClose={() => setDialog(undefined)}
         />
       )}

@@ -41,3 +41,18 @@ export type CreateTerminalRequest = z.infer<typeof CreateTerminalRequest>;
 export const RenameTerminalRequest = z.object({ name: TerminalName });
 
 export const TerminalList = z.array(Terminal);
+
+const Side = z.number().int().min(1).max(1000);
+/** The size a viewer makes a terminal. */
+export const TerminalSize = z.object({ cols: Side, rows: Side });
+export type TerminalSize = z.infer<typeof TerminalSize>;
+
+/** The most of a terminal's input or output that goes in one piece over a link, before it's in base64. */
+export const TERMINAL_PIECE = 256 * 1024;
+
+const Piece = z.base64().max(Math.ceil(TERMINAL_PIECE / 3) * 4);
+/** What's typed into a terminal over a link. */
+export const TerminalInput = z.object({ data: Piece });
+/** One event of a terminal's output over a link: a piece of what it prints, or that it has ended. */
+export const TerminalOutput = z.union([z.strictObject({ data: Piece }), z.strictObject({ ended: z.literal(true) })]);
+export type TerminalOutput = z.infer<typeof TerminalOutput>;

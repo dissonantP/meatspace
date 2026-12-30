@@ -62,6 +62,7 @@ import { clientHere } from "./linked/client-here";
 import { Linking } from "./linked/linking";
 import { Links } from "./linked/links";
 import { Offering } from "./linked/offering";
+import { LinkTerminals } from "./linked/operated-terminals";
 import { Others } from "./linked/others";
 import { Peers, peerSocketPath } from "./linked/peers";
 import { LinkRequests } from "./linked/requests";
@@ -69,6 +70,7 @@ import { refusedRun } from "./linked/scheduled";
 import { Served } from "./linked/served";
 import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
+import { linkedTerminals } from "./linked/terminal-attach";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
 import { levelsIn, MachineLevels } from "./machines/levels";
@@ -349,6 +351,13 @@ levels.links = links;
 links.on("change", (id) => levels.tell(links.originOf(id)));
 // What this one gives of its own, and takes of the others' (linked/offering.ts, linked/taking.ts).
 const offering = new Offering(config.claudeDir, () => taking.followed());
+// The terminals are made further down: nothing asks about them before that.
+const linkTerminals = new LinkTerminals({
+  file: join(dataDir, "link-terminals.json"),
+  get: async (id) => terminals.get(id),
+  kill: async (id) => terminals.kill(id),
+  onHold,
+});
 const served = new Served({
   links,
   spaces,
@@ -360,6 +369,7 @@ const served = new Served({
   levels,
   offering,
   api: (request, link) => app.fetch(request, { linkUser: link }),
+  terminals: linkTerminals,
   folderOf: (id) => (spaceFolders.onAnotherHost(id) ? undefined : spaceFolders.pathOf(id)),
   lend: async () => {
     const lent = await claudeAccounts().lend();
@@ -638,6 +648,8 @@ checkHosts();
 const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
   spaces.has(spaceId) ? hostOf(spaces.get(spaceId).settings) : undefined,
 );
+// Those whose link stopped letting them be while this server was down.
+void linkTerminals.sweep();
 // A machine that has just woken gets these before it gets work: its Claude login may have run out while it slept.
 machines.prepare = (name) => Promise.all([accountShare.settled(name), shared.settled(name)]);
 const logins = new AgentLogins({ terminals, agents, detect, borrows: (host) => accountShare.borrows(host) });
@@ -929,9 +941,13 @@ const server = serve(
     if (setupToken) console.log(`first run: open http://${config.host}:${config.port}/?setup=${setupToken}`);
   },
 );
-const terminalSockets = attachTerminalSockets(server, terminals, {
-  loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret),
-});
+const terminalSockets = attachTerminalSockets(
+  server,
+  terminals,
+  { loggedIn: (req) => hasSessionCookie(req.headers.cookie, auth.secret) },
+  undefined,
+  linkedTerminals(others, links),
+);
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents, restartWait);
 listenLinkSocket(config.configDir, served, () => links.asked()?.id);
