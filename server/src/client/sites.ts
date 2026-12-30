@@ -10,6 +10,7 @@ import { SitesThere, WAIT_MS } from "../machines/sites-api";
 import { failureOf } from "../machines/work-api";
 import { attachmentsFolder } from "./attachments";
 import type { ClientConfig } from "./config";
+import { meatspaceFolder } from "./local-meatspace";
 import { readKept, SiteMessages } from "./site-messages";
 import type { FromSites, ToSites } from "./sites-process";
 
@@ -100,11 +101,18 @@ export class ClientSites {
   }
 
   private tell(child: ChildProcess) {
-    const { folders, sitesListen: listen } = this.config();
+    const { folders, sitesListen: listen, meatspace } = this.config();
+    const installed = meatspaceFolder(meatspace);
     this.send(child, {
       type: "serve",
       listen,
-      served: { there: this.there, folders, attachments: attachmentsFolder(), storage: this.storage },
+      served: {
+        there: this.there,
+        folders,
+        attachments: attachmentsFolder(),
+        storage: this.storage,
+        ...(installed && { installed }),
+      },
     });
   }
 

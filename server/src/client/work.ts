@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { ACCOUNTS_OFF, IGNORED_IN_NAMES, SpaceId } from "@meatspace/shared";
 import { type Context, Hono } from "hono";
@@ -50,13 +50,32 @@ function notSettings(path: string) {
 type FilesApi = Api<typeof FILES> & Pick<SpaceFiles, "fileResponse">;
 
 /** What the server can ask about folders, files and repos on this machine: only in `folders`, and the `attachments`. */
-export function workHere(folders: readonly string[], attachments: string, accounts = noAccounts(ACCOUNTS_OFF)) {
+export function workHere(
+  folders: readonly string[],
+  attachments: string,
+  accounts = noAccounts(ACCOUNTS_OFF),
+  /** The config folder of a Meatspace installed here: it's not the one this client works for, which gets none of it. */
+  installed: () => string | undefined = () => undefined,
+) {
   // Git looks for a repo in the folders above too, but not above the allowed ones.
   const ceilings = `GIT_CEILING_DIRECTORIES=${folders.map((f) => dirname(f)).join(":")}`;
   const here = commandWork(["env", ceilings, ...gitEnv]);
 
+  /** Refuses a path in the installed Meatspace's config folder, however it's reached. */
+  function outside(path: string) {
+    const folder = installed();
+    if (folder === undefined) return;
+    const [at, kept] = [realOf(path), realOf(folder)];
+    if (at === kept || at.startsWith(kept + sep))
+      throw new FolderError(`${path} is the config folder of the Meatspace on this machine`);
+  }
+
   /** The real path of the folder, which must be in one of the allowed ones. */
-  const allowed = (path: string) => resolveWorkingFolder(path, folders);
+  const allowed = (path: string) => {
+    const at = resolveWorkingFolder(path, folders);
+    outside(at);
+    return at;
+  };
 
   /** The path of a folder that's in an allowed one, and not one of those itself: it can be made or removed. */
   function within(path: string) {
@@ -64,6 +83,10 @@ export function workHere(folders: readonly string[], attachments: string, accoun
     const name = basename(path);
     if (name === "" || name === "." || name === "..") throw new FolderError(`${path} isn't a folder's path`);
     const at = join(allowed(dirname(path)), name);
+    outside(at);
+    const kept = installed();
+    if (kept !== undefined && realOf(kept).startsWith(at + sep))
+      throw new FolderError(`${path} holds the config folder of the Meatspace on this machine`);
     if (folders.some((f) => f === at || f.startsWith(at + sep)))
       throw new FolderError(`${path} is one of this machine's allowed folders`);
     return at;
@@ -82,8 +105,25 @@ export function workHere(folders: readonly string[], attachments: string, accoun
 
   const repoOf = ({ repo, path, branch }: Worktree): Worktree => ({ repo: repoAt(repo), path: within(path), branch });
 
+  /** `api`, each of its paths under `top` checked first. */
+  function guarded(top: string, api: FilesApi): FilesApi {
+    return new Proxy(api, {
+      get(of, name: keyof FilesApi) {
+        const call = of[name] as unknown;
+        if (typeof call !== "function") return call;
+        // What follows a path is what's written there, but for a move's.
+        const paths = String(name).startsWith("move") ? 2 : 1;
+        return async (...args: unknown[]) => {
+          for (const path of args.slice(0, paths).flat()) if (typeof path === "string") outside(join(top, path));
+          return call.apply(of, args);
+        };
+      },
+    });
+  }
+
   function files(root: string): FilesApi {
     const top = resolveWorkingFolder(root, [...folders, attachments]);
+    outside(top);
     const inTop = localFiles(top);
     const changing = <A extends string[], R>(change: (...paths: A) => Promise<R>) => {
       return async (...paths: A) => {
@@ -98,6 +138,7 @@ export function workHere(folders: readonly string[], attachments: string, accoun
     function target(path: string): { files: SpaceFiles; path: string } {
       const file = fileIn(top, path, false);
       const real = followed(file);
+      outside(real);
       if (real === file) return { files: inTop, path };
       const folder = [top, ...folders, attachments].find((f) => real.startsWith(f + sep));
       if (!folder) throw new FolderError(`${path} is a link to a file outside this machine's allowed folders`);
@@ -121,7 +162,7 @@ export function workHere(folders: readonly string[], attachments: string, accoun
       notSettings(followed(join(top, path)));
       await at.files.writeText(at.path, text);
     };
-    return {
+    return guarded(top, {
       ...inTop,
       readDoc,
       async writeDoc(name, text, version) {
@@ -141,7 +182,7 @@ export function workHere(folders: readonly string[], attachments: string, accoun
         const at = follow ? target(path) : { files: inTop, path };
         return at.files.fileResponse(at.path, method, headers);
       },
-    };
+    });
   }
 
   const each = <I, T>(items: I[], one: (item: I) => Promise<T>): Promise<Outcome<T>[]> =>
@@ -190,6 +231,16 @@ async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
 
 const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.literal("true").optional() });
 
+/** `path` with its links followed, as far as it's there. */
+function realOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realOf(parent), basename(path));
+  }
+}
+
 /** The requests in ../machines/work-api.ts. */
 export function workRoutes(
   folders: readonly string[],
@@ -197,6 +248,7 @@ export function workRoutes(
   records: MachineRecords & { accountChanged?(): void },
   /** Whether the machine's owner lets Meatspace switch Claude's accounts here. */
   claudeAccounts = false,
+  installed?: () => string | undefined,
 ) {
   const here = claudeAccounts ? accountsHere() : noAccounts(ACCOUNTS_OFF);
   // A login made by hand there changes what usage counts, like a switch.
@@ -215,7 +267,7 @@ export function workRoutes(
       records.accountChanged?.();
     },
   };
-  const { work, files } = workHere(folders, attachments, accounts);
+  const { work, files } = workHere(folders, attachments, accounts, installed);
   /** Answers with the result of a call in `calls`, its arguments checked against its schema. */
   async function answer(
     c: Context,

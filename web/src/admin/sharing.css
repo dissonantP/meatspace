@@ -115,3 +115,22 @@
   border-radius: var(--radius);
   background: var(--sunk);
 }
+
+.ms-share-taken {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: var(--row-h);
+}
+
+.ms-share-taken label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ms-share-taken input {
+  flex: none;
+}

@@ -8,6 +8,7 @@ import {
   type LinkContact,
   type LinkedSpace,
   type LinkMessage,
+  type LinkOffer,
   type LinkSentState,
   type LinkSync,
   type LinkSynced,
@@ -27,7 +28,8 @@ import type { MachineLevels } from "../machines/levels";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
-import { type LinkRecord, nothingYet, type Waiting } from "./store";
+import type { Offering } from "./offering";
+import { type LinkRecord, NOTHING, nothingYet, type Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
 const MOST_WAITING = LINK_LIMITS.waiting;
@@ -48,6 +50,10 @@ export type ServedOptions = {
   activity: ActivityLog;
   descriptions: SpaceDescriptions;
   levels: MachineLevels;
+  /** This one's own items, for the links that are given some. */
+  offering?: Pick<Offering, "offer" | "files">;
+  /** This machine's Claude login without what renews it, for the links that are lent it. */
+  lend?: () => Promise<{ login: unknown } | { not: string }>;
 };
 
 /**
@@ -59,6 +65,8 @@ export class Served {
   private readonly taking = new Map<string, Promise<unknown>>();
   private readonly askedAt = new Map<string, number>();
   private readonly limit = new RateLimit(60);
+  /** What's asked about what may be taken reads the whole Claude folder, or takes Claude's locks. */
+  private readonly shareLimit = new RateLimit(120);
 
   constructor(private readonly opts: ServedOptions) {
     const asked = opts.links.asked();
@@ -86,7 +94,7 @@ export class Served {
       links.add({
         name: freeName(links, "Linked Meatspace"),
         way: { kind: "asked" },
-        gives: { user: true, spaces: "all", level: "full" },
+        gives: { ...NOTHING, user: true, spaces: "all", level: "full" },
       });
     if (link.peer !== undefined && link.peer !== asker) {
       if (this.collecting(link.id)) throw new LinkedError("another Meatspace is linked to this one", 409);
@@ -105,6 +113,30 @@ export class Served {
     const link = this.opts.links.must(id);
     if (!this.opts.links.live(link)) throw new LinkedError("this link is off there", 403);
     return link;
+  }
+
+  private sharing(linkId: string): LinkRecord {
+    const link = this.open(linkId);
+    if (!this.shareLimit.allow(link.id)) throw new LinkedError("too much at once: try a little later", 429);
+    return link;
+  }
+
+  offer(linkId: string): LinkOffer {
+    const { gives } = this.sharing(linkId);
+    const items = gives.items.length ? (this.opts.offering?.offer(gives.items) ?? []) : [];
+    return { items, account: gives.account && !!this.opts.lend };
+  }
+
+  item(linkId: string, id: string) {
+    const files = this.sharing(linkId).gives.items.includes(id) ? this.opts.offering?.files(id) : undefined;
+    if (!files) throw new LinkedError("that isn't offered to you", 403);
+    return { files };
+  }
+
+  async login(linkId: string) {
+    const { lend } = this.opts;
+    if (!this.sharing(linkId).gives.account || !lend) throw new LinkedError("the login there isn't lent to you", 403);
+    return lend();
   }
 
   /** The spaces here that the agents at the other end can message. */

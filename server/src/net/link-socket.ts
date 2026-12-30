@@ -1,5 +1,5 @@
 import type { Server } from "node:http";
-import { LINK_PATH, LinkMessage, LinkSync, SpaceId, ZodError } from "@meatspace/shared";
+import { LINK_PATH, LinkItemAsk, LinkMessage, LinkSync, SpaceId, ZodError } from "@meatspace/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ChainError } from "../chain/chain";
@@ -26,7 +26,10 @@ export const linkRoutes = (served: Served, linkOf: (asker?: string) => string) =
     .use(bodyLimit({ maxSize: 2 * 1024 * 1024 }))
     .post("/sync", withBody(LinkSync), (c) => c.json(served.sync(linkOf(c.var.body.id), c.var.body)))
     .post("/messages", withBody(LinkMessage), async (c) => c.json({ state: await served.take(linkOf(), c.var.body) }))
-    .get("/spaces/:id/chat", (c) => c.json(served.chat(linkOf(), SpaceId.parse(c.req.param("id")))));
+    .get("/spaces/:id/chat", (c) => c.json(served.chat(linkOf(), SpaceId.parse(c.req.param("id")))))
+    .get("/share", (c) => c.json(served.offer(linkOf())))
+    .post("/share/item", withBody(LinkItemAsk), (c) => c.json(served.item(linkOf(), c.var.body.id)))
+    .post("/share/login", async (c) => c.json(await served.login(linkOf())));
 
 /**
  * What the Meatspace that added this one's machine asks, passed on by the client: it's the one link made that way, made

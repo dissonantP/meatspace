@@ -195,7 +195,9 @@ export class ClaudeAccounts {
   /** Its own login is then only in the store, for `giveBack`. */
   private notLent() {
     if (this.lent())
-      throw new AccountError("this machine is on the shared account: keep it on its own first, in Admin › Agent CLIs");
+      throw new AccountError(
+        "this machine is on the shared account: keep it on its own first, in Admin › Agent CLIs there or Sharing here",
+      );
   }
 
   /** Puts `login` in Claude's files, everything else there kept. */

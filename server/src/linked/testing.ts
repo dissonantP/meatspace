@@ -2,12 +2,17 @@ import { EventEmitter } from "node:events";
 import type { MachineLevel } from "@meatspace/shared";
 import type { z } from "zod";
 import { makeServer, tmp } from "../chain/testing/server";
+import { ClaudeAccounts } from "../claude-accounts/accounts";
+import { claudePaths } from "../claude-accounts/paths";
+import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
 import { askedRoutes, linkRoutes } from "../net/link-socket";
 import { Linking } from "./linking";
 import { Links } from "./links";
+import { Offering } from "./offering";
 import { type Channel, Others, type OthersOptions } from "./others";
 import { Served } from "./served";
+import { Taking } from "./taking";
 
 // Meatspaces in one process, linked over stand-ins for the connections: each asks the other's link routes directly.
 
@@ -36,7 +41,13 @@ export async function meatspace(made: { others: Others }[]) {
   const links = new Links(dataDir);
   s.levels.links = links;
   links.on("change", (id) => s.levels.tell(links.originOf(id)));
+  const claudeDir = tmp();
+  const home = tmp();
+  const accounts = () => new ClaudeAccounts(claudePaths({}, home, claudeDir));
+  const offering = new Offering(claudeDir, () => taking.followed());
   const served = new Served({
+    offering,
+    lend: () => accounts().lend(),
     links,
     spaces: s.spaces,
     spaceAgents: s.spaceAgents,
@@ -68,12 +79,25 @@ export async function meatspace(made: { others: Others }[]) {
     everyMs: 100_000,
   });
   linking = new Linking({ links, others, served, inbox: s.inbox, levels: s.levels });
+  const taking: Taking = new Taking({
+    claudeDir,
+    configDir: dataDir,
+    links,
+    channel: (l) => others.channel(l),
+    sharing: new Sharing(claudeDir, dataDir),
+    offering: () => offering,
+    accounts,
+    onAccount: () => undefined,
+  });
   const me = {
     s,
     dataDir,
     links,
     served,
     others,
+    taking,
+    claudeDir,
+    accounts,
     channels,
     /** What another Meatspace's requests over its client reach here. */
     asked: () => askedRoutes(served, () => links.asked()?.id),

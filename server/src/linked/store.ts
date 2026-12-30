@@ -96,7 +96,7 @@ export type State = z.infer<typeof State>;
 export const newLinkId = () => `l${randomBytes(5).toString("hex")}`;
 
 /** Nothing for the other side yet. */
-export const NOTHING: LinkGives = { user: false, spaces: [], level: "chat-only" };
+export const NOTHING: LinkGives = { user: false, spaces: [], level: "chat-only", items: [], account: false };
 
 export const newRecord = (of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord =>
   LinkRecord.parse({ id: newLinkId(), gives: NOTHING, ...of });
@@ -131,7 +131,7 @@ function fromBefore(dataDir: string): State {
   // Whoever added this one's machine had full control of it.
   if (served?.by !== undefined) {
     const { by: peer, contacts, outbox, calls } = served;
-    const gives: LinkGives = { user: true, spaces: "all", level: "full" };
+    const gives: LinkGives = { ...NOTHING, user: true, spaces: "all", level: "full" };
     links.push(
       newRecord({
         name: "Linked Meatspace",
@@ -146,6 +146,7 @@ function fromBefore(dataDir: string): State {
   }
   for (const [machine, { id: peer, shared, spaces, ...kept }] of Object.entries(others?.machines ?? {})) {
     const gives: LinkGives = {
+      ...NOTHING,
       user: false,
       spaces: shared as LinkRecord["spaces"][number]["id"][],
       level: "chat-only",

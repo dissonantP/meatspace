@@ -10,6 +10,8 @@ import { workHere } from "./work";
 
 /** What this machine's web server serves: `there`, once the server has said it, and only in the allowed `folders`. */
 export type Served = {
+  /** The config folder of a Meatspace installed on this machine, which no Site is served from (see work.ts). */
+  installed?: string;
   there?: SitesThere | undefined;
   folders: readonly string[];
   attachments: string;
@@ -21,8 +23,8 @@ export type Served = {
  * A site here, with what runs for it. A handler works on the space's files as the server could: the server may have
  * written the handler itself. A command is only what the machine's own commands.json lists.
  */
-export function siteHere({ folders, attachments }: Served, root: string, site: string): ServedSite {
-  const { files, allowed } = workHere(folders, attachments);
+export function siteHere({ folders, attachments, installed }: Served, root: string, site: string): ServedSite {
+  const { files, allowed } = workHere(folders, attachments, undefined, () => installed);
   return { files: files(root), site, runner: siteRunner(files(root), allowed(root), site) };
 }
 

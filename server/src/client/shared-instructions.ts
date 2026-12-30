@@ -345,7 +345,21 @@ function wanted(set: SharedSet, code: boolean, fault: (path: string) => string |
  */
 export function applyShared(
   set: SharedSet,
-  { claudeDir, dir, code = false }: { claudeDir: string; dir: string; code?: boolean },
+  {
+    claudeDir,
+    dir,
+    code = false,
+    replace,
+    follow = false,
+  }: {
+    claudeDir: string;
+    dir: string;
+    code?: boolean;
+    /** Paths whose own version here the machine's owner has just approved replacing; a copy is kept. */
+    replace?: ReadonlySet<string>;
+    /** One that's already here as sent is looked after like the rest, so it goes when the set drops it. */
+    follow?: boolean;
+  },
 ): SharedResult {
   const written = manifest(dir);
   const hooks = hookFolders(set.files.map((f) => f.path));
@@ -387,7 +401,7 @@ export function applyShared(
     if (!(current ? now !== mine?.hash || (now !== next && guarded) : guarded)) return undefined;
     // It's the machine's own, was changed here, or is run by what its settings say (so none is added either).
     const same = !!current && (now === next || current.equals(raw));
-    if (all || (hostMay && (same || asked.has(path)))) return undefined;
+    if (all || replace?.has(path) || (hostMay && (same || asked.has(path)))) return undefined;
     return { current, take: hostMay, same };
   };
   // A hook is written whole or not at all: a mix of the old and the new was never approved.
@@ -417,7 +431,7 @@ export function applyShared(
       continue;
     }
     // The same file, never written by this client, stays known as the machine's, mode and all.
-    const adopted = !!current && now === next && (mine === undefined || !!mine.own);
+    const adopted = !follow && !!current && now === next && (mine === undefined || !!mine.own);
     if (now !== next) write(claudeDir, path, data, executable);
     else if (!adopted) chmodSync(join(claudeDir, path), executable ? 0o755 : 0o644);
     if (mine?.hash === next && !!mine.own === adopted) continue;
@@ -446,6 +460,24 @@ export function applyShared(
   keep(dir, written);
   rmSync(takeFile(dir), { force: true });
   return { kept, left };
+}
+
+/** Stops looking after the files, which stay as they are. */
+export function forgetPaths(dir: string, paths: Iterable<string>) {
+  const written = manifest(dir);
+  for (const path of paths) delete written[path];
+  keep(dir, written);
+}
+
+/** A file as `applyShared` would write it, or why it wouldn't; `hook`: it's of a hook's folder. */
+export function asWritten(path: string, data: Buffer, hook: boolean): { data: Buffer } | { why: string } {
+  try {
+    if (hook) return { data: hookFile(path, data) };
+    return { data: runsCode(itemOf(path, new Set()).type) ? data : checked(path, data) };
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    return { why: e.message };
+  }
 }
 
 /** Has the running client replace the machine's own versions with the shared ones, when it next gets them. */

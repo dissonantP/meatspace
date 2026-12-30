@@ -38,6 +38,7 @@ A link joins two Meatspaces (`linked/`). What each side may do is in [[docs/SECU
 - **A link of its own:** only one side has to be reachable. It runs the link command there twice over SSH, so that each side can ask over one pipe what the other serves (`linked/peers.ts`, `linked/hello.ts`; HTTP/2 as the client's connection).
 - **A link that comes with a machine:** the client on that machine passes `/linked/v1/*` on to the Meatspace there (`client/local-meatspace.ts`). Only the adding side asks, so what the other has to say waits until it's collected (`linked/others.ts`).
 - Agents use `message_agent` with an address `list_spaces` gives them (`linked/linking.ts`). A message arrives in an inbox as any other does, with the address to answer it at.
+- **Taking** (`linked/taking.ts`): each side offers its own items (`linked/offering.ts`) and the other asks what's offered every half minute. What's followed is kept in `<config>/taking.json` and `<config>/taking/`, and written by the client's applier with a manifest there; review uses the choices of `instructions/sharing.ts`.
 - Who said what is an entry's `origin` (`chain/origin.ts`): the user, an agent or Meatspace, and here or which link.
 
 ## Scheduled commands

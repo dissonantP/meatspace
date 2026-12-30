@@ -24,11 +24,15 @@ import {
   useSharing,
   waitingItems,
 } from "./sharing";
+import { TakingPanels } from "./TakingPanels";
+import { useTaking } from "./taking";
 import "./sharing.css";
 
 /** What switching review off for a type that runs code gives up. */
 const UNSEEN =
   "Whatever writes these on Meatspace's machine, agents included, will then run on your other machines without you seeing it.";
+
+const UNSEEN_TAKEN = "Whatever the Meatspace you take these from has in them will then run here without you seeing it.";
 
 type Tick = (item: SharedItem, machine: string, on: boolean) => void;
 
@@ -39,14 +43,27 @@ export function SharingSection() {
   const [opened, setOpened] = useState<string>();
   const [reviewing, setReviewing] = useState<SharedItem>();
   const [unreviewing, setUnreviewing] = useState<SharedType>();
+  const taking = useTaking(SHARING_POLL_MS.page);
   if (!value) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
-  if (!value.machines.length) return <EmptyState icon="server" label="No other machines" />;
+  const machines = value.machines.length > 0;
+  if (!taking.value && !machines)
+    return taking.error ? <ErrorState message={taking.error} onRetry={taking.refresh} /> : <LoadingState />;
+  const linked = (taking.value?.links.length ?? 0) > 0;
+  if (!machines && !linked) return <EmptyState icon="server" label="No other machines" />;
+  // With no machine to send to, the choice of what's reviewed is for what's taken.
+  const reviewed = machines ? value.reviewed : (taking.value?.reviewed ?? {});
   const change = (url: string, body: unknown) => {
     setFailed(undefined);
     putJson(url, body).then(refresh, (e) => setFailed(errorText(e)));
   };
   const tick: Tick = (item, machine, on) => change("/api/sharing/ticks", { id: item.id, machine, on });
-  const review = (type: SharedType, on: boolean) => change("/api/sharing/review", { type, on });
+  const review = (type: SharedType, on: boolean) => {
+    setFailed(undefined);
+    putJson("/api/sharing/review", { type, on }).then(
+      () => Promise.all([refresh(), taking.refresh()]),
+      (e) => setFailed(errorText(e)),
+    );
+  };
   const waiting = waitingItems(value);
   const item = value.items.find((i) => i.id === opened);
   return (
@@ -64,30 +81,44 @@ export function SharingSection() {
           ))}
         </Panel>
       )}
-      <Machines machines={value.machines} done={refresh} />
-      {SHARED_TYPES.map(({ id, runsCode }) => {
-        const items = value.items.filter((i) => i.type === id);
-        return (
-          <Panel
-            key={id}
-            title={typeLabel(id)}
-            aside={
-              <Switch
-                label="Review changes"
-                checked={value.reviewed[id] ?? runsCode}
-                onChange={(on) => (!on && runsCode ? setUnreviewing(id) : review(id, on))}
-              />
-            }
-          >
-            {items.length > 0 && (
-              <Items items={items} machines={value.machines} tick={tick} open={setOpened} done={refresh} />
-            )}
-            {id === "hooks" && value.settingsHooks.length > 0 && (
-              <SettingsHooks hooks={value.settingsHooks} onMoved={refresh} />
-            )}
-          </Panel>
-        );
-      })}
+      {taking.value && <TakingPanels taking={taking.value} alone={!machines} done={() => void taking.refresh()} />}
+      {machines && <Machines machines={value.machines} done={refresh} />}
+      {!machines && (
+        <Panel title="Review changes">
+          {SHARED_TYPES.map(({ id, label, runsCode }) => (
+            <Switch
+              key={id}
+              label={label}
+              checked={reviewed[id] ?? runsCode}
+              onChange={(on) => (!on && runsCode ? setUnreviewing(id) : review(id, on))}
+            />
+          ))}
+        </Panel>
+      )}
+      {machines &&
+        SHARED_TYPES.map(({ id, runsCode }) => {
+          const items = value.items.filter((i) => i.type === id);
+          return (
+            <Panel
+              key={id}
+              title={typeLabel(id)}
+              aside={
+                <Switch
+                  label="Review changes"
+                  checked={value.reviewed[id] ?? runsCode}
+                  onChange={(on) => (!on && runsCode ? setUnreviewing(id) : review(id, on))}
+                />
+              }
+            >
+              {items.length > 0 && (
+                <Items items={items} machines={value.machines} tick={tick} open={setOpened} done={refresh} />
+              )}
+              {id === "hooks" && value.settingsHooks.length > 0 && (
+                <SettingsHooks hooks={value.settingsHooks} onMoved={refresh} />
+              )}
+            </Panel>
+          );
+        })}
       {value.left.length > 0 && (
         <Panel title="Not shared">
           {value.left.map(({ path, why }) => (
@@ -132,7 +163,8 @@ export function SharingSection() {
           }}
           onClose={() => setUnreviewing(undefined)}
         >
-          <p className="ms-dialog-text">{UNSEEN}</p>
+          {machines && <p className="ms-dialog-text">{UNSEEN}</p>}
+          {linked && <p className="ms-dialog-text">{UNSEEN_TAKEN}</p>}
         </Dialog>
       )}
     </div>

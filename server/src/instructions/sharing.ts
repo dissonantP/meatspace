@@ -39,9 +39,9 @@ const Settings = z.object({
 });
 type Settings = z.infer<typeof Settings>;
 
-type Item = { id: string; type: SharedType; name: string; files: SharedFile[] };
+export type Item = { id: string; type: SharedType; name: string; files: SharedFile[] };
 
-function items(files: SharedFile[]): Map<string, Item> {
+export function items(files: SharedFile[]): Map<string, Item> {
   const hooks = hookFolders(files.map((f) => f.path));
   const found = new Map<string, Item>();
   for (const file of files) {
@@ -54,7 +54,7 @@ function items(files: SharedFile[]): Map<string, Item> {
 }
 
 /** Of everything a machine would be given of it; "" for one that isn't there. */
-const hashOf = (item: Item | undefined) =>
+export const hashOf = (item: Item | undefined) =>
   item
     ? createHash("sha256")
         .update(JSON.stringify(item.files.map((f) => [f.path, f.data, !!f.executable]).sort()))
@@ -273,7 +273,7 @@ export class Sharing {
   }
 }
 
-const isText = (file: SharedFile) => {
+export const isText = (file: SharedFile) => {
   const bytes = Buffer.from(file.data, "base64");
   return !bytes.includes(0) && Buffer.from(bytes.toString("utf8")).equals(bytes);
 };

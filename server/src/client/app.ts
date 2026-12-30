@@ -20,7 +20,7 @@ import { type Commands, commandRoutes } from "./commands";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { type HeldAgents, heldRoutes } from "./held-agents";
 import { checkHooks } from "./hook-check";
-import { linkedRoutes, meatspaceHere } from "./local-meatspace";
+import { linkedRoutes, meatspaceFolder, meatspaceHere } from "./local-meatspace";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
 import { applyShared } from "./shared-instructions";
@@ -122,7 +122,12 @@ export const clientApp = (
     .route("/commands", commandRoutes(commands, config, dir))
     .route("/attachments", attachmentRoutes(attachmentsFolder()))
     .route("/sites", sitesRoutes(sites))
-    .route("/work", workRoutes(config.folders, attachmentsFolder(), records, config.claudeAccounts));
+    .route(
+      "/work",
+      workRoutes(config.folders, attachmentsFolder(), records, config.claudeAccounts, () =>
+        meatspaceFolder(config.meatspace),
+      ),
+    );
 
 /** Claude Code's own folder here, whose CLAUDE.md and skills Codex follows too. */
 export const claudeFolder = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");

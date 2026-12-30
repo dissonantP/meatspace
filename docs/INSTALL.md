@@ -284,6 +284,17 @@ A machine that's already added as a host and runs a Meatspace of its own by the 
 - One Meatspace is linked to it this way at a time. A second is refused until the first hasn't asked for two minutes.
 - `meatspace-client meatspace-link off` on the machine stops it.
 
+### Take from a linked Meatspace
+
+Each side picks what the other may take, in the link's settings, under What it can take: its instructions, skills, roles, output styles, hooks and workflows, one by one, and its Claude login. The other side takes what it wants in Admin › Sharing. What it takes follows the source until it's changed there. [Security](SECURITY.md#taking-from-a-link) says what that trusts.
+
+To give a machine that has the client a Meatspace of its own, beside the client:
+
+1. There, turn off what the client takes: `meatspace-client shared-instructions off` and `meatspace-client claude-accounts off`. What was already sent stays.
+2. Install Meatspace there ([above](#install-and-run)), by the same account. If its config folder isn't the usual one and it isn't the service from `install.sh`, tell the client where it is, so it keeps the old one out: `meatspace-client meatspace <config folder>`.
+3. Make a link of its own between the two, as above.
+4. On the old one, tick what the new one can take, and the login. On the new one, take them in Admin › Sharing.
+
 ### Shared instructions
 
 A machine can have the same instructions, skills, roles and output styles as Meatspace's: `CLAUDE.md`, `rules`, `skills`, `agents` and `output-styles` from the Claude folder. Which output style is active stays each machine's own setting. Settings, permission rules and the hooks in `settings.json` aren't shared. Read [what that trusts Meatspace with](SECURITY.md#shared-instructions), then run on that machine:

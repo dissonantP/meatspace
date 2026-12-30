@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MachineLevel } from "./agents";
+import { SHARED_LIMITS, SharedFile, SharedTypeId } from "./shared-instructions";
 import { SpaceState } from "./space-state";
 import { SpaceId } from "./spaces";
 
@@ -158,6 +159,26 @@ export const LinkChat = z.object({
 });
 export type LinkChat = z.infer<typeof LinkChat>;
 
+/** What the other end may take: its item, by the hash of what's in it now, or `gone` once there's no such item. */
+export const LinkOfferItem = z.object({
+  id: peerLine(SHARED_LIMITS.path + 100),
+  type: SharedTypeId,
+  name: peerLine(SHARED_LIMITS.path),
+  hash: z.string().max(64).optional(),
+  gone: z.boolean().optional(),
+});
+export type LinkOfferItem = z.infer<typeof LinkOfferItem>;
+
+export const LinkOffer = z.object({
+  items: known(LinkOfferItem, SHARED_LIMITS.files),
+  /** Whether it lends its Claude login. */
+  account: z.boolean().catch(false),
+});
+export type LinkOffer = z.infer<typeof LinkOffer>;
+
+export const LinkItemAsk = z.object({ id: z.string().max(SHARED_LIMITS.path + 100) });
+export const LinkItemFiles = z.object({ files: z.array(SharedFile).max(SHARED_LIMITS.files) });
+
 // What the App is given of the links.
 
 /**
@@ -175,6 +196,13 @@ export const LinkGives = z.object({
   spaces: z.union([z.literal("all"), z.array(SpaceId).max(LINK_LIMITS.spaces)]),
   /** How far what its agents say counts here. */
   level: MachineLevel,
+  /** Which of this Meatspace's own items it may take (instructions, skills and so on), one by one. */
+  items: z
+    .array(z.string().max(SHARED_LIMITS.path + 100))
+    .max(SHARED_LIMITS.files)
+    .default([]),
+  /** Whether it may be lent the Claude login of this machine. */
+  account: z.boolean().default(false),
 });
 export type LinkGives = z.infer<typeof LinkGives>;
 

@@ -1,6 +1,7 @@
 import type { LinkGives, LinkInfo, MachineLevel } from "@meatspace/shared";
 import { useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
+import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
 import type { Spaces } from "../spaces/spaces";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
@@ -8,6 +9,7 @@ import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Switch, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
 import { approveLink, changeLink, removeLink } from "./linked";
+import { OfferPick } from "./OfferPick";
 import { SpacePick } from "./SpacePick";
 
 const LEVELS: { value: MachineLevel; label: string }[] = [
@@ -16,6 +18,25 @@ const LEVELS: { value: MachineLevel; label: string }[] = [
   { value: "chat-only", label: "Chat only" },
   { value: "full", label: "Full access" },
 ];
+
+/** What's asked about before it's given. */
+const ASKS = {
+  user: {
+    title: (name: string) => `Let ${name} write here as you?`,
+    primary: "Let it write as you",
+    text: "Whoever controls that Meatspace can write to every space here as you, and so get commands run on this machine.",
+  },
+  full: {
+    title: (name: string) => `Give ${name} full access?`,
+    primary: "Give full access",
+    text: "What its agents write will count like an agent's here, so it can get commands run on this machine.",
+  },
+  account: {
+    title: (name: string) => `Lend ${name} your Claude login?`,
+    primary: "Lend it",
+    text: "Whoever controls that machine can use your Claude account while it has the login, which lasts some hours.",
+  },
+};
 
 /** What it takes, in one command or code, for the other end to be let in; only until it has been. */
 function Setup({ link }: { link: LinkInfo }) {
@@ -60,11 +81,12 @@ function RemoveLink({
         ? `${link.waiting} waiting messages are dropped. `
         : "";
   const line = link.kind === "accept" ? " Take its line out of ~/.ssh/authorized_keys." : "";
+  const lent = link.gives.account ? " A login lent to it works there for some hours yet." : "";
   return (
     <ConfirmDelete
       name={link.name}
       verb="Remove"
-      what={`${waiting}Messages already in chats stay.${line}`}
+      what={`${waiting}Messages already in chats stay, and so does what either side took from the other.${lent}${line}`}
       onDelete={onRemove}
       onClose={onClose}
     />
@@ -79,20 +101,21 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
   const [on, setOn] = useState(link.on);
   const [gives, setGives] = useState<LinkGives>(link.gives);
   const [removing, setRemoving] = useState(false);
-  const [confirming, setConfirming] = useState<"full" | "user">();
+  /** What's still to be agreed to before saving, the first one asked now. */
+  const [confirming, setConfirming] = useState<(keyof typeof ASKS)[]>([]);
   const [error, setError] = useState<string>();
+  const own = useTaking(60_000).value?.own;
   const act = (done: Promise<unknown>, after: () => void) => {
     setError(undefined);
     done.then(after).catch((e) => setError(errorText(e)));
   };
   const save = () => act(changeLink(link.id, { name, on, gives }), onClose);
   // What lets the other side get commands run here is asked about first.
-  const asks =
-    gives.user && !link.gives.user
-      ? "user"
-      : gives.level === "full" && link.gives.level !== "full"
-        ? "full"
-        : undefined;
+  const asks: (keyof typeof ASKS)[] = [
+    ...(gives.user && !link.gives.user ? (["user"] as const) : []),
+    ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
+    ...(gives.account && !link.gives.account ? (["account"] as const) : []),
+  ];
   const change = (of: Partial<LinkGives>) => setGives({ ...gives, ...of });
   // Its user can only be let in where its Meatspace can ask this one.
   const itAsks = link.kind !== "client";
@@ -102,7 +125,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
       <Dialog
         title={link.name}
         primary="Save"
-        onPrimary={() => (asks ? setConfirming(asks) : save())}
+        onPrimary={() => (asks.length ? setConfirming(asks) : save())}
         onClose={onClose}
         footer={
           removable && (
@@ -132,25 +155,31 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
             <SpacePick data={data} spaces={gives.spaces} onChange={(spaces) => change({ spaces })} />
           </fieldset>
         )}
+        {itAsks && (
+          <fieldset className="ms-field ms-linked-spaces">
+            <legend>What it can take</legend>
+            {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
+            <Switch
+              label="This machine's Claude login"
+              checked={gives.account}
+              onChange={(account) => change({ account })}
+            />
+          </fieldset>
+        )}
         {error && <ErrorState message={error} />}
       </Dialog>
-      {confirming && (
+      {confirming[0] && (
         <Dialog
-          title={confirming === "user" ? `Let ${link.name} write here as you?` : `Give ${link.name} full access?`}
+          title={ASKS[confirming[0]].title(link.name)}
           narrow
-          primary={confirming === "user" ? "Let it write as you" : "Give full access"}
+          primary={ASKS[confirming[0]].primary}
           onPrimary={() => {
-            setConfirming(undefined);
-            save();
+            setConfirming(confirming.slice(1));
+            if (confirming.length === 1) save();
           }}
-          onClose={() => setConfirming(undefined)}
+          onClose={() => setConfirming([])}
         >
-          <p className="ms-dialog-text">
-            {confirming === "user"
-              ? "Whoever controls that Meatspace can write to every space here as you, and so get commands run on this machine."
-              : "What its agents write will count like an agent's here, so it can get commands run on this machine."}{" "}
-            Only do this if you trust it completely.
-          </p>
+          <p className="ms-dialog-text">{ASKS[confirming[0]].text} Only do this if you trust it completely.</p>
         </Dialog>
       )}
       {removing && (

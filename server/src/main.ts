@@ -57,11 +57,14 @@ import { SkillOverridesSetting } from "./instructions/overrides";
 import { Sharing } from "./instructions/sharing";
 import { InstructionsStore } from "./instructions/store";
 import { LinkAdmin, linkFolder } from "./linked/admin";
+import { clientHere } from "./linked/client-here";
 import { Linking } from "./linked/linking";
 import { Links } from "./linked/links";
+import { Offering } from "./linked/offering";
 import { Others } from "./linked/others";
 import { Peers, peerSocketPath } from "./linked/peers";
 import { Served } from "./linked/served";
+import { Taking } from "./linked/taking";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
 import { levelsIn, MachineLevels } from "./machines/levels";
@@ -315,11 +318,8 @@ const backgroundWork: BackgroundWork = new BackgroundWork({
   levels,
   detectHere,
 });
-const shared = new SharedSync(
-  machines,
-  new Sharing(config.claudeDir, config.configDir),
-  new MachineInstructions(config.claudeDir, config.configDir),
-);
+const sharing = new Sharing(config.claudeDir, config.configDir);
+const shared = new SharedSync(machines, sharing, new MachineInstructions(config.claudeDir, config.configDir));
 const sites = new Sites(spaces, spaceFolders);
 const machineSites = new MachineSites({
   machines,
@@ -343,7 +343,25 @@ const applyHost = useHosts(machines, agents, {
 const links = new Links(dataDir);
 levels.links = links;
 links.on("change", (id) => levels.tell(links.originOf(id)));
-const served = new Served({ links, spaces, spaceAgents, agents, inbox, activity, descriptions, levels });
+// What this one gives of its own, and takes of the others' (linked/offering.ts, linked/taking.ts).
+const offering = new Offering(config.claudeDir, () => taking.followed());
+const served = new Served({
+  links,
+  spaces,
+  spaceAgents,
+  agents,
+  inbox,
+  activity,
+  descriptions,
+  levels,
+  offering,
+  lend: async () => {
+    const lent = await claudeAccounts().lend();
+    if (!("not" in lent) || lent.not !== "ran-out") return lent;
+    await detectHere().catch(() => undefined);
+    return claudeAccounts().lend();
+  },
+});
 const linkFiles = linkFolder(dataDir);
 const peers: Peers = new Peers({
   links,
@@ -352,6 +370,7 @@ const peers: Peers = new Peers({
   up: (link) => {
     others.now(link);
     void others.sync(link);
+    void taking.refresh().catch(() => undefined);
   },
   onHold,
 });
@@ -366,6 +385,21 @@ const others = new Others({
   onHold,
 });
 const linking: Linking = new Linking({ links, others, served, inbox, levels });
+const taking: Taking = new Taking({
+  claudeDir: config.claudeDir,
+  configDir: config.configDir,
+  links,
+  channel: (link) => others.channel(link),
+  sharing,
+  offering: () => offering,
+  accounts: claudeAccounts,
+  onAccount: (switched) => {
+    if (switched) accountWatch.isAnother(meatspaceHost());
+    agents.loginRestored(meatspaceHost());
+  },
+  client: clientHere,
+  onHold,
+});
 const linkAdmin = new LinkAdmin({
   links,
   others,
@@ -381,6 +415,7 @@ const linkAdmin = new LinkAdmin({
   ],
 });
 others.start();
+taking.start();
 peers.start(peerSocketPath(config.configDir));
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
@@ -642,6 +677,7 @@ async function stop() {
   await agents.close();
   await machineSites.close();
   others.stop();
+  taking.stop();
   peers.close();
   shared.close();
   accountShare.close();
@@ -840,7 +876,7 @@ const app = createApp({
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
-  linked: { admin: linkAdmin, others },
+  linked: { admin: linkAdmin, others, taking },
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {

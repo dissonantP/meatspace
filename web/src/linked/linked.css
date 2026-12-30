@@ -56,3 +56,25 @@
 .ms-chat-pending > .ms-linked-state {
   align-self: flex-end;
 }
+
+.ms-linked-offer summary {
+  min-height: var(--row-h);
+  align-content: center;
+}
+
+.ms-linked-offer label,
+main form .ms-linked-offer label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h);
+  padding-left: var(--sp-5);
+  font-size: var(--fs);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.ms-linked-offer input {
+  flex: none;
+  margin: 0;
+}

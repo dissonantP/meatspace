@@ -48,6 +48,8 @@ import type { InstructionsStore } from "./instructions/store";
 import type { LinkAdmin } from "./linked/admin";
 import type { Others } from "./linked/others";
 import { linkedRoutes } from "./linked/routes";
+import type { Taking } from "./linked/taking";
+import { takingRoutes } from "./linked/taking-routes";
 import type { AccountShare } from "./machines/account-share";
 import { chatOnly, type MachineLevels } from "./machines/levels";
 import type { Machines } from "./machines/machines";
@@ -258,7 +260,7 @@ export function createApp({
   /** Where conversation mode's timings go; left out by tests that don't use it. */
   speechTimings?: TimingLog;
   /** The Meatspaces this one is linked to; left out by tests that don't use them. */
-  linked?: { admin: LinkAdmin; others: Others };
+  linked?: { admin: LinkAdmin; others: Others; taking?: Taking };
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
@@ -295,6 +297,7 @@ export function createApp({
               machines,
               infos: () => (machines && updates ? machineInfos(machines, updates, shared, atWork) : []),
               shared,
+              taking: linked?.taking,
               ownAccount: (name) => {
                 const host = loadSettings(configDir).hosts[name];
                 return !!host?.client && host.ownClaudeAccount === true;
@@ -430,6 +433,7 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/linked", linked ? linkedRoutes(linked.admin, linked.others) : new Hono())
+    .route("/api/taking", linked?.taking ? takingRoutes(linked.taking) : new Hono())
     .route("/api/overview", overview ? overviewRoutes(overview) : new Hono())
     .route("/api/updates", selfUpdates ? updateRoutes(selfUpdates) : new Hono())
     .route(

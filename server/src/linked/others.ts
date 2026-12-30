@@ -127,7 +127,8 @@ export class Others {
     }
   }
 
-  private channel(link: LinkRecord): Channel | undefined {
+  /** Asks the other end of the link, while that can be done. */
+  channel(link: LinkRecord): Channel | undefined {
     if (!this.opts.links.live(link)) return undefined;
     const { way } = link;
     if (way.kind === "dial" || way.kind === "accept") return this.opts.peers(link.id);

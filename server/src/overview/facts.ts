@@ -8,6 +8,7 @@ import type {
   SharedItem,
   UpdateInfo,
 } from "@meatspace/shared";
+import type { Taking } from "../linked/taking";
 
 /** One machine with the client, as the list is made from it. */
 export type MachineFacts = {
@@ -37,6 +38,8 @@ export type Facts = {
   clis?: AgentCliStatus[] | undefined;
   /** Those something runs on here. */
   usedClis: ReadonlySet<string>;
+  /** What a linked Meatspace has that's taken here and waits for review. */
+  taken?: ReturnType<Taking["waiting"]> | undefined;
   /** Where turns wait for a login. */
   waiting: { host: string; cli: string }[];
   /** The Claude account Meatspace's machine is on. */

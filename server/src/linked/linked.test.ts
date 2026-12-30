@@ -15,7 +15,14 @@ afterEach(async () => {
   await stopServers();
 });
 
-const gives = (of: Partial<LinkGives>): LinkGives => ({ user: false, spaces: [], level: "chat-only", ...of });
+const gives = (of: Partial<LinkGives>): LinkGives => ({
+  user: false,
+  spaces: [],
+  level: "chat-only",
+  items: [],
+  account: false,
+  ...of,
+});
 const ids = (...spaces: string[]) => spaces.map((s) => SpaceId.parse(s));
 
 /** `a` added `b`'s machine, as before links of their own: `a` asks, `b` answers. */

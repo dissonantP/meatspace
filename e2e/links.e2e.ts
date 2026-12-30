@@ -4,21 +4,21 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type APIRequestContext, expect, type Page, request, test } from "@playwright/test";
-import { ownServer } from "./own-server";
+import { type APIRequestContext, expect, test } from "@playwright/test";
+import { json, linkFiles, linkNamed, linkUp, logIn, password, type Server, serves, started } from "./linked-servers";
 
-const root = join(import.meta.dirname, "..");
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
-const password = "long enough to pass";
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
 
-type Server = ReturnType<typeof ownServer> & { api: APIRequestContext };
 let a: Server;
 let b: Server;
 let c: Server;
 let folder: string;
+const wrapper = (name: string) => linkFiles(folder, name).wrapper;
+const serveFile = (name: string) => linkFiles(folder, name).serve;
+const downFile = (name: string) => linkFiles(folder, name).down;
 /** B's space "Support", and A's space "Meatspace". */
 let support: string;
 let ours: string;
@@ -26,69 +26,11 @@ let ours: string;
 let onA: string;
 let onB: string;
 
-/** The file the stand-in for SSH runs, once B has said what serves the link; and the file that takes it down. */
-const wrapper = (name: string) => join(folder, `${name}.sh`);
-const serveFile = (name: string) => join(folder, `${name}.serve`);
-const downFile = (name: string) => join(folder, `${name}.down`);
-
-async function started(port: number): Promise<Server> {
-  const server = ownServer(port, { home: true, level: "full" });
-  server.logIn();
-  await server.start();
-  const token = new URL(server.setupLink() as string).searchParams.get("setup");
-  const api = await request.newContext({ baseURL: server.base });
-  expect((await api.post("/api/setup/password", { data: { token, password } })).ok()).toBe(true);
-  // Its first run is done.
-  await api.post("/api/setup/done", { data: {} }).catch(() => undefined);
-  // Its first run, so the App opens on its pages.
-  expect((await api.post("/api/setup/finish")).ok()).toBe(true);
-  return { ...server, api };
-}
-
-async function json<T = never>(res: Awaited<ReturnType<APIRequestContext["get"]>>): Promise<T> {
-  expect(res.ok(), `${res.url()}: ${await res.text()}`).toBe(true);
-  return (await res.json()) as T;
-}
-
 async function space(server: Server, name: string) {
   const at = join(folder, `${server.base.split(":").at(-1)}-${name}`);
   mkdirSync(at, { recursive: true });
   const data = { name, settings: { host: "fake", folder: { kind: "existing", path: at } } };
   return (await json<{ id: string }>(await server.api.post("/api/spaces", { data }))).id;
-}
-
-type Link = {
-  id: string;
-  name: string;
-  reachable: boolean;
-  command?: string[];
-  key?: string;
-  spaces: { name: string }[];
-};
-const linksOf = async (server: Server) => json<Link[]>(await server.api.get("/api/linked"));
-const linkNamed = async (server: Server, name: string) => (await linksOf(server)).find((l) => l.name === name) as Link;
-
-/** Makes the stand-in for SSH run what serves B's link `id`. */
-function serves(name: string, command: string[]) {
-  const [, , socket, id] = command;
-  const run = `exec ${root}/node_modules/.bin/tsx ${root}/server/src/linked/serve.ts ${socket} ${id}`;
-  writeFileSync(serveFile(name), run);
-}
-
-/** A link from `dialer` to `acceptor` made through the API, as the App would. */
-async function linkUp(dialer: Server, acceptor: Server, name: string, there: string) {
-  writeFileSync(
-    wrapper(name),
-    `[ -e ${downFile(name)} ] && exit 1\n[ -e ${serveFile(name)} ] || exit 1\n. ${serveFile(name)}\n`,
-  );
-  const dialled = await json<Link>(
-    await dialer.api.post("/api/linked", { data: { kind: "dial", name, command: ["sh", wrapper(name)] } }),
-  );
-  const accepted = await json<Link>(
-    await acceptor.api.post("/api/linked", { data: { kind: "accept", name: there, key: dialled.key } }),
-  );
-  serves(name, accepted.command as string[]);
-  return { dialled, accepted };
 }
 
 /** Everything the agent of the space has been told and said. */
@@ -170,7 +112,7 @@ test("a link is added on both sides in Admin, and connects once its line is in p
   await shot("accept-line");
   const theirs = await linkNamed(b, "laptop");
   onB = theirs.id;
-  serves("server", theirs.command as string[]);
+  serves(folder, "server", theirs.command as string[]);
   await expect.poll(async () => (await linkNamed(a, "server")).reachable, { timeout: 30_000 }).toBe(true);
   await expect.poll(async () => (await linkNamed(b, "laptop")).reachable, { timeout: 30_000 }).toBe(true);
   // Nothing is given yet.
@@ -223,7 +165,7 @@ test("A's user chats with a space there in the App, and the agents message both 
 test("a second link to B keeps its words to itself", async () => {
   const theirs = await space(c, "Third");
   await prompt(c, theirs, "hi");
-  const { dialled, accepted } = await linkUp(c, b, "from-c", "third");
+  const { dialled, accepted } = await linkUp(folder, c, b, "from-c", "third");
   const gives = { user: false, spaces: [support], level: "chat-only" };
   expect((await b.api.patch(`/api/linked/${accepted.id}`, { data: { gives } })).status()).toBe(204);
   await expect.poll(async () => (await linkNamed(c, "from-c")).reachable, { timeout: 30_000 }).toBe(true);
@@ -289,15 +231,9 @@ test("removing a link says what goes, and ends it on the side that did", async (
   await page.getByRole("button", { name: "laptop" }).click();
   await page.getByRole("dialog", { name: "laptop" }).getByRole("button", { name: "Remove" }).click();
   const confirm = page.getByRole("dialog", { name: "Remove laptop?" });
-  await expect(confirm).toContainText("Messages already in chats stay.");
+  await expect(confirm).toContainText("Messages already in chats stay");
   await page.screenshot({ path: `test-results/shots/links-remove-${info.project.name}.png` });
   await confirm.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("button", { name: "laptop" })).toBeHidden();
   await expect.poll(async () => (await linkNamed(a, "server")).reachable, { timeout: 30_000 }).toBe(false);
 });
-
-async function logIn(page: Page, server: Server) {
-  await page.context().clearCookies();
-  const res = await page.request.post(`${server.base}/api/login`, { data: { password } });
-  expect(res.ok()).toBe(true);
-}

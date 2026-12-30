@@ -36,6 +36,7 @@ export * from "./spaces";
 export * from "./styling";
 export * from "./subscriptions";
 export * from "./system";
+export * from "./taking";
 export * from "./tasks";
 export * from "./terminals";
 export * from "./themes";

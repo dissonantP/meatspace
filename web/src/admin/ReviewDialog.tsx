@@ -19,14 +19,43 @@ const written = (c: string) => `<U+${c.charCodeAt(0).toString(16).toUpperCase()}
 
 type Props = { item: SharedItem; machines: string[]; onClose: () => void };
 
-/** What waits, as it is and against what was approved, to approve or leave waiting. */
+/** What waits to go to the other machines, as it is and against what was approved, to approve or leave waiting. */
 export function ReviewDialog({ item, machines, onClose }: Props) {
-  const { list: content, error, refresh } = useList(`/api/sharing/item?id=${encodeURIComponent(item.id)}`, parse);
+  return (
+    <ContentDialog
+      title={`${typeName(item.type)} ${item.name}: ${item.waiting}`}
+      url={`/api/sharing/item?id=${encodeURIComponent(item.id)}`}
+      approve={(hash) => postJson("/api/sharing/approve", { id: item.id, hash })}
+      removal={item.waiting === "removed"}
+      note={
+        item.waiting === "removed"
+          ? "The other machines keep it until you approve."
+          : `Once approved, it goes to ${machines.filter((m) => !item.off.includes(m)).join(", ") || "no machine"}.`
+      }
+      onClose={onClose}
+    />
+  );
+}
+
+type ContentProps = {
+  title: string;
+  /** Where its files are read from. */
+  url: string;
+  approve: (hash: string) => Promise<unknown>;
+  removal: boolean;
+  replaces?: boolean | undefined;
+  note: string;
+  onClose: () => void;
+};
+
+/** An item's files against what's there now, to approve or leave. */
+export function ContentDialog({ title, url, approve: send, removal, replaces, note, onClose }: ContentProps) {
+  const { list: content, error, refresh } = useList(url, parse);
   const [failed, setFailed] = useState<string>();
   const approve = () => {
     if (!content) return;
     setFailed(undefined);
-    postJson("/api/sharing/approve", { id: item.id, hash: content.hash }).then(onClose, (e) => {
+    send(content.hash).then(onClose, (e) => {
       setFailed(errorText(e));
       void refresh();
     });
@@ -34,22 +63,18 @@ export function ReviewDialog({ item, machines, onClose }: Props) {
   const answers = content?.events?.filter((e) => ANSWERS.includes(e)) ?? [];
   return (
     <Dialog
-      title={`${typeName(item.type)} ${item.name}: ${item.waiting}`}
-      primary={item.waiting === "removed" ? "Approve removal" : "Approve"}
+      title={title}
+      primary={removal ? "Approve removal" : replaces ? "Replace" : "Approve"}
       primaryDisabled={!content || !!content.why}
       onPrimary={approve}
       onClose={onClose}
     >
-      <p className="ms-dialog-text">
-        {item.waiting === "removed"
-          ? "The other machines keep it until you approve."
-          : `Once approved, it goes to ${machines.filter((m) => !item.off.includes(m)).join(", ") || "no machine"}.`}
-      </p>
+      <p className="ms-dialog-text">{note}</p>
       {content?.events && <p className="ms-dialog-text">Events: {content.events.join(", ")}</p>}
       {answers.length > 0 && (
         <p className="ms-dialog-text ms-share-bad">A hook on {answers.join(" or ")} can allow things without asking.</p>
       )}
-      {content?.why && <ErrorState message={`The machines won't take it: ${content.why}`} />}
+      {content?.why && <ErrorState message={`It won't be taken as it is: ${content.why}`} />}
       {error && <ErrorState message={error} onRetry={refresh} />}
       {failed && <ErrorState message={failed} />}
       {!content && !error && <LoadingState />}

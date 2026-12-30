@@ -30,6 +30,21 @@ const reviews: Needs = ({ items, machines }) =>
     ];
   });
 
+/** What's taken from a linked Meatspace and waits. */
+const taken: Needs = ({ taken = [] }) =>
+  taken.map(({ id, type, name, waiting, hash, link }) => {
+    const what = kind(type);
+    const how = waiting === "new" ? "New" : waiting === "changed" ? "Changed" : "Removed";
+    return {
+      id: `take:${id}`,
+      version: hash,
+      short: `${what} ${name} to review`,
+      title: `${how} ${what} to review: ${name}`,
+      detail: `From ${link}. Nothing here changes until you approve.`,
+      actions: [open("sharing", "Review")],
+    };
+  });
+
 const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
   const needs: Need[] = [];
   const noneReady = !!clis && !clis.some(isReady);
@@ -185,4 +200,13 @@ const meatspace: Needs = ({ update, now }) => {
   ];
 };
 
-export const otherNeeds: Needs[] = [meatspace, reviews, logins, notifications, background, environments, unreadable];
+export const otherNeeds: Needs[] = [
+  meatspace,
+  reviews,
+  taken,
+  logins,
+  notifications,
+  background,
+  environments,
+  unreadable,
+];

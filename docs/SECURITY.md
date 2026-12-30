@@ -118,7 +118,7 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 
 ### Linked Meatspaces
 
-A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user. **Agents there**: which spaces they can message, at one of the four levels above. Operating another installation isn't offered. Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
+A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Its user there**: see the spaces and their chats, and write to them as that Meatspace's user. **Agents there**: which spaces they can message, at one of the four levels above. **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Operating another installation isn't offered. Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
 
 A link of its own (Admin › Links, `linked/`):
 
@@ -138,6 +138,17 @@ For either kind:
 - A machine that's Isolated as a host has its Meatspace count for nothing, whatever the link gives.
 - **This holds for the link only.** An agent that Meatspace runs on the other's machine is that machine's account. If a machine has Full access as a host, the Meatspace on it can reach the one that added it through those agents ([above](#a-spaces-own-level)).
 - Permission and question cards are answered in the App of the Meatspace whose agent asks.
+
+### Taking from a link
+
+The taker picks from what the other side offers it (`linked/taking.ts`, `/api/taking`, the user's only). The other side is taken to be hacked:
+
+- It gives only the items ticked for that link, never one it took itself. An item's files must all be that item's, so a skill can't bring a hook or `CLAUDE.md` along, and its type, which decides whether it's reviewed, comes from its id.
+- What writes them is the client's applier ([Shared instructions](#shared-instructions)), with the same limits on paths, frontmatter, `@` imports and hooks. Types that wait for review do so here as for machines, and what's approved is what was shown, by a hash of the files. Something of this one's own by the same name is replaced only after that review, whatever the type, with a copy kept.
+- **A type that isn't reviewed is written as it comes**: whoever controls that Meatspace then steers this one's Claude sessions, and those of the machines this one shares with, which get what it took. With hooks or workflows unreviewed, it can run anything here.
+- An item changed here follows its source no more.
+- The login is lent only where the giver says so, without its refresh token, and a borrowed one is never lent on. **A hacked giver can put any Claude account on the taker.** It's given back when the taker stops using it, turns the link off or removes it; removing the link on the giver's side doesn't end the one already lent.
+- A client on the same machine that still takes another Meatspace's sharing or accounts writes the same files and login: turn both off. The client refuses its Meatspace any path in this one's config folder (from client release 21); with an ordinary SSH key that Meatspace still has a shell.
 
 ### Ephemeral environments
 
