@@ -9,9 +9,12 @@ import {
 import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { useFlows } from "../flows/api";
+import { DiscardChanges } from "../flows/DiscardChanges";
+import { FlowLink } from "../flows/FlowLink";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
 import { hostOf, isMeatspaceHost, machineName, meatspaceHost } from "../meatspaceHost";
+import { keepingNav, navigate } from "../route";
 import { type Spaces, spaceOptions } from "../spaces/spaces";
 import { useAutosavedFile } from "../ui/autosave";
 import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
@@ -130,8 +133,12 @@ type Props = {
   openRun?: boolean;
   /** Told of the schedule New schedule made, before it closes. */
   onCreated?: (task: TaskView) => void;
+  /** Where a saved schedule's link to its workflow goes; its space's Workflows tab when none is given. */
+  workflowLink?: WorkflowLink;
   onClose: () => void;
 };
+
+type WorkflowLink = { spaceId?: string | undefined; onOpen: (id: string) => void };
 
 /** A task's dialog: New schedule creates one; a task saves as you edit it, and lists its runs. */
 export function TaskDialog({ task, ...props }: Props) {
@@ -177,8 +184,17 @@ function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onCreated, onClose }
   );
 }
 
-function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }) {
-  const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
+function EditTask({
+  spaces,
+  task,
+  openRun,
+  workflowLink = {
+    spaceId: task.spaceId,
+    onOpen: (id) => navigate(keepingNav({ view: "space", space: task.spaceId, tab: "tasks", workflow: id })),
+  },
+  onClose,
+}: Props & { task: TaskView }) {
+  const { file, draft, setDraft, loadError, state, reload, flush, unsaved } = useAutosavedFile({
     load: () => getTask(task.id),
     // Only a valid draft is saved.
     save: (d: Draft) => saveTask(task.id, toRequest(d) as CreateTaskRequest),
@@ -186,6 +202,12 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
     valid: (d) => !!toRequest(d),
   });
   const [removing, setRemoving] = useState(false);
+  /** The workflow to go to, once it's been asked whether what couldn't be saved can go. */
+  const [leavingFor, setLeavingFor] = useState<string>();
+  const goTo = (id: string) => {
+    onClose();
+    workflowLink.onOpen(id);
+  };
   // Saved first, so the table behind shows the edit.
   const close = () => void flush().finally(onClose);
   if (removing)
@@ -197,6 +219,14 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
           onClose();
         }}
         onClose={() => setRemoving(false)}
+      />
+    );
+  if (leavingFor !== undefined)
+    return (
+      <DiscardChanges
+        what="This schedule has changes that aren't saved."
+        onDiscard={() => goTo(leavingFor)}
+        onClose={() => setLeavingFor(undefined)}
       />
     );
   const footer = (
@@ -223,6 +253,10 @@ function EditTask({ spaces, task, openRun, onClose }: Props & { task: TaskView }
       held={task.held}
       notice={notice}
       onChange={setDraft}
+      workflowLink={{
+        spaceId: workflowLink.spaceId,
+        onOpen: (id) => void flush().then(() => (unsaved() ? setLeavingFor(id) : goTo(id))),
+      }}
       dialog={{ onClose: close, footer }}
     >
       <TaskRuns
@@ -270,6 +304,7 @@ function TaskFields({
   held,
   notice,
   onChange,
+  workflowLink,
   dialog,
   children,
 }: {
@@ -282,6 +317,7 @@ function TaskFields({
   held?: boolean;
   notice?: ReactNode;
   onChange?: (d: Draft) => void;
+  workflowLink?: WorkflowLink | undefined;
   dialog: { onClose: () => void; footer?: ReactNode } & (
     | { primary: string; primaryDisabled: boolean; onPrimary: () => void }
     | { primary?: never }
@@ -308,7 +344,7 @@ function TaskFields({
               onChange={(does) => set({ does: does as Does })}
             />
             {draft.does === "workflow" ? (
-              <WorkflowPicker value={draft.workflow} onChange={(workflow) => set({ workflow })} />
+              <WorkflowPicker value={draft.workflow} link={workflowLink} onChange={(workflow) => set({ workflow })} />
             ) : draft.does === "prompt" ? (
               <TextArea
                 label="Prompt"
@@ -393,14 +429,37 @@ function TaskFields({
   );
 }
 
-/** Which workflow a schedule runs; one that's gone stays picked, and says so. */
-function WorkflowPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+/** Which workflow a schedule runs; one that's gone stays picked, says so and has no link. */
+function WorkflowPicker({
+  value,
+  link,
+  onChange,
+}: {
+  value: string;
+  link?: WorkflowLink | undefined;
+  onChange: (id: string) => void;
+}) {
   const { list: flows, error, refresh } = useFlows();
   if (!flows) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   const options = flows.map((f) => ({ value: f.id, label: f.fromHost ? `${f.name} (from ${f.fromHost})` : f.name }));
-  if (!flows.some((f) => f.id === value))
-    options.unshift({ value, label: value ? `${value} (deleted)` : "Pick a workflow" });
-  return <Select label="Workflow" options={options} value={value} onChange={onChange} />;
+  const there = flows.some((f) => f.id === value);
+  if (!there) options.unshift({ value, label: value ? `${value} (deleted)` : "Pick a workflow" });
+  return (
+    <Select
+      label="Workflow"
+      aside={
+        there &&
+        link && (
+          <FlowLink id={value} spaceId={link.spaceId} onOpen={link.onOpen}>
+            Go to workflow
+          </FlowLink>
+        )
+      }
+      options={options}
+      value={value}
+      onChange={onChange}
+    />
+  );
 }
 
 const SCHEDULE_INFO =

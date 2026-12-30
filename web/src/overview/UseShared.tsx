@@ -15,7 +15,7 @@ type Props = {
 };
 
 /** What the files are called, each once: a skill by its folder, not by every file in it. */
-const namesIn = (paths: string[]) => [
+export const namesIn = (paths: string[]) => [
   ...new Set(paths.map((path) => (path.split("/")[1] ?? path).replace(/\.md$/, ""))),
 ];
 

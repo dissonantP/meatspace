@@ -100,10 +100,10 @@ test("a machine's own files are one line, and keeping them stops those items bei
   const it = overview(facts({ machines, items: [item("styles", "brief")] }), kept);
   const [need] = (await it.list()).needs;
   expect(need?.title).toBe("box has its own version of the output style “brief”");
-  expect(need?.detail).toContain(
-    "It differs from your shared one. If you use the shared version, a backup stays on box.",
+  expect(need?.detail).toBe(
+    "brief.md differs from your shared one. Update the client on box to see how. If you use the shared version, a backup stays on box.",
   );
-  expect(need?.actions[0]).toEqual({ do: "use-shared", take: ["output-styles/brief.md"], all: [] });
+  expect(need?.actions[0]).toEqual({ do: "use-shared", take: ["output-styles/brief.md"], all: [], shows: false });
   expect(await it.dismiss("own-files:box")).toBe(true);
   expect(kept).toEqual(["styles:brief box"]);
 });
@@ -120,6 +120,7 @@ test("where only the command there can replace one, every kept file is listed", 
   expect(need?.actions[0]).toEqual({
     do: "use-shared",
     take: ["CLAUDE.md"],
+    shows: false,
     all: ["skills/a/run.sh", "CLAUDE.md"],
   });
 });
@@ -218,4 +219,21 @@ test("a newer Meatspace is brought up only once the running one is a week old, a
   expect(await ids({ update: update("2029-12-30T00:00:00Z", { run: failed }) })).toEqual(["update:meatspace"]);
   expect(await ids({ update: update("2029-12-20T00:00:00Z", { run: { ...failed, state: "running" } }) })).toEqual([]);
   expect(await ids({ update: update("2029-12-20T00:00:00Z", { kind: "developed" }) })).toEqual([]);
+});
+
+test("the files that differ are named, within their item where there's one, and a client that can show them is asked nothing", async () => {
+  const kept = ["SKILL.md", "a.md", "ref/b.md", "c.md"].map((name) => ({ path: `skills/news/${name}`, take: true }));
+  const sent = new Set(kept.map((k) => k.path));
+  const [need] = await needs({ machines: [machine({ showsOwn: true, shared: { kept } }, { sent })] });
+  expect(need?.detail).toBe(
+    "SKILL.md, a.md and 2 more files differ from your shared one. If you use the shared version, a backup stays on box.",
+  );
+  expect(need?.actions[0]).toMatchObject({ do: "use-shared", shows: true });
+});
+
+test("a client that can't show its own files says an update is needed", async () => {
+  const shared = { kept: [{ path: "CLAUDE.md", take: true }] };
+  const machines = [machine({ updateAvailable: true, shared }, { release: 22, sent: new Set(["CLAUDE.md"]) })];
+  const [client] = await needs({ machines });
+  expect(client?.detail).toContain("How box's own files differ from yours can't be shown until then.");
 });

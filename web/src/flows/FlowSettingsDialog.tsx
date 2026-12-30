@@ -42,7 +42,12 @@ export function FlowSettingsDialog({ flow, onClose }: { flow: FlowSummary; onClo
         value={description}
         onChange={(e) => setDescription(e.currentTarget.value)}
       />
-      <Switch label="Claude can start it by itself" checked={autoStart} onChange={setAutoStart} />
+      <Switch
+        label="An agent can start it by itself"
+        hint="On: an agent can start it when it fits what you asked for. Off: it's marked “Only you start it”, and runs only when you run it from a space’s Workflows tab, ask an agent for it by name, or put it on a schedule."
+        checked={autoStart}
+        onChange={setAutoStart}
+      />
       {error && <ErrorState message={error} />}
     </Dialog>
   );

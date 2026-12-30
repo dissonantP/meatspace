@@ -552,7 +552,7 @@ for (const width of [undefined, 850]) {
     await expect(heading).toBeVisible();
     await expect(row(used)).toBeVisible();
     // The mark after a name stands apart from it.
-    await expect(row(other).getByText("Manual")).toBeVisible();
+    await expect(row(other).getByText("Only you start it", { exact: true })).toBeVisible();
     const text = await row(other)
       .locator(".ms-row-text")
       .evaluate((e) => parseFloat(getComputedStyle(e).paddingRight));

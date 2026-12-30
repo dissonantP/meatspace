@@ -234,6 +234,55 @@ export const SharedState = z.object({
 });
 export type SharedState = z.infer<typeof SharedState>;
 
+/** Files a machine kept its own version of, asked for by path so the user can see how they differ. */
+export const OwnFilesRequest = z.strictObject({ paths: z.array(path).max(SHARED_LIMITS.files * 2) });
+export type OwnFilesRequest = z.infer<typeof OwnFilesRequest>;
+
+/** What the machine says of them: one without `data` is too big to be sent. `modified`: when it last changed there. */
+export const OwnFiles = z.object({
+  files: z
+    .array(
+      z.object({
+        path,
+        data: z
+          .string()
+          .max(2 * SHARED_LIMITS.file)
+          .optional(),
+        modified: z.iso.datetime().optional(),
+      }),
+    )
+    .max(SHARED_LIMITS.files * 2),
+});
+export type OwnFiles = z.infer<typeof OwnFiles>;
+
+/** Which of a machine's own files to look at: these paths, or an item's: /api/sharing/differences. */
+export const DifferencesRequest = z.strictObject({
+  machine: z.string(),
+  of: z.union([
+    z.strictObject({ paths: z.array(z.string()).max(SHARED_LIMITS.files * 2) }),
+    z.strictObject({ item: z.string() }),
+  ]),
+});
+export type DifferencesRequest = z.infer<typeof DifferencesRequest>;
+
+/** A machine's own files against the shared ones. A side that can't be shown as text isn't given, and `why` says so. */
+export const Differences = z.object({
+  files: z.array(
+    z.object({
+      path: z.string(),
+      own: z.string().optional(),
+      shared: z.string().optional(),
+      ownModified: z.string().optional(),
+      sharedModified: z.string().optional(),
+      why: z.string().optional(),
+    }),
+  ),
+});
+export type Differences = z.infer<typeof Differences>;
+
+/** An agent's reading of them, in plain text. */
+export const DifferencesReview = z.object({ text: z.string() });
+
 export const TakeSharedRequest = z.strictObject({ paths: z.array(z.string()).min(1).max(SHARED_LIMITS.files) });
 
 /** Why an item waits to be reviewed. */
@@ -283,6 +332,7 @@ export const Sharing = z.object({
       connected: z.boolean(),
       sharedInstructions: z.boolean().optional(),
       sharedCode: z.boolean().optional(),
+      showsOwn: z.boolean().optional(),
       state: SharedState.optional(),
     }),
   ),

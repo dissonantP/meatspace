@@ -75,6 +75,9 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
   if (list.unsupported) return <Row muted>{list.unsupported}</Row>;
   return (
     <>
+      <Row depth={depth} icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
+        Add account
+      </Row>
       {list.accounts.map((account) => (
         <Row
           key={account.id}
@@ -104,9 +107,6 @@ function HostAccounts({ host, depth, onSwitched }: { host: string; depth?: numbe
         </Row>
       ))}
       {failed && <ErrorState message={failed} />}
-      <Row depth={depth} icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
-        Add account
-      </Row>
       {adding && (
         <LoginDialog
           title="Add Claude account"

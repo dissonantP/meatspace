@@ -18,7 +18,7 @@ const put = (root: string, path: string, text: string) => {
 const style = (body: string) => `---\nname: brief\ndescription: Short\n---\n${body}\n`;
 
 test("sharing that's off is turned on, and a file of the machine's own replaced", async ({ page }, info) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const stamp = `${info.project.name}-${Date.now().toString(36).slice(-4)}`;
   const [machine, file] = [`box-${stamp}`, `output-styles/brief-${stamp}.md`];
   const box = fakeBox();
@@ -29,7 +29,8 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
   process.env.HOME = box.home;
   saveClientConfig(box.dir, { folders: [box.home], terminals: false });
   put(CLAUDE, file, style("shared"));
-  put(there, file, style("its own"));
+  // The fake agent (playwright.config.ts) answers with what follows a "Log:" line it was given.
+  put(there, file, style("its own\nLog:\nTheirs says more."));
   const stop = new AbortController();
   const running = run(box.dir, { log: () => undefined, signal: stop.signal });
   const line = (title: RegExp) => page.locator(".ms-need", { hasText: machine }).filter({ hasText: title });
@@ -56,13 +57,60 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     const own = line(/has its own version/);
     await expect(own).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: info.outputPath("own.png") });
-    await own.getByRole("button", { name: "Use shared version" }).click();
+    await expect(own).toContainText(`brief-${stamp}.md differs from your shared one`);
+    // Also from the machine's row in Instructions, in place of its dialog.
+    await page.goto("/admin/instructions");
+    await page.getByRole("button", { name: new RegExp(`^${machine} ·`) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Show differences" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(page.getByRole("dialog")).toContainText("+ shared", { timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath("from-instructions.png") });
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await page.goto("/admin/overview");
+
+    await own.getByRole("button", { name: "Show differences" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("- its own", { timeout: 20_000 });
+    await expect(dialog).toContainText("+ shared");
+    await page.screenshot({ path: info.outputPath("differences.png") });
+    await dialog.getByRole("button", { name: "Quick review by an agent" }).click();
+    await expect(dialog.getByRole("region", { name: "Agent's review" })).toContainText("Theirs says more.", {
+      timeout: 30_000,
+    });
+    await page.screenshot({ path: info.outputPath("reviewed.png") });
+    // Looking and asking changed nothing.
+    expect(readFileSync(join(there, file), "utf8")).toContain("its own");
+    await dialog.getByRole("button", { name: "Use shared version" }).click();
+    await expect(dialog).toBeHidden({ timeout: 40_000 });
     await expect(own).toHaveCount(0, { timeout: 40_000 });
     expect(readFileSync(join(there, file), "utf8")).toContain("shared");
 
     await page.goto("/admin/sharing");
     await expect(page.getByRole("region", { name: "Machines" })).toContainText(machine);
     await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
+
+    // Changed there again: kept from the dialog, it can still be looked at from Sharing, and taken back.
+    put(there, file, style("changed again"));
+    put(CLAUDE, file, style("shared anew"));
+    await page.goto("/admin/overview");
+    await expect(own).toBeVisible({ timeout: 60_000 });
+    await own.getByRole("button", { name: "Show differences" }).click();
+    await expect(dialog).toContainText("- changed again", { timeout: 20_000 });
+    await dialog.getByRole("button", { name: "Keep its own" }).click();
+    await expect(own).toHaveCount(0, { timeout: 40_000 });
+    await page.goto("/admin/sharing");
+    const styles = page.getByRole("region", { name: "Output styles" });
+    if ((page.viewportSize()?.width ?? 0) <= 700)
+      await styles.getByRole("button", { name: new RegExp(`brief-${stamp}`) }).click();
+    const where =
+      (page.viewportSize()?.width ?? 0) <= 700 ? dialog : styles.getByRole("row", { name: new RegExp(stamp) });
+    await where.getByRole("button", { name: "Show differences" }).click();
+    const differences = page.getByRole("dialog", { name: `How ${machine}'s version differs` });
+    await expect(differences).toContainText("- changed again", { timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath("from-sharing.png") });
+    await differences.getByRole("button", { name: "Use shared version" }).click();
+    await expect(differences).toBeHidden();
+    await expect.poll(() => readFileSync(join(there, file), "utf8"), { timeout: 40_000 }).toContain("shared anew");
     await page.goto("/admin/hosts");
     await page.screenshot({ path: info.outputPath("hosts.png") });
     await page.goto("/admin");

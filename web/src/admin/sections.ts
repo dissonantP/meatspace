@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { FLOWS_ABOUT } from "../flows/FlowActions";
 import { FlowsSection } from "../flows/FlowsSection";
 import { LinksSection } from "../linked/LinksSection";
 import { OverviewSection } from "../overview/OverviewSection";
@@ -43,8 +44,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: "workflows",
     label: "Workflows",
     icon: "layers",
-    about:
-      "Steps drawn as a diagram for agents to follow. Name one to an agent or put it on a schedule; agents can also start the ones you allow.",
+    about: FLOWS_ABOUT,
     Body: FlowsSection,
   },
   {

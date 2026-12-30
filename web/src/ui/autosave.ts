@@ -82,7 +82,17 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
     setDraftState(d);
     saver.edit(d, options.current.valid(d));
   };
-  return { file, loadError, draft, setDraft, state, loads, reload, flush: () => saver.flush() };
+  return {
+    file,
+    loadError,
+    draft,
+    setDraft,
+    state,
+    loads,
+    reload,
+    flush: () => saver.flush(),
+    unsaved: () => saver.unsaved,
+  };
 }
 
 /**

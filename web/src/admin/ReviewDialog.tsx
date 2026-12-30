@@ -95,7 +95,10 @@ function readable(path: string, text: string | undefined) {
   }
 }
 
-function FileDiff({ path, now, approved, executable }: SharedItemContent["files"][number]) {
+/** `sided`: two machines' versions, not one before and after, so "changed" says nothing. */
+type FileProps = SharedItemContent["files"][number] & { about?: string; sided?: boolean };
+
+export function FileDiff({ path, now, approved, executable, about, sided }: FileProps) {
   const state = approved === undefined ? "new" : now === undefined ? "removed" : now === approved ? "same" : "changed";
   const all = (text: string, mark: DiffLine["mark"]) => text.split("\n").map((line) => ({ mark, text: line }));
   const [is, was] = [readable(path, now), readable(path, approved)];
@@ -103,8 +106,10 @@ function FileDiff({ path, now, approved, executable }: SharedItemContent["files"
   return (
     <details className="ms-share-file" open={state !== "same"}>
       <summary>
-        <code>{path}</code> · {state}
+        <code>{path}</code>
+        {!(sided && state === "changed") && ` · ${state}`}
         {executable && ", executable"}
+        {about && <span className="ms-row-detail"> · {about}</span>}
       </summary>
       <pre>
         {state === "same"

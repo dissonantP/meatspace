@@ -40,13 +40,6 @@ export function AllowedFoldersSection() {
         <LoadingState />
       ) : (
         <>
-          <div className="ms-whole-rows">
-            {list.folders.map((f) => (
-              <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
-                {f}
-              </Row>
-            ))}
-          </div>
           <FolderField
             key={list.folders.length}
             label="Add folder"
@@ -56,6 +49,13 @@ export function AllowedFoldersSection() {
             error={saveError ?? ""}
             onBrowse={() => setBrowsing(true)}
           />
+          <div className="ms-whole-rows">
+            {list.folders.map((f) => (
+              <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
+                {f}
+              </Row>
+            ))}
+          </div>
           {removing && (
             <ConfirmDelete
               name={removing}

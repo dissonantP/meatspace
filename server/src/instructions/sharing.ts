@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   generated,
@@ -90,6 +90,20 @@ export class Sharing {
     const { live, approved, left } = this.look();
     const files: SharedFile[] = [];
     const held = left.map((l) => l.path);
+    for (const item of this.chosen(settings, live, approved)) {
+      if ((runsCode(item.type) && !code) || settings.off[item.id]?.includes(machine)) continue;
+      // Held rather than left out, which would take away what was written there.
+      if (settings.own[item.id]?.includes(machine))
+        held.push(
+          item.type === "skills" || item.type === "hooks" ? `skills/${item.name}` : (item.files[0]?.path ?? ""),
+        );
+      else files.push(...item.files);
+    }
+    return { set: { files, held: held.filter(Boolean) }, left };
+  }
+
+  /** The items the machines are sent: as approved for a type that's reviewed, one to a folder. */
+  private *chosen(settings: Settings, live: Map<string, Item>, approved: Map<string, Item>): Generator<Item> {
     /** The folders already taken, so that what's approved and what's there now don't end up in one. */
     const taken = new Set<string>();
     for (const [reviewed, from] of [
@@ -102,15 +116,29 @@ export class Sharing {
         const folder = item.type === "skills" || item.type === "hooks" ? `skills/${item.name.toLowerCase()}` : item.id;
         if (taken.has(folder)) continue;
         taken.add(folder);
-        if ((runsCode(item.type) && !code) || settings.off[item.id]?.includes(machine)) continue;
-        // Held rather than left out, which would take away what was written there.
-        if (settings.own[item.id]?.includes(machine))
-          held.push(
-            item.type === "skills" || item.type === "hooks" ? `skills/${item.name}` : (item.files[0]?.path ?? ""),
-          );
-        else files.push(...item.files);
+        yield item;
       }
-    return { set: { files, held: held.filter(Boolean) }, left };
+  }
+
+  /**
+   * The files at `paths` as a machine that takes them would be given them: as approved for a type that's reviewed. One
+   * that isn't shared isn't given. `modified` is when it changed here, where what's given is what's here now.
+   */
+  given(paths: readonly string[]): { path: string; file: SharedFile; modified?: string }[] {
+    const settings = this.settings();
+    const { live, approved } = this.look();
+    const wanted = new Set(paths);
+    const now = new Map([...live.values()].flatMap((item) => item.files.map((f) => [f.path, f.data])));
+    const sent = [...this.chosen(settings, live, approved)].flatMap((item) => item.files);
+    return sent
+      .filter((f) => wanted.has(f.path))
+      .map((file) => ({
+        path: file.path,
+        file,
+        ...(now.get(file.path) === file.data && {
+          modified: statSync(join(this.claudeDir, file.path)).mtime.toISOString(),
+        }),
+      }));
   }
 
   /** Every item, there now or only approved, and whether it waits. */

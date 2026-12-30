@@ -18,6 +18,17 @@
   gap: var(--sp-2);
 }
 
+/* A link beside a label is the label's size, and as tall to tap as an info card without growing the line. */
+.ms-field-label > a {
+  position: relative; /* stays above the control below */
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--row-h);
+  margin-block: calc(-1 * var(--row-wrap-pad));
+  margin-inline-start: var(--sp-4);
+  font-size: var(--fs-s);
+}
+
 /* What to enter, or what it does, under a control. */
 .ms-field-hint {
   font-size: var(--fs-s);

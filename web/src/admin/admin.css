@@ -79,7 +79,8 @@
   padding: var(--sp-2) var(--sp-4);
   border-bottom: var(--bw) solid var(--border);
 }
-.ms-admin-panel h2 {
+/* Its own heading only: a dialog opened from inside has one too. */
+.ms-admin-panel > header h2 {
   flex: none;
   margin: 0;
   font-size: var(--fs-s);

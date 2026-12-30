@@ -1,6 +1,6 @@
 import { type Need, type NeedAction, SHARED_TYPES, type SharedItem } from "@meatspace/shared";
 import type { Facts, MachineFacts, Needs } from "./facts";
-import { capital, itemsAt, kind, listed, named, plural, typeNames, versionOf } from "./words";
+import { itemsAt, kind, listed, named, plural, typeNames, versionOf } from "./words";
 
 /** The items the machine is to have, by the boxes ticked. */
 const ticked = (items: SharedItem[], name: string) => items.filter((i) => !i.off.includes(name));
@@ -9,7 +9,7 @@ const runsCode = (item: SharedItem) => SHARED_TYPES.some((t) => t.id === item.ty
 const known = ({ info }: MachineFacts) => info.connected || !!info.asleep;
 
 /** What a machine's client is too old to do, of what's asked of it; each a sentence. */
-function lacking({ info, release, ownAccount }: MachineFacts, facts: Facts): string[] {
+function lacking({ info, release, ownAccount, sent }: MachineFacts, facts: Facts): string[] {
   const { name } = info;
   const theirs = ticked(facts.items, name);
   const lacks: string[] = [];
@@ -23,6 +23,8 @@ function lacking({ info, release, ownAccount }: MachineFacts, facts: Facts): str
     if (newer.length)
       lacks.push(`Your ${typeNames(newer.map((i) => i.type))} can't be copied to ${name} until the client is updated.`);
   }
+  if (!info.showsOwn && info.shared?.kept?.some((k) => sent.has(k.path)))
+    lacks.push(`How ${name}'s own files differ from yours can't be shown until then.`);
   if (info.claudeAccounts === undefined && !ownAccount && !info.meatspace && !info.platform?.startsWith("darwin"))
     lacks.push(`Claude on ${name} can't be put on Meatspace's account until then.`);
   if (info.writes === undefined && facts.background?.host === name)
@@ -91,6 +93,14 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
   };
 }
 
+/** "SKILL.md differs": which files, the first two by name, within their item's folder where there's one item. */
+function differing(paths: string[], items: number): string {
+  const short = (path: string) => (items === 1 ? path.replace(/^skills\/[^/]+\/|^[^/]+\//, "") : path);
+  const names = paths.toSorted().map(short);
+  const said = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names;
+  return `${listed(said)} ${names.length === 1 ? "differs" : "differ"}`;
+}
+
 /** The machine's own versions of shared files, in one line. */
 function ownFiles({ info, sent }: MachineFacts): Need | undefined {
   const { name, connected, sharedInstructions } = info;
@@ -101,6 +111,7 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
   const take = kept.filter((k) => k.take).map((k) => k.path);
   const all = take.length < kept.length ? paths : [];
   const items = itemsAt(paths, sent);
+  const shows = !!info.showsOwn;
   return {
     id: `own-files:${name}`,
     version: versionOf(paths.toSorted()),
@@ -110,9 +121,13 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
       items.length === 1 && items[0]
         ? `${name} has its own version of ${named(items[0])}`
         : `${name} has its own versions of ${items.length} things you share`,
-    detail: `${items.length === 1 ? "It differs" : `${capital(listed(items.map(named)))} differ`} from your shared ${items.length === 1 ? "one" : "ones"}. If you use the shared ${items.length === 1 ? "version" : "versions"}, a backup stays on ${name}.`,
+    detail: [
+      `${differing(paths, items.length)} from your shared ${items.length === 1 ? "one" : "ones"}.`,
+      ...(shows ? [] : [`Update the client on ${name} to see how.`]),
+      `If you use the shared ${items.length === 1 ? "version" : "versions"}, a backup stays on ${name}.`,
+    ].join(" "),
     actions: [
-      { do: "use-shared", take, all },
+      { do: "use-shared", take, all, shows },
       { do: "dismiss", label: "Keep its own" },
     ],
   };

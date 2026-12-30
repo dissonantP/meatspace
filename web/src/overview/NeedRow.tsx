@@ -1,5 +1,6 @@
 import { HOME_SPACE_ID, type Need, type NeedAction } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
+import { DifferencesDialog } from "../admin/DifferencesDialog";
 import { startUpdate } from "../admin/machines";
 import { ReviewDialog } from "../admin/ReviewDialog";
 import { api, errorText, postJson } from "../api";
@@ -95,7 +96,22 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
     case "turn-on":
       return <TurnOn machine={machine} what={action.what} done={done} />;
     case "use-shared":
-      return <UseShared machine={machine} take={action.take} all={action.all} done={done} />;
+      return (
+        <>
+          {action.shows && button("Show differences", () => setOpen(true), "primary")}
+          <UseShared machine={machine} take={action.take} all={action.all} done={done} plain={action.shows} />
+          {open && (
+            <DifferencesDialog
+              machine={machine}
+              of={{ paths: action.all.length ? action.all : action.take }}
+              take={action.take}
+              all={action.all}
+              keep={() => postJson("/api/overview/dismiss", { id: need.id })}
+              onClose={close}
+            />
+          )}
+        </>
+      );
     case "dismiss":
       return button(action.label, () => send(() => postJson("/api/overview/dismiss", { id: need.id })));
     case "retry":

@@ -38,10 +38,18 @@
   min-width: calc(2 * var(--row-h));
   text-align: center;
 }
-.ms-flow-manual {
-  flex: none;
+/* What's to know about a workflow, after its name: they wrap where there isn't room. */
+.ms-flow-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ms-flow-badge {
+  border: var(--bw) solid var(--border);
+  padding: 0 var(--sp-2);
   color: var(--muted);
   font-size: var(--fs-s);
+  white-space: nowrap;
 }
 .ms-flow-unsaved {
   display: flex;
@@ -74,4 +82,20 @@
 }
 .ms-flow > .ms-state {
   padding: var(--sp-4);
+}
+/* On a phone they go under the name, which would otherwise have no room. */
+@media (width < 40rem) {
+  .ms-row:has(.ms-flow-badges) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .ms-row:has(.ms-flow-badges) > .ms-row-text {
+    flex: 1 1 0;
+    max-width: max-content;
+  }
+  .ms-row > .ms-flow-badges {
+    order: 1;
+    flex-basis: 100%;
+    padding: 0 var(--sp-3) var(--sp-2) calc(var(--row-h) + var(--chip-pad));
+  }
 }

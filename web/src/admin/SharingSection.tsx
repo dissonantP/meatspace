@@ -11,6 +11,7 @@ import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { when } from "../ui/time";
+import { DifferencesDialog } from "./DifferencesDialog";
 import { Panel } from "./Panel";
 import { ReviewDialog } from "./ReviewDialog";
 import { SettingsHooks } from "./SettingsHooks";
@@ -37,6 +38,8 @@ const UNSEEN =
 const UNSEEN_TAKEN = "Whatever the Meatspace you take these from has in them will then run here without you seeing it.";
 
 type Tick = (item: SharedItem, machine: string, on: boolean) => void;
+/** Opens how a machine's own version of an item differs. */
+type Compare = (item: SharedItem, machine: string) => void;
 
 /** Admin › Sharing: what the other machines get, which of them, and what waits for review. */
 export function SharingSection() {
@@ -44,6 +47,7 @@ export function SharingSection() {
   const [failed, setFailed] = useState<string>();
   const [opened, setOpened] = useState<string>();
   const [reviewing, setReviewing] = useState<SharedItem>();
+  const [comparing, setComparing] = useState<{ id: string; machine: string }>();
   const [unreviewing, setUnreviewing] = useState<SharedType>();
   const taking = useTaking(SHARING_POLL_MS.page);
   if (!value) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
@@ -74,6 +78,12 @@ export function SharingSection() {
   };
   const waiting = waitingItems(value);
   const item = value.items.find((i) => i.id === opened);
+  const compared = value.items.find((i) => i.id === comparing?.id);
+  const compare: Compare = (item, machine) => {
+    // In place of the item's own dialog, on a phone.
+    setOpened(undefined);
+    setComparing({ id: item.id, machine });
+  };
   return (
     <div className="ms-share">
       {(failed ?? error) && <ErrorState message={failed ?? error ?? ""} />}
@@ -120,7 +130,14 @@ export function SharingSection() {
               }
             >
               {items.length > 0 && (
-                <Items items={items} machines={value.machines} tick={tick} open={setOpened} done={refresh} />
+                <Items
+                  items={items}
+                  machines={value.machines}
+                  tick={tick}
+                  open={setOpened}
+                  compare={compare}
+                  done={refresh}
+                />
               )}
               {id === "hooks" && value.settingsHooks.length > 0 && (
                 <SettingsHooks hooks={value.settingsHooks} onMoved={refresh} />
@@ -142,12 +159,23 @@ export function SharingSection() {
           item={item}
           machines={value.machines}
           tick={tick}
+          compare={compare}
           onReview={() => {
             setOpened(undefined);
             setReviewing(item);
           }}
           onClose={() => setOpened(undefined)}
           done={refresh}
+        />
+      )}
+      {comparing && compared && (
+        <ItemDifferences
+          item={compared}
+          machine={comparing.machine}
+          onClose={() => {
+            setComparing(undefined);
+            void refresh();
+          }}
         />
       )}
       {reviewing && (
@@ -231,11 +259,12 @@ type ItemsProps = {
   machines: Machine[];
   tick: Tick;
   open: (id: string) => void;
+  compare: Compare;
   done: () => void;
 };
 
 /** The items against the machines; on a phone, each item opens to them. */
-function Items({ items, machines, tick, open, done }: ItemsProps) {
+function Items({ items, machines, tick, open, compare, done }: ItemsProps) {
   const phone = usePhone();
   if (phone)
     return items.map((item) => {
@@ -292,7 +321,7 @@ function Items({ items, machines, tick, open, done }: ItemsProps) {
                         />
                         {state && <span className={state.bad ? "ms-share-bad" : "ms-row-detail"}>{state.word}</span>}
                       </label>
-                      <Replace item={item} machine={m} done={done} />
+                      <Replace item={item} machine={m} compare={compare} done={done} />
                     </div>
                   </td>
                 );
@@ -309,42 +338,73 @@ type ItemDialogProps = {
   item: SharedItem;
   machines: Sharing["machines"];
   tick: Tick;
+  compare: Compare;
   onReview: () => void;
   onClose: () => void;
   done: () => void;
 };
 
-/** The button by a machine that has its own version of the item: the shared one takes its place. */
-function Replace({ item, machine, done }: { item: SharedItem; machine: Machine; done: () => void }) {
-  const [failed, setFailed] = useState<string>();
-  const files = ownFilesOf(useOverview().value?.needs, machine.name);
-  if (onMachine(item, machine)?.word !== "its own") return null;
-  const label = "Use shared";
-  // Held back by the user's choice: lifting that sends it.
-  if (item.own.includes(machine.name)) {
-    const lift = () =>
-      putJson("/api/sharing/own", { id: item.id, machine: machine.name, keep: false }).then(done, (e) =>
-        setFailed(errorText(e)),
-      );
-    return (
-      <>
-        <button type="button" onClick={() => void lift()}>
-          {label}
-        </button>
-        {failed && <ErrorState message={failed} />}
-      </>
-    );
-  }
+/** What can be done about a machine's own version of an item. */
+function useOwn(item: SharedItem, machine: string) {
+  const files = ownFilesOf(useOverview().value?.needs, machine);
   const here = pathsOf(item);
+  const held = item.own.includes(machine);
   const take = files.take.filter(here);
   // Where one can only be replaced by the command there, that replaces every file it kept.
   const all = files.all.some((path) => here(path) && !files.take.includes(path)) ? files.all : [];
-  if (!take.length && !all.length) return null;
-  return <UseShared machine={machine.name} take={take} all={all} label={label} done={done} plain />;
+  const keep = (keep: boolean) => putJson("/api/sharing/own", { id: item.id, machine, keep });
+  return { held, take, all, keep };
+}
+
+type ReplaceProps = { item: SharedItem; machine: Machine; compare: Compare; done: () => void };
+
+/** The buttons by a machine that has its own version of the item: see how it differs, or have the shared one. */
+function Replace({ item, machine, compare, done }: ReplaceProps) {
+  const [failed, setFailed] = useState<string>();
+  const { held, take, all, keep } = useOwn(item, machine.name);
+  if (onMachine(item, machine)?.word !== "its own") return null;
+  const label = "Use shared";
+  const replaces = held || take.length > 0 || all.length > 0;
+  const shows = machine.showsOwn && machine.connected;
+  if (!replaces && !shows) return null;
+  return (
+    <>
+      {shows && (
+        <button type="button" onClick={() => compare(item, machine.name)}>
+          Show differences
+        </button>
+      )}
+      {held ? (
+        // Held back by the user's choice: lifting that sends it.
+        <button type="button" onClick={() => void keep(false).then(done, (e) => setFailed(errorText(e)))}>
+          {label}
+        </button>
+      ) : (
+        replaces && <UseShared machine={machine.name} take={take} all={all} label={label} done={done} plain />
+      )}
+      {failed && <ErrorState message={failed} />}
+    </>
+  );
+}
+
+/** How a machine's own version of an item differs, opened from its buttons. */
+function ItemDifferences({ item, machine, onClose }: { item: SharedItem; machine: string; onClose: () => void }) {
+  const { held, take, all, keep } = useOwn(item, machine);
+  return (
+    <DifferencesDialog
+      machine={machine}
+      of={all.length ? { paths: all } : { item: item.id }}
+      take={take}
+      all={all}
+      lift={held ? () => keep(false) : undefined}
+      keep={() => keep(true)}
+      onClose={onClose}
+    />
+  );
 }
 
 /** One item on each machine, with why where it isn't simply there. */
-function ItemDialog({ item, machines, tick, onReview, onClose, done }: ItemDialogProps) {
+function ItemDialog({ item, machines, tick, compare, onReview, onClose, done }: ItemDialogProps) {
   const broken = item.type === "hooks" && machines.some((m) => onMachine(item, m)?.word === "broken");
   return (
     <Dialog title={`${typeName(item.type)} ${item.name}`} narrow onClose={onClose}>
@@ -363,7 +423,7 @@ function ItemDialog({ item, machines, tick, onReview, onClose, done }: ItemDialo
                 {state.why ? `${state.word}: ${state.why}` : state.word}
               </p>
             )}
-            <Replace item={item} machine={m} done={done} />
+            <Replace item={item} machine={m} compare={compare} done={done} />
           </div>
         );
       })}

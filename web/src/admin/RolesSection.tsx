@@ -26,6 +26,9 @@ export function RolesSection() {
   return (
     <>
       <Panel path={folder && `${folder}/agents/`}>
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
+          New role
+        </Row>
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !roles ? (
@@ -51,9 +54,6 @@ export function RolesSection() {
             ))}
           </>
         )}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New role
-        </Row>
       </Panel>
       {open && "edit" in open && (
         <RoleDialog

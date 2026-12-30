@@ -2,7 +2,9 @@ import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from 
 import { useState } from "react";
 import { errorText } from "../api";
 import { useFlows } from "../flows/api";
+import { FlowLink } from "../flows/FlowLink";
 import { isMeatspaceHost, machineName, meatspaceHost } from "../meatspaceHost";
+import { navigate } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon, IconButton } from "../ui/Icon";
@@ -26,13 +28,15 @@ export type OpenTask = { task: TaskView; lastRun?: boolean } | { workflow: FlowS
 /**
  * The schedules table: every schedule, or with `spaceId` that space's. A row opens its dialog (a
  * heartbeat's simple form, or the full one), Last run opens it on that run, Run now runs it and its ⋯
- * turns it off or on or deletes it; New heartbeat (in a space) and New schedule add one.
+ * turns it off or on or deletes it; New heartbeat (in a space) and New schedule add one. The workflow a
+ * schedule runs is a link to its editor.
  */
 export function TasksTable({
   spaces,
   spaceId,
   dialog,
   onCreated,
+  onWorkflow = (id) => navigate({ view: "admin", section: "workflows", item: id }),
 }: {
   spaces: Spaces;
   spaceId?: string;
@@ -40,6 +44,8 @@ export function TasksTable({
   dialog?: [OpenTask | undefined, (open: OpenTask | undefined) => void];
   /** Told of a schedule New schedule made. */
   onCreated?: (task: TaskView) => void;
+  /** Opens a workflow's editor where the space's table is; with no `spaceId`, Admin's is opened. */
+  onWorkflow?: (id: string) => void;
 }) {
   const { tasks, error, refresh } = useTasks(spaceId);
   const own = useState<OpenTask>();
@@ -87,6 +93,7 @@ export function TasksTable({
         workflow={workflow}
         openRun={openRun}
         onCreated={onCreated}
+        workflowLink={{ spaceId, onOpen: onWorkflow }}
         onClose={closeDialog}
       />
     );
@@ -106,9 +113,10 @@ export function TasksTable({
         <TaskName
           task={t}
           flows={flows}
-          inSpace={!!spaceId}
           space={spaces.space(t.spaceId)?.name}
           onLastRun={() => setOpen({ task: t, lastRun: true })}
+          spaceId={spaceId}
+          onWorkflow={onWorkflow}
         />
       ),
     },
@@ -138,6 +146,14 @@ export function TasksTable({
   if (!tasks) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
   return (
     <div className={spaceId ? "ms-tasks" : "ms-tasks ms-tasks-all"}>
+      {spaceId && (
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("heartbeat")}>
+          New heartbeat
+        </Row>
+      )}
+      <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("new")}>
+        New schedule
+      </Row>
       {tasks.length > 0 && (
         <Table
           columns={columns}
@@ -164,14 +180,6 @@ export function TasksTable({
         />
       )}
       {runError && <ErrorState message={runError} />}
-      {spaceId && (
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("heartbeat")}>
-          New heartbeat
-        </Row>
-      )}
-      <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen("new")}>
-        New schedule
-      </Row>
       {open && openDialog()}
       {removing && (
         <ConfirmDelete
@@ -199,16 +207,20 @@ const workflowGone = ({ action }: TaskView, flows?: FlowSummary[]) =>
 function TaskName({
   task,
   flows,
-  inSpace,
+  spaceId,
   space,
   onLastRun,
+  onWorkflow,
 }: {
   task: TaskView;
   flows?: FlowSummary[];
-  inSpace: boolean;
+  /** The space whose table this is, if it's one's. */
+  spaceId?: string;
   space?: string;
   onLastRun: () => void;
+  onWorkflow: (id: string) => void;
 }) {
+  const inSpace = !!spaceId;
   const { action } = task;
   const flow = action.kind === "workflow" ? flows?.find((f) => f.id === action.workflow) : undefined;
   const notes = [
@@ -222,7 +234,21 @@ function TaskName({
     inSpace && task.enabled && !task.held && task.nextRun && { text: `next ${when(task.nextRun)}` },
     inSpace && task.lastRun && { text: `last ${when(task.lastRun)}` },
     commandNote(task),
-    flow && { text: flow.name === task.name ? "workflow" : `runs ${flow.name}` },
+    flow && {
+      text:
+        flow.name === task.name ? (
+          <FlowLink id={flow.id} spaceId={spaceId} onOpen={onWorkflow} label={`Go to workflow ${flow.name}`}>
+            workflow
+          </FlowLink>
+        ) : (
+          <>
+            runs{" "}
+            <FlowLink id={flow.id} spaceId={spaceId} onOpen={onWorkflow}>
+              {flow.name}
+            </FlowLink>
+          </>
+        ),
+    },
     workflowGone(task, flows) && { text: "workflow deleted", bad: true },
     task.orphaned && { text: "space gone", bad: true },
   ].filter((note) => !!note);

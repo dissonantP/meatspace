@@ -20,6 +20,9 @@ const DISPENSABLE: string[] = [
   // One without them doesn't say it shares instructions, so it's sent none.
   "shared instructions",
   "shared result",
+  // One without them doesn't say it shows its own files, so it isn't asked for them.
+  "own files request",
+  "own files",
   // One without them doesn't say it takes a login, so it's sent none.
   "claude login",
   "claude login answer",

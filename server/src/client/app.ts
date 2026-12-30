@@ -1,6 +1,13 @@
 import { arch, homedir, platform, release } from "node:os";
 import { join } from "node:path";
-import { type ClientStatus, type CodexInfo, SHARED_LIMITS, type SharedResult, SharedSet } from "@meatspace/shared";
+import {
+  type ClientStatus,
+  type CodexInfo,
+  OwnFilesRequest,
+  SHARED_LIMITS,
+  type SharedResult,
+  SharedSet,
+} from "@meatspace/shared";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { ZodType } from "zod";
@@ -23,7 +30,7 @@ import { checkHooks } from "./hook-check";
 import { linkedRoutes, meatspaceFolder, meatspaceHere } from "./local-meatspace";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
-import { applyShared } from "./shared-instructions";
+import { applyShared, ownFiles } from "./shared-instructions";
 import { type ClientSites, sitesRoutes } from "./sites";
 import { type Terminals, terminalRoutes } from "./terminals";
 import { workRoutes } from "./work";
@@ -90,6 +97,7 @@ export const clientApp = (
         borrowsClaude: claudeAccounts().borrows(),
         holdsAgents: true,
         writes: true,
+        showsOwn: true,
         ...(meatspace && { meatspace }),
       } satisfies ClientStatus);
     })
@@ -102,6 +110,11 @@ export const clientApp = (
       const result = applyShared(c.var.body, { claudeDir, dir, code: now.sharedCode });
       const hooks = now.sharedCode ? await checkHooks(claudeDir, dir, c.var.body, result) : [];
       return c.json({ ...result, hooks } satisfies SharedResult);
+    })
+    .post("/instructions/own", cappedBody(OwnFilesRequest, SHARED_BODY_BYTES), (c) => {
+      const now = loadClientConfig(dir);
+      if (!now?.sharedInstructions) return c.json({ error: "this machine doesn't share instructions" }, 403);
+      return c.json(ownFiles(c.var.body.paths, { claudeDir: claudeFolder(), dir, code: now.sharedCode }));
     })
     .route(
       "/claude-login",

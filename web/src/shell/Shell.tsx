@@ -13,7 +13,7 @@ import { useNavShortcuts } from "../navigator/useNavShortcuts";
 import { active, needPath, OVERVIEW_POLL_MS, OverviewContext, usePolledOverview } from "../overview/overview";
 import { useNeedPopups } from "../overview/popups";
 import { clearActivePane, usePaneZoom, useZoom } from "../paneZoom";
-import { backTo, goBack, navigate, type Route } from "../route";
+import { backTo, cameFrom, goBack, navigate, type Route } from "../route";
 import { ShortcutsOverlay } from "../shortcuts/ShortcutsOverlay";
 import { useShortcutSettings } from "../shortcuts/store";
 import { OpenSpace } from "../space/SpaceView";
@@ -154,9 +154,12 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     }
                     workflow={route.view === "space" ? route.workflow : undefined}
                     onWorkflow={(workflow) => route.view === "space" && navigate({ ...route, tab: "tasks", workflow })}
-                    onWorkflowList={() =>
-                      route.view === "space" && backTo({ ...route, tab: "tasks", workflow: undefined })
-                    }
+                    onWorkflowList={() => {
+                      if (route.view !== "space") return;
+                      // Opened from a task card's schedule, Back goes to the tracker it was on.
+                      if (cameFrom()?.startsWith("/tracker")) history.back();
+                      else backTo({ ...route, tab: "tasks", workflow: undefined });
+                    }}
                     onNewSpace={actions.newSpace}
                     onDeleteSpace={actions.deleteSpace}
                   />

@@ -1,6 +1,6 @@
 import { InstructionFile, type MachineInfo } from "@meatspace/shared";
 import { useState } from "react";
-import { api, putJson } from "../api";
+import { api, postJson, putJson } from "../api";
 import { meatspaceHost } from "../meatspaceHost";
 import { active, ownFilesOf, useOverview } from "../overview/overview";
 import { TurnOn } from "../overview/TurnOn";
@@ -11,6 +11,7 @@ import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { ReloadButton, SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { DifferencesDialog } from "./DifferencesDialog";
 import { useMachines } from "./machines";
 import { Panel } from "./Panel";
 
@@ -31,6 +32,7 @@ function sharingOf({ connected, sharedInstructions, shared }: MachineInfo): stri
 export function MachineInstructions() {
   const { value, error, refresh } = useMachines();
   const [open, setOpen] = useState<string>();
+  const [comparing, setComparing] = useState<string>();
   const overview = useOverview().value;
   if (error && !value)
     return (
@@ -63,16 +65,47 @@ export function MachineInstructions() {
           machine={value.machines.find((m) => m.name === open)}
           onClose={() => setOpen(undefined)}
           done={() => void refresh()}
+          compare={() => {
+            // In place of the machine's own dialog.
+            setComparing(open);
+            setOpen(undefined);
+          }}
         />
       )}
+      {comparing && <KeptDifferences machine={comparing} onClose={() => setComparing(undefined)} />}
     </>
   );
 }
 
-type OwnProps = { name: string; machine?: MachineInfo | undefined; onClose: () => void; done: () => void };
+/** How all a machine kept as its own differs. */
+function KeptDifferences({ machine, onClose }: { machine: string; onClose: () => void }) {
+  const { value, refresh } = useOverview();
+  const { take, all } = ownFilesOf(value?.needs, machine);
+  return (
+    <DifferencesDialog
+      machine={machine}
+      of={{ paths: all.length ? all : take }}
+      take={take}
+      all={all}
+      keep={() => postJson("/api/overview/dismiss", { id: `own-files:${machine}` })}
+      onClose={() => {
+        void refresh();
+        onClose();
+      }}
+    />
+  );
+}
+
+type OwnProps = {
+  name: string;
+  machine?: MachineInfo | undefined;
+  onClose: () => void;
+  done: () => void;
+  compare: () => void;
+};
 
 /** One machine's own instructions, saved as they're typed, over how sharing with it stands. */
-function OwnDialog({ name, machine, onClose, done }: OwnProps) {
+function OwnDialog({ name, machine, onClose, done, compare }: OwnProps) {
   const { draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: async () => InstructionFile.parse(await (await api(url(name))).json()),
     save: async (body: string, file: InstructionFile) =>
@@ -102,13 +135,15 @@ function OwnDialog({ name, machine, onClose, done }: OwnProps) {
           onChange={(e) => setDraft(e.target.value)}
         />
       )}
-      {machine && <Sharing machine={machine} done={done} />}
+      {machine && <Sharing machine={machine} done={done} compare={() => void flush().finally(compare)} />}
     </Dialog>
   );
 }
 
 /** Whether the machine gets the shared instructions, and what of them it doesn't have as they are here. */
-function Sharing({ machine, done }: { machine: MachineInfo; done: () => void }) {
+type SharingProps = { machine: MachineInfo; done: () => void; compare: () => void };
+
+function Sharing({ machine, done, compare }: SharingProps) {
   const { name, connected, sharedInstructions, shared } = machine;
   const kept = shared?.kept ?? [];
   const left = shared?.left ?? [];
@@ -135,6 +170,11 @@ function Sharing({ machine, done }: { machine: MachineInfo; done: () => void }) 
           <Paths title="Its own versions, kept as they are" items={kept.map((k) => ({ path: k.path }))} />
           {replaceable > 0 && (
             <>
+              {machine.showsOwn && (
+                <button type="button" onClick={compare}>
+                  Show differences
+                </button>
+              )}
               <UseShared
                 machine={name}
                 take={take}

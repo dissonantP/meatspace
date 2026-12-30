@@ -22,7 +22,7 @@ const columnClass = (c: { kind?: string }) => c.kind && `ms-tcol-${c.kind}`;
 /**
  * A table with aligned columns. With `onOpen`, a row opens something on a click or Enter; `action` adds a
  * trailing slot whose control acts alone, without opening the row. Controls go in `action`: a click
- * anywhere else in the row opens it. Columns with `sortValue` sort the rows when their header is pressed,
+ * anywhere else in the row opens it, so a control in a cell has to stop its own click. Columns with `sortValue` sort the rows when their header is pressed,
  * starting with the `initialSort` column.
  */
 export function Table<R>({

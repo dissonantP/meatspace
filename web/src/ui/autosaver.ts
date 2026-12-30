@@ -54,7 +54,12 @@ export class Autosaver<T> {
       this.cancel();
       await this.run();
     }
-    await this.inFlight;
+    while (this.inFlight) await this.inFlight;
+  }
+
+  /** Whether an edit isn't stored: waiting, being saved, held back or failed. */
+  get unsaved() {
+    return !!this.latest && !same(this.latest.value, this.stored);
   }
 
   /** An edit that's valid and not what's stored. */

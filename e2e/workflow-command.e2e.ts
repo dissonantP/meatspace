@@ -18,21 +18,23 @@ test("a workflow's description and switch are set in the Workflows tab, and / of
   await list.getByRole("button", { name: "All workflows" }).click();
   const row = list.locator(".ms-row").filter({ hasText: flow });
   await expect(row).toBeVisible();
-  await expect(row.getByText("Manual")).toBeHidden();
+  await expect(row.getByText("Only you start it", { exact: true })).toBeHidden();
 
   await row.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: `${flow} settings` });
   await dialog.getByRole("textbox", { name: "Description" }).fill("Use it for dinner");
-  await dialog.getByRole("switch", { name: "Claude can start it by itself" }).uncheck();
+  await dialog.getByRole("switch", { name: "An agent can start it by itself" }).uncheck();
   await page.screenshot({ path: info.outputPath("editor-settings.png") });
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row.getByText("Manual")).toBeVisible();
+  await expect(row.getByText("Only you start it", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("editor-manual.png") });
 
   await page.goto("/admin/workflows");
-  await expect(page.locator(".ms-row").filter({ hasText: flow }).getByText("Manual")).toBeVisible();
+  await expect(
+    page.locator(".ms-row").filter({ hasText: flow }).getByText("Only you start it", { exact: true }),
+  ).toBeVisible();
 
   // Switched off or not, the user can type it.
   await page.goto(`/s/${id}`);

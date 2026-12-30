@@ -42,6 +42,7 @@ const Claims = z.object({
   borrowsClaude: claim(said.borrowsClaude),
   holdsAgents: claim(said.holdsAgents),
   writes: claim(said.writes),
+  showsOwn: claim(said.showsOwn),
   meatspace: claim(said.meatspace),
 });
 

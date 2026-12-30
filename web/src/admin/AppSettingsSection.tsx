@@ -114,6 +114,9 @@ function SchemePanel() {
   return (
     <>
       <Panel title="Color scheme">
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setEditing(copyScheme())}>
+          Custom scheme
+        </Row>
         <div className="ms-schemes" role="radiogroup" aria-label="Color scheme">
           {schemes.map(([id, scheme]) => (
             <SchemeCard
@@ -132,9 +135,6 @@ function SchemePanel() {
             />
           ))}
         </div>
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setEditing(copyScheme())}>
-          Custom scheme
-        </Row>
       </Panel>
       {editing && look.custom[editing] && (
         <SchemeEditor

@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
-import { CodexInfo, SharedResult, SharedSet, SystemLoad } from "@meatspace/shared";
+import { CodexInfo, OwnFiles, OwnFilesRequest, SharedResult, SharedSet, SystemLoad } from "@meatspace/shared";
 import { z } from "zod";
 import { PROTOCOL } from "../machines/hello";
 import { OPTIONS, Sent } from "../machines/holder-api";
@@ -29,6 +29,8 @@ const exchanged = (): Record<string, z.ZodType> => ({
   system: SystemLoad,
   "shared instructions": SharedSet,
   "shared result": SharedResult,
+  "own files request": OwnFilesRequest,
+  "own files": OwnFiles,
   "claude login": LentLogin,
   "claude login answer": LoginAnswer,
   "to what runs the agents": Sent,

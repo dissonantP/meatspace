@@ -1,5 +1,6 @@
 import {
   ApproveSharedRequest,
+  DifferencesRequest,
   KeepOwnRequest,
   MoveHookRequest,
   ReviewSharedRequest,
@@ -8,8 +9,11 @@ import {
 } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
+import { HostError } from "../agents/host-error";
 import { usersOnly } from "../auth/middleware";
+import { type Summarizer, SummarizerError } from "../chain/summarizer";
 import { withBody, withQuery } from "../http";
+import { differences, review } from "../instructions/differences";
 import { instructionError } from "../instructions/routes";
 import { ChangedItemError } from "../instructions/sharing";
 import type { Machines } from "./machines";
@@ -19,13 +23,16 @@ import type { SharedSync } from "./shared-sync";
  * What's shared with the other machines, under /api/sharing: the items, ticking them per machine, reviewing and
  * approving. The user's alone, reading included: what it approves runs on other machines.
  */
-export const sharingRoutes = (shared: SharedSync, machines: Machines) => {
+export const sharingRoutes = (shared: SharedSync, machines: Machines, write?: Summarizer) => {
   const { sharing } = shared;
   /** A change goes out at once, to those connected. */
   const send = () => void Promise.all(machines.list().map((m) => shared.send(m.name)));
+  const look = ({ machine, of }: DifferencesRequest) =>
+    differences(sharing, machines, machine, "paths" in of ? of.paths : sharing.paths(of.item));
   return new Hono()
     .onError((e, c) => {
       if (e instanceof ChangedItemError) return c.json({ error: e.message }, 409);
+      if (e instanceof SummarizerError || e instanceof HostError) return c.json({ error: e.message }, 502);
       return instructionError(e, c);
     })
     .use(usersOnly)
@@ -41,12 +48,20 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines) => {
             connected: m.connected,
             sharedInstructions: m.sharedInstructions,
             sharedCode: m.sharedCode,
+            showsOwn: m.showsOwn,
             ...(state && { state }),
           };
         }),
       } satisfies Sharing),
     )
     .get("/item", withQuery(z.object({ id: z.string() })), (c) => c.json(sharing.content(c.var.query.id)))
+    .post("/differences", withBody(DifferencesRequest), async (c) => c.json(await look(c.var.body)))
+    .post("/differences/review", withBody(DifferencesRequest), async (c) => {
+      if (!write) return c.json({ error: "no agent can read them here" }, 501);
+      const found = await look(c.var.body);
+      if (!found.files.length) return c.json({ error: "there's nothing to compare" }, 409);
+      return c.json({ text: await review(write, c.var.body.machine, found) });
+    })
     .post("/approve", withBody(ApproveSharedRequest), (c) => {
       sharing.approve(c.var.body.id, c.var.body.hash);
       send();

@@ -46,6 +46,8 @@ export const ClientStatus = z.object({
   holdsAgents: z.boolean().optional(),
   /** Whether it can do Meatspace's background work (summaries, say) with its own agent CLI. */
   writes: z.boolean().optional(),
+  /** Whether it can send the files it kept its own version of, to be shown. */
+  showsOwn: z.boolean().optional(),
 });
 export type ClientStatus = z.infer<typeof ClientStatus>;
 

@@ -51,6 +51,7 @@ export function EmbeddingPanel() {
           <>
             <Switch label="Any website may embed Meatspace" checked={list.anyone} onChange={allowAnyone} />
             {problem && <ErrorState message={problem} />}
+            <AddWebsite origins={list.origins} onAdd={(origin) => save([...list.origins, origin])} />
             {!list.anyone && !list.origins.length && <EmptyState label="No other websites" />}
             <div className="ms-whole-rows">
               {list.origins.map((origin) => (
@@ -64,7 +65,6 @@ export function EmbeddingPanel() {
                 </Row>
               ))}
             </div>
-            <AddWebsite origins={list.origins} onAdd={(origin) => save([...list.origins, origin])} />
           </>
         )}
       </Panel>

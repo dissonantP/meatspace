@@ -34,14 +34,14 @@ export function EnvironmentsPanels() {
         about="Machines made for a space; you can delete one along with its space. Add a kind with your vendor's commands, then pick it as a new space's Host."
       >
         {error && <ErrorState message={error} onRetry={() => void refresh()} />}
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ kind: "new" })}>
+          Add kind
+        </Row>
         {value?.kinds.map((k) => (
           <Row key={k.name} icons={<Icon name="layers" />} title={k.name} onOpen={() => setOpen({ kind: k })}>
             {k.name}
           </Row>
         ))}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ kind: "new" })}>
-          Add kind
-        </Row>
       </Panel>
       {value && value.environments.length > 0 && (
         <Panel title="Ephemeral environments">

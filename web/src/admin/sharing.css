@@ -152,3 +152,30 @@
 .ms-share-taken input {
   flex: none;
 }
+
+.ms-share-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-5);
+  font-size: var(--fs-s);
+}
+.ms-share-keys > span {
+  white-space: nowrap;
+}
+.ms-share-keys > .del {
+  color: var(--danger);
+}
+.ms-share-keys > .ins {
+  color: var(--ok);
+}
+.ms-share-reading p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.ms-share-reading > .ms-row-detail {
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.ms-share-reading > .ms-dialog-text {
+  color: var(--fg);
+}

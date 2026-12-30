@@ -22,6 +22,7 @@ import {
   MACHINE_HEADING,
   MACHINE_RULE,
   notShared,
+  type OwnFiles,
   runsCode,
   SHARED_LIMITS,
   type SharedResult,
@@ -50,6 +51,70 @@ export const removeFile = (dir: string) => join(folder(dir), "remove");
 const removedFile = (dir: string) => join(folder(dir), "removed.json");
 /** Where what was replaced goes. */
 export const keptFolder = (dir: string) => join(folder(dir), "kept");
+
+/** There with what the last set left as the machine's own: the only files the server is given to read. */
+const ownFile = (dir: string) => join(folder(dir), "own.json");
+/** `differ`: the files left differing; `held`: the files and folders the set held back. `code`: of hooks or workflows. */
+type Own = { differ: Record<string, { code: boolean }>; held: string[] };
+const own = (dir: string): Own =>
+  existsSync(ownFile(dir)) ? (JSON.parse(readFileSync(ownFile(dir), "utf8")) as Own) : { differ: {}, held: [] };
+
+const within = (path: string, held: string[]) => held.some((h) => path === h || path.startsWith(`${h}/`));
+
+function keepOwnList(dir: string, set: SharedSet, differing: string[], hooks: ReadonlySet<string>) {
+  const now = differing.filter((path) => path !== MACHINE_RULE).map((path) => [path, { code: isCode(path, hooks) }]);
+  mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
+  writeJsonFile(ownFile(dir), { differ: Object.fromEntries(now), held: set.held ?? [] } satisfies Own);
+}
+
+/**
+ * Whether the file is the machine's own, and if so whether it's of an item that runs code: one the last set left
+ * differing, or one that's shared by its path, held back, and not as this client wrote it.
+ */
+function ownsFile(claudeDir: string, list: Own, written: Manifest): (path: string) => { code: boolean } | undefined {
+  return (path) => {
+    const differs = Object.hasOwn(list.differ, path);
+    if (!differs && !within(path, list.held)) return undefined;
+    const skill = path.split("/").slice(0, 2).join("/");
+    const hooks = hookFolders(
+      [HOOK_MANIFEST, HOOK_CONFIG].map((f) => `${skill}/${f}`).filter((f) => existsSync(join(claudeDir, f))),
+    );
+    // As a set is checked: nothing that isn't shared by its path, and nothing of a plugin of the machine's own.
+    if (path === MACHINE_RULE || notShared(path, hooks) || ownFolder(claudeDir, written, hooks)(path)) return undefined;
+    if (differs) return list.differ[path];
+    const current = there(claudeDir, path);
+    const mine = written[path];
+    if (!Buffer.isBuffer(current) || (mine && !mine.own && mine.hash === hash(current))) return undefined;
+    return { code: isCode(path, hooks) };
+  };
+}
+
+/**
+ * The machine's own versions of those of `paths` it kept, for the user to see how they differ. Nothing else of the
+ * machine is read: a path that isn't its own as above, or has a link on the way, is left out.
+ */
+export function ownFiles(
+  paths: string[],
+  { claudeDir, dir, code = false }: { claudeDir: string; dir: string; code?: boolean },
+): OwnFiles {
+  const owns = ownsFile(claudeDir, own(dir), manifest(dir));
+  const files: OwnFiles["files"] = [];
+  let room = SHARED_LIMITS.total;
+  for (const path of new Set(paths)) {
+    const kept = owns(path);
+    if (!kept || (kept.code && !code)) continue;
+    const at = join(claudeDir, path);
+    const data = there(claudeDir, path, Math.min(SHARED_LIMITS.file, room));
+    if (data === undefined || data === "other") continue;
+    const modified = lstatSync(at).mtime.toISOString();
+    if (data === "big") files.push({ path, modified });
+    else {
+      room -= data.length;
+      files.push({ path, data: data.toString("base64"), modified });
+    }
+  }
+  return { files };
+}
 
 const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
@@ -172,7 +237,9 @@ function checked(path: string, data: Buffer): Buffer {
 }
 
 /** The file at `root/path` as it is: its bytes, nothing, or "other" for a link or anything that isn't a plain file. */
-function there(root: string, path: string): Buffer | undefined | "other" {
+function there(root: string, path: string): Buffer | undefined | "other";
+function there(root: string, path: string, most: number): Buffer | undefined | "other" | "big";
+function there(root: string, path: string, most = Number.POSITIVE_INFINITY): Buffer | undefined | "other" | "big" {
   let at = root;
   const parts = path.split("/");
   for (const [i, part] of parts.entries()) {
@@ -185,6 +252,7 @@ function there(root: string, path: string): Buffer | undefined | "other" {
       return "other";
     }
     if (i < parts.length - 1 ? !found.isDirectory() : !found.isFile()) return "other";
+    if (i === parts.length - 1 && found.size > most) return "big";
   }
   return readFileSync(at);
 }
@@ -458,6 +526,12 @@ export function applyShared(
     delete written[path];
   }
   keep(dir, written);
+  keepOwnList(
+    dir,
+    set,
+    kept.map((k) => k.path).filter((path) => files.has(path)),
+    hooks,
+  );
   rmSync(takeFile(dir), { force: true });
   return { kept, left };
 }
@@ -504,6 +578,7 @@ export function removeShared({ claudeDir, dir }: { claudeDir: string; dir: strin
     if (existsSync(manifestFile(dir))) keep(dir, written);
   } else {
     rmSync(manifestFile(dir), { force: true });
+    rmSync(ownFile(dir), { force: true });
     rmSync(takeFile(dir), { force: true });
   }
   rmSync(removeFile(dir), { force: true });

@@ -30,6 +30,7 @@ import type { SpaceSummaries } from "./chain/space-summaries";
 import { spaceSummaryRoutes } from "./chain/space-summary-routes";
 import { subscriptionRoutes } from "./chain/subscription-routes";
 import type { Subscriptions } from "./chain/subscriptions";
+import type { Summarizer } from "./chain/summarizer";
 import { claudeAccountRoutes } from "./claude-accounts/routes";
 import type { AccountWatch } from "./claude-accounts/watch";
 import type { DailyGoals } from "./daily/daily";
@@ -173,7 +174,10 @@ export function createApp({
   configDir,
   clis,
   selfUpdates,
+  compare,
 }: {
+  /** Has an agent read how a machine's own files differ; left out by tests that don't use it. */
+  compare?: Summarizer;
   auth: Auth;
   /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
   agentTokens?: AgentTokens;
@@ -422,7 +426,7 @@ export function createApp({
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())
     .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
-    .route("/api/sharing", machines && shared ? sharingRoutes(shared, machines) : new Hono())
+    .route("/api/sharing", machines && shared ? sharingRoutes(shared, machines, compare) : new Hono())
     .route(
       "/api/machines",
       machines

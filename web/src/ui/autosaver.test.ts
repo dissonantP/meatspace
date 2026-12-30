@@ -92,3 +92,22 @@ test("a failed save is the error until the next edit saves; reset starts over", 
   await vi.advanceTimersByTimeAsync(100);
   expect(saved).toEqual(["b"]);
 });
+
+test("flush outlasts the save that follows one under way, and says whether an edit isn't stored", async () => {
+  const { saver, saved, finish } = make();
+  saver.edit("b", true);
+  await vi.advanceTimersByTimeAsync(100);
+  saver.edit("c", true);
+  let flushed = false;
+  const flush = saver.flush().then(() => {
+    flushed = true;
+  });
+  await finish();
+  expect(flushed).toBe(false);
+  await finish();
+  await flush;
+  expect(saved).toEqual(["b", "c"]);
+  expect(saver.unsaved).toBe(false);
+  saver.edit("d", false);
+  expect(saver.unsaved).toBe(true);
+});

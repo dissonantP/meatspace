@@ -45,6 +45,15 @@ export function Todos({ todos, day, today, refresh }: TodosProps) {
 
   return (
     <>
+      <form className="ms-todo-add" onSubmit={add}>
+        <input
+          aria-label="Add a todo"
+          placeholder="Add a todo"
+          value={adding}
+          onChange={(e) => setAdding(e.currentTarget.value)}
+        />
+      </form>
+      {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
       <ul>
         {todos.map((t) => (
           <li key={t.id} className="ms-todo" data-done={!!t.done || undefined}>
@@ -70,15 +79,6 @@ export function Todos({ todos, day, today, refresh }: TodosProps) {
           </li>
         ))}
       </ul>
-      {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
-      <form className="ms-todo-add" onSubmit={add}>
-        <input
-          aria-label="Add a todo"
-          placeholder="Add a todo"
-          value={adding}
-          onChange={(e) => setAdding(e.currentTarget.value)}
-        />
-      </form>
     </>
   );
 }

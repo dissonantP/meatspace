@@ -87,6 +87,9 @@ export function HostsList({ title, othersOnly, children }: Props) {
   return (
     <>
       <Panel title={title}>
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
+          Add host
+        </Row>
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !hosts ? (
@@ -96,9 +99,6 @@ export function HostsList({ title, othersOnly, children }: Props) {
             .filter((h) => !(othersOnly && isMeatspaceHost(h.name)))
             .map((h) => <HostRow key={h.name} host={h} onOpen={() => setOpen({ edit: h })} />)
         )}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          Add host
-        </Row>
         {children}
       </Panel>
       {open && "edit" in open && (

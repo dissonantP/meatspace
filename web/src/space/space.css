@@ -214,8 +214,8 @@
   font-weight: var(--fw-bold);
 }
 .ms-rail {
-  /* Up from the first child's row to just under the space's dot (the margin above, then half the row). */
-  --rail-lead: calc((var(--dot) - var(--row-h)) / 2 - var(--sp-2) + var(--sp-1));
+  /* Up from the first child's row, past New subspace's, to just under the space's dot (the margin above, then half the row). */
+  --rail-lead: calc((var(--dot) - var(--row-h)) / 2 - var(--sp-2) + var(--sp-1) - var(--row-h));
   margin: 0 0 0 calc(var(--row-h) / 2);
   padding: 0;
   list-style: none;
@@ -250,7 +250,7 @@
 .ms-rail > li:first-child::before {
   height: calc(var(--row-h) / 2 - var(--rail-lead));
 }
-/* The empty state and New subspace, lined up with the children. */
+/* New subspace and the empty state, lined up with the children. */
 .ms-rail-indent {
   margin-left: calc(var(--row-h) / 2 + var(--sp-5));
 }

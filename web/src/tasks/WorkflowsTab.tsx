@@ -2,7 +2,7 @@ import { type FlowSummary, SpaceWorkflows, type TaskView } from "@meatspace/shar
 import { useState } from "react";
 import { api, errorText } from "../api";
 import { useFlows } from "../flows/api";
-import { FlowMarks, NO_FLOWS, useFlowActions } from "../flows/FlowActions";
+import { FLOWS_ABOUT, FlowMarks, NO_FLOWS, useFlowActions } from "../flows/FlowActions";
 import { useBackStep } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Icon, IconButton } from "../ui/Icon";
@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { usePolled } from "../usePolled";
 import { ScheduledNotice } from "./ScheduledNotice";
 import { type OpenTask, TasksTable } from "./TasksTable";
+import { useTasks } from "./tasks";
 import { useRunWorkflow } from "./useRunWorkflow";
 
 const parseUsed = (body: unknown) => SpaceWorkflows.parse(body);
@@ -39,6 +40,7 @@ export function WorkflowsTab({
   const url = `/api/spaces/${encodeURIComponent(spaceId)}/workflows`;
   const used = usePolled(url, parseUsed, POLL_MS);
   const all = useBackStep(`all-workflows:${spaceId}`);
+  const { tasks } = useTasks();
   const dialog = useState<OpenTask>();
   const [, openTask] = dialog;
   const reread = () => void Promise.all([refresh(), used.refresh()]);
@@ -70,7 +72,7 @@ export function WorkflowsTab({
       menu={actions.menu(f, removal(f.id))}
       actions={
         <>
-          <FlowMarks flow={f} />
+          <FlowMarks flow={f} tasks={tasks} />
           <IconButton
             name="play"
             label={`Run ${f.name} now`}
@@ -100,16 +102,17 @@ export function WorkflowsTab({
             <h2>All workflows</h2>
           </header>
         )}
+        <p className="ms-workflows-about">{FLOWS_ABOUT}</p>
         {/* Above the list, where it shows however long that is. */}
         {runError && <ErrorState message={runError} />}
         {removeError && <ErrorState message={removeError} />}
         {scheduled && <ScheduledNotice task={scheduled} onDismiss={() => setScheduled(undefined)} />}
-        {flows?.length === 0 && <EmptyState label={NO_FLOWS} />}
-        {!!flows?.length && shown?.length === 0 && <EmptyState label={NONE_USED} />}
-        {!shown ? loadError ? <ErrorState message={loadError} onRetry={reread} /> : <LoadingState /> : shown.map(row)}
         <Row icons={<Icon name="plus" />} muted onOpen={actions.create}>
           New workflow
         </Row>
+        {flows?.length === 0 && <EmptyState label={NO_FLOWS} />}
+        {!!flows?.length && shown?.length === 0 && <EmptyState label={NONE_USED} />}
+        {!shown ? loadError ? <ErrorState message={loadError} onRetry={reread} /> : <LoadingState /> : shown.map(row)}
         {!all.open && !!flows?.length && (
           <Row icons={<Icon name="right" />} muted onOpen={all.enter}>
             All workflows
@@ -122,6 +125,7 @@ export function WorkflowsTab({
           spaces={spaces}
           spaceId={spaceId}
           dialog={dialog}
+          onWorkflow={onEdit}
           onCreated={(task) => {
             setScheduled(task);
             void used.refresh();

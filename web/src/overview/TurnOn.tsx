@@ -8,22 +8,29 @@ import { ErrorState } from "../ui/StatePatterns";
 export function useMachineCommand(machine: string, done: () => void) {
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState<{ error: string; command?: string }>();
+  /** Whether it worked. */
   const run = async (path: string, body?: unknown) => {
     setRunning(true);
     setFailed(undefined);
+    let worked = true;
     const url = `/api/machines/${encodeURIComponent(machine)}/${path}`;
     try {
       const res = await (body === undefined ? api(url, { method: "POST" }) : postJson(url, body));
       // `take` answers with nothing: how it went shows in what the machine kept.
       if (res.status !== 204) {
         const { error, command } = MachineCommandResult.parse(await res.json());
-        if (error) setFailed({ error, command });
+        if (error) {
+          worked = false;
+          setFailed({ error, command });
+        }
       }
     } catch (e) {
+      worked = false;
       setFailed({ error: errorText(e) });
     }
     done();
     setRunning(false);
+    return worked;
   };
   return { running, failed, run };
 }

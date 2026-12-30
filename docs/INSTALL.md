@@ -305,7 +305,7 @@ A machine can have the same instructions, skills, roles and output styles as Mea
 ~/.local/bin/meatspace-client shared-instructions on
 ```
 
-Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin › Instructions lists these under the machine. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
+Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin lists these (Overview, Instructions, Sharing), where you can see how each differs from the shared one, have an agent read that, and choose between them. So while sharing is on, Meatspace can also read the machine's own files at the shared paths. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
 
 In Admin › Instructions each machine also has instructions of its own, added on top and never copied elsewhere.
 

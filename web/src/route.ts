@@ -324,6 +324,9 @@ export function goBack(fallback: Route) {
   else navigate(fallback, { replace: true });
 }
 
+/** The address in the App you came here from, if you did. */
+export const cameFrom = () => entry().from;
+
 /** To `to`: by Back if that's where you came here from, else as a new step. */
 export function backTo(to: Route) {
   if (entry().from === href(to)) history.back();

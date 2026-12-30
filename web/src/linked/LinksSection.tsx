@@ -54,6 +54,9 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
   return (
     <>
       <Panel>
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
+          Add link
+        </Row>
         {requests.value?.map((r) => (
           <Row key={r.id} icons={<StatusMark tone="unknown" label="Asking" />} onOpen={() => setAnswering(r.id)}>
             {r.name}
@@ -63,9 +66,6 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
         {links.map((link) => (
           <LinkRow key={link.id} link={link} onOpen={() => setOpen(link.id)} />
         ))}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setAdding(true)}>
-          Add link
-        </Row>
       </Panel>
       {adding && (
         <AddLinkDialog

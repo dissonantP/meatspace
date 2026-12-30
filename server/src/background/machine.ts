@@ -62,7 +62,7 @@ const WHY = {
 };
 
 /**
- * Where Meatspace's own work with an agent CLI is done: summaries, briefings, descriptions, daily goals and the
+ * Where Meatspace's own work with an agent CLI is done: summaries, briefings, descriptions, daily goals, the reading of a machine's own files and the
  * needs-you judge, and whose login and plan that is. It's Meatspace's machine unless the user picked another, and it
  * never goes to any other than that: what these are written from is the user's chats from every machine.
  */

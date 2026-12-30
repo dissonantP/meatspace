@@ -59,6 +59,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Muted like the note it's in; the underline says it's a link. */
+.ms .ms-task-notes a {
+  color: inherit;
+}
+/* A note clips what's outside it, so a link's focus ring goes inside. */
+.ms .ms-task-notes a:focus-visible {
+  outline-offset: calc(-1 * var(--bw-mark));
+}
 /* A name gets two lines before it's cut, so schedules can still be told apart. */
 .ms-task-title {
   display: -webkit-box;
@@ -177,7 +185,7 @@
 .ms-workflows {
   max-width: var(--content-w);
 }
-.ms-workflows h2 {
+.ms-workflows > section > h2 {
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-s);
   font-weight: var(--fw);
@@ -201,6 +209,12 @@
 /* A schedule's row ends in Run now and its menu. */
 .ms-task-actions {
   display: flex;
+}
+.ms-workflows-about {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  color: var(--muted);
+  font-size: var(--fs-s);
 }
 .ms-workflows > .ms-state {
   padding: var(--sp-2) var(--sp-4);

@@ -16,7 +16,13 @@ export const NeedAction = z.discriminatedUnion("do", [
    * Replaces the machine's own versions with the shared ones: `take` those the server may ask for, and `all` (every file
    * it kept) where some can only be replaced by a command there.
    */
-  z.object({ do: z.literal("use-shared"), take: z.array(z.string()), all: z.array(z.string()) }),
+  z.object({
+    do: z.literal("use-shared"),
+    take: z.array(z.string()),
+    all: z.array(z.string()),
+    /** Its client can send them, to be shown against the shared ones. */
+    shows: z.boolean().optional(),
+  }),
   /** Keeps its own, or leaves sharing off: not brought up again. */
   z.object({ do: z.literal("dismiss"), label: z.string() }),
   z.object({ do: z.literal("review"), item: SharedItem, machines: z.array(z.string()) }),

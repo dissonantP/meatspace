@@ -86,6 +86,9 @@ function Skills({ folder }: { folder?: string }) {
         }
         about="Instructions an agent loads only when a task needs them."
       >
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
+          New skill
+        </Row>
         <Listed list={list} error={error} refresh={refresh} empty="No skills">
           {(s) => (
             <Row
@@ -109,9 +112,6 @@ function Skills({ folder }: { folder?: string }) {
           )}
         </Listed>
         {(overrideError ?? overrides.error) && <ErrorState message={overrideError ?? overrides.error ?? ""} />}
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New skill
-        </Row>
       </Panel>
       {open && "edit" in open && open.edit === "new" && (
         <NewDescribed
@@ -185,6 +185,9 @@ function OutputStyles({ folder }: { folder?: string }) {
         path={folder && `${folder}/output-styles/`}
         about="Each changes how Claude behaves and writes. Only one can be active."
       >
+        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
+          New output style
+        </Row>
         <Listed list={list?.styles} error={error} refresh={refresh} empty="No output styles">
           {(s) => (
             <Row
@@ -203,9 +206,6 @@ function OutputStyles({ folder }: { folder?: string }) {
             </Row>
           )}
         </Listed>
-        <Row icons={<Icon name="plus" />} muted onOpen={() => setOpen({ edit: "new" })}>
-          New output style
-        </Row>
       </Panel>
       {open && "edit" in open && open.edit === "new" && (
         <NewDescribed

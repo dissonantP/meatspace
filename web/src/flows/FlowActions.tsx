@@ -1,4 +1,4 @@
-import type { FlowSummary } from "@meatspace/shared";
+import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from "@meatspace/shared";
 import { useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import type { MenuItem } from "../ui/Menu";
@@ -86,21 +86,49 @@ export function useFlowActions({
 }
 
 /** What the list says when there are none. */
-export const NO_FLOWS =
-  "No workflows yet. A workflow is steps you draw for an agent to follow; every space shares them.";
+export const NO_FLOWS = "No workflows yet. Press New workflow to draw one; every space shares them.";
 
-/** Marks, in a list, a workflow from another machine and one Claude doesn't start by itself. */
-export const FlowMarks = ({ flow }: { flow: FlowSummary }) => (
-  <>
-    {flow.fromHost && (
-      <span className="ms-flow-manual" title="An agent there wrote it. Open and save it to use it elsewhere">
-        From {flow.fromHost}
-      </span>
-    )}
-    {flow.autoStart === false && (
-      <span className="ms-flow-manual" title="Claude doesn't start it by itself">
-        Manual
-      </span>
-    )}
-  </>
-);
+/** What a workflow is, over a list of them. */
+export const FLOWS_ABOUT =
+  "A workflow is a set of steps for an agent to follow. An agent can start one by itself when it fits what you asked for. One marked “Only you start it” runs only when you run it from a space’s Workflows tab, ask an agent for it by name, or put it on a schedule.";
+
+/** When the schedules that are on run a workflow, in words, or nothing when none does. */
+function scheduledFor(id: string, tasks: TaskView[]) {
+  const on = tasks.filter(
+    (t) => t.action.kind === "workflow" && t.action.workflow === id && t.enabled && !t.held && !t.orphaned,
+  );
+  const [first] = on;
+  if (!first) return undefined;
+  if (on.length > 1) return `On ${on.length} schedules`;
+  const beat = heartbeatOf(first.schedule);
+  return beat ? describeHeartbeat(beat) : "On a schedule";
+}
+
+/**
+ * Badges, in a list, for a workflow from another machine, one agents don't start by themselves and one
+ * that a schedule runs.
+ */
+export function FlowMarks({ flow, tasks = [] }: { flow: FlowSummary; tasks?: TaskView[] | undefined }) {
+  const scheduled = scheduledFor(flow.id, tasks);
+  const badges = [
+    flow.fromHost && {
+      text: `From ${flow.fromHost}`,
+      title: "An agent there wrote it. Open and save it to use it elsewhere",
+    },
+    flow.autoStart === false && {
+      text: "Only you start it",
+      title: "It runs only when you run it, ask an agent for it by name, or put it on a schedule",
+    },
+    scheduled && { text: scheduled, title: "A schedule runs it" },
+  ].filter((badge) => !!badge);
+  if (!badges.length) return null;
+  return (
+    <span className="ms-flow-badges">
+      {badges.map((badge) => (
+        <span key={badge.text} className="ms-flow-badge" title={badge.title}>
+          {badge.text}
+        </span>
+      ))}
+    </span>
+  );
+}
