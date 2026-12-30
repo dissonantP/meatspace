@@ -95,8 +95,17 @@ export type State = z.infer<typeof State>;
 
 export const newLinkId = () => `l${randomBytes(5).toString("hex")}`;
 
-/** Nothing for the other side yet. */
-export const NOTHING: LinkGives = { user: false, spaces: [], level: "chat-only", items: [], account: false };
+/**
+ * Nothing for the other side yet. Its level opens no space; once one that does is picked, every space is
+ * open unless the user limits it.
+ */
+export const NOTHING: LinkGives = { user: false, spaces: "all", level: "isolated", items: [], account: false };
+
+/**
+ * What the link a machine gives starts with, instead: that machine's level is the setting, so its answers come back and
+ * the agents here can message it, while it can message no space here.
+ */
+export const MACHINE_GIVES: LinkGives = { ...NOTHING, spaces: [], level: "chat-only" };
 
 export const newRecord = (of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord =>
   LinkRecord.parse({ id: newLinkId(), gives: NOTHING, ...of });

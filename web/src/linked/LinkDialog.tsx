@@ -1,4 +1,4 @@
-import type { LinkGives, LinkInfo, MachineLevel } from "@meatspace/shared";
+import { type LinkGives, type LinkInfo, type MachineLevel, opensSpaces } from "@meatspace/shared";
 import { useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
 import { useTaking } from "../admin/taking";
@@ -149,7 +149,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
           onChange={(level) => change({ level: level as MachineLevel })}
           stacked
         />
-        {(gives.level === "chat-only" || gives.level === "full") && (
+        {opensSpaces(gives.level) && (
           <fieldset className="ms-field ms-linked-spaces">
             <legend>Spaces its agents can message</legend>
             <SpacePick data={data} spaces={gives.spaces} onChange={(spaces) => change({ spaces })} />

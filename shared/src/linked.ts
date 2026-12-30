@@ -188,11 +188,14 @@ export const LinkItemFiles = z.object({ files: z.array(SharedFile).max(SHARED_LI
 export const LinkKind = z.enum(["dial", "accept", "client", "asked"]);
 export type LinkKind = z.infer<typeof LinkKind>;
 
+/** Whether a link at this level lets the agents at the other end start messaging spaces here. */
+export const opensSpaces = (level: MachineLevel) => level === "chat-only" || level === "full";
+
 /** What the other side of a link gets from this one. */
 export const LinkGives = z.object({
   /** Whether its user sees the spaces here and chats with them. */
   user: z.boolean(),
-  /** Which spaces its agents can message. */
+  /** Which spaces its agents can message, where its level lets them. */
   spaces: z.union([z.literal("all"), z.array(SpaceId).max(LINK_LIMITS.spaces)]),
   /** How far what its agents say counts here. */
   level: MachineLevel,

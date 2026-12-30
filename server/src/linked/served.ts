@@ -261,8 +261,8 @@ export class Served {
     const answers = asker !== undefined && spaces.has(asker);
     const target = answers ? asker : this.must(message.space);
     if (!answers) {
-      if (!links.opens(link, target)) throw new LinkedError("that space isn't open to you", 403);
       if (level === "replies-only") throw new LinkedError("your agents can only answer there", 403);
+      if (!links.opens(link, target)) throw new LinkedError("that space isn't open to you", 403);
     }
     // As here: an agent's message starts no agent there may be no leave to start.
     if (spaces.has(target) && !spaceAgents.of(target))

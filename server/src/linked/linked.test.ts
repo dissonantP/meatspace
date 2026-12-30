@@ -89,6 +89,23 @@ test("a link gives nothing until the user says so, and each way has its own sett
   expect(await listed(b, builder)).toEqual([expect.objectContaining({ spaceId: `linked:${onB}:${ours.id}` })]);
 });
 
+test("a new link opens nothing; a level that lets agents message opens every space", async () => {
+  const { a, b, support, private_, builder, onB, sync, listed } = await ownLink();
+  const onA = a.links.all()[0]?.id as string;
+  expect(b.links.must(onB).gives).toMatchObject({ level: "isolated", spaces: "all" });
+  const open = async () => {
+    await sync();
+    return a.links.must(onA).contacts.map((c) => c.id);
+  };
+  for (const level of ["isolated", "replies-only"] as const) {
+    b.links.change(onB, { gives: gives({ spaces: "all", level }) });
+    expect(await open()).toEqual([]);
+  }
+  b.links.change(onB, { gives: gives({ spaces: "all", level: "chat-only" }) });
+  expect(await open()).toEqual(expect.arrayContaining([support.id, private_.id]));
+  expect(await listed(b, builder)).toEqual([]);
+});
+
 test("agents message each other both ways and answer, heard as chat only", async () => {
   const { a, b, support, builder, ours, lead, onA, onB, given } = await ownLink();
   await given({ spaces: ids(ours.id) }, { spaces: ids(support.id) });
@@ -215,7 +232,11 @@ test("another Meatspace at the other end gets nothing until the user approves it
     "needs your approval in Admin › Links: another Meatspace is there than before",
   );
   a.links.approve(onA);
-  expect(a.links.must(onA)).toMatchObject({ peer: "someone-else", gives: { user: false, spaces: [] }, spaces: [] });
+  expect(a.links.must(onA)).toMatchObject({
+    peer: "someone-else",
+    gives: { user: false, spaces: "all", level: "isolated" },
+    spaces: [],
+  });
 });
 
 test("a linked chat says why it can't be used: access taken back, or a changed host key", async () => {

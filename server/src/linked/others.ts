@@ -24,7 +24,7 @@ import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { freeName } from "./served";
-import { type LinkRecord, NOTHING, nothingYet, type Sender, type Sent } from "./store";
+import { type LinkRecord, MACHINE_GIVES, nothingYet, type Sender, type Sent } from "./store";
 
 /** How often a link is asked what's new, and one that didn't answer is tried again. */
 const EVERY_MS = 3000;
@@ -161,7 +161,7 @@ export class Others {
         name: freeName(this.opts.links, machine),
         way: { kind: "client", machine },
         peer: synced.id,
-        gives: { ...NOTHING },
+        gives: { ...MACHINE_GIVES },
       });
       await this.sync(link.id);
     } catch (e) {
@@ -226,7 +226,7 @@ export class Others {
       // A link of its own waits for the user instead.
       if (link.way.kind !== "client") return void this.opts.links.pin(id, synced.id);
       this.forgetChats(id);
-      Object.assign(link, { gives: NOTHING, ...nothingYet() });
+      Object.assign(link, { gives: MACHINE_GIVES, ...nothingYet() });
     }
     link.peer = synced.id;
     link.ack = link.ack.filter((m) => !body.ack.includes(m));

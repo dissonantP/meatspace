@@ -1,4 +1,4 @@
-import type { LinkInfo } from "@meatspace/shared";
+import { type LinkInfo, opensSpaces } from "@meatspace/shared";
 import { useState } from "react";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
@@ -60,12 +60,14 @@ function Link({
           <>
             {closed && unread && <StateIndicator state="new" dot />}
             {!reachable && <span className="ms-linked-note">unreachable</span>}
-            <IconButton
-              name="share"
-              label={`Spaces ${name} can message`}
-              className="ghost ms-linked-share"
-              onClick={() => setSharing(true)}
-            />
+            {opensSpaces(linked.gives.level) && (
+              <IconButton
+                name="share"
+                label={`Spaces ${name} can message`}
+                className="ghost ms-linked-share"
+                onClick={() => setSharing(true)}
+              />
+            )}
           </>
         }
       >
@@ -96,7 +98,8 @@ function Link({
 }
 
 /** Whether there's anything of it to list: its spaces, or, for one that came with a machine, what it may message here. */
-const listed = (link: LinkInfo) => link.on && (link.spaces.length > 0 || link.kind === "client");
+const listed = (link: LinkInfo) =>
+  link.on && (link.spaces.length > 0 || (link.kind === "client" && opensSpaces(link.gives.level)));
 
 /** The spaces of the Meatspaces this one is linked to, apart from its own, by link. */
 export function LinkedList({

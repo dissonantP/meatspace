@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { type LinkChange, type MachineLevel, SpaceId } from "@meatspace/shared";
+import { type LinkChange, type MachineLevel, opensSpaces, SpaceId } from "@meatspace/shared";
 import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
@@ -166,7 +166,7 @@ export class Links extends EventEmitter<{
 
   /** Whether the agents at the other end may message the space. */
   opens({ gives }: LinkRecord, space: string): boolean {
-    return gives.spaces === "all" || gives.spaces.includes(SpaceId.parse(space));
+    return opensSpaces(gives.level) && (gives.spaces === "all" || gives.spaces.includes(SpaceId.parse(space)));
   }
 
   /** The link an origin names, if it's still there. */

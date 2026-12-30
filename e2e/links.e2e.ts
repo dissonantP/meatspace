@@ -126,6 +126,18 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await page.getByRole("button", { name: "laptop" }).click();
   const dialog = page.getByRole("dialog", { name: "laptop" });
   await dialog.getByRole("switch", { name: /See and chat/ }).check();
+  // A new link opens nothing until a level is picked; then every space, unless limited.
+  const limit = dialog.getByRole("switch", { name: "Limit to chosen spaces" });
+  await expect(limit).toBeHidden();
+  await dialog.getByRole("radio", { name: "Chat only" }).check();
+  await expect(limit).not.toBeChecked();
+  await shot("settings-every-space");
+  await limit.check();
+  // Home is the parent of them all: what's checked or unchecked there is so for everything under it.
+  await dialog.getByRole("switch", { name: "Home" }).check();
+  await expect(dialog.getByRole("switch", { name: "Support" })).toBeChecked();
+  await dialog.getByRole("switch", { name: "Home" }).uncheck();
+  await expect(dialog.getByRole("switch", { name: "Support" })).not.toBeChecked();
   await dialog.getByRole("switch", { name: "Support" }).check();
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
