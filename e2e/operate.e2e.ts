@@ -120,7 +120,7 @@ test("a queued message shows once, and taken back it's just gone", async ({ page
   await expect(page.getByText("never mind this")).toHaveCount(0);
   // Long enough for the other side to have been asked how it stands.
   await page.waitForTimeout(7000);
-  await expect(page.getByText(/Not sent/)).toHaveCount(0);
+  await expect(page.getByText(/wasn’t sent/)).toHaveCount(0);
   await page.getByRole("button", { name: "Stop" }).click();
 });
 

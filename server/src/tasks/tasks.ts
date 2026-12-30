@@ -574,6 +574,11 @@ export class Tasks {
       );
       off = agents.on((e) => {
         if (e.type === "host_up" || e.id !== sessionId) return;
+        // A new conversation takes over what still waits, so the run goes on there.
+        if (e.type === "ended" && e.replacedBy && inbox.of(e.replacedBy).some((x) => x.id === entryId)) {
+          sessionId = e.replacedBy;
+          return;
+        }
         if (e.type === "ended")
           return resolve({ outcome: "failed", prompted: sessionId, error: "the agent was ended" });
         if (!delivered()) return;

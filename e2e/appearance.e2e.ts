@@ -51,7 +51,7 @@ test("fonts apply at once and a reload keeps them", async ({ page }) => {
 test("picking Paper restyles the App, dialogs included, and a reload keeps it", async ({ page }) => {
   await openAppSettings(page);
   const schemes = page.getByRole("radiogroup", { name: "Color scheme" });
-  await expect(schemes.getByRole("radio", { name: "Ember" })).toBeChecked();
+  await expect(schemes.getByRole("radio", { name: "Swiss" })).toBeChecked();
   await schemes.getByText("Paper").click();
   await expect(schemes.getByRole("radio", { name: "Paper" })).toBeChecked();
   await expect.poll(() => appStyle(page, "background-color")).toBe("rgb(247, 246, 243)");
@@ -69,7 +69,7 @@ test("a custom scheme: edit a token live, duplicate it, delete the copy, and a r
   await openAppSettings(page);
   await page.getByRole("button", { name: "Custom scheme" }).click();
   let dialog = page.getByRole("dialog", { name: "Edit scheme" });
-  await expect(dialog.getByLabel("Name")).toHaveValue("Ember copy");
+  await expect(dialog.getByLabel("Name")).toHaveValue("Swiss copy");
   await dialog.getByLabel("Name").fill("Mine");
   const accent = dialog.getByLabel("Accent hex", { exact: true });
   await accent.fill("#zz");
@@ -84,9 +84,9 @@ test("a custom scheme: edit a token live, duplicate it, delete the copy, and a r
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   const schemes = page.getByRole("radiogroup", { name: "Color scheme" });
-  await expect(schemes.getByRole("radio")).toHaveCount(5);
-  // The copy was in use; deleting it goes back to Ember.
-  await expect(schemes.getByRole("radio", { name: "Ember" })).toBeChecked();
+  await expect(schemes.getByRole("radio")).toHaveCount(6);
+  // The copy was in use; deleting it goes back to Swiss.
+  await expect(schemes.getByRole("radio", { name: "Swiss" })).toBeChecked();
   await schemes.getByText("Mine").click();
   await page.reload();
   await expect(schemes.getByRole("radio", { name: "Mine" })).toBeChecked();

@@ -27,6 +27,8 @@ test("a space's name isn't cut short while its caret and ⋯ keep a finger's roo
 
   // What a tap along the row's middle reaches: each control's own width, the caret's from just left of its glyph.
   const row = nav.locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
+  // Below the fold once other tests have left spaces; elementFromPoint sees only what shows.
+  await row.scrollIntoViewIfNeeded();
   const widths = await row.evaluate((el) =>
     [".ms-nav-caret", ".ms-row-more"].map((control) => {
       const box = el.getBoundingClientRect();

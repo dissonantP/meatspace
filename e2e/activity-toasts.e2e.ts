@@ -71,6 +71,8 @@ test("pop-ups sit under the top bar at the right, clear of the composer, and go 
   await page.screenshot({ path: info.outputPath("toast-position.png") });
 
   if (info.project.name === "phone") {
+    // The keyboard only counts as up with a text field focused.
+    await page.getByRole("textbox", { name: "Message" }).focus();
     await page.setViewportSize({ width: 375, height: 300 });
     await expect(pop).toBeHidden();
     await page.screenshot({ path: info.outputPath("toast-keyboard.png") });

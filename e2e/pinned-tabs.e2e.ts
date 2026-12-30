@@ -65,6 +65,8 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
 
   if (phone) {
     // A long press by touch opens the pin's menu, which stays open on release, without opening the pin or dragging it.
+    // Scrolled clear of the top bar's buttons, which the finger would otherwise land on.
+    await other.evaluate((node) => node.scrollIntoView({ inline: "center", block: "nearest" }));
     const at = await other.boundingBox();
     const cdp = await page.context().newCDPSession(page);
     const point = { x: (at?.x ?? 0) + 10, y: (at?.y ?? 0) + 10 };
@@ -104,14 +106,14 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
   if (phone) await toggle.click();
   const navigator = page.getByRole("complementary", { name: "Navigator" });
   await navigator.getByTitle("Pinned", { exact: true }).click();
-  await expect(navigator.locator(".ms-row")).toHaveCount(3);
+  await expect(navigator.locator(".ms-nav-pins .ms-row")).toHaveCount(3);
   await shot("sidebar");
   await navigator.locator(".ms-row", { hasText: "Files" }).getByRole("button", { name: "Money", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${first.id}/files`));
   if (phone) await toggle.click();
   await navigator.getByRole("button", { name: "Unpin Money, Files" }).click();
   await expect(files).toBeHidden();
-  await expect(navigator.locator(".ms-row")).toHaveCount(2);
+  await expect(navigator.locator(".ms-nav-pins .ms-row")).toHaveCount(2);
 
   // A pin change that fails says so until dismissed.
   await page.route("**/api/settings/pins/**", (route) => route.fulfill({ status: 500 }));

@@ -6,8 +6,12 @@ import { cleanEnv } from "./scripts/clean-env";
 import { fakeSpeech } from "./server/src/speech/testing";
 import { defaultHcSocket } from "./server/src/terminals/herdr-core/client";
 import { hasHc } from "./server/src/terminals/testing/core";
+import { makeRoot } from "./vitest.tmp";
 
 cleanEnv();
+// The run's temp root (vitest.tmp.ts), made once: workers load this file again and inherit it.
+process.env.MEATSPACE_E2E_TMP ??= makeRoot();
+process.env.TMPDIR = process.env.MEATSPACE_E2E_TMP;
 // Runs against MEATSPACE_E2E_URL if set (its password in MEATSPACE_E2E_PASSWORD), otherwise against
 // the built server (`npm run build` first), started on its own port with a fresh config folder.
 const external = process.env.MEATSPACE_E2E_URL;

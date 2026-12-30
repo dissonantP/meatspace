@@ -122,7 +122,10 @@ esac
     },
     /** The setup link the server printed, if it printed one. */
     setupLink: () => log.match(/first run: open (\S+)/)?.[1],
-    logIn: () => writeFileSync(loggedIn, ""),
+    logIn: () => {
+      writeFileSync(loggedIn, "");
+      rmSync(join(agentDir, "logged-out"), { force: true });
+    },
     logOut: () => {
       rmSync(loggedIn, { force: true });
       writeFileSync(join(agentDir, "logged-out"), "");

@@ -37,7 +37,7 @@ import { DraftContext, draftStore } from "../replies/draft";
 import { useReplyTheme } from "../replies/store";
 import { useSessionStream } from "../sessionStream";
 import type { Space } from "../spaces/spaces";
-import { Glyph, IconButton } from "../ui/Icon";
+import { Glyph } from "../ui/Icon";
 import { useImageLinks } from "../ui/imageLinks";
 import { Markdown } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
@@ -53,6 +53,7 @@ import { BriefingRow, InboxRow, InboxText, previewOf } from "./InboxRow";
 import { nameInPrompt, senderName, senderSpace } from "./inboxEntries";
 import { LoginCard } from "./LoginCard";
 import { SpaceOf } from "./MeatspaceCallView";
+import { NotSent } from "./NotSent";
 import { isOpen, markOf, PermissionCard } from "./PermissionCard";
 import { Plan } from "./Plan";
 import { type PendingMessage, usePendingMessages } from "./pendingMessages";
@@ -908,13 +909,7 @@ function PendingRow({
     <div className="ms-chat-pending" aria-busy={!failed}>
       {stamped && !failed && <TimeSpace />}
       <Message by="user" text={message.text} />
-      {failed && (
-        <div className="ms-chat-pending-failed" role="alert">
-          <span>Not sent: {message.error}</span>
-          <IconButton name="reset" label="Retry" className="ghost" onClick={onRetry} />
-          <IconButton name="x" label="Dismiss" className="ghost" onClick={onDismiss} />
-        </div>
-      )}
+      {failed && <NotSent error={message.error} onRetry={onRetry} onDismiss={onDismiss} />}
       {children}
     </div>
   );

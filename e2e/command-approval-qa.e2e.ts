@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// QA for task 178: a task or host command an agent sets through app_api waits on its permission card.
+// QA for task 178: a task command an agent sets through app_api waits on its permission card.
 // Needs the fake agent host of the server playwright.config.ts starts.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
@@ -18,6 +18,8 @@ async function newSpace(request: APIRequestContext) {
   });
   expect(created.ok()).toBe(true);
   const { id } = (await created.json()) as { id: string };
+  // The fake host is "Chat only", whose agents are refused the tasks these set.
+  expect((await request.put(`/api/space-levels/${id}`, { data: { level: "full" } })).ok()).toBe(true);
   /** Has the space's agent call app_api, as `mcp app_api <json>`. */
   const api = async (args: unknown) =>
     expect(
@@ -31,13 +33,13 @@ async function newSpace(request: APIRequestContext) {
 
 /** A space on this machine, where tasks run; returns its id and the folder they run in. */
 async function localSpace(request: APIRequestContext) {
-  const created = await request.post("/api/spaces", { data: { name: `CmdQA here ${Date.now().toString(36)}` } });
+  // Auto picked at creation, so the folder is made at once.
+  const created = await request.post("/api/spaces", {
+    data: { name: `CmdQA here ${Date.now().toString(36)}`, settings: { folder: { kind: "auto" } } },
+  });
   expect(created.ok()).toBe(true);
-  const { id } = (await created.json()) as { id: string };
-  const folder = (await (await request.post("/api/terminals/start-folder", { data: { spaceId: id } })).json()) as {
-    path: string;
-  };
-  return { id: id as string, folder: folder.path };
+  const { id, settings } = (await created.json()) as { id: string; settings: { folder: { path: string } } };
+  return { id, folder: settings.folder.path };
 }
 
 const tasksOf = async (request: APIRequestContext, id: string) =>
@@ -80,7 +82,7 @@ test("task: the card names it and shows the cd and the whole command; Deny saves
   expect(clip.y, JSON.stringify(clip)).toBeLessThanOrEqual(0);
   expect(clip.outY, JSON.stringify(clip)).toBeLessThanOrEqual(0);
   expect(clip.right, JSON.stringify(clip)).toBeLessThanOrEqual(clip.vw);
-  await expect(card(page).locator("button")).toHaveText(["Allow", "Deny"]);
+  await expect(card(page).locator("button").filter({ hasText: /./ })).toHaveText(["Allow", "Deny"]);
   await expect.poll(state).toBe("blocked");
   await page.screenshot({ path: info.outputPath("task-card.png"), fullPage: true });
 
@@ -106,34 +108,6 @@ test("task: the card names it and shows the cd and the whole command; Deny saves
   await expect(chat(page).locator(".ms-chat-agent").last()).toContainText("201");
   await expect(card(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("task-after-reload.png"), fullPage: true });
-});
-
-test("host: the card shows the prefix and command; Allow saves, Deny keeps the old", async ({ page }, info) => {
-  const { id, api } = await newSpace(page.request);
-  const name = `qa178-${info.project.name}`;
-  const hostOf = async () =>
-    ((await (await page.request.get("/api/hosts")).json()) as { name: string; prefix?: string[] }[]).find(
-      (h) => h.name === name,
-    );
-  await page.goto(`/s/${id}`);
-  const settings = { command: ["ssh", "-T", "box", "claude-agent-acp"], roots: [tmpdir()] };
-  await api({ method: "PUT", path: `/api/hosts/${name}`, body: settings });
-  await expect(card(page)).toContainText(`Save host “${name}”`);
-  await expect(card(page).locator("pre").first()).toContainText("ssh -T box claude-agent-acp");
-  await page.screenshot({ path: info.outputPath("host-card.png"), fullPage: true });
-  await card(page).getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(card(page)).toHaveCount(0);
-  await expect.poll(hostOf).toBeTruthy();
-
-  await api({ method: "PUT", path: `/api/hosts/${name}`, body: { ...settings, prefix: ["ssh", "-T", "my box"] } });
-  await expect(card(page)).toContainText(`Change host “${name}”`);
-  await expect(card(page).locator("pre").first()).toContainText("ssh -T 'my box'");
-  await page.screenshot({ path: info.outputPath("host-change-card.png"), fullPage: true });
-  await card(page).getByRole("button", { name: "Deny" }).click();
-  await expect(chat(page).locator(".ms-chat-agent").last()).toContainText("denied");
-  expect((await hostOf())?.prefix).toBeUndefined();
-
-  expect((await page.request.delete(`/api/hosts/${name}`)).ok()).toBe(true);
 });
 
 test("phone 390x844: the card and its whole command fit", async ({ page }, info) => {

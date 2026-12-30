@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { chatOnly } from "../machines/levels";
 import { BranchSummaries } from "./summaries";
@@ -16,7 +19,7 @@ test("spaceWithin gives the last summary when the refresh is slow, and the refre
     prompts: { get: () => ({ text: "", safety: "" }) } as never,
     inputChars: 10_000,
     levels: chatOnly(),
-    dataDir: (await import("node:fs")).mkdtempSync("/tmp/sw-"),
+    dataDir: mkdtempSync(join(tmpdir(), "sw-")),
   });
   const slow = await summaries.spaceWithin("home", 20);
   expect(slow).toEqual({ text: "", fresh: false });

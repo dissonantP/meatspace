@@ -222,6 +222,8 @@ export type AgentEvent =
   | { type: "host_up"; host: string }
   /** Its agent CLI's login expired; a `host_up` for its host follows the login. */
   | { type: "login_required"; id: string }
+  /** The login is back for a session that never started: a new one is to replace it. */
+  | { type: "login_restored_unstarted"; id: string }
   /** `about`: what it's about; without it (the user wrote), it goes on with what its space was on. */
   | { type: "turn_start"; id: string; about?: TurnAbout | undefined }
   /** Something went into the turn that's running; `about` as for `turn_start`. */
@@ -462,8 +464,9 @@ export class AgentManager {
   loginRestored(host: string, cli: AgentCliId = "claude") {
     const back = this.waitingForLogin().filter((r) => hostOf(r) === host && cliOf(r) === cli);
     if (!back.length) return;
+    for (const { id, loginWait } of back) if (loginWait?.unstarted) this.emit({ type: "login_restored_unstarted", id });
     // On hold, turns from before it wait for the start after it, but the user can write to those agents.
-    const waiting = back.filter(({ id }) => !this.heldRetries.has(id));
+    const waiting = back.filter(({ id, loginWait }) => !loginWait?.unstarted && !this.heldRetries.has(id));
     for (const { id } of back) if (this.heldRetries.has(id)) this.heldRetries.set(id, true);
     for (const { id } of waiting) this.opts.registry.update(id, { loginWait: undefined });
     // The failed turns start first, so what waits in the inboxes comes after them.
@@ -761,6 +764,7 @@ export class AgentManager {
       cli = "claude",
       handover,
       moving = false,
+      holdForLogin = false,
     }: {
       mode?: string;
       model?: string;
@@ -772,6 +776,8 @@ export class AgentManager {
       handover?: string;
       /** It's the move itself that starts it (see holdForMove). */
       moving?: boolean;
+      /** If the CLI isn't logged in, the session is made anyway, unstarted, to hold what's sent to it. */
+      holdForLogin?: boolean;
     } = {},
   ): Promise<AgentSession> {
     if (!moving) this.refuseMoving(spaceId);
@@ -785,18 +791,22 @@ export class AgentManager {
     const runtime = await this.ensureRuntime(host, cli);
     // The tools are served before the session exists, so they learn its id once it does.
     let started: string | undefined;
-    const {
-      sessionId: id,
-      modes,
-      model,
-      effort,
-    } = await runtime.newSession({
-      cwd: folder,
-      role: recordRole && sessionRole(recordRole),
-      tools: this.toolsFor(host, () => started, spaceId),
-      skillOverrides: this.opts.skillOverrides?.(),
-      readable: this.readableOn(host),
-    });
+    const made = await runtime
+      .newSession({
+        cwd: folder,
+        role: recordRole && sessionRole(recordRole),
+        tools: this.toolsFor(host, () => started, spaceId),
+        skillOverrides: this.opts.skillOverrides?.(),
+        readable: this.readableOn(host),
+      })
+      .catch((e) => {
+        if (!isAuthRequired(e)) throw e;
+        if (!holdForLogin) throw new LoginRequiredError("the agent CLI isn't logged in");
+        return undefined;
+      });
+    const fields = { cwd: folder, title: titleOf(role, folder), role: recordRole, spaceId, host, cli, handover };
+    if (!made) return this.addUnstarted(fields);
+    const { sessionId: id, modes, model, effort } = made;
     // A session id is ours to identify it by only if it's new (another host's agent could reuse one). Another
     // host's must also look like one, as it names logs and files here, and not be an ended session's or a task's.
     const unfit = isRemote({ host }) && (!SESSION_ID.test(id) || !!this.opts.history?.(id).length);
@@ -805,26 +815,7 @@ export class AgentManager {
       throw new HostError(`host ${host} returned a session id that is taken or malformed`);
     }
     started = id;
-    const record: SessionRecord = {
-      id,
-      cwd: folder,
-      title: titleOf(role, folder),
-      createdAt: new Date().toISOString(),
-      ...(recordRole ? { role: recordRole } : {}),
-      ...(spaceId ? { spaceId } : {}),
-      ...storedHost(host),
-      ...(cli !== "claude" ? { cli } : {}),
-      ...(handover ? { handover } : {}),
-      ...this.formatAtStart(),
-    };
-    this.opts.registry.add(record);
-    this.opts.record(id, {
-      type: "session_created",
-      cwd: folder,
-      ...(recordRole ? { role: { id: recordRole.id, version: recordRole.version } } : {}),
-      ...storedHost(host),
-      ...(spaceId ? { spaceId } : {}),
-    });
+    const record = this.addRecord(id, fields);
     const live = this.liveSession({
       ...toSession(record, "idle"),
       modes,
@@ -841,6 +832,47 @@ export class AgentManager {
     this.shareModels(id, host);
     this.emit({ type: "ready", id });
     return live.session;
+  }
+
+  private addRecord(
+    id: string,
+    { cwd, title, role, spaceId, host, cli, handover }: NewRecord,
+    loginWait?: SessionRecord["loginWait"],
+  ): SessionRecord {
+    const record: SessionRecord = {
+      id,
+      cwd,
+      title,
+      createdAt: new Date().toISOString(),
+      ...(role ? { role } : {}),
+      ...(spaceId ? { spaceId } : {}),
+      ...storedHost(host),
+      ...(cli !== "claude" ? { cli } : {}),
+      ...(handover ? { handover } : {}),
+      ...(loginWait ? { loginWait } : {}),
+      ...this.formatAtStart(),
+    };
+    this.opts.registry.add(record);
+    this.opts.record(id, {
+      type: "session_created",
+      cwd,
+      ...(role ? { role: { id: role.id, version: role.version } } : {}),
+      ...storedHost(host),
+      ...(spaceId ? { spaceId } : {}),
+    });
+    return record;
+  }
+
+  /** A session the CLI refused to start for want of a login: see `loginWait.unstarted`. */
+  private addUnstarted(fields: NewRecord): AgentSession {
+    const { id } = this.addRecord(randomUUID(), fields, { unstarted: true });
+    this.emit({ type: "login_required", id });
+    return this.get(id) as AgentSession;
+  }
+
+  /** Whether the session never started, for want of a login. */
+  unstarted(id: string): boolean {
+    return !!this.opts.registry.get(id)?.loginWait?.unstarted;
   }
 
   /**
@@ -1083,6 +1115,8 @@ export class AgentManager {
     const s = this.managed(id);
     if (s.loading) return s.loading;
     if (s.loaded) return s.loaded.live;
+    // There's nothing to load.
+    if (this.unstarted(id)) throw new LoginRequiredError("the agent CLI isn't logged in");
     if (s.held) {
       const host = hostOf(record);
       this.refuseDisconnected(host);
@@ -3347,6 +3381,16 @@ class Going {
     this.go = resolve;
   });
 }
+
+type NewRecord = {
+  cwd: string;
+  title: string;
+  role: SessionRecord["role"];
+  spaceId: string | undefined;
+  host: string;
+  cli: AgentCliId;
+  handover: string | undefined;
+};
 
 /** A turn that failed because the agent CLI's login expired, to run again after a login. */
 type LoginRetry = NonNullable<NonNullable<SessionRecord["loginWait"]>["retry"]>;

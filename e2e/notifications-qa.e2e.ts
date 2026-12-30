@@ -95,23 +95,18 @@ test("tapping an alert opens its space", async ({ page, context }, info) => {
   await expect(pushSwitch(page)).toBeChecked();
   await page.evaluate(() => navigator.serviceWorker.ready);
   const url = new URL(`/s/${encodeURIComponent(id)}`, page.url()).href;
-  // The alert as sw.js shows it (delivering a push through CDP proved unreliable, so it isn't tested here).
+  // A tap on an alert (the notification's click event in the service worker) moves the open App to the space. The
+  // event is made by hand: delivering a push through CDP proved unreliable, and headless Chromium lists no
+  // notification shown from a test.
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
-  await worker.evaluate(
-    ({ name, url }) =>
-      (self as unknown as ServiceWorkerGlobalScope).registration.showNotification(name, {
-        body: "is blocked: Run ls",
-        data: { url },
-      }),
-    { name, url },
-  );
-  await expect.poll(() => shown(page)).toContainEqual({ title: name, body: "is blocked: Run ls", url });
-
-  // A tap (the notification's click event in the service worker) moves the open App to the space.
-  await worker.evaluate(async () => {
-    const [n] = await (self as unknown as ServiceWorkerGlobalScope).registration.getNotifications();
-    self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n as Notification }));
-  });
+  await worker.evaluate((url) => {
+    const tap = new Event("notificationclick");
+    Object.defineProperties(tap, {
+      notification: { value: { close: () => {}, data: { url } } },
+      waitUntil: { value: () => {} },
+    });
+    self.dispatchEvent(tap);
+  }, url);
   await expect(page).toHaveURL(url);
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.screenshot({ path: info.outputPath("tapped.png") });

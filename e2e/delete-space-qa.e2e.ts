@@ -42,6 +42,16 @@ async function openRowMenu(page: Page, name: string) {
 
 const landedOn = (page: Page, name: string) => expect(view(page, name).getByRole("heading", { name })).toBeVisible();
 
+/** Opens these spaces in the navigator, outermost first: a tree starts closed, and opening a space doesn't open it. */
+async function openTree(page: Page, ...names: string[]) {
+  await showNavigator(page);
+  for (const name of names) {
+    await expect(row(page, name)).toBeVisible();
+    const expand = row(page, name).getByRole("button", { name: `Expand ${name}` });
+    if (await expand.isVisible()) await expand.click();
+  }
+}
+
 /** The navigator shows `root`, with `shown` under it and not `gone`. */
 async function expectNavigatorOn(page: Page, root: string, shown: string[], gone: string[] = []) {
   await showNavigator(page);
@@ -62,6 +72,7 @@ test("deleting a sibling of the open space from its row: you land on the parent,
 
   await page.goto(`/s/${openId}`);
   await landedOn(page, open);
+  await openTree(page, parent);
   await expectNavigatorOn(page, parent, [open, other]);
   await openRowMenu(page, other);
   await expect(menu(page).getByRole("menuitem", { name: "Delete" })).toBeVisible();
@@ -95,14 +106,16 @@ test("deleting an ancestor of the open space with subspaces from its row lands o
   const kid = unique("Kid");
   const kidId = await makeSpace(page, kid, midId);
 
-  // Open the child, so Mid is expanded; then delete Mid from its row.
+  // With the child open, delete Mid from its row.
   await page.goto(`/s/${kidId}`);
   await landedOn(page, kid);
+  await openTree(page, top, mid);
   await expectNavigatorOn(page, mid, [kid]);
   await openRowMenu(page, mid);
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = confirm(page, mid);
-  await expect(dialog.getByText("Its subspace goes with it.")).toBeVisible();
+  await expect(dialog.getByText("Its subspace goes with it:")).toBeVisible();
+  await expect(dialog).toContainText(kid);
   await page.screenshot({ path: info.outputPath("root-confirm.png") });
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toBeHidden();
@@ -136,7 +149,7 @@ test("deleting the open space from the title lands on its parent, whose tree no 
 
   await landedOn(page, mid);
   expect(await exists(page, leafId)).toBe(false);
-  await showNavigator(page);
+  await openTree(page, top);
   await expect(row(page, mid)).toBeVisible();
   await expect(row(page, leaf)).toHaveCount(0);
 });
@@ -172,8 +185,8 @@ test("the files switch shows only when there are files, on a row too", async ({ 
   const filedId = await makeSpace(page, filed, parentId);
   const folder = await withFiles(page, filedId);
 
-  // Opening a leaf shows its ancestors expanded.
   await page.goto(`/s/${bareId}`);
+  await openTree(page, parent);
   await openRowMenu(page, bare);
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(confirm(page, bare).getByRole("button", { name: "Delete" })).toBeEnabled();
@@ -214,6 +227,9 @@ test("a row's and the title's menus offer New subspace, Settings, Move to… and
   await expect(menu(page).getByRole("menuitem")).toHaveText([
     "New subspace",
     "Rename",
+    "Needs you",
+    "Tags…",
+    "Color…",
     "Settings",
     "Move to…",
     "Delete",
@@ -223,6 +239,9 @@ test("a row's and the title's menus offer New subspace, Settings, Move to… and
   await expect(menu(page).getByRole("menuitem")).toHaveText([
     "New subspace",
     "Rename",
+    "Needs you",
+    "Tags…",
+    "Color…",
     "Settings",
     "Move to…",
     "Delete",

@@ -15,7 +15,7 @@ import {
   type WorkflowAgent,
 } from "@meatspace/shared";
 import { z } from "zod";
-import { type AgentManager, ConflictError, isSessionGone, NotFoundError } from "../agents/manager";
+import { type AgentManager, ConflictError, isSessionGone, LoginRequiredError, NotFoundError } from "../agents/manager";
 import { callerMode } from "../agents/modes";
 import { hostOf, isRemote, meatspaceHost, originOf, RateLimit } from "../agents/off-machine";
 import { type Chain, ChainError } from "../chain/chain";
@@ -116,6 +116,7 @@ export class SpaceAgents {
     opts.agents.on((e) => {
       if (e.type === "turn_end" && this.restarts.has(e.id)) return this.restartAsAsked(e.id);
       if (e.type === "cut_off") return this.restarts.remove(e.id);
+      if (e.type === "login_restored_unstarted") return void this.startAfterLogin(e.id);
       // Its turn may have ended as the server before this one did.
       if (e.type === "went_on" && this.restarts.has(e.id) && opts.agents.get(e.id)?.state === "idle")
         return this.restartAsAsked(e.id);
@@ -171,6 +172,17 @@ export class SpaceAgents {
       if (this.of(spaceId)?.id === id && !this.starting.has(spaceId)) await this.newConversation(spaceId);
     } catch (e) {
       console.error(`new conversation for ${spaceId} (session ${id} has no transcript):`, e);
+    }
+  }
+
+  /** Replaces the session that never started for want of a login; what waits for it goes to the new one. */
+  private async startAfterLogin(id: string) {
+    const spaceId = this.opts.agents.get(id)?.spaceId;
+    if (!spaceId || this.of(spaceId)?.id !== id || this.starting.has(spaceId)) return;
+    try {
+      await this.newConversation(spaceId);
+    } catch (e) {
+      console.error(`starting the agent of ${spaceId} after a login:`, e);
     }
   }
 
@@ -533,7 +545,9 @@ export class SpaceAgents {
     if (this.starting.has(spaceId)) throw new ConflictError("the space's agent is starting");
     const old = this.mustOf(spaceId);
     const replace = (async () => {
-      const fresh = await this.create(spaceId, switchTo, handover ?? old.handover);
+      // One that never started may be switched to a CLI that isn't logged in either.
+      const holdForLogin = this.opts.agents.unstarted(old.id) && switchTo !== undefined;
+      const fresh = await this.create(spaceId, { switchTo, handover: handover ?? old.handover, holdForLogin });
       await this.opts.agents.end(old.id, { replacedBy: fresh.id });
       return fresh;
     })().finally(() => this.starting.delete(spaceId));
@@ -573,6 +587,8 @@ export class SpaceAgents {
       model = undefined;
       effort = undefined;
     }
+    // One that never started takes the space's settings when it does.
+    if (this.opts.agents.unstarted(agent.id)) return;
     // Even to the mode it's in, which may be Ask just for a turn: picked, it stays.
     if (permissionMode !== undefined) await this.opts.agents.setMode(agent.id, permissionMode);
     const to = model === null && agent.model?.options.some((o) => o.value === CLI_MODEL) ? CLI_MODEL : model;
@@ -607,6 +623,7 @@ export class SpaceAgents {
    */
   async restart(spaceId: string) {
     const { id, state } = this.mustOf(spaceId);
+    if (this.opts.agents.unstarted(id)) return this.newConversation(spaceId);
     if (state !== "dead" && state !== "asleep") await this.opts.agents.sleepNow(id);
     // With the space's role as it is now: edited, or another one picked, since the agent started.
     this.opts.agents.setRole(id, this.opts.spaces.get(spaceId).settings.role);
@@ -642,10 +659,17 @@ export class SpaceAgents {
    */
   async start(spaceId: string): Promise<AgentSession> {
     const inProgress = this.starting.get(spaceId);
-    if (inProgress) return inProgress;
     const existing = this.of(spaceId);
+    if (inProgress) {
+      // While one that never started is being replaced, and the login turns out still missing, it goes on holding.
+      if (!existing || !this.opts.agents.unstarted(existing.id)) return inProgress;
+      return inProgress.catch((e) => {
+        if (e instanceof LoginRequiredError) return existing;
+        throw e;
+      });
+    }
     if (existing) return existing;
-    const start = this.create(spaceId).finally(() => this.starting.delete(spaceId));
+    const start = this.create(spaceId, { holdForLogin: true }).finally(() => this.starting.delete(spaceId));
     this.starting.set(spaceId, start);
     return start;
   }
@@ -660,7 +684,7 @@ export class SpaceAgents {
    * space's agent once that is ended.
    */
   createForMove(spaceId: string, handover: string): Promise<AgentSession> {
-    return this.create(spaceId, undefined, [handover, this.summaryOf(spaceId)].join("\n\n"), true);
+    return this.create(spaceId, { handover: [handover, this.summaryOf(spaceId)].join("\n\n"), moving: true });
   }
 
   private summaryOf(spaceId: string): string {
@@ -668,12 +692,15 @@ export class SpaceAgents {
     return summary ? `Summary of the space so far:\n\n${summary}` : "The space has no summary yet.";
   }
 
-  /** Starts an agent for the space from its settings. `moving`: see AgentManager.create. */
+  /** Starts an agent for the space from its settings. `moving`, `holdForLogin`: see AgentManager.create. */
   private async create(
     spaceId: string,
-    switchTo?: AgentCliId,
-    handover?: string,
-    moving = false,
+    {
+      switchTo,
+      handover,
+      moving = false,
+      holdForLogin = false,
+    }: { switchTo?: AgentCliId; handover?: string; moving?: boolean; holdForLogin?: boolean } = {},
   ): Promise<AgentSession> {
     const settingsNow = this.opts.spaces.get(spaceId).settings;
     // A model and thinking level are one CLI's own names, so a switch takes neither along.
@@ -695,6 +722,7 @@ export class SpaceAgents {
       effort: settings.effort,
       spaceId,
       moving,
+      holdForLogin,
     });
   }
 }

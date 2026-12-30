@@ -78,7 +78,7 @@ test("144 first run: the password, a CLI logged in from its Log in, the spaces f
 
   // Claude Code is installed but not logged in, so Start waits.
   const claude = page.locator(".ms-row", { hasText: "Claude Code" });
-  await expect(claude).toContainText("not logged in");
+  await expect(claude).toContainText("Not logged in");
   await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
   await expect(page.getByRole("textbox", { name: "Spaces folder" })).not.toHaveValue("");
   await page.screenshot({ path: info.outputPath("2-setup.png") });
@@ -188,18 +188,20 @@ test("154 expired login: the space is blocked with Log in; after the login its m
   const { id } = (await res.json()) as { id: string };
   await page.goto(`${server.base}/s/${id}`);
   await composer(page).fill("hello");
-  await composer(page).press("Enter");
-  await expect(chat(page)).toContainText("hello", { timeout: 15_000 });
-  await expect(composer(page)).toHaveValue("");
+  // A phone's Enter adds a line, so it's sent with the button.
+  await chat(page).getByRole("button", { name: "Send" }).click();
+  // The agent's reply: its session is up before the login goes.
+  await expect(chat(page).locator(".ms-chat-agent").filter({ hasText: "hello" })).toHaveCount(1, { timeout: 15_000 });
 
   server.logOut();
   await composer(page).fill("first try");
-  await composer(page).press("Enter");
+  await chat(page).getByRole("button", { name: "Send" }).click();
   const card = chat(page).getByRole("alert").filter({ hasText: "Claude Code isn’t logged in" });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await composer(page).fill("then this");
-  await composer(page).press("Enter");
-  await expect(chat(page).getByRole("button", { name: /Queued/ })).toBeVisible();
+  await chat(page).getByRole("button", { name: "Send" }).click();
+  // It waits, dimmed, and hasn't failed.
+  await expect(chat(page).locator(".ms-chat-pending[aria-busy=true]").filter({ hasText: "then this" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("1-blocked.png") });
 
   await card.getByRole("button", { name: "Log in" }).click();
@@ -210,4 +212,36 @@ test("154 expired login: the space is blocked with Log in; after the login its m
   await expect(replies.filter({ hasText: "then this" })).toHaveCount(1, { timeout: 15_000 });
   await expect(replies.filter({ hasText: "first try" })).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("2-sent.png") });
+});
+
+test("564 a space's first message while logged out shows Log in, and is sent after the login", async ({
+  page,
+}, info) => {
+  await setUp(page);
+  const res = await page.request.post(`${server.base}/api/spaces`, {
+    data: { name: "Builder", settings: { host: "fake", folder: { kind: "existing", path: FAKE_FOLDER } } },
+  });
+  const { id } = (await res.json()) as { id: string };
+  server.logOut();
+  await page.goto(`${server.base}/s/${id}`);
+  await composer(page).fill("first words");
+  await chat(page).getByRole("button", { name: "Send" }).click();
+  const card = chat(page).getByRole("alert").filter({ hasText: "Claude Code isn’t logged in" });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  // It waits in the queue.
+  await chat(page)
+    .getByRole("button", { name: /Queued/ })
+    .click();
+  await expect(chat(page).getByText("first words")).toBeVisible();
+  await expect(page.getByText("wasn’t sent")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("blocked.png") });
+
+  // Logged in outside Meatspace, which the next check of the agent CLIs sees.
+  server.logIn();
+  expect((await page.request.get(`${server.base}/api/agent-clis?host=fake`)).ok()).toBe(true);
+  await expect(card).toBeHidden({ timeout: 15_000 });
+  await expect(chat(page).locator(".ms-chat-agent").filter({ hasText: "first words" })).toHaveCount(1, {
+    timeout: 15_000,
+  });
+  await page.screenshot({ path: info.outputPath("sent.png") });
 });

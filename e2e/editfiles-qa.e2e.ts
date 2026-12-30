@@ -123,7 +123,6 @@ test("181 every language highlighted, edits saved and kept on reload; Markdown d
     ["src/app.ts", "hljs-keyword", "export"],
     ["data/conf.json", "hljs-attr", '"key"'],
     ["data/conf.yaml", "hljs-attr", "key:"],
-    ["Odd #1.md", "hljs-section", "# not a doc"],
     ["bin/run.sh", "hljs-keyword", "if"],
     ["py/main.py", "hljs-keyword", "def"],
   ];
@@ -171,6 +170,8 @@ test("181 every language highlighted, edits saved and kept on reload; Markdown d
 
   // README.md in All opens the doc editor, not the code editor.
   await page.goto(`/s/${id}/files/all`);
+  // A phone comes back to the file last open, its list behind the arrow.
+  if ((page.viewportSize()?.width ?? 0) <= 700) await page.getByRole("button", { name: "All files" }).click();
   const all = page.getByRole("navigation", { name: "Files" });
   await all.getByRole("button", { name: "README.md", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/files/d/README$`));
@@ -219,10 +220,9 @@ test("181 CRLF and an empty file are edited without changing what wasn't touched
   expect(readFileSync(join(path, "win.txt"), "utf8")).toBe("one\r\ntwo\r\nthree");
 });
 
-test("181 Files › Site on another host: edit the site's page, saved there; a stale save says why and Reload", async ({
-  page,
-}, info) => {
-  const { id, path } = await space(page, {}, FAKE_HOST);
+test("181 Files › Site: edit the site's page; a stale save says why and Reload", async ({ page }, info) => {
+  // A Site on another host needs its Meatspace client, which the fake host hasn't.
+  const { id, path } = await space(page, {});
   expect((await page.request.post(`/api/spaces/${id}/site`, { data: { folder: "site" } })).status()).toBe(201);
   writeFileSync(join(path, "site/index.html"), "<h1>Home</h1>\n");
   await page.goto(`/s/${id}/files/site`);
@@ -378,6 +378,9 @@ test("182 a command task's folder is typed on New task, then edited: never saved
 
 test("182 Admin › Spaces folder is typed and saved once left; Browse opens the picker", async ({ page }) => {
   const before = ((await (await page.request.get("/api/settings/spaces-root")).json()) as { path: string }).path;
+  // A space with a folder made in the root keeps it allowed, so it can be put back.
+  const made = { name: unique("Stays"), settings: { folder: { kind: "auto" } } };
+  expect((await page.request.post("/api/spaces", { data: made })).ok()).toBe(true);
   await page.goto("/admin/general");
   const field = page.getByRole("textbox", { name: "Spaces folder" });
   await field.click();

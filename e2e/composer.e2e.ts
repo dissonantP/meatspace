@@ -178,14 +178,17 @@ test("a message that fails to send shows as failed in the chat with its text bac
   await box(page).fill("try me");
   await box(page).press("Control+Enter");
   await expect(chat(page).locator(".ms-chat-user")).toHaveText("try me");
-  await expect(chat(page).getByRole("alert").filter({ hasText: "Not sent" })).toContainText("no route to agent");
+  await expect(chat(page).getByRole("alert").filter({ hasText: "wasn’t sent" })).toContainText("Details");
+  await expect(chat(page).getByText("no route to agent")).toBeHidden();
+  await chat(page).getByText("Details").click();
+  await expect(chat(page).getByText("no route to agent")).toBeVisible();
   await expect(box(page)).toHaveValue("try me");
 
   await page.unroute("**/agent/prompt");
   await chat(page).getByRole("button", { name: "Retry" }).click();
   await expect(chat(page).locator(".ms-chat-agent")).toHaveText("echo: try me");
   await expect(chat(page).locator(".ms-chat-user")).toHaveCount(1);
-  await expect(chat(page).getByText("Not sent")).toHaveCount(0);
+  await expect(chat(page).getByText("wasn’t sent")).toHaveCount(0);
 });
 
 test("an unsent message stays in its space's box when you switch spaces, reload, and is gone once sent", async ({

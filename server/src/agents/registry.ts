@@ -45,9 +45,14 @@ export const SessionRecord = AgentSession.pick({
   /**
    * Waiting for its agent CLI's login, which expired, with the turn that failed for it, if one did
    * (its text, and whether it came from the user), to run again after the login. Kept across restarts.
+   * `unstarted`: the CLI refused to start the session at all, so it only holds the space's messages until
+   * a new one replaces it after the login.
    */
   loginWait: z
-    .object({ retry: z.object({ text: z.string(), fromUser: z.boolean(), update: z.boolean().optional() }).optional() })
+    .object({
+      retry: z.object({ text: z.string(), fromUser: z.boolean(), update: z.boolean().optional() }).optional(),
+      unstarted: z.boolean().optional(),
+    })
     .optional(),
   /**
    * The usage limit cut its turn off, and nothing has happened to it since: to be resumed once the

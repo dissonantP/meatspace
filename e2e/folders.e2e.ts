@@ -40,7 +40,7 @@ test("Folders mode expands four levels; mode and expansion survive opening a spa
   await page.reload();
   await showNavigator(page);
   await modeToggle(page).getByTitle("Folders", { exact: true }).click();
-  await expect(page).toHaveURL(/mode=folders/);
+  await expect(modeToggle(page).getByRole("radio", { name: "Folders" })).toBeChecked();
 
   // Home starts expanded, the rest closed.
   await expect(row(page, one)).toBeVisible();
@@ -108,7 +108,7 @@ test("in Folders mode the arrows move between rows, Right expands and Left colla
   await expect(page.getByRole("heading", { name: one })).toBeVisible();
 });
 
-test("opening a space from the search in Folders mode expands the tree down to it", async ({ page }) => {
+test("opening a space from the search leaves the tree closed, its top ancestor marked", async ({ page }) => {
   const { names } = await chain(page);
   const four = names[3] as string;
   await page.goto("/?mode=folders");
@@ -118,13 +118,15 @@ test("opening a space from the search in Folders mode expands the tree down to i
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: four })).toBeVisible();
   await showNavigator(page);
-  await expect(row(page, four)).toBeVisible();
-  await expect(row(page, four)).toHaveClass(/selected/);
+  // The tree is as it was left; the nearest ancestor that shows stands for the open space.
+  await expect(row(page, names[0] as string)).toHaveClass(/selected/);
+  await expect(row(page, four)).toHaveCount(0);
 });
 
-test("a first visit to a deep space in Folders mode shows the tree down to it", async ({ page }) => {
+test("a first visit to a deep space leaves the tree closed, its top ancestor marked", async ({ page }) => {
   const { names, deepest } = await chain(page);
   await page.goto(`/s/${deepest}?mode=folders`);
   await showNavigator(page);
-  await expect(row(page, names[3] as string)).toHaveClass(/selected/);
+  await expect(row(page, names[0] as string)).toHaveClass(/selected/);
+  await expect(row(page, names[1] as string)).toHaveCount(0);
 });

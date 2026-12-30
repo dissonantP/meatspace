@@ -37,23 +37,15 @@ test("ask-first edit flow: card shows the edit, Allow / Deny / Always allow coll
   const buttons = card(page).locator("button");
   await expect(buttons).toHaveText(["Allow", "Always allow", "Deny"]);
 
-  // Left rule, not a full border.
+  // A hairline box, the same all round.
   const box = await card(page).evaluate((el) => {
     const s = getComputedStyle(el);
     return {
       borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth],
       shadow: s.boxShadow,
-      outline: s.outlineStyle,
     };
   });
-  const leftRule = box.shadow.includes("inset") || box.borders[3] !== "0px";
-  expect(leftRule, `card has a left rule: ${JSON.stringify(box)}`).toBe(true);
-  expect(box.borders.slice(0, 3), "no top/right/bottom border").toEqual(["0px", "0px", "0px"]);
-  if (box.shadow !== "none") {
-    // Only one inset shadow, offset to the left side (positive x, zero y, no blur/spread).
-    expect(box.shadow).toMatch(/^rgba?\([^)]*\) [1-9]\d*(\.\d+)?px 0px 0px 0px inset$/);
-  }
-  expect(box.outline).toBe("none");
+  expect(box).toEqual({ borders: ["1px", "1px", "1px", "1px"], shadow: "none" });
 
   // Allow is the only filled button: compare backgrounds.
   const backgrounds = await buttons.evaluateAll((bs) => bs.map((b) => getComputedStyle(b).backgroundColor));

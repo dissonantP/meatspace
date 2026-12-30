@@ -94,7 +94,10 @@ async function newSpace(page: Page, name: string, parentId?: string) {
     },
   });
   expect(res.ok()).toBe(true);
-  return (await res.json()) as { id: string; name: string; settings: Record<string, unknown> };
+  const space = (await res.json()) as { id: string; name: string; settings: Record<string, unknown> };
+  // The fake host is "Chat only", whose agents are refused branch_summary.
+  expect((await page.request.put(`/api/space-levels/${space.id}`, { data: { level: "full" } })).ok()).toBe(true);
+  return space;
 }
 const work = async (page: Page, space: string, text: string) => {
   expect((await page.request.post(`/api/spaces/${space}/agent/prompt`, { data: { text } })).ok()).toBe(true);
@@ -255,6 +258,8 @@ test("a prompt edit: the row says edited, the next briefing follows it, summarie
   page,
 }, info) => {
   test.skip(info.project.name !== "laptop", "app-wide prompts");
+  // Several agent turns and summaries.
+  test.slow();
   await withRecorder(async () => {
     const parent = await newSpace(page, "Lead");
     const child = await newSpace(page, "Worker", parent.id);
@@ -266,7 +271,7 @@ test("a prompt edit: the row says edited, the next briefing follows it, summarie
 
     await openReporting(page);
     const prompts = panel(page, "Prompts");
-    await prompts.getByRole("button", { name: "Briefing", exact: true }).click();
+    await prompts.getByRole("button", { name: /^Briefing( Edited)?$/ }).click();
     const dialog = page.getByRole("dialog", { name: "Briefing" });
     const text = dialog.getByRole("textbox", { name: "Prompt" });
     const original = await text.inputValue();
@@ -278,13 +283,13 @@ test("a prompt edit: the row says edited, the next briefing follows it, summarie
       // Closed at once, the edit is still saved.
       await dialog.getByRole("button", { name: "Close" }).click();
       await expect(dialog).toBeHidden();
-      await expect(prompts.getByRole("button", { name: "Briefing", exact: true })).toBeVisible();
+      await expect(prompts.getByRole("button", { name: /^Briefing( Edited)?$/ })).toBeVisible();
       await expect(prompts.getByText("edited")).toHaveCount(1);
       await page.reload();
       await expect(prompts.getByText("edited")).toHaveCount(1);
 
       // The safety line is text, not a field: clicking and typing into it changes nothing.
-      await prompts.getByRole("button", { name: "Briefing", exact: true }).click();
+      await prompts.getByRole("button", { name: /^Briefing( Edited)?$/ }).click();
       await expect(text).toHaveValue("QA BRIEFING: one line only.");
       const safety = dialog.locator(".ms-prompt-safety");
       const line = ((await safety.textContent()) ?? "").trim();
@@ -318,7 +323,7 @@ test("a prompt edit: the row says edited, the next briefing follows it, summarie
       expect(briefing?.prompt).toContain(line);
       expect(briefing?.prompt).not.toContain(original);
     } finally {
-      await prompts.getByRole("button", { name: "Briefing", exact: true }).click();
+      await prompts.getByRole("button", { name: /^Briefing( Edited)?$/ }).click();
       await dialog.getByRole("button", { name: "Reset to default" }).click();
       await expect(text).toHaveValue(original);
       await expect(dialog.getByRole("button", { name: "Reset to default" })).toBeDisabled();

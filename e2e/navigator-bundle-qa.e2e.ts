@@ -103,16 +103,15 @@ test.describe("088 navigator rows (Folders)", () => {
     expect(await x(n.c)).toBeGreaterThan(await x(n.b));
     expect(await x(n.d)).toBeGreaterThan(await x(n.c));
     expect(await x(n.leafB)).toBe(await x(n.c));
-    // Rows fill the navigator's width and nothing clips.
+    // Rows reach the navigator's right edge and nothing clips.
     const navBox = await nav(page).boundingBox();
     const dBox = await row(page, n.d).boundingBox();
-    expect(Math.abs((dBox?.width ?? 0) - (navBox?.width ?? 0))).toBeLessThanOrEqual(2);
+    const right = (box: typeof dBox) => (box?.x ?? 0) + (box?.width ?? 0);
+    expect(Math.abs(right(dBox) - right(navBox))).toBeLessThanOrEqual(2);
     await expectNoClipping(page);
   });
 
-  test("a space opens and the tree stays; the open one is marked with the accent wash and left bar", async ({
-    page,
-  }, info) => {
+  test("a space opens and the tree stays; the open one is marked with the selection fill", async ({ page }, info) => {
     const n = await deepTree(page);
     await page.reload();
     await showNavigator(page);
@@ -123,22 +122,17 @@ test.describe("088 navigator rows (Folders)", () => {
     await showNavigator(page);
     await expect(row(page, n.b)).toBeVisible();
     await expect(row(page, n.leafA)).toHaveClass(/selected/);
-    const look = (name: string) =>
-      row(page, name).evaluate((e) => {
-        const s = getComputedStyle(e);
-        return { bg: s.backgroundColor, bar: s.boxShadow };
-      });
-    const wash = await nav(page).evaluate((el) => {
+    const fill = (name: string) => row(page, name).evaluate((e) => getComputedStyle(e).backgroundColor);
+    const selection = await nav(page).evaluate((el) => {
       const probe = document.createElement("div");
-      probe.style.background = "var(--accent-wash)";
+      probe.style.background = "var(--hl)";
       el.append(probe);
       const c = getComputedStyle(probe).backgroundColor;
       probe.remove();
       return c;
     });
-    expect(wash).not.toBe("rgba(0, 0, 0, 0)");
-    expect((await look(n.leafA)).bg).toBe(wash);
-    expect((await look(n.leafA)).bar).toMatch(/inset/);
+    expect(selection).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await fill(n.leafA)).toBe(selection);
     await page.screenshot({ path: info.outputPath("088-leaf-open.png") });
 
     // Survives a reload.
@@ -147,13 +141,12 @@ test.describe("088 navigator rows (Folders)", () => {
     await expect(row(page, n.leafA)).toHaveClass(/selected/);
 
     // One with children opens too, and is the one marked.
-    await row(page, n.b).getByRole("button", { name: n.b }).click();
+    await row(page, n.b).getByRole("button", { name: n.b, exact: true }).click();
     await expect(page.getByRole("heading", { name: n.b })).toBeVisible();
     await showNavigator(page);
     await expect(row(page, n.b)).toHaveClass(/selected/);
     await expect(row(page, n.leafA)).not.toHaveClass(/selected/);
-    expect((await look(n.b)).bar).toMatch(/inset/);
-    expect((await look(n.b)).bg).toBe(wash);
+    expect(await fill(n.b)).toBe(selection);
   });
 
   test("long names and a deep path: the tree indents and nothing clips", async ({ page }, info) => {

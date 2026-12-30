@@ -299,13 +299,31 @@
 .ms-chat-pending-failed {
   justify-content: flex-end;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+  margin-right: max(var(--nil), 100% - var(--chat-line-w));
   color: var(--danger);
 }
-.ms-chat-pending-failed span {
+.ms-chat-pending-failed > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The technical part, on a line of its own under the sentence and buttons. */
+.ms-chat-pending-failed details {
+  order: 1;
+  flex-basis: 100%;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.ms-chat-pending-failed summary {
+  min-height: var(--control-h);
+  align-content: center;
+  cursor: pointer;
+}
+.ms-chat-pending-failed details > span {
+  font: var(--fs-s) var(--mono);
 }
 /* When a turn began (timestamps.tsx), on a line of its own over it. */
 .ms-chat-turn > .ms-time {

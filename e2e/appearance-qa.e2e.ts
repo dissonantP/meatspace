@@ -46,6 +46,7 @@ const EMBER = {
   border: "#2b2f35",
   accent: "#f0803c",
 };
+const SWISS = { bg: "#0a0a0a", accent: "#c9c7bd" };
 const PAPER = { bg: "#f7f6f3", panel: "#efede8", raised: "#ffffff", fg: "#1c1b19", accent: "#b4521a" };
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 
@@ -191,27 +192,28 @@ test("the look is kept per device: a fresh browser has the defaults", async ({ p
   const other = await browser.newContext({ storageState: "e2e/.auth.json" });
   const fresh = await other.newPage();
   await fresh.goto("/admin/appearance");
-  await expect(schemes(fresh).getByRole("radio", { name: "Ember" })).toBeChecked();
-  expect(await appStyle(fresh, "--accent")).toBe(EMBER.accent);
+  await expect(schemes(fresh).getByRole("radio", { name: "Swiss" })).toBeChecked();
+  expect(await appStyle(fresh, "--accent")).toBe(SWISS.accent);
   await other.close();
 });
 
 // 136: the presets.
 
-test("the four presets, each with its swatch, pick like radios and each restyles the App", async ({ page }, info) => {
+test("the five presets, each with its swatch, pick like radios and each restyles the App", async ({ page }, info) => {
   await openAppSettings(page);
   const group = schemes(page);
-  await expect(group.getByRole("radio")).toHaveCount(4);
-  await expect(group.locator(".ms-scheme-name")).toHaveText(["Ember", "Graphite", "Moss", "Paper"]);
-  await expect(group.locator(".ms-swatch")).toHaveCount(4);
-  // Each swatch shows its own scheme: Paper's is light, Ember's dark.
+  await expect(group.getByRole("radio")).toHaveCount(5);
+  await expect(group.locator(".ms-scheme-name")).toHaveText(["Swiss", "Ember", "Graphite", "Moss", "Paper"]);
+  await expect(group.locator(".ms-swatch")).toHaveCount(5);
+  // Each swatch shows its own scheme: Paper's is light, Swiss's and Ember's dark.
   const swatchBg = (i: number) =>
     group
       .locator(".ms-swatch-bar i")
       .nth(i * 4)
       .evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(await swatchBg(0)).toBe(rgb(EMBER.bg));
-  expect(await swatchBg(3)).toBe(rgb(PAPER.bg));
+  expect(await swatchBg(0)).toBe(rgb(SWISS.bg));
+  expect(await swatchBg(1)).toBe(rgb(EMBER.bg));
+  expect(await swatchBg(4)).toBe(rgb(PAPER.bg));
   await page.screenshot({ path: info.outputPath("schemes.png"), fullPage: true });
 
   const accents = { Graphite: "#5aa2ff", Moss: "#9ccc65", Paper: PAPER.accent, Ember: EMBER.accent };
@@ -350,7 +352,7 @@ test("Custom scheme copies the scheme in use, lists every token with a picker an
 
   // Beside the presets, picked, with an edit button; the presets have none.
   const group = schemes(page);
-  await expect(group.locator(".ms-scheme-name")).toHaveText(["Ember", "Graphite", "Moss", "Paper", name]);
+  await expect(group.locator(".ms-scheme-name")).toHaveText(["Swiss", "Ember", "Graphite", "Moss", "Paper", name]);
   await expect(group.getByRole("radio", { name })).toBeChecked();
   await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(1);
   await page.reload();
@@ -364,7 +366,7 @@ test("Custom scheme copies the scheme in use, lists every token with a picker an
   await group.getByText(name, { exact: true }).click();
   await expect.poll(() => appStyle(page, "--accent")).toBe("#ff00aa");
 
-  // Cleanup: delete it; the App goes back to Ember.
+  // Cleanup: delete it; the App goes back to Swiss.
   await page.getByRole("button", { name: `Edit ${name}` }).click();
   await editor(page).getByRole("button", { name: "Delete" }).click();
   await page
@@ -372,8 +374,8 @@ test("Custom scheme copies the scheme in use, lists every token with a picker an
     .getByRole("button", { name: "Delete" })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(group.getByRole("radio")).toHaveCount(4);
-  await expect(group.getByRole("radio", { name: "Ember" })).toBeChecked();
+  await expect(group.getByRole("radio")).toHaveCount(5);
+  await expect(group.getByRole("radio", { name: "Swiss" })).toBeChecked();
 });
 
 test("a duplicate carries the edits and is its own scheme; deleting the copy keeps the original, and a reload keeps it", async ({
@@ -413,12 +415,12 @@ test("a duplicate carries the edits and is its own scheme; deleting the copy kee
   await editor(page).getByRole("button", { name: "Delete" }).click();
   await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The copy was in use, so Ember takes its place; the original is untouched.
-  await expect(group.locator(".ms-scheme-name")).toHaveText(["Ember", "Graphite", "Moss", "Paper", name]);
-  await expect(group.getByRole("radio", { name: "Ember" })).toBeChecked();
+  // The copy was in use, so Swiss takes its place; the original is untouched.
+  await expect(group.locator(".ms-scheme-name")).toHaveText(["Swiss", "Ember", "Graphite", "Moss", "Paper", name]);
+  await expect(group.getByRole("radio", { name: "Swiss" })).toBeChecked();
   await group.getByText(name, { exact: true }).click();
   await page.reload();
-  await expect(group.locator(".ms-scheme-name")).toHaveText(["Ember", "Graphite", "Moss", "Paper", name]);
+  await expect(group.locator(".ms-scheme-name")).toHaveText(["Swiss", "Ember", "Graphite", "Moss", "Paper", name]);
   await expect(group.getByRole("radio", { name, exact: true })).toBeChecked();
   expect(await appStyle(page, "--accent")).toBe("#123456");
 
@@ -429,7 +431,7 @@ test("a duplicate carries the edits and is its own scheme; deleting the copy kee
     .getByRole("dialog", { name: `Delete ${name}?` })
     .getByRole("button", { name: "Delete" })
     .click();
-  await expect(group.getByRole("radio")).toHaveCount(4);
+  await expect(group.getByRole("radio")).toHaveCount(5);
 });
 
 test("a custom scheme made from Paper is light, browser controls included", async ({ page }) => {
@@ -444,5 +446,5 @@ test("a custom scheme made from Paper is light, browser controls included", asyn
   await expect.poll(() => appStyle(page, "color-scheme")).toBe("dark");
   await dialog.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: "Delete Paper copy?" }).getByRole("button", { name: "Delete" }).click();
-  await expect(schemes(page).getByRole("radio", { name: "Ember" })).toBeChecked();
+  await expect(schemes(page).getByRole("radio", { name: "Swiss" })).toBeChecked();
 });

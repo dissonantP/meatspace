@@ -193,3 +193,42 @@ test("a login the agent still refuses keeps the space blocked with its message, 
   await s.api("/agent-clis");
   await until(async () => expect(s.agents.lastMessage(agentId as string)).toContain("kept"));
 });
+
+test("a space's first message while logged out blocks it with the message kept, and it's sent after the login", async () => {
+  const s = makeServer();
+  const space = Space.parse(await (await s.api("/spaces", { name: "Builder" })).json());
+  const state = async () => SpaceWithState.parse(await (await s.api(`/spaces/${space.id}`)).json());
+  const until = <T>(f: () => Promise<T>) => vi.waitFor(f, { timeout: 10_000, interval: 20 });
+  const loggedOut = join(s.dir, "logged-out");
+  writeFileSync(loggedOut, "");
+  s.login.ready = false;
+
+  const first = await s.api(`/spaces/${space.id}/agent/prompt`, { text: "first" });
+  expect(first.status).toBe(202);
+  expect(await first.json()).toMatchObject({ text: "first" });
+  expect(await state()).toMatchObject({ state: "blocked", loginRequired: true });
+  expect((await s.api(`/spaces/${space.id}/agent/prompt`, { text: "second" })).status).toBe(202);
+  const before = (await state()).agentId;
+
+  // Detection says ready, but the agent still refuses: it goes on waiting, as the same session.
+  const failed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  s.login.ready = true;
+  await s.api("/agent-clis");
+  // Sent while the refused start is still under way: it waits too.
+  expect((await s.api(`/spaces/${space.id}/agent/prompt`, { text: "third" })).status).toBe(202);
+  await until(async () => expect(failed).toHaveBeenCalled());
+  failed.mockRestore();
+  expect(await state()).toMatchObject({ state: "blocked", loginRequired: true, agentId: before });
+
+  rmSync(loggedOut);
+  await s.api("/agent-clis");
+  await until(async () => expect(s.agents.lastMessage((await state()).agentId as string)).toContain("third"));
+  const { agentId, loginRequired } = await state();
+  expect(loginRequired).toBeUndefined();
+  const said = s.activity
+    .events(agentId as string)
+    .flatMap((e) => (e.type === "message" && e.role === "agent" ? [e.text] : []));
+  const order = ["first", "second", "third"].map((word) => said.findIndex((t) => t.includes(word)));
+  expect(order[0]).toBeGreaterThan(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+}, 20_000);

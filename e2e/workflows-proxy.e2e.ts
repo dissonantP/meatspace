@@ -49,6 +49,8 @@ async function loginProxy(page: Page, app: URL) {
 const unique = () => `proxied-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 test("the editor works behind a login proxy, asking for nothing after its page", async ({ page, baseURL }, info) => {
+  // Loads the editor three times.
+  test.slow();
   const proxy = await loginProxy(page, new URL(baseURL ?? ""));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -71,6 +73,9 @@ test("the editor works behind a login proxy, asking for nothing after its page",
     await frame.locator('[data-tour="add-prompt-button"]').click();
     await expect(nodes).toHaveCount(3);
     await frame.getByRole("button", { name: "Close", exact: true }).click();
+    // A pop-up about something else sits over Save.
+    const popUp = page.getByRole("button", { name: /^Dismiss / }).first();
+    if (await popUp.isVisible()) await popUp.click();
     await frame.locator('[data-tour="save-button"]').click();
     await expect
       .poll(async () => (await (await page.request.get(`/api/flows/${name}`)).json()).definition.nodes.length)

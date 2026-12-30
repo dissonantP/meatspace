@@ -51,7 +51,11 @@ async function fakeCommand(page: Page) {
 
 async function choose(page: Page, scope: ReturnType<Page["locator"]>, label: string, option: RegExp | string) {
   await scope.getByRole("combobox", { name: label }).click();
-  await page.getByRole("option", { name: option }).click();
+  // A picker of a tree (of spaces) is made of tree items, not options.
+  await page
+    .getByRole("option", { name: option })
+    .or(page.getByRole("treeitem", { name: option }))
+    .click();
 }
 
 type Tree = { id: string; name: string; settings: Record<string, unknown>; children: Tree[] };
@@ -349,12 +353,12 @@ test.describe("131 Agent CLIs", () => {
     await expect(codexRow).toContainText("Needs setup");
     await page.screenshot({ path: info.outputPath("2-not-logged-in.png"), fullPage: true });
 
-    // Logged in: ready, but still not a choice until Codex spaces (task 133).
+    // Logged in: ready, and a choice.
     codex(true);
     await section(page).getByRole("button", { name: "Check again" }).click();
     await expect(codexRow).toContainText("Ready");
     await section(page).getByRole("combobox", { name: "Agent CLI" }).click();
-    await expect(page.getByRole("option")).toHaveText(["Claude Code"]);
+    await expect(page.getByRole("option")).toHaveText(["Claude Code", "Codex"]);
     await page.keyboard.press("Escape");
 
     // Claude logged out.
@@ -363,7 +367,8 @@ test.describe("131 Agent CLIs", () => {
       `case "$1" in --version) echo "2.1.0 (Claude Code)";; auth) echo '{"loggedIn":false}'; exit 1;; esac`,
     );
     await section(page).getByRole("button", { name: "Check again" }).click();
-    await expect(claude.getByRole("img", { name: "Not logged in" })).toBeVisible();
+    await expect(claude).toContainText("Not logged in");
+    await expect(claude.getByRole("img", { name: "Needs setup" })).toBeVisible();
 
     // Removed again, and the page reloaded: found afresh.
     rmSync(join(bin, "codex"));

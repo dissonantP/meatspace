@@ -73,11 +73,14 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
   await page.keyboard.press("ArrowRight");
   await expect(opener(page, four)).toBeFocused();
   // Same row style: state dot and ⋯ menu on tree rows.
-  await expect(row(page, four).getByRole("img", { name: "idle" })).toBeVisible();
+  // An idle dot keeps its slot but is hidden.
+  await expect(row(page, four).locator('.ms-st[data-state="idle"]')).toHaveCount(1);
   await expect(row(page, four).getByRole("button", { name: /more|menu|⋯|actions/i })).toHaveCount(1);
   // Home / End.
   await page.keyboard.press("Home");
-  await expect(opener(page, "Home")).toBeFocused();
+  // The first row is a machine's header once other tests' spaces run on several.
+  await expect(navigator(page).locator(".ms-nav-list .ms-row-open").first()).toBeFocused();
+  await opener(page, "Home").focus();
   // Left on Home (open) collapses, Right expands back.
   await page.keyboard.press("ArrowLeft");
   await expect(row(page, one)).toHaveCount(0);
@@ -108,6 +111,10 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
 
 test("QA: deep tree with long names, tree reacts to a new child and a delete", async ({ page }, info) => {
   const { names, ids } = await chain(page, 9, "A rather long space name to see clipping");
+  await page.evaluate(
+    (open) => localStorage.setItem("meatspace.navigatorExpanded", JSON.stringify(open)),
+    ["home", ...ids],
+  );
   await page.goto(`/s/${ids.at(-1)}?mode=folders`);
   await showNavigator(page);
   for (const n of names) await expect(row(page, n)).toBeVisible();
@@ -136,19 +143,16 @@ test("QA: corrupt saved expansion doesn't break the tree", async ({ page }) => {
   }
 });
 
-test("QA: opening a space from a pin, after collapsing its branch, expands the tree down to it", async ({ page }) => {
+test("QA: opening a space from a pin, after collapsing its branch, leaves it collapsed", async ({ page }) => {
   const { names, ids } = await chain(page, 4);
   const [one, , , four] = names as [string, string, string, string];
   await page.goto(`/s/${ids[3]}?mode=folders`);
   await showNavigator(page);
-  await expect(row(page, four)).toHaveClass(/selected/);
+  await expect(row(page, one)).toHaveClass(/selected/);
   await pin(page, ids[3] as string);
   // Open Home, then collapse the branch.
   await opener(page, "Home").click();
   await showNavigator(page);
-  await row(page, one)
-    .getByRole("button", { name: `Collapse ${one}` })
-    .click();
   await expect(row(page, four)).toHaveCount(0);
   await pinRow(page)
     .getByRole("button", { name: `${four}, Chat`, exact: true })
@@ -156,5 +160,6 @@ test("QA: opening a space from a pin, after collapsing its branch, expands the t
   await expect(page.getByRole("heading", { name: four })).toBeVisible();
   await expect(page).toHaveURL(/mode=folders/);
   await showNavigator(page);
-  await expect(row(page, four)).toHaveClass(/selected/);
+  await expect(row(page, one)).toHaveClass(/selected/);
+  await expect(row(page, four)).toHaveCount(0);
 });

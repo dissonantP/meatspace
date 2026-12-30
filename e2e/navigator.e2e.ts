@@ -59,7 +59,7 @@ test.describe("on a wider screen", () => {
     await expect(row(page, n.server).getByRole("img", { name: "Needs you" })).toHaveCount(0);
 
     // A space without subspaces opens and the list stays.
-    await row(page, n.server).getByRole("button", { name: n.server }).click();
+    await row(page, n.server).getByRole("button", { name: n.server, exact: true }).click();
     await expect(page.getByRole("heading", { name: n.server })).toBeVisible();
     await expect(row(page, n.server)).toHaveClass(/selected/);
     await expect(row(page, n.design)).toBeVisible();
@@ -79,7 +79,7 @@ test.describe("on a wider screen", () => {
     await expect(row(page, n.design)).toHaveCount(0);
   });
 
-  test("the navigator expands to a space opened elsewhere: on reload, and from a pin", async ({ page }) => {
+  test("opening a space elsewhere leaves the tree as it is, marking the nearest ancestor shown", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
     await expand(page, n.parent);
@@ -94,19 +94,19 @@ test.describe("on a wider screen", () => {
     await page.reload();
     await expect(row(page, n.mocks)).toHaveClass(/selected/);
 
-    // Collapse the top, then open Mocks from its pin: its ancestors expand again.
+    // Collapse the top, then open Design and Mocks from their pins: the tree stays closed.
     await row(page, n.parent)
       .getByRole("button", { name: `Collapse ${n.parent}` })
       .click();
     await expect(row(page, n.mocks)).toHaveCount(0);
-    await pinRow(page)
-      .getByRole("button", { name: `${n.design}, Chat`, exact: true })
-      .click();
-    await expect(row(page, n.design)).toHaveClass(/selected/);
-    await pinRow(page)
-      .getByRole("button", { name: `${n.mocks}, Chat`, exact: true })
-      .click();
-    await expect(row(page, n.mocks)).toHaveClass(/selected/);
+    for (const name of [n.design, n.mocks]) {
+      await pinRow(page)
+        .getByRole("button", { name: `${name}, Chat`, exact: true })
+        .click();
+      await expect(page.getByRole("heading", { name })).toBeVisible();
+      await expect(row(page, n.parent)).toHaveClass(/selected/);
+      await expect(row(page, n.design)).toHaveCount(0);
+    }
   });
 
   test("the edge drags wider and narrower, and the width is kept", async ({ page }) => {
@@ -125,7 +125,9 @@ test.describe("on a wider screen", () => {
     const dragTo = async (x: number) => {
       const box = await edge.boundingBox();
       if (!box) throw new Error("no edge");
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      // Taken by the panel's own edge, which then stays under the pointer.
+      const at = await panel.boundingBox();
+      await page.mouse.move((at?.x ?? 0) + (at?.width ?? 0), box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(x, box.y + box.height / 2, { steps: 5 });
       await page.mouse.up();
@@ -146,7 +148,9 @@ test.describe("on a wider screen", () => {
     const dragTo = async (x: number) => {
       const box = await edge.boundingBox();
       if (!box) throw new Error("no edge");
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      // Taken by the panel's own edge, which then stays under the pointer.
+      const at = await panel.boundingBox();
+      await page.mouse.move((at?.x ?? 0) + (at?.width ?? 0), box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(x, box.y + box.height / 2, { steps: 8 });
       await page.mouse.up();
@@ -163,7 +167,7 @@ test.describe("on a wider screen", () => {
   test("the toggle closes and opens the navigator beside the space", async ({ page }) => {
     const n = await tree(page);
     await page.reload();
-    await row(page, n.parent).getByRole("button", { name: n.parent }).click();
+    await row(page, n.parent).getByRole("button", { name: n.parent, exact: true }).click();
     await expect(page.getByRole("heading", { name: n.parent })).toBeVisible();
 
     await toggle(page).click();
@@ -189,7 +193,7 @@ test.describe("on a phone", () => {
     await expect.poll(async () => (await navigator(page).boundingBox())?.width).toBe(width);
 
     await expand(page, n.parent);
-    await row(page, n.server).getByRole("button", { name: n.server }).click();
+    await row(page, n.server).getByRole("button", { name: n.server, exact: true }).click();
     await expect(navigator(page)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: n.server })).toBeVisible();
 

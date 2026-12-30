@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ActivityEvent,
@@ -9,6 +9,7 @@ import {
   TaskViewList,
 } from "@meatspace/shared";
 import { afterEach, expect, test } from "vitest";
+import { meatspaceHost } from "../agents/off-machine";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
 
@@ -443,4 +444,19 @@ test("what a link's user writes is kept as that link's, on the task and on what 
   const off = s.tasks.replace(made.id, prompt(space.id, "from there", { enabled: false }));
   expect(off.link).toBe("l1");
   expect(s.tasks.replace(made.id, prompt(space.id, "mine now")).link).toBeUndefined();
+});
+
+test("a prompt run on a logged-out space with no agent waits, and succeeds after the login", async () => {
+  const s = makeServer();
+  const space = await createSpace(s, "W");
+  const loggedOut = join(s.dirs.transcripts, "logged-out");
+  writeFileSync(loggedOut, "");
+  const task = await create(s, prompt(space.id, "say this"));
+  await s.call(`/tasks/${task.id}/run`, { method: "POST" });
+  const held = await until(() => s.spaceAgents.of(space.id), "the session that holds the run");
+  await until(async () => (await s.inboxOf(held.id)).length, "the run's prompt to queue");
+  rmSync(loggedOut);
+  s.agents.loginRestored(meatspaceHost());
+  const [end] = await untilEnded(s, task.id);
+  expect(end).toMatchObject({ outcome: "ok" });
 });

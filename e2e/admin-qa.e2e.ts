@@ -33,10 +33,10 @@ test.describe("123 Admin shell", () => {
     const space = await (await page.request.post("/api/spaces", { data: { name: unique("QA shell") } })).json();
     await page.goto(`/s/${space.id}`);
     const from = page.url();
-    // The gear sits right of New space.
+    // The gear sits left of New space.
     const newSpace = await page.getByRole("banner").getByRole("button", { name: "New space" }).boundingBox();
     const gearBox = await gear(page).boundingBox();
-    expect(newSpace && gearBox && gearBox.x > newSpace.x).toBe(true);
+    expect(newSpace && gearBox && gearBox.x < newSpace.x).toBe(true);
 
     await gear(page).click();
     await expect(page).toHaveURL(/\/admin$/);
@@ -67,12 +67,13 @@ test.describe("123 Admin shell", () => {
         "aria-current",
         "true",
       );
-      // Content is capped at about 44rem, and its rows sit in panels.
-      const panel = await page.locator(".ms-admin-panel").first().boundingBox();
-      expect(panel?.width).toBeGreaterThan(0);
-      // About 44rem: the unit grows a little on wide screens (tokens.css).
-      const rem = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
-      expect(panel?.width).toBeLessThanOrEqual(44 * rem * 1.07);
+      // Content is capped at Admin's one width, and its rows sit in panels.
+      const { width, cap } = await page
+        .locator(".ms-admin-section > *")
+        .last()
+        .evaluate((e) => ({ width: e.getBoundingClientRect().width, cap: parseFloat(getComputedStyle(e).maxWidth) }));
+      expect(width).toBeLessThanOrEqual(cap + 1);
+      expect(await page.locator(".ms-admin-panel").count()).toBeGreaterThan(0);
       await page.screenshot({ path: info.outputPath("instructions.png"), fullPage: true });
     }
     await sections(page).getByRole("button", { name: "Close admin" }).click();
