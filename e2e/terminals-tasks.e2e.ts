@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST, withHc } from "../playwright.config";
 
-// The Terminals tab (139), the tasks table in Admin › All tasks and a space's Tasks tab (140), and
+// The Terminals tab (139), the tasks table in Admin › Schedules and a space's Tasks tab (140), and
 // the task dialog (141).
 
 const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

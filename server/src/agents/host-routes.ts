@@ -14,12 +14,12 @@ import { hostOf } from "./off-machine";
 
 /** The `:name` path param, checked as a host name. */
 const hostParam = (name: string) => {
-  if (!HostId.safeParse(name).success) throw new HTTPException(400, { message: "invalid host name" });
+  if (!HostId.safeParse(name).success) throw new HTTPException(400, { message: "invalid machine name" });
   return name;
 };
 
 /**
- * Admin › Hosts under /api/hosts: list, add or change one (PUT), set what its agents may do (PUT level), remove one,
+ * Admin › Ephemeral environments under /api/hosts: list, add or change one (PUT), set what its agents may do (PUT level), remove one,
  * and Check one. Their commands run on this machine, so changing and checking hosts is the user's alone.
  */
 export const hostRoutes = (hosts: HostAdmin, environments?: { has(name: string): boolean }) =>

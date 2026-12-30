@@ -5,6 +5,7 @@ import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
 import { modeName } from "../roles";
 import type { Spaces } from "../spaces/spaces";
+import { useTasks } from "../tasks/tasks";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Select, Switch, TextField } from "../ui/Field";
@@ -151,11 +152,19 @@ function RemoveLink({
         ? " Its line is taken out of ~/.ssh/authorized_keys."
         : " Take its line out of ~/.ssh/authorized_keys.";
   const lent = link.gives.account ? " A login lent to it works there for some hours yet." : "";
+  const { tasks } = useTasks();
+  const made = tasks?.filter((t) => t.link === link.id).map((t) => `“${t.name}”`);
+  const schedules = made?.length ? ` Schedules made from ${link.name} stay: ${made.join(", ")}.` : "";
   return (
     <ConfirmDelete
       name={link.name}
       verb="Remove"
-      what={`${waiting}Messages already in chats stay, and so does what either side took from the other.${lent}${line}`}
+      what={
+        <>
+          {`${waiting}Messages already in chats stay, and so does what either side took from the other.${schedules}${lent}`}
+          {line && <p>{line.trim()}</p>}
+        </>
+      }
       onDelete={onRemove}
       onClose={onClose}
     />

@@ -150,7 +150,7 @@ test("an agent on a machine with full access makes them there, on Meatspace's an
 
   // The third is under the user's setting, as it is for an agent here; Meatspace's machine and its own aren't.
   await set("off");
-  expect(await refused(peer, "create_space", { name: "X", host: "mac" })).toContain("App settings");
+  expect(await refused(peer, "create_space", { name: "X", host: "mac" })).toContain("Admin › Ephemeral environments");
   expect((await api(peer, "POST", "/spaces", { name: "X", parentId: far.id, settings: { host: "mac" } })).status).toBe(
     403,
   );
@@ -189,14 +189,14 @@ test("turned off, it's refused at once, also for what was made before", async ()
   await set("off");
   const { hosts, note } = await s.result(lead, "list_hosts");
   expect(hosts.map((h: { yours?: boolean }) => h.yours)).toEqual([true]);
-  expect(note).toContain("App settings");
+  expect(note).toContain("Admin › Ephemeral environments");
   for (const [name, args] of [
     ["create_space", { name: "X", host: "box" }],
     ["start_worker", { name: "X", brief: "b", ...onBox }],
     ["message_agent", { spaceId, text: "go" }],
     ["delete_space", { spaceId }],
   ] as const)
-    expect(await refused(lead, name, args), name).toContain("App settings");
+    expect(await refused(lead, name, args), name).toContain("Admin › Ephemeral environments");
   expect(s.spaceAgents.of(spaceId)).toBeUndefined();
   // Here it goes on as before.
   await s.result(lead, "create_space", { name: "Near" });

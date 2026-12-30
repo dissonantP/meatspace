@@ -90,7 +90,7 @@ function read(draft: Draft) {
   return { problem: `${field}: ${issue?.message}` };
 }
 
-/** A kind of ephemeral environment: a name, the commands that make, reach and remove one, and what each gets. */
+/** A type of ephemeral environment: a name, the commands that make, reach and remove one, and what each gets. */
 export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose: () => void }) {
   const [draft, setDraft] = useState(() => toDraft(kind));
   const [saving, setSaving] = useState(false);
@@ -141,7 +141,7 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
   return (
     <>
       <Dialog
-        title={kind ? kind.name : "Add kind"}
+        title={kind ? kind.name : "Add type"}
         primary={saving ? "Saving…" : "Save"}
         primaryDisabled={saving}
         onPrimary={() => void save()}
@@ -151,7 +151,7 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
         {!kind && (
           <TextField
             label="Name"
-            hint="Shown in a new space's Host list."
+            hint="Shown in a new space's Machine list."
             required
             value={draft.name}
             onChange={(e) => set({ name: e.target.value })}

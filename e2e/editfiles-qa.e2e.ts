@@ -378,7 +378,7 @@ test("182 a command task's folder is typed on New task, then edited: never saved
 
 test("182 Admin › Spaces folder is typed and saved once left; Browse opens the picker", async ({ page }) => {
   const before = ((await (await page.request.get("/api/settings/spaces-root")).json()) as { path: string }).path;
-  await page.goto("/admin/spaces-folder");
+  await page.goto("/admin/general");
   const field = page.getByRole("textbox", { name: "Spaces folder" });
   await field.click();
   await expect(picker(page)).toHaveCount(0);
@@ -391,7 +391,7 @@ test("182 Admin › Spaces folder is typed and saved once left; Browse opens the
   await expect
     .poll(async () => ((await (await page.request.get("/api/settings/spaces-root")).json()) as { path: string }).path)
     .toBe(typed);
-  await page.getByRole("button", { name: "Browse…" }).click();
+  await page.getByRole("region", { name: "Spaces folder" }).getByRole("button", { name: "Browse…" }).click();
   await expect(picker(page)).toBeVisible();
   await page.keyboard.press("Escape");
   // Put back, so other tests' Auto folders land where they did (it may not have been made yet).

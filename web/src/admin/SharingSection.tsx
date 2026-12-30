@@ -33,7 +33,7 @@ const REVIEW_WAITS = "anything new or changed isn't copied until you approve it.
 
 /** What switching review off for a type that runs code gives up. */
 const UNSEEN =
-  "Whatever writes these on Meatspace's machine, agents included, will then run on your other machines without you seeing it.";
+  "Whatever writes these on the main machine, agents included, will then run on your other machines without you seeing it.";
 
 const UNSEEN_TAKEN = "Whatever the Meatspace you take these from has in them will then run here without you seeing it.";
 
@@ -59,7 +59,7 @@ export function SharingSection() {
     return (
       <EmptyState
         icon="server"
-        label="Nothing to share with yet. Add a Meatspace client machine in Hosts, or a link in Links."
+        label="Nothing to share with yet. Add a Meatspace client machine in Ephemeral environments, under Other machines, or a link in Links."
       />
     );
   // With no machine to send to, the choice of what's reviewed is for what's taken.
@@ -240,7 +240,7 @@ function MachineRow({ machine: m, done }: { machine: Machine; done: () => void }
       )}
       {m.connected && m.sharedInstructions !== undefined && m.sharedCode === undefined && (
         <div className="ms-share-command">
-          <p className="ms-dialog-text">Update its client, in Hosts, for hooks and workflows.</p>
+          <p className="ms-dialog-text">Update its client, in Ephemeral environments, for hooks and workflows.</p>
         </div>
       )}
     </div>

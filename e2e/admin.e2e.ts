@@ -180,7 +180,7 @@ test("All schedules keeps a long name readable, with its space and schedule", as
   });
   const { id } = await made.json();
   try {
-    await openAdmin(page, "All schedules");
+    await openAdmin(page, "Schedules");
     const row = page.getByRole("row", { name: `Edit ${name}` });
     // Shown once: in its own column where the table has room, else under the name.
     for (const text of [space.name, "Every Monday at 8:30"])
@@ -192,5 +192,18 @@ test("All schedules keeps a long name readable, with its space and schedule", as
     expect(cut).toBe(false);
   } finally {
     await page.request.delete(`/api/tasks/${id}`);
+  }
+});
+
+test("an old address lands on the page that has its settings now", async ({ page }) => {
+  for (const [old, now, title] of [
+    ["app", "appearance", "Appearance"],
+    ["account", "general", "General"],
+    ["spaces-folder", "general", "General"],
+    ["allowed-folders", "general", "General"],
+  ]) {
+    await page.goto(`/admin/${old}`);
+    await expect(page.locator("#ms-admin-title")).toHaveText(title as string);
+    await expect(page).toHaveURL(new RegExp(`/admin/${now}$`));
   }
 });

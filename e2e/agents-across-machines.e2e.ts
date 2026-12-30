@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("App settings say whether agents can create agents on other machines", async ({ page }, info) => {
-  await page.goto("/admin/app");
-  const setting = page.getByLabel("Agents on Meatspace's host can create agents on other machines");
+test("Other machines say whether agents can create agents on other machines", async ({ page }, info) => {
+  await page.goto("/admin/hosts");
+  const setting = page.getByLabel("Agents on the main machine can create agents on other machines");
   await setting.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("setting.png") });
   // It's app-wide, so only one project at a time can change it.

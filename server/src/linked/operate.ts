@@ -13,23 +13,13 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { plain, readAnswer } from "../machines/link";
 import { fileHeaders } from "../spaces/files";
+import { clean } from "./clean";
 import { LinkedError } from "./links";
 import type { Others } from "./others";
 import { changedEvents, type Event } from "./sse";
 
 /** The most a JSON answer of the other side's may be. */
 const MOST = 16 * 1024 * 1024;
-
-/**
- * Text of the other side's without what would redraw or reorder what's around it: control and format characters, but
- * for newlines, tabs and the joiner emoji are made with.
- */
-const clean = (value: unknown): unknown => {
-  if (typeof value === "string") return value.replace(/(?![\n\r\t\u200D])[\p{Cc}\p{Cf}]/gu, "");
-  if (Array.isArray(value)) return value.map(clean);
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)]));
-};
 
 /** An item that can't be read still takes its place, which the ones after it count from. */
 const unread = (data: string) => {

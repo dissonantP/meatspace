@@ -5,7 +5,7 @@
 Agents run over ACP (Agent Client Protocol), on Claude Code or Codex (see "Codex" below; the rest of this section describes Claude's). For each CLI the server starts one shared adapter process (a pinned npm dependency) the first time a session of it is created or opened; [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) runs one Claude process per session using the local `claude` login. The holder (below) is the only code that speaks ACP with them.
 
 - Sessions are listed in `<config>/data/sessions.json`; their history is Claude's own transcript, replayed with ACP `session/load` when a session is opened after a restart.
-- A session's working folder must be at or under an allowed folder: `~/Projects` (set `MEATSPACE_PROJECTS`), the spaces folder, or one listed in Admin › Allowed folders.
+- A session's working folder must be at or under an allowed folder: `~/Projects` (set `MEATSPACE_PROJECTS`), the spaces folder, or one listed in Admin › General, under Allowed folders.
 - A session with a permission request or question open has `waiting` (`{ kind, text }`, the oldest one and what it asks), in the sessions list and on its event stream; that's how the App shows what needs you.
 - Each session's chat streams over SSE at `GET /api/agents/sessions/:id/events`; see `SessionEvent` in `shared/src/agents.ts`.
 - Permission requests wait for an answer in the UI. Which tool calls ask at all is up to the agent's own permission mode and settings.
@@ -83,7 +83,7 @@ Without the client nothing runs there but the agent: for each such host in `host
 }
 ```
 
-- Admin › Hosts edits them while the server runs; only the user can (`/api/hosts`: list, `PUT /api/hosts/:name` with `command`, `prefix` and `roots` to add or change one, keeping its other settings, `DELETE` to remove one, refused while a space or session is on it, and `POST /api/hosts/:name/check`, which starts its adapter and finds its agent CLIs through its `prefix`). A changed command stops the host's adapter if it's running, so its sessions reload with the new one.
+- Admin › Ephemeral environments edits them while the server runs; only the user can (`/api/hosts`: list, `PUT /api/hosts/:name` with `command`, `prefix` and `roots` to add or change one, keeping its other settings, `DELETE` to remove one, refused while a space or session is on it, and `POST /api/hosts/:name/check`, which starts its adapter and finds its agent CLIs through its `prefix`). A changed command stops the host's adapter if it's running, so its sessions reload with the new one.
 - Through Meatspace agents on a host can only send messages, and agents here can't act on a host, except for creating agents, as far as the user's setting allows it ([[docs/SECURITY|SECURITY]]).
 - Meatspace's own machine is the host `local`, unless settings.json's `runsOn` gives it another id ([[docs/ARCHITECTURE|ARCHITECTURE]], "Which machine runs Meatspace"). Home is on it, and a new space takes its parent's host. `GET /api/agents/hosts` lists the hosts; `POST /api/agents/sessions` takes an optional `host`, and `cwd` is then a folder on that host, which must be at or under one of its `roots`. Its files can't be seen from here, so it's checked by its normalized path only (no `..` out of a root, but a symlink on the host isn't followed); it never goes through a shell.
 - Sessions record their `host` and are resumed there.

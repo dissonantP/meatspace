@@ -1,9 +1,7 @@
-import type { PromptId, SpaceDefaults, SummarizerSettings } from "@meatspace/shared";
+import type { PromptId, SummarizerSettings } from "@meatspace/shared";
 import { useState } from "react";
 import { cliName } from "../agentClis";
 import { MODELS, optionsWith } from "../roles";
-import { HearField } from "../spaces/HearField";
-import { type HearDraft, hearingOf, toHearDraft } from "../spaces/hearing";
 import { useAutosavedFile } from "../ui/autosave";
 import { Select, TextField } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
@@ -27,17 +25,14 @@ import {
   putSummarizer,
   REWRITE_INFO,
 } from "./reporting";
-import { getDefaults, saveDefaults } from "./spaceDefaults";
 
 /**
- * Admin › Reporting: Hear about subspaces for new spaces; the summarizer's model, timeout and
- * concurrency; the three prompts, each opening its dialog; and Rewrite summaries.
+ * Admin › Summaries & background work: the summarizer's model, timeout and concurrency; the three prompts, each opening its dialog; and Rewrite summaries.
  */
 export function ReportingSection() {
   const [rewriting, setRewriting] = useState(false);
   return (
     <>
-      <DefaultsPanel />
       <BackgroundPanel />
       <SummarizerPanel />
       <PromptsPanel />
@@ -57,28 +52,6 @@ export function ReportingSection() {
       </Panel>
       {rewriting && <RewriteDialog onClose={() => setRewriting(false)} />}
     </>
-  );
-}
-
-/** Hear about subspaces, as new spaces get it; the rest of the defaults is Agent CLIs'. */
-function DefaultsPanel() {
-  const defaults = useAutosavedFile({
-    load: getDefaults,
-    save: (d: HearDraft) =>
-      saveDefaults((now) => ({ ...now, hearAboutSubspaces: hearingOf(d) ?? now.hearAboutSubspaces })),
-    toDraft: (f: SpaceDefaults) => toHearDraft(f.hearAboutSubspaces),
-    valid: (d) => !!hearingOf(d),
-  });
-  return (
-    <Panel title="Defaults for new spaces" aside={<SaveStatus state={defaults.state} />}>
-      {defaults.loadError ? (
-        <ErrorState message={defaults.loadError} onRetry={defaults.reload} />
-      ) : !defaults.draft ? (
-        <LoadingState />
-      ) : (
-        <HearField draft={defaults.draft} onChange={defaults.setDraft} />
-      )}
-    </Panel>
   );
 }
 
@@ -209,7 +182,7 @@ function PromptsPanel() {
               key={p.id}
               onOpen={() => setOpen(p.id)}
               name={PROMPT_INFO[p.id].name}
-              detail={p.edited && "edited"}
+              detail={p.edited && "Edited"}
               actions={<InfoCard label={PROMPT_INFO[p.id].name}>{PROMPT_INFO[p.id].info}</InfoCard>}
             />
           ))

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { projectsFixture } from "../playwright.config";
 
-// Admin › Allowed folders: add a folder by typing a path or by browsing from home (task 246).
+// Admin › General's allowed folders: add a folder by typing a path or by browsing from home (task 246).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fixture folder of the server playwright.config.ts starts");
 
 test.afterEach(async ({ request }) => {
@@ -13,10 +13,7 @@ test.afterEach(async ({ request }) => {
 async function open(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByRole("banner").getByRole("button", { name: "Admin" }).click();
-  await page
-    .getByRole("navigation", { name: "Admin sections" })
-    .getByRole("button", { name: "Allowed folders" })
-    .click();
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("button", { name: "General" }).click();
 }
 
 test("a typed path is added; a missing or relative one says why", async ({ page }, info) => {
@@ -47,7 +44,7 @@ test("the picker browses from home, outside the allowed folders, and adds the ch
   request,
 }, info) => {
   await open(page);
-  await page.getByRole("button", { name: "Browse…" }).click();
+  await page.getByRole("region", { name: "Allowed folders" }).getByRole("button", { name: "Browse…" }).click();
   const dialog = page.getByRole("dialog", { name: "Pick a folder" });
   // It opens in the home folder, not at the allowed roots.
   await expect(dialog.getByRole("navigation", { name: "Folder path" })).toContainText("Home");

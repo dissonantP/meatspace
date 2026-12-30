@@ -331,7 +331,7 @@ async function connection(dir: string): Promise<string> {
   if (!(await isRunning(dir))) return "no: the client isn't running";
   const last = lastState(dir);
   if (!last)
-    return "no: Meatspace hasn't connected yet. Its Admin, Hosts is where this machine is added, and says what's wrong";
+    return "no: Meatspace hasn't connected yet. Its Admin, Ephemeral environments, under Other machines, is where this machine is added, and says what's wrong";
   return last.connected ? `yes, since ${last.at}` : `no, since ${last.at}`;
 }
 

@@ -29,19 +29,19 @@ export const Settings = z
   .object({
     /** An agent with no input for this long, and nothing running or waiting, is put to sleep. */
     sleepAfterMinutes: z.number().positive().default(30),
-    /** Resume agents whose turn the usage limit cut off, once it resets (Admin › App settings). */
+    /** Resume agents whose turn the usage limit cut off, once it resets (Admin › Accounts & defaults). */
     resumeAfterLimit: z.boolean().default(false),
     /**
-     * Whether agents here may make spaces on other machines and start their agents (Admin › App settings; see
+     * Whether agents here may make spaces on other machines and start their agents (Admin › Ephemeral environments; see
      * spaces/across-machines.ts). What agents elsewhere may do is each machine's level now, not "from-anywhere".
      */
     agentsAcrossMachines: z.preprocess(
       (v) => (v === "from-anywhere" ? "from-here" : v),
       AgentsAcross.default("from-here"),
     ),
-    /** The format agents are asked for, and the look of replies (Admin › App settings and the bottom bar). */
+    /** The format agents are asked for, and the look of replies (Admin › Accounts & defaults and the bottom bar). */
     replies: ReplySettings.prefault({}),
-    /** The hour the user's day ends at, for Daily goals (Admin › App settings): midnight unless set. */
+    /** The hour the user's day ends at, for Daily goals (Admin › General): midnight unless set. */
     dayEndsAt: DayEnd.shape.hour.default(0),
     /** The spaces' tabs pinned to the row at the top, in its order (see spaces/pins.ts). */
     pins: z.array(Pin).default([]),
@@ -74,7 +74,7 @@ export const Settings = z
     spacesRoot: z.string().min(1).default("spaces"),
     /** More folders agents on this machine may work in, besides the projects folder and the spaces roots (absolute paths). */
     allowedFolders: z.array(z.string().startsWith("/")).default([]),
-    /** Other addresses whose pages may show Meatspace in a frame (Admin › App settings; see auth/embedding.ts). */
+    /** Other addresses whose pages may show Meatspace in a frame (Admin › General; see auth/embedding.ts). */
     mayEmbed: z.array(HttpsOrigin).default([]),
     /** Any website may, whatever `mayEmbed` lists. */
     anyMayEmbed: z.boolean().default(false),
@@ -86,7 +86,7 @@ export const Settings = z
       .object({
         /** The command, run as `<command...> --model <model>`. */
         command: z.array(z.string()).min(1).default(CLAUDE_WRITER_COMMAND),
-        /** The other machine that does this work (Admin › Reporting, the user's choice); none is Meatspace's own. */
+        /** The other machine that does this work (Admin › Summaries & background work, the user's choice); none is Meatspace's own. */
         host: z.string().optional(),
         model: z.string().min(1).default("haiku"),
         /** Which agent CLI writes them: Claude unless set; the other one if only that one is ready. */

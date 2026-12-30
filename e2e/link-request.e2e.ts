@@ -75,8 +75,8 @@ test("a link is added on one side by its address and approved on the other", asy
   await expect(page.getByText("wants to link with this Meatspace")).toBeVisible();
   await shot("overview");
   await page.goto(`${b.base}/admin/links`);
-  await page.getByRole("button", { name: /wants to link/ }).click();
-  const ask = page.getByRole("dialog", { name: /wants to link/ });
+  await page.getByRole("button", { name: /wants to link/i }).click();
+  const ask = page.getByRole("dialog", { name: /wants to link/i });
   await shot("approve");
   await ask.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText("Nothing here is shared with it yet")).toBeVisible();

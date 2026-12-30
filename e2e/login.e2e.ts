@@ -150,7 +150,7 @@ test("143 account: a wrong current password is refused; a change ends other sess
   const other = await browser.newContext({ storageState: await page.context().storageState() });
   expect((await other.request.get(`${server.base}/api/health`)).ok()).toBe(true);
 
-  await page.goto(`${server.base}/admin/account`);
+  await page.goto(`${server.base}/admin/general`);
   await passwordField(page, "Current password").fill("nope");
   await passwordField(page, "New password").fill("second password");
   await passwordField(page, "Confirm new password").fill("second password");
@@ -174,7 +174,7 @@ test("143 account: a wrong current password is refused; a change ends other sess
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(passwordField(page, "Password")).toBeVisible();
   await logIn(page, "second password");
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
 test("154 expired login: the space is blocked with Log in; after the login its message and the queued one are sent", async ({

@@ -15,7 +15,7 @@ const LEVELS: { value: MachineLevel; label: string; about: string }[] = [
     value: "full",
     label: "Full access",
     about:
-      "Can do everything agents on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.",
+      "Can do everything agents on the main machine can, including running commands there. If this machine is hacked, so is that one.",
   },
 ];
 
@@ -67,7 +67,7 @@ type ConfirmFullAccessProps = {
 export const ConfirmFullAccess = ({ name, host, onConfirm, onClose }: ConfirmFullAccessProps) => (
   <Dialog title={`Give ${name} full access?`} narrow primary="Give full access" onPrimary={onConfirm} onClose={onClose}>
     <p className="ms-dialog-text">
-      {name === host ? "Its agents" : "Its agent"} will be able to run commands on Meatspace's host. Only do this if you
+      {name === host ? "Its agents" : "Its agent"} will be able to run commands on the main machine. Only do this if you
       trust {host} completely.
     </p>
   </Dialog>

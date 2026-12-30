@@ -23,6 +23,8 @@ import { machineCodes, machineOf } from "./machine";
 export type Space = {
   id: string;
   name: string;
+  /** A linked Meatspace's root that the link doesn't show: only its name is known, and nothing can be done with it. */
+  nameOnly?: true;
   state: SpaceState;
   /** Its agent's session id, once it has one, and so a chat; a new conversation changes it. */
   agentId?: string;
@@ -75,6 +77,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
     return {
       id: n.id,
       name: n.name,
+      ...(n.nameOnly && { nameOnly: true as const }),
       // An idle space with updates to review shows as that.
       // An idle agent that waits on background work (a Monitor, say) is not just idle: if that stalls, nothing else shows it.
       // A running background subagent is work, so it shows as working; shells and Monitors are often just waiting.
@@ -195,7 +198,7 @@ export const noSpaceMessage = (m: SpaceMatch) =>
   m.found === "several" ? "That id matches more than one space" : "This space doesn’t exist";
 
 /** The spaces and the lookups over them. */
-function viewOf(
+export function viewOf(
   spaces: [Space, ...Space[]] | undefined,
   error: string | undefined,
   refresh: () => Promise<void>,
@@ -231,10 +234,10 @@ export type Spaces = ReturnType<typeof viewOf>;
 
 /** Every space as a select's option, in tree order, with its depth. */
 export function spaceOptions(spaces: Spaces): Option[] {
-  const option = (s: Space, depth: number): Option[] => [
-    { value: s.id, label: s.name, depth },
-    ...spaces.childrenOf(s.id).flatMap((c) => option(c, depth + 1)),
-  ];
+  const option = (s: Space, depth: number): Option[] => {
+    const under = (at: number) => spaces.childrenOf(s.id).flatMap((c) => option(c, at));
+    return s.nameOnly ? under(depth) : [{ value: s.id, label: s.name, depth }, ...under(depth + 1)];
+  };
   const [home] = spaces.spaces ?? [];
   return home ? option(home, 0) : [];
 }

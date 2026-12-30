@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { Dialog } from "./Dialog";
 import { ErrorState } from "./StatePatterns";
@@ -14,7 +14,7 @@ export function ConfirmDelete({
 }: {
   name: string;
   /** What goes, if more than its name says (e.g. a skill's whole folder). */
-  what?: string;
+  what?: ReactNode;
   /** What it does, e.g. "Remove" for something that isn't destroyed. */
   verb?: string;
   /** The button's label, e.g. "Delete 3 docs"; the verb by default. */

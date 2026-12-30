@@ -21,6 +21,14 @@ describe("routes", () => {
     { view: "space", space: "web-ui", tab: "terminals" },
     { view: "space", space: "web-ui", tab: "terminals", terminal: "remote/t3", nav: { mode: "folders" } },
   ];
+  it("take an address of a page that moved to the page its content went to", () => {
+    expect(parse("/admin/app")).toEqual({ view: "admin", section: "appearance" });
+    expect(parse("/admin/account")).toEqual({ view: "admin", section: "general" });
+    expect(parse("/admin/spaces-folder")).toEqual({ view: "admin", section: "general" });
+    expect(parse("/admin/allowed-folders/x")).toEqual({ view: "admin", section: "general", item: "x" });
+    for (const kept of ["tasks", "workflows", "reporting", "hosts", "agent-clis", "sharing"])
+      expect(parse(`/admin/${kept}`)).toEqual({ view: "admin", section: kept });
+  });
   it("read back what they write", () => {
     for (const r of routes) expect(parse(href(r))).toEqual(r);
   });

@@ -1,13 +1,14 @@
 import "./admin.css";
+import { useEffect } from "react";
 import { FlowEditor } from "../flows/FlowEditor";
 import { active, useOverview } from "../overview/overview";
-import { goBack, navigate, type Route } from "../route";
+import { goBack, movedPage, navigate, type Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { Count } from "../ui/Count";
 import { Icon, IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
-import { ADMIN_SECTIONS } from "./sections";
+import { ADMIN_GROUPS, ADMIN_SECTIONS } from "./sections";
 
 /**
  * Admin, outside the navigator and spaces: the list of sections beside the open one. On a phone the
@@ -34,6 +35,12 @@ export function Admin({
   // On a phone opening a section is a step Back returns from; beside the list it just switches.
   const open = (to: string) => navigate({ view: "admin", section: to }, { replace: !phone });
   const toList: Route = { view: "admin" };
+  // An old address is understood as the page that has its content now; the address bar says so too.
+  useEffect(() => {
+    const named = location.pathname.split("/")[2];
+    if (id && named && movedPage(named) !== named)
+      navigate({ view: "admin", section: id, ...(item && { item }) }, { replace: true });
+  }, [id, item]);
   if (item && given?.id === "workflows")
     return (
       <FlowEditor
@@ -51,17 +58,22 @@ export function Admin({
           <IconButton name="back" label="Close admin" className="ghost" onClick={close} />
           <h1>Admin</h1>
         </div>
-        {ADMIN_SECTIONS.map((s) => (
-          <Row
-            key={s.id}
-            icons={<Icon name={s.icon} />}
-            selected={s === shown}
-            onOpen={() => open(s.id)}
-            // On a phone the list is where Admin opens, so it says how much Overview has.
-            actions={phone && s.id === "overview" && needs > 0 && <Count n={needs} />}
-          >
-            {s.label}
-          </Row>
+        {ADMIN_GROUPS.map((group) => (
+          <div key={group.label ?? ""} className="ms-admin-group">
+            {group.label && <h2>{group.label}</h2>}
+            {group.pages.map((s) => (
+              <Row
+                key={s.id}
+                icons={<Icon name={s.icon} />}
+                selected={s === shown}
+                onOpen={() => open(s.id)}
+                // On a phone the list is where Admin opens, so it says how much Overview has.
+                actions={phone && s.id === "overview" && needs > 0 && <Count n={needs} />}
+              >
+                {s.label}
+              </Row>
+            ))}
+          </div>
         ))}
       </nav>
       {shown && (
@@ -72,7 +84,7 @@ export function Admin({
             )}
             <h1 id="ms-admin-title">{shown.label}</h1>
           </div>
-          {shown.about && <p className="ms-admin-about">{shown.about}</p>}
+          <p className="ms-admin-about">{shown.about}</p>
           <shown.Body spaces={spaces} item={item} />
         </section>
       )}

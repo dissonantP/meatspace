@@ -18,4 +18,4 @@ export const isMeatspaceHost = (host: string) => host === meatspace;
 export const hostOf = (x?: { host?: string | undefined }) => (x ? (x.host ?? DEFAULT_HOST) : meatspace);
 
 /** A machine as a sentence names it. */
-export const machineName = (host: string) => (isMeatspaceHost(host) ? "Meatspace's machine" : host);
+export const machineName = (host: string) => (isMeatspaceHost(host) ? "the main machine" : host);

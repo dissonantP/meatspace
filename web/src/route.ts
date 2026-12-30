@@ -79,6 +79,15 @@ export type Route =
   | { view: "admin"; section?: string; item?: string }
   | { view: "debug" };
 
+/** Admin pages that went into others: an old link or bookmark lands where their settings are now. */
+const MOVED_PAGES: Record<string, string> = {
+  app: "appearance",
+  account: "general",
+  "spaces-folder": "general",
+  "allowed-folders": "general",
+};
+export const movedPage = (id: string) => (Object.hasOwn(MOVED_PAGES, id) ? (MOVED_PAGES[id] as string) : id);
+
 const enc = encodeURIComponent;
 const dec = (s: string) => {
   try {
@@ -162,7 +171,7 @@ export function parse(path: string): Route {
     }
     case "admin":
       return rest[0]
-        ? { view: "admin", section: dec(rest[0]), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
+        ? { view: "admin", section: movedPage(dec(rest[0])), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
         : { view: "admin" };
     case "debug":
       return { view: "debug" };

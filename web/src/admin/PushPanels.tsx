@@ -124,4 +124,4 @@ const byOwnThenNewest = (devices: PushDevice[], ownId?: string) =>
   );
 
 /** Under a device's name: this device, or when it was added, which tells same-named ones apart. */
-const deviceTail = (device: PushDevice, own: boolean) => (own ? "this device" : device.added && day(device.added));
+const deviceTail = (device: PushDevice, own: boolean) => (own ? "This device" : device.added && day(device.added));

@@ -2,6 +2,7 @@ import type { LinkInfo } from "@meatspace/shared";
 import { useState } from "react";
 import { ListRow } from "../admin/ListRow";
 import { NewButton, Panel } from "../admin/Panel";
+import { sentence } from "../admin/sentence";
 import type { Spaces } from "../spaces/spaces";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status, type StatusKind } from "../ui/Status";
@@ -31,7 +32,7 @@ function LinkRow({ link, onOpen }: { link: LinkInfo; onOpen: () => void }) {
       title={link.name}
       onOpen={onOpen}
       name={link.name}
-      detail={said}
+      detail={said && sentence(said)}
       status={<Status {...linkStatus(link)} />}
     />
   );
@@ -61,7 +62,7 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
             key={r.id}
             onOpen={() => setAnswering(r.id)}
             name={r.name}
-            detail="wants to link"
+            detail="Wants to link"
             status={<Status kind="review" word="Needs your OK" />}
           />
         ))}

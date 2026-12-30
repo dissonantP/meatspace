@@ -31,7 +31,7 @@ export class AgentsAcrossSetting {
   }
 }
 
-/** /api/settings/agents-across-machines (Admin › App settings). Changing it is the user's. */
+/** /api/settings/agents-across-machines (Admin › Ephemeral environments). Changing it is the user's. */
 export const agentsAcrossRoutes = (setting: AgentsAcrossSetting) =>
   new Hono()
     .get("/", (c) => c.json({ from: setting.get() }))
@@ -40,7 +40,7 @@ export const agentsAcrossRoutes = (setting: AgentsAcrossSetting) =>
     );
 
 const SETTING =
-  "the user's setting \"Agents on Meatspace's host can create agents on other machines\" (Admin › App settings)";
+  'the user\'s setting "Agents on the main machine can create agents on other machines" (Admin › Ephemeral environments)';
 
 /** What an agent may say of a space it makes across machines. A new setting is refused until it's listed here. */
 const FIELDS = new Set(["host", "folder", "description", "preamble", "role", "agentCli"]);

@@ -44,7 +44,7 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
   const { info, updatable } = machine;
   const { name, needs, update, lastSeen } = info;
   const about = { machine: name, actions: [] as NeedAction[] };
-  const hosts: NeedAction = { do: "open", section: "hosts", label: "Open Hosts" };
+  const hosts: NeedAction = { do: "open", section: "hosts", label: "Open machines" };
   if (needs === "forget")
     return {
       ...about,
@@ -205,7 +205,7 @@ function commands({ info }: MachineFacts): Need[] {
         short: `${which} command failed`,
         title: `The ${which} command for ${name} failed`,
         detail: `${which === "wake" ? `${name} may not wake when a space there needs it.` : `${name} may stay awake.`} ${said}`,
-        actions: [{ do: "open", section: "hosts", label: "Open Hosts" }],
+        actions: [{ do: "open", section: "hosts", label: "Open machines" }],
       },
     ];
   });

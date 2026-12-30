@@ -154,7 +154,7 @@ Talking to an agent and hearing its replies (the headphones button by the messag
 scripts/install-speech.sh
 ```
 
-It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame, and its address on the list in Admin › App settings, "Websites that may embed Meatspace".
+It takes about 700 MB of disk, and about 1 GB of memory while you're using it (freed ten minutes after). No root, no restart, and no audio leaves the machine. English only. Replies are read aloud by the browser's own on-device voice. The microphone needs HTTPS (or `localhost`); a proxy must not send a `Permissions-Policy` that blocks `microphone` or `screen-wake-lock`, and a page embedding the chat (`?embed=1`) from another origin needs `allow="microphone; screen-wake-lock"` on its frame, and its address on the list in Admin › General, "Websites that may embed Meatspace".
 
 ## Other machines (optional)
 
@@ -167,11 +167,11 @@ You need, on Linux or a Mac:
 
 Then:
 
-1. In Admin › Hosts, choose Add host. Give the machine a name, keep Meatspace client, and enter the command that runs others on it, e.g. `ssh myhost`.
+1. In Admin › Ephemeral environments, under Other machines, choose Add machine. Give the machine a name, keep Meatspace client, and enter the command that runs others on it, e.g. `ssh myhost`.
 2. Enter the folders its spaces may use; those have to be there already. Allow the folders with your projects rather than your whole home folder.
 3. Run the command it shows on Meatspace's own machine, as the account Meatspace runs as. It installs the client on the other one, as the account you connect to and not as root. The page says Connected once it is.
 4. Claude there uses the account of Meatspace's machine, with no login ([below](#claude-accounts)). For Codex, or to keep the machine on a Claude account of its own, log in there: run `codex` or `claude` on the machine, or make a space on it and use Log in. If you had neither, the client's own are in `~/.local/share/meatspace-client/current/bin`.
-5. In the host's dialog in Admin › Hosts, choose what its agents can do. A new machine starts at Replies only.
+5. In the machine's dialog there, choose what its agents can do. A new machine starts at Replies only.
 
 The choices are:
 
@@ -182,24 +182,24 @@ The choices are:
 
 At every level, a space's agent can manage its own space, and those under it on the same machine: their schedules, settings, docs and Site ([Security](SECURITY.md#an-agents-own-space)).
 
-You can chat with the agents on a machine at any level, and only you can change it. Agents on Meatspace's host can create agents on your other machines, unless you turn that off in Admin › App settings. [Security](SECURITY.md#across-machines) has the details.
+You can chat with the agents on a machine at any level, and only you can change it. Agents on the main machine (the one running Meatspace) can create agents on your other machines, unless you turn that off in Admin › Ephemeral environments, under Other machines. [Security](SECURITY.md#across-machines) has the details.
 
 The client runs as a service of that account (systemd's user services, or a launch agent on a Mac). On Linux it says so if it can only run while you're logged in, with the command that changes that; on a Mac it runs while you're logged in at its screen.
 
 A Linux without systemd, such as a container or a VM with another init, works too, with the same steps. The client then runs as processes of that account with nothing to start them at boot: Meatspace starts it when it connects, if it isn't running. So it, and its Sites, are down from a restart of the machine until Meatspace reaches it. If you have something that keeps programs running there, it can run `~/.local/bin/meatspace-client run --agents-apart`, with the same account and `HOME`; take that out before uninstalling. Whatever runs commands on the machine for Meatspace has to leave the processes they start running once they end.
 
-To update it, press Update in the machine's dialog in Admin › Hosts when there's an update. Meatspace then runs the installer there through the host's command, so it has to get in without asking for anything. If it can't, run the command under Update by hand yourself. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
+To update it, press Update in the machine's dialog in Admin › Ephemeral environments when there's an update. Meatspace then runs the installer there through the machine's command, so it has to get in without asking for anything. If it can't, run the command under Update by hand yourself. Update Meatspace itself first. On Linux, agents there keep running; if the update changes what runs them, that takes over once none is busy. On a Mac, and in the update from a release before 9, they end and are resumed.
 
 On that machine, `meatspace-client` (in `~/.local/bin`) has the rest:
 
 - `meatspace-client status`: whether it's connected, and what it allows.
 - `meatspace-client folders <folder>...`: a new list of folders spaces may use. `meatspace-client terminals off` allows no terminals, and no scheduled commands.
-- `meatspace-client claude-accounts on|off`: whether Meatspace chooses the Claude account here ([below](#claude-accounts)). The command that Admin › Hosts shows for a new machine turns it on. `off` puts the machine's own login back.
+- `meatspace-client claude-accounts on|off`: whether Meatspace chooses the Claude account here ([below](#claude-accounts)). The command that Admin › Ephemeral environments shows for a new machine turns it on. `off` puts the machine's own login back.
 - `meatspace-client loosest-mode ask`: the loosest permission mode agents there can be put in: `ask`, `accept-edits`, `auto` (as it is at first) or `bypass`. Below `bypass` there's no "always allow" on that machine: an approval counts once. [Security](SECURITY.md#the-meatspace-client) says what that protects against.
 - `meatspace-client sites-listen <address>:<port>`: where the client serves its spaces' Sites, for the machine's web server ([below](#sites-on-the-machine)).
 - `meatspace-client shared-instructions on` and `shared-code on`: see [below](#shared-instructions).
 - `meatspace-client forget`: lets another Meatspace use it. It belongs to the first one that connects, which can't have it back for ten minutes after this. Delete the machine in the old one's Admin.
-- `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Hosts.
+- `meatspace-client uninstall`: takes it off the machine. Your folders stay. Then delete the machine in Admin › Ephemeral environments.
 
 Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents` for what runs the agents), or `~/Library/Logs/meatspace-client.log` on a Mac. Without systemd they're `client.log` and `agents.log` in `~/.config/meatspace-client`.
 
@@ -213,13 +213,13 @@ Some machines suspend while nothing is connected to them. For one of those, turn
 
 ### Ephemeral environments
 
-Machines that Meatspace makes and deletes itself, from any vendor with commands for that. In Admin › Hosts, Add kind, with a name of your own and three commands. They run on Meatspace's machine, without a shell, and `{name}` is the name Meatspace picks for each environment:
+Machines that Meatspace makes and deletes itself, from any vendor with commands for that. In Admin › Ephemeral environments, under Types, choose Add type, with a name of your own and three commands. They run on Meatspace's machine, without a shell, and `{name}` is the name Meatspace picks for each environment:
 
 - **Create:** makes the machine, and returns once commands can run on it.
 - **Command to reach it:** as for any machine above. Meatspace adds `sh` to it.
 - **Delete:** removes the machine, without asking anything.
 
-Also set what each one gets: its folders (made there), what its agents can do, whether it's lent the Claude login of Meatspace's machine (off at first), and whether it can sleep. Then, in New space, choose New *your kind* as the Host. The space shows each step: create, installing the client, connecting. If one fails it shows what the command said, with Try again and Delete.
+Also set what each one gets: its folders (made there), what its agents can do, whether it's lent the Claude login of Meatspace's machine (off at first), and whether it can sleep. Then, in New space, choose New *your type* as the Machine. The space shows each step: create, installing the client, connecting. If one fails it shows what the command said, with Try again and Delete.
 
 The machine needs what any machine above needs, and an account that isn't root. A command that fails is run again only when you say so.
 
@@ -235,24 +235,24 @@ with It can sleep on.
 
 With SSH as the command to reach it, a new machine's host key is unknown, and Meatspace won't connect to it (it keeps `StrictHostKeyChecking=yes`). So your create command has to add the key to `known_hosts`, from the vendor's API, say. If the address doesn't follow from the name, make the command to reach it a script of your own that looks it up: `my-connect {name}`.
 
-A vendor bills for what exists. Admin › Hosts lists every environment Meatspace made, also one whose space is gone. Deleting a space offers to delete its environment too, and lists git repos there with work that isn't pushed; an agent that deletes a space leaves the environment. If you removed one at the vendor yourself, its Delete fails, and "forget it" takes it off the list.
+A vendor bills for what exists. Admin › Ephemeral environments lists every environment Meatspace made, also one whose space is gone. Deleting a space offers to delete its environment too, and lists git repos there with work that isn't pushed; an agent that deletes a space leaves the environment. If you removed one at the vendor yourself, its Delete fails, and "forget it" takes it off the list.
 
 ### Background work
 
-Summaries, briefings, space descriptions, daily goals and telling whether a space needs you are written by an agent CLI on Meatspace's machine. Admin › Reporting › Background work moves that to a machine with the client and Full access, on that machine's login and plan.
+Summaries, briefings, space descriptions, daily goals and telling whether a space needs you are written by an agent CLI on Meatspace's machine. Admin › Summaries & background work moves that to a machine with the client and Full access, on that machine's login and plan.
 
 - That machine is given your chats from every machine, to write from.
 - While it's offline, logged out or its client is too old, nothing is written, here or anywhere else, and Admin says why. Summaries catch up from the logs; a briefing sent meanwhile has its facts only.
 
 ### Claude accounts
 
-In Admin › Agent CLIs you log in to each Claude account once, on Meatspace's machine, and Switch moves the other machines along with it. Agents that are open go on, on the new account. A machine that's offline changes when it connects again.
+In Admin › Accounts & defaults you log in to each Claude account once, on Meatspace's machine, and Switch moves the other machines along with it. Agents that are open go on, on the new account. A machine that's offline changes when it connects again.
 
 - Other machines get a login that lasts some hours, and Meatspace sends the next one in time. If Meatspace's machine is off for longer than that, Claude on the others has no login until it's back.
 - To keep a machine on an account of its own, open Other machines there and turn it off. It gets back the login it had before, if any.
 - If Meatspace's machine isn't logged in, each machine keeps its own login.
 - It takes a Claude subscription. A machine that uses an API key stays on that, and a Mac stays on its own login. If Meatspace's own machine is a Mac, every machine does.
-- A machine whose client is from before this needs one update, with the command in Admin › Hosts.
+- A machine whose client is from before this needs one update, with the command in Admin › Ephemeral environments.
 
 What it lets Meatspace do there is in [Security](SECURITY.md#claude-accounts).
 
@@ -352,7 +352,7 @@ The client serves the Sites of the spaces there itself, and your browser opens t
              - url: http://127.0.0.1:8466
    ```
 
-2. Enter `https://sites.example.com` in Admin › Hosts, on that machine, as the address of its Sites.
+2. Enter `https://sites.example.com` in Admin › Ephemeral environments, on that machine, as the address of its Sites.
 
 The client checks each request itself, by a key in the address, so the web server needs no login for it. A login of its own there works too if it lets your browser through in a frame.
 
@@ -387,7 +387,7 @@ A machine can also be reached over SSH, or any command that gives a shell on it.
 
 Use key-based SSH, since the command must never prompt. Then use the host's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
 
-To move such a machine to the client, open it in Admin › Hosts, pick Meatspace client under How it connects, check the command that reaches it, and choose Save. Then run the command the same dialog shows, as in step 3 above; its spaces stop working until then. To move back, pick Plain SSH, fill in its command and Save. The machine keeps its name, so its spaces and their sessions stay.
+To move such a machine to the client, open it in Admin › Ephemeral environments, pick Meatspace client under How it connects, check the command that reaches it, and choose Save. Then run the command the same dialog shows, as in step 3 above; its spaces stop working until then. To move back, pick Plain SSH, fill in its command and Save. The machine keeps its name, so its spaces and their sessions stay.
 
 ## Troubleshooting
 
@@ -395,4 +395,4 @@ To move such a machine to the client, open it in Admin › Hosts, pick Meatspace
 - **First run says an agent CLI isn't ready:** `claude --version` and `claude auth status` must work in the environment the server runs in; under a service that has a smaller `PATH` than your shell.
 - **Terminals tab is empty or errors:** herdr-core isn't running or its socket isn't where the server looks (`MEATSPACE_HC_SOCKET`).
 - **A Site on another machine doesn't show:** `meatspace-client status` there says where the client serves its Sites. Once a space there has one, `curl https://sites.example.com` has to answer "There's no Site at this address"; anything else comes from the web server or on the way to it.
-- **A machine doesn't connect:** Admin › Hosts says why. The same by hand, as the account Meatspace runs as: `ssh -o BatchMode=yes myhost '~/.local/bin/meatspace-client status'` has to answer without asking anything.
+- **A machine doesn't connect:** Admin › Ephemeral environments says why. The same by hand, as the account Meatspace runs as: `ssh -o BatchMode=yes myhost '~/.local/bin/meatspace-client status'` has to answer without asking anything.

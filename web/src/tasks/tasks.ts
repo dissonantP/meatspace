@@ -8,11 +8,45 @@ import {
 } from "@meatspace/shared";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, errorText, postJson, putJson } from "../api";
+import { atOther, linkedId, linkedParts } from "../linked/address";
 
 /** How often a tasks list is read again, so last runs and running ones stay current. */
 const POLL_MS = 3000;
 
-const path = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
+// A schedule of a linked Meatspace's space, operated from here, is known by both ids as its space is, so what's read
+// and done of it goes there.
+
+/** Where `rest` of this Meatspace's API is asked for what goes by `id`: of this one, or of the linked one. */
+const at = (id: string | undefined, rest: (own: string) => string) => {
+  const linked = id === undefined ? undefined : linkedParts(id);
+  return linked
+    ? atOther(linked.link, rest(encodeURIComponent(linked.space)))
+    : `/api/${rest(encodeURIComponent(id ?? ""))}`;
+};
+
+const path = (id: string, action = "") => at(id, (own) => `tasks/${own}${action}`);
+
+/** A schedule as this App knows it: the one at the other end of `id`'s link, if it has one, under both ids. */
+const known = (id: string | undefined, task: TaskView): TaskView => {
+  const link = id === undefined ? undefined : linkedParts(id)?.link;
+  if (!link) return task;
+  const { output } = task;
+  return {
+    ...task,
+    id: linkedId(link, task.id),
+    spaceId: linkedId(link, task.spaceId),
+    ...(output && { output: { spaceId: linkedId(link, output.spaceId) } }),
+  };
+};
+
+/** The fields as the Meatspace that has the space takes them. */
+const sent = (req: CreateTaskRequest): CreateTaskRequest => {
+  const own = (id: string) => linkedParts(id)?.space ?? id;
+  const { spaceId, output } = req;
+  return { ...req, spaceId: own(spaceId), ...(output && { output: { spaceId: own(output.spaceId) } }) };
+};
+
+const readTask = async (id: string, res: Response) => known(id, TaskView.parse(await res.json()));
 
 /** The tasks (one space's, with `spaceId`), read now and every few seconds while shown; `refresh` reads them now. */
 export function useTasks(spaceId?: string) {
@@ -20,8 +54,9 @@ export function useTasks(spaceId?: string) {
   const [error, setError] = useState<string>();
   const refresh = useCallback(async () => {
     try {
-      const query = spaceId ? `?space=${encodeURIComponent(spaceId)}` : "";
-      setTasks(TaskViewList.parse(await (await api(`/api/tasks${query}`)).json()));
+      const url = spaceId ? at(spaceId, (space) => `tasks?space=${space}`) : "/api/tasks";
+      const read = TaskViewList.parse(await (await api(url)).json());
+      setTasks(read.map((task) => known(spaceId, task)));
       setError(undefined);
     } catch (e) {
       setError(errorText(e));
@@ -35,17 +70,30 @@ export function useTasks(spaceId?: string) {
   return { tasks, error, refresh };
 }
 
-export const getTask = async (id: string) => TaskView.parse(await (await api(path(id))).json());
-export const createTask = async (req: CreateTaskRequest) =>
-  TaskView.parse(await (await postJson("/api/tasks", req)).json());
-export const saveTask = async (id: string, req: CreateTaskRequest) =>
-  TaskView.parse(await (await putJson(path(id), req)).json());
+export const getTask = async (id: string) => readTask(id, await api(path(id)));
+export const createTask = async (req: CreateTaskRequest) => {
+  return readTask(
+    req.spaceId,
+    await postJson(
+      at(req.spaceId, () => "tasks"),
+      sent(req),
+    ),
+  );
+};
+/**
+ * `was`: the schedule as it was read, which over a link is sent along, so what was changed there since isn't
+ * overwritten (refused, as a file's save is).
+ */
+export const saveTask = async (id: string, req: CreateTaskRequest, was?: TaskView) => {
+  const body = { ...sent(req), ...(was && linkedParts(id) && { was: sent(was) }) };
+  return readTask(id, await putJson(path(id), body));
+};
 export const deleteTask = (id: string) => api(path(id), { method: "DELETE" });
-export const runTask = (id: string) => postJson(`${path(id)}/run`, {});
+export const runTask = (id: string) => postJson(path(id, "/run"), {});
 /** Stops the command a task is running. */
-export const stopTask = (id: string) => postJson(`${path(id)}/stop`, {});
+export const stopTask = (id: string) => postJson(path(id, "/stop"), {});
 /** Saves a command for the machine its space is on now. */
-export const runTaskHere = (id: string) => postJson(`${path(id)}/here`, {});
+export const runTaskHere = (id: string) => postJson(path(id, "/here"), {});
 
 /** One run of a task: going, or how it ended, with what it gave. A skipped run never started. */
 export type Run = {
@@ -90,7 +138,7 @@ export function useRuns(id: string, version: unknown) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` says when to read them again.
   useEffect(() => {
     // The newest page: its most recent runs.
-    api(`/api/activity/sessions/${encodeURIComponent(taskLog(id))}?latest=true`)
+    api(at(id, (own) => `activity/sessions/${taskLog(own)}?latest=true`))
       .then(async (r) => {
         setRuns(runsOf(ActivityPage.parse(await r.json()).events));
         setError(undefined);

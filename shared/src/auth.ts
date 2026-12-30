@@ -10,7 +10,7 @@ const NewPasswordText = z.string().refine(passwordLongEnough, PASSWORD_TOO_SHORT
 export const LoginRequest = z.object({ password: z.string() });
 export type LoginRequest = z.infer<typeof LoginRequest>;
 
-/** Admin › Account's change password: the current one, then the new one. */
+/** Admin › General's change password: the current one, then the new one. */
 export const ChangePasswordRequest = z.object({ current: z.string(), password: NewPasswordText });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
 

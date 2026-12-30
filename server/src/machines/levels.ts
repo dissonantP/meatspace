@@ -18,7 +18,7 @@ type Placed = { host?: string | undefined; spaceId?: string | undefined } | unde
 const RANK: Record<MachineLevel, number> = { isolated: 0, "replies-only": 1, "chat-only": 2, full: 3 };
 
 /**
- * What the user lets the agents on each other machine do (Admin › Hosts), or those of one space there (its settings),
+ * What the user lets the agents on each other machine do (Admin › Ephemeral environments), or those of one space there (its settings),
  * and what follows from it. It goes by the host and space Meatspace recorded, as isRemote does. Where something runs is
  * isRemote's question; whether it's trusted is this one's.
  */

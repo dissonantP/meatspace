@@ -181,10 +181,10 @@ test("144 qa: a restart after the password but before Start: no new link, the lo
 
 test("142 qa: an empty password isn't sent; after Log out the back button doesn't show the App", async ({ page }) => {
   await setUp(page);
-  await page.goto(`${server.base}/admin/account`);
+  await page.goto(`${server.base}/admin/general`);
   await page.goto(`${server.base}/s/home`);
   await expect(composer(page)).toBeVisible();
-  await page.goto(`${server.base}/admin/account`);
+  await page.goto(`${server.base}/admin/general`);
   await page.getByText("Log out", { exact: true }).click();
   await expect(passwordField(page, "Password")).toBeVisible();
   await expect(passwordField(page, "Password")).toBeFocused();
@@ -210,7 +210,7 @@ test("142 qa: an empty password isn't sent; after Log out the back button doesn'
 
 test("143 qa: a mismatched confirm changes nothing; the new password survives a restart", async ({ page }) => {
   await setUp(page);
-  await page.goto(`${server.base}/admin/account`);
+  await page.goto(`${server.base}/admin/general`);
   await passwordField(page, "Current password").fill("first password");
   await passwordField(page, "New password").fill("second password");
   await passwordField(page, "Confirm new password").fill("secnod");
@@ -229,13 +229,13 @@ test("143 qa: a mismatched confirm changes nothing; the new password survives a 
   // This browser's session, signed with the new secret, is still good after a restart.
   expect((await page.request.get(`${server.base}/api/health`)).ok()).toBe(true);
   await page.context().clearCookies();
-  await page.goto(`${server.base}/admin/account`);
+  await page.goto(`${server.base}/admin/general`);
   await logIn(page, "first password");
   await expect(passwordField(page, "Password")).toHaveAttribute("aria-invalid", "true");
   await page.waitForTimeout(1100);
   await passwordField(page, "Password").fill("");
   await logIn(page, "second password");
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
 test("154 qa: two spaces blocked at once, one asleep; closing the login early keeps them blocked; one login sends both", async ({

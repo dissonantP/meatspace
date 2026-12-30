@@ -14,6 +14,15 @@
   border-right: var(--bw) solid var(--border);
 }
 
+/* The list's groups, each under a small muted label. */
+.ms-admin-group > h2 {
+  margin: var(--sp-5) 0 var(--sp-2);
+  padding-left: var(--chip-pad);
+  font-size: var(--fs-s);
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .ms-admin-section {
   flex: 1;
   min-width: 0;
@@ -86,6 +95,14 @@
   font-size: var(--fs);
   font-weight: 600;
   color: var(--fg);
+}
+/* A heading is never squeezed by its button, which goes under it where both don't fit. */
+.ms-panel-head > header:has(> .ms-new) {
+  row-gap: var(--sp-3);
+}
+.ms-panel-head > header:has(> .ms-new) h2 {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 /* A file's path, after the heading, on a line of its own. */
 .ms-panel-head > header code {
@@ -184,7 +201,9 @@
   overflow: hidden;
 }
 .ms-item-status {
+  display: flex;
   flex: none;
+  justify-content: flex-end;
   width: var(--admin-status-w);
 }
 .ms-item-actions {
@@ -202,6 +221,7 @@
     flex-wrap: wrap;
   }
   .ms-row > .ms-item-status {
+    justify-content: flex-start;
     order: 1;
     width: 100%;
     margin-top: calc(-1 * var(--sp-4));
@@ -243,6 +263,15 @@
   min-width: calc(var(--admin-field-w) / 2);
 }
 .ms .ms-panel-body .ms-field:not(dialog *) > input[type="number"] {
+  width: calc(var(--admin-field-w) / 2);
+}
+/* Only as wide as what it holds, so its select ends where the others do. */
+.ms-panel-body .ms-field:not(dialog *) > .ms-hear {
+  width: auto;
+  justify-self: end;
+}
+.ms-panel-body .ms-field:not(dialog *) .ms-hear > input:not(.ms-hear-turns) {
+  flex: none;
   width: calc(var(--admin-field-w) / 2);
 }
 .ms-panel-body .ms-field:not(dialog *) .ms-hear > .ms-select {

@@ -82,7 +82,7 @@ test("first run with a logged-in Claude only on another machine, which then does
     expect(home.settings.host).toBe("devbox");
 
     await page.goto(`${server.base}/admin/reporting`);
-    const panel = page.getByRole("region", { name: "Background work" });
+    const panel = page.getByRole("region", { name: "Background work", exact: true });
     await expect(panel).toBeVisible();
     await shoot(page, "reporting");
 

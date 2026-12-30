@@ -9,7 +9,7 @@ import {
 } from "@meatspace/shared";
 import { api, postJson, putJson } from "../api";
 
-/** Admin › Reporting's calls (see the server's chain/reporting-routes.ts). */
+/** Admin › Summaries & background work's calls (see the server's chain/reporting-routes.ts). */
 
 const BASE = "/api/reporting";
 

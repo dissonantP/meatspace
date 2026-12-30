@@ -7,7 +7,7 @@ import { isPrivatePath } from "../claude-accounts/paths";
 import { editSettings, loadSettings } from "../settings";
 
 /**
- * Admin › Allowed folders: extra folders agents on this machine may work in, in settings.json's
+ * Admin › General's allowed folders: extra folders agents on this machine may work in, in settings.json's
  * `allowedFolders`. The projects folder and the spaces roots stay allowed without being listed.
  */
 export class AllowedFolders {

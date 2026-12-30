@@ -2,7 +2,7 @@
  * The App's design tokens (DESIGN.md describes them). Everything inside `.ms` (the App's root) uses
  * only these. Every color is a scheme token: a color scheme replaces them all at once. These values are
  * the Swiss scheme (appearance/schemes.ts), and the fonts the defaults; appearance/look.ts applies the
- * look picked in App settings over them.
+ * look picked in Admin › Appearance over them.
  */
 
 .ms {
@@ -134,14 +134,14 @@
   /* Admin: its section list; every page's one width; the column a section's heading takes beside its rows, the
      column a row's status has, and a setting's typed fields; the space over a page's first section and between
      sections. */
-  --admin-list-w: calc(14 * var(--u));
+  --admin-list-w: calc(17 * var(--u));
   --admin-w: calc(60 * var(--u));
   --admin-head-w: calc(14 * var(--u));
   --admin-status-w: calc(10 * var(--u));
   --admin-field-w: calc(18 * var(--u));
   --admin-gap-first: 32px;
   --admin-gap: 40px;
-  /* App settings: the least width of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
+  /* Appearance: the least width of a color scheme's card, its swatch's bar, and the scheme editor's hex fields. */
   --scheme-card-w: calc(8 * var(--u));
   --swatch-h: calc(1.25 * var(--u));
   --hex-w: calc(7.5 * var(--u));

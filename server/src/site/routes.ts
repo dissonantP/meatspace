@@ -66,7 +66,7 @@ export const siteRoutes = (
     const there = await addressThere(id, host);
     if (there) return c.redirect(there + under(c, base));
     return c.text(
-      `${host} has no address for its Sites yet. Set "Address of its Sites" in Admin › Hosts › ${host}, then open this Site again.`,
+      `${host} has no address for its Sites yet. Set "Address of its Sites" in Admin › Ephemeral environments › ${host}, then open this Site again.`,
       404,
     );
   });

@@ -19,7 +19,7 @@ import { isMeatspaceHost } from "./off-machine";
 const SETTINGS = new Set(Object.keys({ ...ClientHostSettings.shape, ...CommandHostSettings.shape }));
 
 /**
- * Admin › Hosts: the other hosts, kept in settings.json's `hosts` and changed while the server
+ * Admin › Ephemeral environments: the other hosts, kept in settings.json's `hosts` and changed while the server
  * runs. This machine is always there and isn't edited here.
  */
 export class HostAdmin {
@@ -83,7 +83,7 @@ export class HostAdmin {
     }: { onlyNew?: boolean; with?: { level: MachineLevel; ownClaudeAccount: boolean } } = {},
   ): HostInfo {
     if (isMeatspaceHost(name)) throw new ConflictError(`${name} is this machine`);
-    if (onlyNew && this.agents.hostNames().includes(name)) throw new ConflictError(`there's already a host ${name}`);
+    if (onlyNew && this.agents.hostNames().includes(name)) throw new ConflictError(`there's already a machine ${name}`);
     editSettings(this.configDir, (raw) => {
       const hosts = (raw.hosts ?? {}) as Record<string, Record<string, unknown>>;
       // All of the old way it's reached goes, whichever that was.
@@ -101,7 +101,9 @@ export class HostAdmin {
     this.info(name);
     if (this.spacesOn(name)) throw new ConflictError(`spaces are on ${name}`);
     if (loadSettings(this.configDir).summaries.host === name)
-      throw new ConflictError(`${name} does the background work: pick another machine for it in Reporting first`);
+      throw new ConflictError(
+        `${name} does the background work: pick another machine for it in Admin › Summaries & background work first`,
+      );
     this.agents.checkUnused(name);
   }
 
@@ -136,7 +138,7 @@ export class HostAdmin {
 
   private info(name: string): HostInfo {
     const info = this.list().find((h) => h.name === name);
-    if (!info) throw new NotFoundError(`no host ${name}`);
+    if (!info) throw new NotFoundError(`no machine ${name}`);
     return info;
   }
 }

@@ -221,7 +221,7 @@ test.describe("194 the navigator dragged narrow, on a touch screen", () => {
 test.describe("196 Spaces folder's explanation", () => {
   test("Admin › Spaces folder explains what it is", async ({ page }, info) => {
     test.skip(!["laptop", "phone"].includes(info.project.name));
-    await page.goto("/admin/spaces-folder");
+    await page.goto("/admin/general");
     await expect(page.getByText("New spaces get their own folders here.")).toBeVisible();
   });
 });

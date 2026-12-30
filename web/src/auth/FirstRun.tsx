@@ -90,7 +90,7 @@ export function FirstRunSetup({ onStarted }: { onStarted: () => void }) {
           aside={
             <InfoCard label="Agent CLIs">
               The coding agent CLI that runs in a space, like Claude Code or Codex. It has to be installed and logged in
-              on the space’s host.
+              on the space’s machine.
             </InfoCard>
           }
         >

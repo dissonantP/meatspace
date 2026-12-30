@@ -67,6 +67,8 @@ export const Task = CreateTaskRequest.extend({
    * is marked as that machine's.
    */
   fromHost: z.string().optional(),
+  /** The link whose user wrote its name or what it does, operating this Meatspace; set by the server. */
+  link: z.string().optional(),
 });
 export type Task = z.infer<typeof Task>;
 
@@ -87,6 +89,13 @@ export const TaskView = Task.extend({
 });
 export type TaskView = z.infer<typeof TaskView>;
 export const TaskViewList = z.array(TaskView);
+
+/**
+ * Whether the user of a linked Meatspace that operates this one may write and run it: a prompt, whose result goes
+ * nowhere the link doesn't show. A command or a workflow is only theirs to see, turn off, stop or delete.
+ */
+export const linkMayRun = ({ action, output }: Pick<Task, "action" | "output">, shows: (space: string) => boolean) =>
+  action.kind === "prompt" && (!output || shows(output.spaceId));
 
 /** A task's own activity log (its session id there), which holds its runs. */
 export const taskLog = (id: string) => `task-${id}`;

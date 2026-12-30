@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { ActivityPage } from "./activity";
 import { AgentSession, SessionEvent } from "./agents";
 import { DocFile, DocFolderContents, DocTree, FileEntry } from "./docs";
 import { SpaceTree } from "./space-state";
 import { Attachment } from "./spaces";
+import { TaskView, TaskViewList } from "./tasks";
 import { FinishedAgents, SessionWork } from "./workflows";
 
 /**
@@ -17,13 +19,35 @@ export type LinkAnswer = z.ZodType | "events" | "nothing" | "bytes";
 /**
  * What the side asked checks or keeps back on a route, beyond the link letting its user operate: the mode or the answer
  * against the loosest mode given, a queued message that's another link's (`entry`) or that this link didn't send
- * (`own`), and what a turn with another link shows (`tree`, `work`).
+ * (`own`), and what a turn with another link shows (`tree`, `work`). Schedules aren't under their space's path, so
+ * which space each is of is looked up (see server/src/linked/operated-schedules.ts).
  */
-export type LinkGuard = "mode" | "permission" | "entry" | "own" | "session" | "tree" | "work" | "runs" | "write";
+export type LinkGuard =
+  | "mode"
+  | "permission"
+  | "entry"
+  | "own"
+  | "session"
+  | "tree"
+  | "work"
+  | "runs"
+  | "write"
+  | ScheduleGuard;
+
+export const SCHEDULE_GUARDS = [
+  "schedules",
+  "schedule",
+  "new-schedule",
+  "change-schedule",
+  "run-schedule",
+  "schedule-log",
+] as const;
+export type ScheduleGuard = (typeof SCHEDULE_GUARDS)[number];
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-type Route = [method: Method, path: string, answer: LinkAnswer, guard?: LinkGuard];
+/** `query`: the parts of one that are passed on with it; the rest is left out. */
+type Route = [method: Method, path: string, answer: LinkAnswer, guard?: LinkGuard | undefined, query?: string[]];
 
 const AGENT = "spaces/:space/agent";
 
@@ -55,17 +79,22 @@ const ROUTES: Route[] = [
   ["GET", "spaces/:space/doc-folders/*name", DocFolderContents],
   ["DELETE", "spaces/:space/doc-folders/*name", "nothing", "write"],
   ["POST", "spaces/:space/move-doc-folder", "nothing", "write"],
-  ["GET", "spaces/:space/files", z.array(FileEntry)],
+  ["GET", "spaces/:space/files", z.array(FileEntry), undefined, ["dir"]],
   ["GET", "spaces/:space/text/*name", DocFile],
   ["PUT", "spaces/:space/text/*name", DocFile, "write"],
-  ["GET", "spaces/:space/file/*name", "bytes"],
-  ["HEAD", "spaces/:space/file/*name", "bytes"],
-  ["GET", "spaces/:space/attachment/*name", "bytes"],
-  ["HEAD", "spaces/:space/attachment/*name", "bytes"],
+  ["GET", "spaces/:space/file/*name", "bytes", undefined, ["download"]],
+  ["HEAD", "spaces/:space/file/*name", "bytes", undefined, ["download"]],
+  ["GET", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
+  ["HEAD", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
+  ["GET", "tasks", TaskViewList, "schedules", ["space"]],
+  ["POST", "tasks", TaskView, "new-schedule"],
+  ["GET", "tasks/:task", TaskView, "schedule"],
+  ["PUT", "tasks/:task", TaskView, "change-schedule"],
+  ["DELETE", "tasks/:task", "nothing", "schedule"],
+  ["POST", "tasks/:task/run", "nothing", "run-schedule"],
+  ["POST", "tasks/:task/stop", "nothing", "schedule"],
+  ["GET", "activity/sessions/:log", ActivityPage, "schedule-log", ["latest"]],
 ];
-
-/** The only parts of a query that are passed on: which folder to list, and saving a file instead of showing it. */
-export const LINK_QUERY = ["dir", "download"];
 
 /** A part of a path: an id, never one that would climb out of its place or start a query. */
 const PART = "(?!\\.{1,2}(?:/|$))(?:[A-Za-z0-9._~:@!-]|%3A|%40|%20)+";
@@ -73,10 +102,11 @@ const PART = "(?!\\.{1,2}(?:/|$))(?:[A-Za-z0-9._~:@!-]|%3A|%40|%20)+";
 /** A path in a folder, each part of it as a URL has it. */
 const REST = "[^?#]+";
 
-const PATTERNS = ROUTES.map(([method, path, answer, guard]) => ({
+const PATTERNS = ROUTES.map(([method, path, answer, guard, query = []]) => ({
   method,
   answer,
   guard,
+  query,
   pattern: new RegExp(
     `^${path.replace(/([:*])([a-z]+)/g, (_, kind, name) => `(?<${name}>${kind === ":" ? PART : REST})`)}$`,
   ),
@@ -86,7 +116,7 @@ const PATTERNS = ROUTES.map(([method, path, answer, guard]) => ({
 export const linkApiRoute = (method: string, path: string) => {
   for (const route of PATTERNS) {
     const found = route.method === method ? route.pattern.exec(path) : null;
-    if (found) return { answer: route.answer, guard: route.guard, params: { ...found.groups } };
+    if (found) return { answer: route.answer, guard: route.guard, query: route.query, params: { ...found.groups } };
   }
   return undefined;
 };

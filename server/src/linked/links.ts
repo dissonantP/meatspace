@@ -10,7 +10,7 @@ export const keyBody = (key: string) => key.split(" ").slice(0, 2).join(" ");
 export class LinkedError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 403 | 404 | 409 | 413 | 429 | 503 = 400,
+    readonly status: 400 | 403 | 404 | 409 | 412 | 413 | 429 | 503 = 400,
   ) {
     super(message);
   }

@@ -114,7 +114,7 @@ test("the bottom bar's menu sets the format and the theme in one go", async ({ p
 });
 
 test("Admin sets the reply format", async ({ page }) => {
-  await page.goto("/admin/app");
+  await page.goto("/admin/agent-clis");
   const panel = page.getByRole("region", { name: "Reply format" });
   await panel.getByText("OpenUI").click();
   await expect.poll(() => settings(page)).toMatchObject({ format: "openui" });

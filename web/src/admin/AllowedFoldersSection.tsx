@@ -13,7 +13,7 @@ import { Panel } from "./Panel";
 const URL = "/api/settings/allowed-folders";
 const parse = (body: unknown) => AllowedFoldersSetting.parse(body);
 
-/** Admin › Allowed folders: the extra folders agents on this machine may work in, saved at once as they change. */
+/** Admin › General's allowed folders: the extra folders agents on this machine may work in, saved at once as they change. */
 export function AllowedFoldersSection() {
   const { list, error, refresh } = useList(URL, parse);
   const [browsing, setBrowsing] = useState(false);
@@ -32,7 +32,10 @@ export function AllowedFoldersSection() {
   };
   const add = (path: string) => list && path && void save([...list.folders, path]);
   return (
-    <Panel title="Extra folders">
+    <Panel
+      title="Allowed folders"
+      about="Folders agents on the main machine may also work in, subfolders included. The projects folder (normally ~/Projects) and the spaces folder are always allowed."
+    >
       {error ? (
         <ErrorState message={error} onRetry={refresh} />
       ) : !list ? (

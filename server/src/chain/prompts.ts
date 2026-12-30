@@ -2,7 +2,7 @@ import type { PromptId, ReportingPrompt } from "@meatspace/shared";
 import { editSettings, loadSettings } from "../settings";
 
 /**
- * The parts of the reporting prompts a person can edit in Admin › Reporting, with their defaults,
+ * The parts of the reporting prompts a person can edit in Admin › Summaries & background work, with their defaults,
  * and the safety line that always goes with each. The rest of each prompt (what the summarizer is
  * given and how to reply) is fixed, in the code that builds it.
  */

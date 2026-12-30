@@ -41,7 +41,7 @@ import { newSpaceSettings, SpaceDefaultsSetting } from "../../spaces/defaults";
 import { SpaceFolders } from "../../spaces/folders";
 import { PinsSetting } from "../../spaces/pins";
 import { SpaceStore } from "../../spaces/store";
-import { Tasks } from "../../tasks/tasks";
+import { Tasks, type TasksOptions } from "../../tasks/tasks";
 import { FakeTerminalBackend } from "../../terminals/testing/fake";
 import { agentsWithChain } from "..";
 import { InboxStore } from "../inbox";
@@ -110,7 +110,9 @@ export function makeServer(
     onHold = false,
     heldSince,
     linking,
+    linkRefuses,
   }: {
+    linkRefuses?: TasksOptions["linkRefuses"];
     describeIdle?: boolean;
     judge?: Summarizer;
     summaryWaitMs?: number;
@@ -209,6 +211,7 @@ export function makeServer(
     activity,
     dataDir: dirs.config,
     onHold,
+    linkRefuses,
     workflow: runnableWorkflow(flows, roles, (id) => spaceReader(levels, spaces, agents, id)),
     usedWorkflow: (space, flow) => flows.uses.add(space, flow),
   });

@@ -1,7 +1,7 @@
-import { describeHeartbeat, type FlowSummary, heartbeatOf, type TaskView } from "@meatspace/shared";
-import { useState } from "react";
+import { type FlowSummary, linkMayRun, type TaskView } from "@meatspace/shared";
+import { useEffect, useRef, useState } from "react";
 import { NewButton, Panel } from "../admin/Panel";
-import { errorText } from "../api";
+import { errorText, isUnreachable } from "../api";
 import { useFlows } from "../flows/api";
 import { FlowLink } from "../flows/FlowLink";
 import { isMeatspaceHost, machineName, meatspaceHost } from "../meatspaceHost";
@@ -14,7 +14,9 @@ import { Row } from "../ui/Row";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { type Column, Table } from "../ui/Table";
 import { when } from "../ui/time";
+import { FixedTaskDialog } from "./FixedTaskDialog";
 import { HeartbeatDialog, isHeartbeat } from "./HeartbeatDialog";
+import { ScheduleText } from "./ScheduleText";
 import { TaskDialog } from "./TaskDialog";
 import { RunMark } from "./TaskRuns";
 import { deleteTask, runTask, saveTask, stopTask, useTasks } from "./tasks";
@@ -30,7 +32,8 @@ export type OpenTask = { task: TaskView; lastRun?: boolean } | { workflow: FlowS
  * The schedules table: every schedule, or with `spaceId` that space's. A row opens its dialog (a
  * heartbeat's simple form, or the full one), Last run opens it on that run, Run now runs it and its ⋯
  * turns it off or on or deletes it; New heartbeat (in a space) and New schedule add one. The workflow a
- * schedule runs is a link to its editor.
+ * schedule runs is a link to its editor. With `there`, the space is a linked Meatspace's, whose schedules are read and
+ * run there: one that may not be from here (see linkMayRun) is only shown, turned off, stopped or deleted.
  */
 export function TasksTable({
   spaces,
@@ -38,8 +41,14 @@ export function TasksTable({
   dialog,
   onCreated,
   onWorkflow = (id) => navigate({ view: "admin", section: "workflows", item: id }),
+  there,
+  unreachable,
 }: {
   spaces: Spaces;
+  /** The linked Meatspace's name, if the space is one of its. */
+  there?: string;
+  /** It can't be reached, which what's around the table says. */
+  unreachable?: boolean;
   spaceId?: string;
   /** The open dialog, when what's around the table opens it too. */
   dialog?: [OpenTask | undefined, (open: OpenTask | undefined) => void];
@@ -52,27 +61,46 @@ export function TasksTable({
   const own = useState<OpenTask>();
   const [open, setOpen] = dialog ?? own;
   const [runError, setRunError] = useState<string>();
+  /** Whether it failed only as a linked Meatspace couldn't be reached. */
+  const unreached = useRef(false);
+  // That's over once its schedules are read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each read that gets there.
+  useEffect(() => {
+    if (!unreached.current) return;
+    unreached.current = false;
+    setRunError(undefined);
+  }, [tasks]);
   const [removing, setRemoving] = useState<TaskView>();
-  const { list: flows } = useFlows();
+  const ownFlows = useFlows();
+  // This Meatspace's workflows say nothing of another's.
+  const flows = there === undefined ? ownFlows.list : undefined;
+  const shows = (id: string) => {
+    const space = spaces.space(id);
+    return !!space && !space.nameOnly;
+  };
+  const fixed = (t: TaskView) => there !== undefined && !linkMayRun(t, shows);
 
   /** Does something to a task from its row, saying if it fails. */
   const act = async (what: () => Promise<unknown>) => {
     setRunError(undefined);
+    unreached.current = false;
     try {
       await what();
     } catch (e) {
+      unreached.current = there !== undefined && isUnreachable(e);
       setRunError(errorText(e));
     }
     await refresh();
   };
 
+  const turn = (t: TaskView): MenuItem => ({
+    label: t.enabled ? "Turn off" : "Turn on",
+    icon: t.enabled ? "stop" : "play",
+    onSelect: () => void act(() => saveTask(t.id, { ...t, enabled: !t.enabled }, t)),
+  });
   const menu = (t: TaskView): MenuItem[] => [
-    { label: "Edit", icon: "pencil", onSelect: () => setOpen({ task: t }) },
-    {
-      label: t.enabled ? "Turn off" : "Turn on",
-      icon: t.enabled ? "stop" : "play",
-      onSelect: () => void act(() => saveTask(t.id, { ...t, enabled: !t.enabled })),
-    },
+    ...(fixed(t) ? [] : [{ label: "Edit", icon: "pencil" as const, onSelect: () => setOpen({ task: t }) }]),
+    ...(fixed(t) && !t.enabled ? [] : [turn(t)]),
     { label: "Delete", icon: "trash", danger: true, onSelect: () => setRemoving(t) },
   ];
 
@@ -84,8 +112,16 @@ export function TasksTable({
     const task = openTask;
     const openRun = typeof open === "object" && "task" in open && open.lastRun;
     const workflow = typeof open === "object" && "workflow" in open ? open.workflow : undefined;
+    if (task && there !== undefined && fixed(task))
+      return <FixedTaskDialog task={task} there={there} openRun={openRun} onClose={closeDialog} />;
     return open === "heartbeat" || (task && isHeartbeat(task)) ? (
-      <HeartbeatDialog {...(task && { task })} spaceId={spaceId} openRun={openRun} onClose={closeDialog} />
+      <HeartbeatDialog
+        {...(task && { task })}
+        spaceId={spaceId}
+        openRun={openRun}
+        linked={there !== undefined}
+        onClose={closeDialog}
+      />
     ) : (
       <TaskDialog
         spaces={spaces}
@@ -95,6 +131,7 @@ export function TasksTable({
         openRun={openRun}
         onCreated={onCreated}
         workflowLink={{ spaceId, onOpen: onWorkflow }}
+        linked={there !== undefined}
         onClose={closeDialog}
       />
     );
@@ -118,6 +155,7 @@ export function TasksTable({
           onLastRun={() => setOpen({ task: t, lastRun: true })}
           spaceId={spaceId}
           onWorkflow={onWorkflow}
+          linked={there !== undefined}
         />
       ),
     },
@@ -144,6 +182,7 @@ export function TasksTable({
   // As the table last read it, so its dialog's runs follow a run going; as it opened, once moved to another space.
   const openTask =
     typeof open === "object" && "task" in open ? (tasks?.find((t) => t.id === open.task.id) ?? open.task) : undefined;
+  if (!tasks && unreachable) return null;
   if (!tasks) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
   const content = (
     <div className={spaceId ? "ms-tasks" : "ms-tasks ms-tasks-all"}>
@@ -174,7 +213,7 @@ export function TasksTable({
                   name="play"
                   label={t.running ? "Running" : "Run now"}
                   className="ghost"
-                  disabled={t.running || !t.enabled || t.held || workflowGone(t, flows)}
+                  disabled={t.running || !t.enabled || t.held || fixed(t) || workflowGone(t, flows)}
                   onClick={() => void act(() => runTask(t.id))}
                 />
               )}
@@ -221,8 +260,11 @@ function TaskName({
   space,
   onLastRun,
   onWorkflow,
+  linked,
 }: {
   task: TaskView;
+  /** The space is a linked Meatspace's, whose machines and workflows aren't this one's. */
+  linked?: boolean;
   flows?: FlowSummary[];
   /** The space whose table this is, if it's one's. */
   spaceId?: string;
@@ -243,7 +285,7 @@ function TaskName({
     { text: <ScheduleText task={task} />, only: inSpace ? "" : "ms-task-narrow" },
     inSpace && task.enabled && !task.held && task.nextRun && { text: `next ${when(task.nextRun)}` },
     inSpace && task.lastRun && { text: `last ${when(task.lastRun)}` },
-    commandNote(task),
+    linked ? thereNote(task) : commandNote(task),
     flow && {
       text:
         flow.name === task.name ? (
@@ -287,6 +329,13 @@ function commandNote({ action, machine = meatspaceHost(), held }: TaskView) {
   return !isMeatspaceHost(machine) && { text: `on ${machine}`, only: "" };
 }
 
+/** What a linked Meatspace's schedule runs when that's not a prompt, and whether its command doesn't run there. */
+function thereNote({ action, held }: TaskView) {
+  if (action.kind === "workflow") return { text: `runs workflow ${action.workflow}`, only: "" };
+  if (action.kind !== "process") return undefined;
+  return held ? { text: "doesn't run: its space moved", bad: true, only: "" } : { text: "command", only: "" };
+}
+
 /** How the last run went and when (just how, on a narrow table), which opens that run; nothing before the first run. */
 function LastRun({ task, onOpen }: { task: TaskView; onOpen: () => void }) {
   const outcome = task.running ? "running" : task.lastOutcome;
@@ -308,12 +357,4 @@ function LastRun({ task, onOpen }: { task: TaskView; onOpen: () => void }) {
       <span className="ms-task-last-at">{at}</span>
     </button>
   );
-}
-
-/** When it runs: in words for a heartbeat's kind of schedule or a single time, else its cron; the tooltip has it as stored. */
-function ScheduleText({ task: { schedule } }: { task: TaskView }) {
-  const beat = heartbeatOf(schedule);
-  if (beat) return <span title={schedule}>{describeHeartbeat(beat)}</span>;
-  if (/^\d{4}-\d\d-\d\d[T ]/.test(schedule)) return <span title={schedule}>Once, {when(schedule)}</span>;
-  return <code title={schedule}>{schedule}</code>;
 }

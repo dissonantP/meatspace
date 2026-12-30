@@ -120,7 +120,7 @@
 }
 
 /*
- * Admin › All schedules: as wide as Admin's pages. Space and Schedule are columns only where the name
+ * Admin › Schedules: as wide as Admin's pages. Space and Schedule are columns only where the name
  * still has room beside them; else they're under it.
  */
 .ms-tasks.ms-tasks-all,
@@ -129,12 +129,14 @@
 }
 .ms-tasks-all .ms-table :is(th, td).ms-tcol-secondary {
   width: calc(14 * var(--u));
+  min-width: calc(14 * var(--u));
   max-width: calc(14 * var(--u));
 }
 /* Space names are the longer of the two. */
 .ms-tasks-all .ms-table :is(th, td).ms-tcol-secondary:nth-child(3) {
-  width: calc(18 * var(--u));
-  max-width: calc(18 * var(--u));
+  width: calc(16 * var(--u));
+  min-width: calc(16 * var(--u));
+  max-width: calc(16 * var(--u));
 }
 @container (width < 52rem) {
   .ms-tasks-all .ms-table .ms-tcol-secondary {
@@ -164,6 +166,11 @@
   overflow: auto;
   background: var(--panel);
   overflow-wrap: anywhere;
+}
+/* A prompt as it's written, in the body face. */
+.ms-task-prompt {
+  font: inherit;
+  white-space: pre-wrap;
 }
 .ms-task-output {
   font-family: var(--mono);

@@ -1,4 +1,4 @@
-import { type ChatItem, type SpaceInboxEntry, SpaceTree } from "@meatspace/shared";
+import { type ChatItem, type SpaceInboxEntry, SpaceTree, type TaskView } from "@meatspace/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
@@ -9,7 +9,9 @@ import { FILES_START, type FilesPlace, type Route } from "../route";
 import { OpenFileContext } from "../space/openFile";
 import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
-import { type Space, spacesFrom } from "../spaces/spaces";
+import { type Space, type Spaces, spacesFrom, viewOf } from "../spaces/spaces";
+import { ScheduledNotice } from "../tasks/ScheduledNotice";
+import { TasksTable } from "../tasks/TasksTable";
 import { ForeignText } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -23,9 +25,10 @@ import "../space/space.css";
 import "../spaces/machine.css";
 
 /** What of a space there can be opened from here. */
-const PARTS: { value: "chat" | "files"; label: string }[] = [
+const PARTS: { value: "chat" | "files" | "scheduled"; label: string }[] = [
   { value: "chat", label: "Chat" },
   { value: "files", label: "Files" },
+  { value: "scheduled", label: "Scheduled" },
 ];
 
 /** How often its spaces are read again, as this Meatspace's own are. */
@@ -93,7 +96,20 @@ function useUnsent(link: string, space: string) {
   return { reachable: chat?.reachable, shown };
 }
 
-/** A space of a linked Meatspace that lets this one's user operate it: its chat, as one of this one's own. */
+/** The space's schedules, as its own Workflows tab lists them. */
+function Scheduled(props: { spaces: Spaces; spaceId: string; there: string; unreachable: boolean }) {
+  const [made, setMade] = useState<TaskView>();
+  return (
+    <div className="ms-workflows">
+      {made && <ScheduledNotice task={made} onDismiss={() => setMade(undefined)} />}
+      <section aria-label="Scheduled">
+        <TasksTable {...props} onCreated={setMade} />
+      </section>
+    </div>
+  );
+}
+
+/** A space of a linked Meatspace that lets this one's user operate it: its parts, as one of this one's own. */
 export function OperatedSpace({ link, name: on, space: id }: { link: string; name: string; space: string }) {
   const { value, error, refresh } = usePolled(`/api/linked/${encodeURIComponent(link)}/api/spaces`, parse, POLL_MS);
   const spaces = value?.map((s) => operated(link, s));
@@ -122,6 +138,7 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   const spaceOf = (named: string) => spaces?.find((s) => s.id === named || linkedParts(s.id)?.space === named);
   const routeTo = (named: string): Route => ({ view: "linked", link, space: linkedParts(named)?.space ?? named });
   const changed = async () => void (await refresh());
+  const all = viewOf(spaces as [Space, ...Space[]], undefined, changed, false);
   return (
     <section className="ms-space" aria-label={space.name}>
       <header className="ms-space-head ms-linked-head">
@@ -152,6 +169,12 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
               ) : (
                 <Chat space={space} onChange={changed} spaceOf={spaceOf} routeTo={routeTo} tail={unsent.shown} />
               ))}
+            {tab === "scheduled" && (
+              <>
+                {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}
+                <Scheduled spaces={all} spaceId={space.id} there={on} unreachable={gone} />
+              </>
+            )}
             {(tab === "files" || filesOpened) && (
               <div style={{ display: tab === "files" ? "contents" : "none" }}>
                 {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}

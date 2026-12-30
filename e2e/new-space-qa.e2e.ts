@@ -48,7 +48,7 @@ async function openFromTopBar(page: Page) {
   await expect(form(page)).toBeVisible();
 }
 
-async function choose(page: Page, label: "Parent" | "Host" | "Role", option: RegExp | string) {
+async function choose(page: Page, label: "Parent" | "Machine" | "Role", option: RegExp | string) {
   await form(page).getByRole("combobox", { name: label }).click();
   await page.getByRole(label === "Parent" ? "treeitem" : "option", { name: option }).click();
 }
@@ -67,7 +67,7 @@ test("top bar, only a name: lands under Home, opens, and stays after reload", as
   await openFromTopBar(page);
   const dialog = form(page);
   await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("Home");
-  await expect(dialog.getByRole("combobox", { name: "Host" })).toHaveText("local");
+  await expect(dialog.getByRole("combobox", { name: "Machine" })).toHaveText("local");
   await expect(dialog.getByRole("radio", { name: "Auto" })).toBeChecked();
   await expect(nameBox(page)).toBeFocused();
   await page.screenshot({ path: info.outputPath("1-form.png") });
@@ -143,7 +143,7 @@ test("Parent on another host: Host follows it, and back", async ({ page }, info)
   expect(made.ok()).toBe(true);
 
   await openFromTopBar(page);
-  const host = form(page).getByRole("combobox", { name: "Host" });
+  const host = form(page).getByRole("combobox", { name: "Machine" });
   await expect(host).toHaveText("local");
   await choose(page, "Parent", new RegExp(parentName));
   await expect(host).toHaveText(far as string);
@@ -166,7 +166,7 @@ test("Parent on another host: Host follows it, and back", async ({ page }, info)
   await page.goto("/");
   await showNavigator(page);
   await newSubspaceFromRow(page, parentName);
-  await expect(form(page).getByRole("combobox", { name: "Host" })).toHaveText(far as string);
+  await expect(form(page).getByRole("combobox", { name: "Machine" })).toHaveText(far as string);
 });
 
 test("Existing folder picked in the folder browser", async ({ page }, info) => {

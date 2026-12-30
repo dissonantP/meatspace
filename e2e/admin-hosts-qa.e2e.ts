@@ -34,8 +34,8 @@ const hostRow = (page: Page, name: string) => section(page).getByRole("button", 
 
 /** Adds a host through Add host. */
 async function addHost(page: Page, name: string, command: string, roots: string) {
-  await section(page).getByRole("button", { name: "Add host" }).click();
-  const add = page.getByRole("dialog", { name: "Add host" });
+  await section(page).getByRole("button", { name: "Add machine" }).click();
+  const add = page.getByRole("dialog", { name: "Add machine" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
   await add.getByRole("textbox", { name: "Command that starts the agent" }).fill(command);
@@ -74,7 +74,7 @@ test.describe("127 Admin › Hosts", () => {
   }, info) => {
     const shot = (n: string) => page.screenshot({ path: info.outputPath(`${n}.png`), fullPage: true });
     const name = unique("qa");
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     const add = await addHost(page, name, "false", "/srv/work");
     await add.getByRole("button", { name: "Add" }).click();
     await expect(add).toBeHidden();
@@ -123,7 +123,7 @@ test.describe("127 Admin › Hosts", () => {
   });
 
   test("Add host refuses a bad name, a missing command or root, an open quote, and local", async ({ page }) => {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     const add = await addHost(page, "Bad_Name", "x", "/srv");
     const addButton = add.getByRole("button", { name: "Add" });
     await expect(addButton).toBeDisabled();
@@ -153,7 +153,7 @@ test.describe("127 Admin › Hosts", () => {
   test("Add host with the name of a host that exists doesn't replace that host", async ({ page }) => {
     const name = unique("qa");
     await page.request.put(`/api/hosts/${name}`, { data: { command: ["keep-me"], roots: ["/srv/keep"] } });
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     const add = await addHost(page, name, "replaced", "/srv/replaced");
     await add.getByRole("button", { name: "Add" }).click();
     // Either refused in the dialog or never sent; the host that was there is unchanged.
@@ -170,7 +170,7 @@ test.describe("127 Admin › Hosts", () => {
     // Like a command that left out the adapter: a process that runs but never speaks ACP. It exits
     // on its own after 70s so the test server can still stop.
     await page.request.put(`/api/hosts/${name}`, { data: { command: ["sleep", "70"], roots: ["/srv"] } });
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await hostRow(page, name).click();
     const dialog = page.getByRole("dialog", { name });
     await dialog.getByRole("button", { name: "Check" }).click();
@@ -180,7 +180,7 @@ test.describe("127 Admin › Hosts", () => {
   });
 
   test("this machine lists its roots, readable in full, and has nothing to edit", async ({ page }, info) => {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await hostRow(page, "local").click();
     const dialog = page.getByRole("dialog", { name: "local" });
     const spacesRoot: string = (await (await page.request.get("/api/settings/spaces-root")).json()).path;
@@ -202,13 +202,13 @@ test.describe("127 Admin › Hosts", () => {
     page,
   }) => {
     const name = unique("qa");
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     const add = await addHost(page, name, await fakeCommand(page), tmpdir());
     await add.getByRole("button", { name: "Add" }).click();
     await expect(add).toBeHidden();
 
     await page.getByRole("banner").getByRole("button", { name: "New space", exact: true }).click();
-    await form(page).getByRole("combobox", { name: "Host" }).click();
+    await form(page).getByRole("combobox", { name: "Machine" }).click();
     await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -218,7 +218,7 @@ test.describe("127 Admin › Hosts", () => {
         data: { name: unique("On"), settings: { host: name, folder: { kind: "existing", path: FAKE_FOLDER } } },
       })
     ).json();
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await hostRow(page, name).click();
     await page.getByRole("dialog", { name }).getByRole("button", { name: "Delete" }).click();
     await page
@@ -242,7 +242,7 @@ test.describe("127 Admin › Hosts", () => {
 
 test.describe("161 No default host", () => {
   test("Hosts has no default marker; the defaults have no host", async ({ page }, info) => {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await expect(hostRow(page, "local")).toBeVisible();
     await expect(section(page).getByRole("img", { name: /default/i })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("hosts.png"), fullPage: true });
@@ -253,7 +253,7 @@ test.describe("161 No default host", () => {
   test("a new top-level space gets this machine; a child of a remote space gets that host", async ({ page }, info) => {
     const top = unique("Top");
     await newSpaceFromForm(page, top);
-    await expect(form(page).getByRole("combobox", { name: "Host" })).toHaveText("local");
+    await expect(form(page).getByRole("combobox", { name: "Machine" })).toHaveText("local");
     await form(page).getByRole("button", { name: "Create" }).click();
     await expect(form(page)).toBeHidden();
     expect((await spacePathd(page, top))?.settings.host ?? "local").toBe("local");
@@ -264,7 +264,7 @@ test.describe("161 No default host", () => {
     });
     const child = unique("Child");
     await newSpaceFromForm(page, child, far);
-    await expect(form(page).getByRole("combobox", { name: "Host" })).toHaveText(FAKE_HOST);
+    await expect(form(page).getByRole("combobox", { name: "Machine" })).toHaveText(FAKE_HOST);
     await page.screenshot({ path: info.outputPath("child-form.png") });
     await form(page).getByRole("button", { name: "Create" }).click();
     await expect(form(page)).toBeHidden();
@@ -327,7 +327,7 @@ test.describe("131 Agent CLIs", () => {
     claudeReady();
     rmSync(join(bin, "codex"), { force: true });
     expect((await page.request.post(`${base}/api/login`, { data: { password: "clis password" } })).ok()).toBe(true);
-    await openSection(page, "Agent CLIs", base);
+    await openSection(page, "Accounts & defaults", base);
     const claude = section(page).locator(".ms-row", { hasText: "Claude Code" }).first();
     const codexRow = section(page).locator(".ms-row", { hasText: "Codex" }).first();
     await expect(claude).toContainText("2.1.0");
@@ -345,14 +345,14 @@ test.describe("131 Agent CLIs", () => {
     // Codex installed but not logged in.
     codex(false);
     await section(page).getByRole("button", { name: "Check again" }).click();
-    await expect(codexRow).toContainText("Codex · not logged in");
-    await expect(codexRow.getByRole("img", { name: "Not logged in" })).toBeVisible();
+    await expect(codexRow).toContainText("Codex Not logged in");
+    await expect(codexRow).toContainText("Needs setup");
     await page.screenshot({ path: info.outputPath("2-not-logged-in.png"), fullPage: true });
 
     // Logged in: ready, but still not a choice until Codex spaces (task 133).
     codex(true);
     await section(page).getByRole("button", { name: "Check again" }).click();
-    await expect(codexRow.getByRole("img", { name: "Ready" })).toBeVisible();
+    await expect(codexRow).toContainText("Ready");
     await section(page).getByRole("combobox", { name: "Agent CLI" }).click();
     await expect(page.getByRole("option")).toHaveText(["Claude Code"]);
     await page.keyboard.press("Escape");
@@ -378,7 +378,7 @@ test.describe("138 Admin defaults for permission mode and model", () => {
   test("change both; a new space gets them and its agent starts with them; an older space keeps its own", async ({
     page,
   }, info) => {
-    await openSection(page, "Agent CLIs");
+    await openSection(page, "Accounts & defaults");
     const panel = section(page);
     await expect(panel.getByRole("combobox", { name: "Permission mode" })).toBeVisible();
     await expect(panel.getByRole("combobox", { name: "Model" })).toBeVisible();
@@ -436,7 +436,7 @@ test.describe("138 Admin defaults for permission mode and model", () => {
 
   test("a change here keeps what Admin › Reporting saved meanwhile", async ({ page }, info) => {
     test.skip(!appWide(info), "the defaults are app-wide");
-    await openSection(page, "Agent CLIs");
+    await openSection(page, "Accounts & defaults");
     const panel = section(page);
     await expect(panel.getByRole("combobox", { name: "Permission mode" })).toBeVisible();
     const was = await (await page.request.get("/api/settings/space-defaults")).json();
@@ -461,11 +461,11 @@ test.describe("134 Admin › Spaces folder", () => {
   test("change it with the folder browser; Auto folders made afterwards go there, earlier ones stay", async ({
     page,
   }, info) => {
-    await openSection(page, "Spaces folder");
+    await openSection(page, "General");
     const was: string = (await (await page.request.get("/api/settings/spaces-root")).json()).path;
     const field = section(page).getByRole("textbox", { name: "Spaces folder" });
     await expect(field).toHaveValue(was);
-    await section(page).getByRole("button", { name: "Browse…" }).click();
+    await section(page).getByRole("region", { name: "Spaces folder" }).getByRole("button", { name: "Browse…" }).click();
     const browser = page.getByRole("dialog", { name: "Pick a folder" });
     await expect(browser).toBeVisible();
     await page.screenshot({ path: info.outputPath("browser.png") });
@@ -485,7 +485,10 @@ test.describe("134 Admin › Spaces folder", () => {
     const beforeFolder = await folderOf(before.id);
     expect(beforeFolder).toMatch(new RegExp(`^${was}/`));
     try {
-      await section(page).getByRole("button", { name: "Browse…" }).click();
+      await section(page)
+        .getByRole("region", { name: "Spaces folder" })
+        .getByRole("button", { name: "Browse…" })
+        .click();
       await browser.getByRole("button", { name: `Expand ${basename(projectsFixture)}` }).click();
       await browser.getByRole("button", { name: basename(target), exact: true }).click();
       await browser.getByRole("button", { name: `Choose ${basename(target)}` }).click();

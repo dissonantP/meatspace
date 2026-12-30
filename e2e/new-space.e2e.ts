@@ -27,7 +27,7 @@ test("New space in the top bar: only a name, lands under Home and opens", async 
   await page.getByRole("banner").getByRole("button", { name: "New space", exact: true }).click();
   const dialog = form(page);
   await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("Home");
-  await expect(dialog.getByRole("combobox", { name: "Host" })).toHaveText("local");
+  await expect(dialog.getByRole("combobox", { name: "Machine" })).toHaveText("local");
   await expect(dialog.getByRole("radio", { name: "Auto" })).toBeChecked();
   await page.screenshot({ path: info.outputPath("form.png") });
 

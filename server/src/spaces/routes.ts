@@ -190,14 +190,14 @@ export const spaceDefaultsRoutes = (defaults: SpaceDefaultsSetting) =>
       async (c) => c.json(defaults.set(c.var.body)),
     );
 
-/** The spaces root, under /api/settings/spaces-root (Admin › Spaces folder). Changing it is the user's: it widens where agents may work. */
+/** The spaces root, under /api/settings/spaces-root (Admin › General). Changing it is the user's: it widens where agents may work. */
 export const spacesRootRoutes = (root: SpacesRoot) =>
   new Hono()
     .onError(errorResponses)
     .get("/", (c) => c.json({ path: root.get() }))
     .put("/", usersOnly, withBody(SpacesRootSetting), async (c) => c.json({ path: root.set(c.var.body.path) }));
 
-/** The extra folders agents may work in, under /api/settings/allowed-folders (Admin › Allowed folders). Changing it is the user's. */
+/** The extra folders agents may work in, under /api/settings/allowed-folders (Admin › General). Changing it is the user's. */
 export const allowedFoldersRoutes = (allowed: AllowedFolders) =>
   new Hono()
     .onError(errorResponses)

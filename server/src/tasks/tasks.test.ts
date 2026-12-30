@@ -430,3 +430,17 @@ test("a command is stopped at its timeout, or when it's stopped", async () => {
   const [end] = await untilEnded(s, task.id);
   expect(end).toMatchObject({ outcome: "failed", error: "stopped by SIGTERM" });
 });
+
+test("what a link's user writes is kept as that link's, on the task and on what it sends, until someone rewrites it", async () => {
+  const s = makeServer();
+  const space = await createSpace(s, "A");
+  const agent = await agentOf(s, space);
+  const made = s.tasks.create(prompt(space.id, "from there"), { link: "l1" });
+  expect(made.link).toBe("l1");
+  s.tasks.runNow(made.id);
+  await untilEnded(s, made.id);
+  expect((await s.inboxOf(agent)).find((e) => e.kind === "task")).toMatchObject({ link: "l1" });
+  const off = s.tasks.replace(made.id, prompt(space.id, "from there", { enabled: false }));
+  expect(off.link).toBe("l1");
+  expect(s.tasks.replace(made.id, prompt(space.id, "mine now")).link).toBeUndefined();
+});

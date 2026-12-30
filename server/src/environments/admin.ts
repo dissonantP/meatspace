@@ -138,14 +138,14 @@ export class Environments {
   }
 
   saveKind(name: string, kind: EnvironmentKind, { onlyNew = false } = {}) {
-    if (onlyNew && Object.hasOwn(this.kinds(), name)) throw new ConflictError(`there's already a kind ${name}`);
+    if (onlyNew && Object.hasOwn(this.kinds(), name)) throw new ConflictError(`there's already a type ${name}`);
     this.editKinds((kinds) => ({ ...kinds, [KindName.parse(name)]: EnvironmentKind.parse(kind) }));
   }
 
   removeKind(name: string) {
     this.kind(name);
     if (this.records.some((r) => r.kind === name))
-      throw new ConflictError(`there are environments of ${name}: delete them first`);
+      throw new ConflictError(`there are environments of the type ${name}: delete them first`);
     this.editKinds(({ [name]: _, ...others }) => others);
   }
 
@@ -408,7 +408,7 @@ export class Environments {
   private kind(name: string): EnvironmentKind {
     const kinds = this.kinds();
     const kind = Object.hasOwn(kinds, name) ? kinds[name] : undefined;
-    if (!kind) throw new NotFoundError(`no kind of environment ${name}`);
+    if (!kind) throw new NotFoundError(`no type of environment ${name}`);
     return kind;
   }
 

@@ -158,7 +158,12 @@ export const taskRoutes = (
       commandsApproved<TaskBody, "/">(approve, (c) => asked(c, newCommand(tasks, c.var.body))),
       async (c) => {
         const by = c.get("agentSession");
-        const made = tasks.create(c.var.body, by && requestOf(by), approvedFor(c), by && writerOf(by));
+        const made = tasks.create(c.var.body, {
+          request: by && requestOf(by),
+          approvedFor: approvedFor(c),
+          writer: by && writerOf(by),
+          link: c.get("linkUser"),
+        });
         return c.json(told(c, made), 201);
       },
     )
@@ -174,7 +179,10 @@ export const taskRoutes = (
         const by = c.get("agentSession");
         const writer = by && writerOf(by);
         const limited = c.get("ownOnly") !== undefined;
-        return c.json(told(c, tasks.replace(c.req.param("id"), c.var.body, approvedFor(c), writer, limited)));
+        const id = c.req.param("id");
+        const link = c.get("linkUser");
+        const saved = tasks.replace(id, c.var.body, { approvedFor: approvedFor(c), writer, limited, link });
+        return c.json(told(c, saved));
       },
     )
     .delete("/:id", (c) => {

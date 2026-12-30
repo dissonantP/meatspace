@@ -122,7 +122,7 @@ for (const viewport of [
       ).ok(),
     ).toBe(true);
     expect((await page.request.post(`${server.base}/api/setup/finish`, { data: {} })).ok()).toBe(true);
-    await page.goto(`${server.base}/admin/account`);
+    await page.goto(`${server.base}/admin/general`);
 
     await passwordField(page, "Current password").fill("first password");
     await fillNew(page, "seven77");
@@ -147,9 +147,9 @@ for (const viewport of [
     await server.restart();
     await page.context().clearCookies();
     expect(await canLogIn(page, "first password")).toBe(false);
-    await page.goto(`${server.base}/admin/account`);
+    await page.goto(`${server.base}/admin/general`);
     await passwordField(page, "Password").fill("🦀🦀🦀🦀🦀🦀🦀🦀");
     await page.getByRole("button", { name: "Log in" }).click();
-    await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
   });
 }

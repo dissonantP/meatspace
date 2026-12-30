@@ -18,5 +18,10 @@ const STEP = /\/(\.|%2e){1,2}(\/|$)/i;
  */
 export const atLink = (url: string) => {
   const to = url.replace(/^\/api\/spaces\/([^/?~]+)~([^/?]+)/, "/api/linked/$1/api/spaces/$2");
-  return to !== url && STEP.test(to.split("?")[0] as string) ? "/api/linked/unaddressable" : to;
+  return to !== url ? kept(to) : to;
 };
+
+const kept = (to: string) => (STEP.test(to.split("?")[0] as string) ? "/api/linked/unaddressable" : to);
+
+/** `path` of the linked Meatspace's own API (after its `/api/`), for what isn't under a space's path. */
+export const atOther = (link: string, path: string) => kept(`/api/linked/${encodeURIComponent(link)}/api/${path}`);

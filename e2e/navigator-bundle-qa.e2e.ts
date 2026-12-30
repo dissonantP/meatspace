@@ -181,7 +181,10 @@ const section = (page: Page) => page.locator(".ms-admin-section");
 async function openHosts(page: Page) {
   await page.goto("/");
   await page.getByRole("banner").getByRole("button", { name: "Admin" }).click();
-  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("button", { name: "Hosts" }).click();
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("button", { name: "Ephemeral environments" })
+    .click();
 }
 
 test.describe("164 host Command follows the prefix", () => {
@@ -190,8 +193,8 @@ test.describe("164 host Command follows the prefix", () => {
   }, info) => {
     const name = unique("qa");
     await openHosts(page);
-    await section(page).getByRole("button", { name: "Add host" }).click();
-    const add = page.getByRole("dialog", { name: "Add host" });
+    await section(page).getByRole("button", { name: "Add machine" }).click();
+    const add = page.getByRole("dialog", { name: "Add machine" });
     await add.getByRole("radio", { name: "Plain SSH" }).check();
     const prefix = add.getByRole("textbox", { name: "Command to reach it" });
     const command = add.getByRole("textbox", { name: "Command that starts the agent" });
@@ -247,8 +250,8 @@ test.describe("164 host Command follows the prefix", () => {
   }) => {
     const name = unique("qd");
     await openHosts(page);
-    await section(page).getByRole("button", { name: "Add host" }).click();
-    const add = page.getByRole("dialog", { name: "Add host" });
+    await section(page).getByRole("button", { name: "Add machine" }).click();
+    const add = page.getByRole("dialog", { name: "Add machine" });
     await add.getByRole("radio", { name: "Plain SSH" }).check();
     await add.getByRole("textbox", { name: "Name" }).fill(name);
     await add.getByRole("textbox", { name: "Command to reach it" }).fill("sh -c");

@@ -6,27 +6,17 @@ import { isPreset, PRESETS } from "../appearance/schemes";
 import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, useTextSize } from "../textSize";
 import { Select } from "../ui/Field";
 import { IconButton } from "../ui/Icon";
-import { DayEndPanel } from "./DayEndPanel";
-import { EmbeddingPanel } from "./EmbeddingPanel";
-import { OtherMachinesPanel } from "./OtherMachinesPanel";
 import { NewButton, Panel, Setting } from "./Panel";
-import { RepliesPanel } from "./RepliesPanel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
-import { UsageLimitPanel } from "./UsageLimitPanel";
 
-/** Admin › App settings: text size, fonts and color scheme (kept per device), resuming after the usage limit, whether agents may create agents on other machines, when a day ends, and who may embed Meatspace. */
-export function AppSettingsSection() {
+/** Admin › Appearance: text size, fonts and color scheme, kept by this browser. */
+export function AppearanceSection() {
   return (
     <>
       <TextSizePanel />
       <FontPanel />
       <SchemePanel />
-      <RepliesPanel />
-      <UsageLimitPanel />
-      <OtherMachinesPanel />
-      <DayEndPanel />
-      <EmbeddingPanel />
     </>
   );
 }

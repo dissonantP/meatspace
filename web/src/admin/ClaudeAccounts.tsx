@@ -25,13 +25,14 @@ import { usePolled } from "../usePolled";
 import { ListRow } from "./ListRow";
 import { ToCopy } from "./MachineStatus";
 import { NewButton, Panel } from "./Panel";
+import { sentence } from "./sentence";
 
 const parseAccounts = (body: unknown) => ClaudeAccountList.parse(body);
 const MACHINES = "/api/claude-accounts/machines";
 const parseMachines = (body: unknown) => MachineAccounts.parse(body);
 /** How often the machines are looked at again: one may have connected. */
 const POLL_MS = 15_000;
-/** Sign-ins that end within this are said to. */
+/** Logins that end within this are said to. */
 const SOON_MS = 7 * 24 * 3600_000;
 
 const url = (host: string, path = "") => `/api/claude-accounts${path}?host=${encodeURIComponent(host)}`;
@@ -42,13 +43,13 @@ function detail({ email, plan, organization, signInEnds }: ClaudeAccount) {
   const ends =
     signInEnds && left !== undefined && left < SOON_MS
       ? left <= 0
-        ? "sign-in ended"
-        : `sign-in ends ${new Date(signInEnds).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+        ? "login ended"
+        : `login ends ${new Date(signInEnds).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
       : undefined;
   // A personal account's organisation is named after its email, which is already there.
   const org = organization?.includes(email) ? undefined : organization;
   const named = plan && plan.charAt(0).toUpperCase() + plan.slice(1);
-  return [named, org, ends].filter(Boolean).join(" · ");
+  return sentence([named, org, ends].filter(Boolean).join(" · "));
 }
 
 /** One machine's accounts: the one in use ticked, Switch and Remove on the others, and Add account. */
@@ -154,7 +155,7 @@ const WHY: Record<Exclude<NotShared, "no-client">, { text: string; kind: StatusK
   offline: { text: "Offline. Changes when it's back", kind: "off", word: "Offline" },
   asleep: { text: "Asleep. Changes when it wakes", kind: "off", word: "Asleep" },
   busy: { text: "Claude is busy there. Trying again", kind: "off", word: "Waiting" },
-  update: { text: "Needs a client update, in Hosts", kind: "setup", word: "Needs setup" },
+  update: { text: "Needs a client update", kind: "setup", word: "Needs setup" },
   off: { text: "Needs turning on there", kind: "setup", word: "Needs setup" },
   unsaved: { text: "Couldn't save its own login, so it wasn't switched", kind: "bad", word: "Failed" },
   failed: { text: "Couldn't switch. Trying again", kind: "bad", word: "Failed" },
@@ -175,7 +176,7 @@ const OWN_WHY: Partial<Record<NotShared, string>> = {
   offline: " · offline",
   asleep: " · asleep",
   off: " · needs turning on there to switch it here",
-  update: " · needs a client update, in Hosts",
+  update: " · needs a client update",
 };
 
 /** What's to be said of a machine, given that one on its own account isn't meant to be on this one. */
@@ -228,7 +229,7 @@ function OtherMachines({ machines, onChanged, onClose }: OthersProps) {
         })}
       </div>
       {without.length > 0 && (
-        <p className="ms-dialog-text">Need the Meatspace client, in Hosts: {without.join(", ")}</p>
+        <p className="ms-dialog-text">Need the Meatspace client, added under Other machines: {without.join(", ")}</p>
       )}
       {failed && <ErrorState message={failed} />}
     </Dialog>
@@ -252,7 +253,7 @@ function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: ()
   const accounts = own && !why;
   const said = reason(machine);
   if (!own && !said) return null;
-  const detail = said?.text ?? `kept on its own account${(why && OWN_WHY[why]) ?? ""}`;
+  const detail = said?.text ?? `Kept on its own account${(why && OWN_WHY[why]) ?? ""}`;
   return (
     <>
       <TreeKeys open={accounts ? open : undefined} onToggle={setOpen}>
@@ -271,7 +272,7 @@ function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: ()
 }
 
 /**
- * Admin › Agent CLIs: the Claude accounts of this machine, whose current one the others are on too. Of those it names
+ * Admin › Accounts & defaults: the Claude accounts of this machine, whose current one the others are on too. Of those it names
  * the ones that aren't.
  */
 export function ClaudeAccounts() {
@@ -293,7 +294,7 @@ export function ClaudeAccounts() {
             onOpen={() => setOpen(true)}
             title={`Other machines · ${sharing(value)}`}
             name="Other machines"
-            detail={sharing(value)}
+            detail={sentence(sharing(value))}
           />
           {value.machines.map((machine) => (
             <OtherMachine key={machine.name} machine={machine} onOpen={() => setOpen(true)} />

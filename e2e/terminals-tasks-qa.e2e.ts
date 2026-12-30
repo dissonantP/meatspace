@@ -307,7 +307,7 @@ test("three tasks over two spaces: All tasks lists three, a Tasks tab its own; R
   await expect(taskRow(page, slow.name).getByRole("button", { name: /^ok/ })).toBeVisible();
 });
 
-test("Admin › All tasks: New task adds one in a chosen space; a failed run shows failed", async ({ page }) => {
+test("Admin › Schedules: New task adds one in a chosen space; a failed run shows failed", async ({ page }) => {
   const space = await newSpace(page, unique("QA Target"));
   const name = unique("QA failing");
   await page.goto("/admin/tasks");

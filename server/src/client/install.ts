@@ -47,6 +47,6 @@ export async function uninstall(dir: string) {
   for (const path of [dir, dataDir(), join(homedir(), ".local", "bin", "meatspace-client")])
     rmSync(path, { recursive: true, force: true });
   console.log(
-    `The Meatspace client is gone from this machine. Your folders, files attached to messages (~/.meatspace), any shared instructions in ~/.claude, and saved Claude logins (~/.meatspace-logins) are still here.${existsSync(saved) ? ` Copies of files they replaced are in ${saved}.` : ""}\nRemove the machine in Meatspace too, in Admin, Hosts.`,
+    `The Meatspace client is gone from this machine. Your folders, files attached to messages (~/.meatspace), any shared instructions in ~/.claude, and saved Claude logins (~/.meatspace-logins) are still here.${existsSync(saved) ? ` Copies of files they replaced are in ${saved}.` : ""}\nRemove the machine in Meatspace too, in Admin, Ephemeral environments.`,
   );
 }

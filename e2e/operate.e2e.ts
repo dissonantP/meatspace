@@ -189,6 +189,167 @@ test("the other side refuses what isn't listed, and a mode past the link's loose
   expect(loose.status()).toBe(403);
 });
 
+test("its schedules are made, run, turned off and deleted from here", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/operate-${name}-${info.project.name}.png` });
+  const tasks = `/api/linked/${onA}/api/tasks`;
+  const never = "0 0 1 1 *";
+  const command = { name: "Back up", spaceId: support, schedule: never, action: { kind: "process", command: "true" } };
+  // Made there: from here it's only seen, turned off and deleted.
+  const made = await json<{ id: string }>(await b.api.post("/api/tasks", { data: command }));
+  expect((await a.api.post(tasks, { data: command })).status()).toBe(403);
+  expect((await a.api.post(`${tasks}/${made.id}/run`, { data: {} })).status()).toBe(403);
+  const other = { ...command, action: { kind: "process", command: "false" } };
+  expect((await a.api.put(`${tasks}/${made.id}`, { data: other })).status()).toBe(403);
+  expect((await a.api.post(`${tasks}/${made.id}/here`, { data: {} })).status()).toBe(404);
+
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  await page.getByRole("tab", { name: "Scheduled" }).click();
+  await page.getByRole("button", { name: "New schedule" }).click();
+  const fresh = page.getByRole("dialog", { name: "New schedule" });
+  await expect(fresh.getByRole("radiogroup", { name: "Does" })).toHaveCount(0);
+  await fresh.getByRole("textbox", { name: "Name" }).fill("Ask");
+  await fresh.getByRole("textbox", { name: "Prompt" }).fill("scheduled from here");
+  await shot("new-schedule");
+  await fresh.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByText(/Scheduled “Ask”/)).toBeVisible();
+  // By its row: the table may still be without the new one, and Back up's button never gets enabled.
+  await page.getByRole("row", { name: "Edit Ask" }).getByRole("button", { name: "Run now" }).click();
+  await expect(page.getByRole("button", { name: /^ok / }).first()).toBeVisible({ timeout: 30_000 });
+  await shot("scheduled");
+
+  // Its runs, with what the agent answered there.
+  await page.getByRole("button", { name: /^ok / }).first().click();
+  const edit = page.getByRole("dialog", { name: "Ask" });
+  await expect(edit.locator(".ms-task-reply")).toContainText("scheduled from here");
+  await shot("run");
+  await edit.getByRole("textbox", { name: "Prompt" }).fill("changed from here");
+  await expect(edit.getByText("Saved", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const there = async () => json<{ name: string; enabled: boolean; action: object }[]>(await b.api.get("/api/tasks"));
+  await expect
+    .poll(async () => (await there()).find((t) => t.name === "Ask")?.action)
+    .toMatchObject({
+      text: "changed from here",
+    });
+
+  await page.getByRole("button", { name: "New heartbeat" }).click();
+  const beat = page.getByRole("dialog", { name: "New heartbeat" });
+  await beat.getByRole("textbox", { name: "Prompt" }).fill("beat");
+  await beat.getByRole("button", { name: "Create" }).click();
+  await expect.poll(async () => (await there()).map((t) => t.name)).toContain("Heartbeat");
+
+  await page.getByText("Back up", { exact: true }).click();
+  const fixed = page.getByRole("dialog", { name: "Back up" });
+  await expect(fixed.getByText("A command schedule can only be changed and run on server.")).toBeVisible();
+  await shot("command");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "More for Back up" }).click();
+  await page.getByRole("menuitem", { name: "Turn off" }).click();
+  await expect.poll(async () => (await there()).find((t) => t.name === "Back up")?.enabled).toBe(false);
+  await page.getByRole("button", { name: "More for Back up" }).click();
+  await expect(page.getByRole("menuitem", { name: "Turn on" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect.poll(async () => (await there()).map((t) => t.name)).not.toContain("Back up");
+
+  // A space the link doesn't show: neither listed nor reached.
+  const data = { name: "Private", settings: { host: "fake" } };
+  const hidden = (await json<{ id: string }>(await b.api.post("/api/spaces", { data }))).id;
+  const secret = { name: "Secret", spaceId: hidden, schedule: never, action: { kind: "prompt", text: "secret" } };
+  const theirs = await json<{ id: string }>(await b.api.post("/api/tasks", { data: secret }));
+  await give({ level: "full", spaces: [support] });
+  await expect.poll(async () => (await a.api.get(`${tasks}/${theirs.id}`)).status()).toBe(403);
+  expect((await a.api.get(`${tasks}?space=${hidden}`)).ok()).toBe(true);
+  expect(await (await a.api.get(tasks)).text()).not.toContain("secret");
+  expect((await a.api.get(`/api/linked/${onA}/api/activity/sessions/task-${theirs.id}`)).status()).toBe(403);
+  expect((await a.api.post(tasks, { data: secret })).status()).toBe(403);
+  await give({ level: "full" });
+});
+
+test("what can't be saved there is said here, and a change made there is kept", async ({ page }) => {
+  const said: string[] = [];
+  page.on("dialog", (d) => {
+    said.push(d.message());
+    void d.accept();
+  });
+  const data = { name: "Mine", spaceId: support, schedule: "0 3 * * *", action: { kind: "prompt", text: "first" } };
+  const { id } = await json<{ id: string }>(await a.api.post(`/api/linked/${onA}/api/tasks`, { data }));
+  const there = async () =>
+    (await json<{ id: string; action: { text: string } }[]>(await b.api.get("/api/tasks"))).find((t) => t.id === id)
+      ?.action.text;
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  await page.getByRole("tab", { name: "Scheduled" }).click();
+  const dialog = page.getByRole("dialog", { name: "Mine" });
+  const prompt = dialog.getByRole("textbox", { name: "Prompt" });
+  const open = async () => {
+    await page.getByText("Mine", { exact: true }).click();
+    await expect(prompt).toBeVisible();
+  };
+
+  // Changed there while it's open here: theirs stays.
+  await open();
+  const theirs = { ...data, action: { kind: "prompt", text: "changed there" } };
+  expect((await b.api.put(`/api/tasks/${id}`, { data: theirs })).ok()).toBe(true);
+  await prompt.fill("typed over it");
+  await expect(dialog.getByText(/changed there meanwhile/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => said.join()).toContain("typed over it");
+  expect(await there()).toBe("changed there");
+
+  // Edited while the other side is off, and changed there before the edit gets there.
+  await open();
+  await b.stop();
+  await prompt.fill("typed while off");
+  await expect(dialog.getByText(/Not saved/)).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await b.start();
+  const newer = { ...data, action: { kind: "prompt", text: "newer there" } };
+  expect((await b.api.put(`/api/tasks/${id}`, { data: newer })).ok()).toBe(true);
+  await expect.poll(() => said.join(), { timeout: 60_000 }).toContain("typed while off");
+  expect(await there()).toBe("newer there");
+
+  // Run now while it's off: what that said goes once it's back.
+  await expect(page.getByRole("button", { name: "Run now" }).first()).toBeVisible();
+  await b.stop();
+  await page.getByRole("row", { name: "Edit Mine" }).getByRole("button", { name: "Run now" }).click();
+  await expect(page.getByText(/can't be reached/).first()).toBeVisible();
+  await b.start();
+  await expect(page.getByText(/can't be reached/)).toHaveCount(0, { timeout: 60_000 });
+
+  // The space isn't shown any more, then the access goes, with the dialog open.
+  for (const taken of [{ level: "full", spaces: [] }, {}]) {
+    await page.reload();
+    await page.getByRole("tab", { name: "Scheduled" }).click();
+    await open();
+    const words = `typed as taken back ${said.length}`;
+    await give(taken);
+    await prompt.fill(words);
+    await expect.poll(() => said.join(), { timeout: 60_000 }).toContain(words);
+    expect(await there()).toBe("newer there");
+    await give({ level: "full" });
+    await expect.poll(operates, { timeout: 30_000 }).toBe(true);
+  }
+  expect((await a.api.delete(`/api/linked/${onA}/api/tasks/${id}`)).ok()).toBe(true);
+});
+
+test("removing the link there says which schedules written from here stay", async ({ page }, info) => {
+  await logIn(page, b);
+  await quietly(page);
+  await page.goto(`${b.base}/admin/links`);
+  await page.getByRole("button", { name: "laptop" }).click();
+  await page
+    .getByRole("dialog", { name: "laptop" })
+    .getByRole("button", { name: /Remove/ })
+    .click();
+  await expect(page.getByText(/Schedules made from laptop stay: “Ask”, “Heartbeat”\./)).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/operate-remove-${info.project.name}.png` });
+});
+
 test("with the other side off a message waits, and arrives once it's back", async ({ page }) => {
   await logIn(page, a);
   await quietly(page);

@@ -429,6 +429,8 @@ export class Served {
 
   /** Whether the entry holds what came over a link other than `link`. */
   private fromAnotherLink(linkId: string, entry: InboxEntry): boolean {
+    // A schedule that another link's user wrote, while there is that link.
+    if (entry.link !== undefined && entry.link !== linkId && this.opts.links.get(entry.link)) return true;
     const at = saidElsewhere(entry);
     if (!at || !isLinkedOrigin(at)) return false;
     const origin = readLinkOrigin(at);

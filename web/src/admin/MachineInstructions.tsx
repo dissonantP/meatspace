@@ -13,6 +13,7 @@ import { DifferencesDialog } from "./DifferencesDialog";
 import { ListRow } from "./ListRow";
 import { useMachines } from "./machines";
 import { Panel } from "./Panel";
+import { sentence } from "./sentence";
 
 const url = (name: string) => `/api/machines/${encodeURIComponent(name)}/instructions`;
 
@@ -43,8 +44,8 @@ export function MachineInstructions() {
   const needs = active(overview?.needs);
   const said = (name: string) => needs.filter((n) => n.machine === name).map((n) => n.short);
   const rows = [
-    { name: meatspaceHost(), detail: "Meatspace's machine" },
-    ...value.machines.map((m) => ({ name: m.name, detail: said(m.name).join(", ") || sharingOf(m) })),
+    { name: meatspaceHost(), detail: "The main machine" },
+    ...value.machines.map((m) => ({ name: m.name, detail: sentence(said(m.name).join(", ") || sharingOf(m)) })),
   ];
   return (
     <>
@@ -148,7 +149,9 @@ function Sharing({ machine, done, compare }: SharingProps) {
   const replaceable = all.length || take.length;
   if (!connected) return <p className="ms-dialog-text">It gets them when it's connected.</p>;
   if (sharedInstructions === undefined)
-    return <p className="ms-dialog-text">Update its client, in Hosts, to share instructions with it.</p>;
+    return (
+      <p className="ms-dialog-text">Update its client, in Ephemeral environments, to share instructions with it.</p>
+    );
   if (!sharedInstructions)
     return (
       <>

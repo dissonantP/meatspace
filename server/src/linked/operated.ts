@@ -4,7 +4,6 @@ import {
   type ChatItem,
   type InboxEntry,
   inboxEntryOf,
-  LINK_QUERY,
   type LinkApiCall,
   type LinkGuard,
   type LoosestMode,
@@ -14,6 +13,8 @@ import {
   SetModeRequest,
   SpaceTree,
   splitBriefings,
+  TaskView,
+  TaskViewList,
   type WaitingRequest,
 } from "@meatspace/shared";
 import { allowsAnswer, allowsMode } from "../agents/cli/loosest";
@@ -22,6 +23,7 @@ import type { InboxStore } from "../chain/inbox";
 import { notSettings } from "../client/work";
 import { followed } from "../spaces/docs";
 import { LinkedError, type Links } from "./links";
+import { guardSchedule, isScheduleGuard, shownSchedules, told } from "./operated-schedules";
 import { changedEvents, type Event } from "./sse";
 import type { LinkRecord } from "./store";
 
@@ -124,7 +126,7 @@ function shownTree(root: SpaceTree, shows: (space: string) => boolean): SpaceTre
   };
   if (shows(root.id)) return under(root)[0] as SpaceTree;
   const { id, name } = root;
-  return { id, name, settings: {}, state: "idle", newUpdates: false, children: under(root) };
+  return { id, name, nameOnly: true, settings: {}, state: "idle", newUpdates: false, children: under(root) };
 }
 
 /**
@@ -165,7 +167,10 @@ export class Operated {
     // What's checked is what's passed on, written anew, so the route can't read it another way.
     const said = body === undefined ? undefined : read(body);
     this.guard(link, route, said);
-    const query = new URLSearchParams([...searchParams].filter(([name]) => LINK_QUERY.includes(name))).toString();
+    const passed = isScheduleGuard(route.guard)
+      ? ((await guardSchedule(route.guard, this.schedulesOf(link), route.params, said)) ?? said)
+      : said;
+    const query = new URLSearchParams([...searchParams].filter(([name]) => route.query.includes(name))).toString();
     const headers = {
       ...(said !== undefined && { "content-type": "application/json" }),
       ...(ifMatch !== undefined && { "if-match": ifMatch }),
@@ -173,7 +178,7 @@ export class Operated {
     const request = new Request(`http://link${pathname}${query && `?${query}`}`, {
       method,
       headers,
-      ...(said !== undefined && { body: JSON.stringify(said) }),
+      ...(passed !== undefined && { body: JSON.stringify(passed) }),
       ...(gone && { signal: gone }),
     });
     const answer = await this.opts.api(request, linkId);
@@ -184,6 +189,16 @@ export class Operated {
     if (answer.status === 204) return new Response(null, { status: 202 });
     if (route.answer === "events") return this.stream(linkId, route, answer, gone);
     return this.kept(link, route, answer);
+  }
+
+  /** What a link's user is judged by for a schedule: what the link shows, and the schedule as it is. */
+  private schedulesOf(link: LinkRecord) {
+    return {
+      link: link.id,
+      shows: (space: string) => this.opts.links.shows(link, space),
+      there: (other: string) => !!this.opts.links.get(other),
+      get: (id: string) => this.opts.api(new Request(`http://link/api/tasks/${encodeURIComponent(id)}`), link.id),
+    };
   }
 
   private guard(link: LinkRecord, { guard, params }: Route, body: unknown) {
@@ -210,12 +225,24 @@ export class Operated {
   }
 
   /** An answer without what a turn with another link would show. */
-  private async kept(link: LinkRecord, { guard, params }: Route, answer: Response): Promise<Response> {
+  private async kept(
+    link: LinkRecord,
+    { guard, params, answer: answerOf }: Route,
+    answer: Response,
+  ): Promise<Response> {
     const { id, gives } = link;
     const hidden = (space: string) => this.opts.anotherTurn(id, space);
+    if (guard === "schedules") {
+      const all = TaskViewList.parse(await answer.json());
+      return Response.json(shownSchedules(all, this.schedulesOf(link)).map(told));
+    }
     if (guard === "tree") {
       const tree = passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden);
       return Response.json(shownTree(tree, (space) => this.opts.links.shows(link, space)));
+    }
+    if (answerOf === TaskView) {
+      const task = TaskView.parse(await answer.json());
+      return Response.json(told(task), { status: answer.status });
     }
     if (guard === "session") {
       const session = AgentSession.nullable().parse(await answer.json());

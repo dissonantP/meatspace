@@ -35,6 +35,11 @@ export class Autosaver<T> {
     return !!this.timer || !!this.inFlight;
   }
 
+  /** Why the latest edit isn't stored, if its save failed. */
+  get failed() {
+    return this.unsaved ? this.error : undefined;
+  }
+
   /** The latest edit. */
   get value() {
     return this.latest?.value;

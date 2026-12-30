@@ -1,6 +1,7 @@
 import type { Overview } from "@meatspace/shared";
 import { useRef } from "react";
 import { Panel } from "../admin/Panel";
+import { sentence } from "../admin/sentence";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status } from "../ui/Status";
 import { useUpdateInfo, VersionPanel } from "../updates/VersionPanel";
@@ -54,7 +55,7 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
               <li key={line.label}>
                 <span>
                   <span className="ms-item-name">{line.label}</span>{" "}
-                  <span className="ms-item-detail">{line.detail}</span>
+                  <span className="ms-item-detail">{sentence(line.detail)}</span>
                 </span>
                 <span className="ms-item-status">
                   <Status {...working(line)} />

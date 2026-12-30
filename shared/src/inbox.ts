@@ -44,6 +44,8 @@ export const InboxEntry = z.object({
   /** The session that sent it, and its space; null when Meatspace posted it. */
   from: z.string().nullable(),
   fromSpace: SpaceId.optional(),
+  /** The link whose user wrote the schedule this is of, operating this Meatspace (see Task.link). */
+  link: z.string().optional(),
   /** The other machine its sender is on, if it's not this one. */
   fromHost: z.string().optional(),
   kind: InboxKind,

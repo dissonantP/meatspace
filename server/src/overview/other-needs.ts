@@ -2,7 +2,7 @@ import { AGENT_CLIS, type AgentCliId, isReady, type Need, type NeedAction } from
 import type { Facts, Needs } from "./facts";
 import { kind, listed, plural, versionOf } from "./words";
 
-/** How long before a sign-in ends it's said, as the accounts in Agent CLIs do. */
+/** How long before a sign-in ends it's said, as the accounts in Accounts & defaults do. */
 const SOON_MS = 7 * 24 * 3600_000;
 
 const cliName = (id: string) => AGENT_CLIS[id as AgentCliId] ?? id;
@@ -78,7 +78,7 @@ const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
         short: `${cliName(cli)} logged out`,
         title: `${cliName(cli)} on ${host} is logged out`,
         detail: "Messages to its spaces wait until you log in there.",
-        actions: [host === here ? { do: "login", cli } : open("agent-clis", "Open Agent CLIs")],
+        actions: [host === here ? { do: "login", cli } : open("agent-clis", "Open accounts")],
       });
   const ends = account?.signInEnds;
   const left = ends ? Date.parse(ends) - now : undefined;
@@ -86,8 +86,8 @@ const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
     needs.push({
       id: "login-ending:claude",
       version: ends,
-      short: "sign-in ending",
-      title: `The Claude sign-in for ${account.email} ${left <= 0 ? "has ended" : `ends on ${ends.slice(0, 10)}`}`,
+      short: "login ending",
+      title: `The Claude login for ${account.email} ${left <= 0 ? "has ended" : `ends on ${ends.slice(0, 10)}`}`,
       detail: "Agents can't answer on it after that until you log in again.",
       actions: [{ do: "login", cli: "claude" }],
     });
@@ -124,7 +124,7 @@ const background: Needs = ({ background: b }) =>
           short: "background work stopped",
           title: `Summaries and briefings can't be written: ${b.problem}`,
           detail: `${b.host} is picked to write them. Daily goals and the “needs you” mark wait too.`,
-          actions: [open("reporting", "Open Reporting")],
+          actions: [open("reporting", "Open background work")],
         },
       ]
     : [];
@@ -145,7 +145,7 @@ const environments: Needs = ({ environments }) =>
             ]
               .filter(Boolean)
               .join(" "),
-            actions: [{ do: "retry", environment: e.name }, open("hosts", "Open Hosts")],
+            actions: [{ do: "retry", environment: e.name }, open("hosts", "Open environments")],
           },
         ]
       : [],

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The summarizer's settings in Admin › Reporting: its model, how long a run may take, and how many run at once. */
+/** The summarizer's settings in Admin › Summaries & background work: its model, how long a run may take, and how many run at once. */
 export const SummarizerSettings = z.object({
   /** Which agent CLI writes; left out, it stays as it is. */
   cli: z.enum(["claude", "codex"]).optional(),
@@ -26,7 +26,7 @@ export const BackgroundMachine = z.object({
 export type BackgroundMachine = z.infer<typeof BackgroundMachine>;
 export const SetBackgroundMachine = z.object({ host: z.string().min(1) });
 
-/** The prompts Admin › Reporting edits: the space summary's, the briefing's, and the report tool's description. */
+/** The prompts Admin › Summaries & background work edits: the space summary's, the briefing's, and the report tool's description. */
 export const PromptId = z.enum(["summary", "briefing", "report"]);
 export type PromptId = z.infer<typeof PromptId>;
 

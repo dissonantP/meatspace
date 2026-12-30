@@ -11,6 +11,7 @@ import { Linking } from "./linking";
 import { Links } from "./links";
 import { Offering } from "./offering";
 import { type Channel, Others, type OthersOptions } from "./others";
+import { refusedRun } from "./scheduled";
 import { Served } from "./served";
 import { Taking } from "./taking";
 
@@ -36,7 +37,11 @@ export const channelTo =
 /** A server with its links, and a machine "box" that can be given a client. */
 export async function meatspace(made: { others: Others }[]) {
   let linking: Linking | undefined;
-  const s = makeServer(undefined, undefined, undefined, undefined, { describeIdle: false, linking: () => linking });
+  const s = makeServer(undefined, undefined, undefined, undefined, {
+    describeIdle: false,
+    linking: () => linking,
+    linkRefuses: (task) => refusedRun(links, s.levels, task),
+  });
   const dataDir = tmp();
   const links = new Links(dataDir);
   s.levels.links = links;

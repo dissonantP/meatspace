@@ -32,8 +32,8 @@ const words = (list: readonly string[]) => list.map((w) => (/[ ;]/.test(w) ? `'$
 async function addKind(page: Page, name: string, createCommand?: string[]) {
   const kind = standInKind(root);
   await page.goto("/admin/hosts");
-  await page.getByRole("button", { name: "Add kind" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add kind" });
+  await page.getByRole("button", { name: "Add type" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add type" });
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Create command").fill(words(createCommand ?? kind.createCommand));
   await dialog.getByLabel("Command to reach it").fill(words(kind.prefix));
@@ -46,7 +46,7 @@ async function newSpaceOn(page: Page, name: string, kind: string) {
   await page.getByRole("button", { name: "New space" }).first().click();
   const dialog = page.getByRole("dialog", { name: "New space" });
   await dialog.getByLabel("Name").fill(name);
-  await dialog.getByRole("combobox", { name: "Host" }).click();
+  await dialog.getByRole("combobox", { name: "Machine" }).click();
   await page.getByRole("option", { name: `New ${kind}` }).click();
   return dialog;
 }
@@ -73,7 +73,7 @@ test("a kind is set up, a space gets a new environment of it, and both are delet
   await expect(page.getByRole("tabpanel", { name: "Chat" }).getByText("echo: hello")).toBeVisible({ timeout: 60_000 });
 
   await page.goto("/admin/hosts");
-  await expect(page.getByRole("region", { name: "Ephemeral environments" })).toContainText(environment?.name ?? "");
+  await expect(page.getByRole("region", { name: "Environments", exact: true })).toContainText(environment?.name ?? "");
   await shot("5-admin");
 
   await page.goto(`/s/${environment?.spaces[0]?.id}`);

@@ -1,6 +1,14 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentSession, LINK_LIMITS, LinkChange, type LinkGives, LinkSynced, SpaceId } from "@meatspace/shared";
+import {
+  type ActivityEvent,
+  type AgentSession,
+  LINK_LIMITS,
+  LinkChange,
+  type LinkGives,
+  LinkSynced,
+  SpaceId,
+} from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { originOfEntry } from "../chain/origin";
 import { stopServers, tmp, until } from "../chain/testing/server";
@@ -567,4 +575,49 @@ test("an entry from before entries said who spoke is read the one way", () => {
   expect(originOfEntry({ from: null, kind: "user" })).toEqual({ by: "user", at: "here" });
   expect(originOfEntry({ from: "a", kind: "message", fromHost: "m/s" })).toEqual({ by: "agent", at: "m/s" });
   expect(originOfEntry({ from: null, kind: "script" })).toEqual({ by: "meatspace", at: "here" });
+});
+
+test("a schedule a link wrote runs only while the link could still write it, and one of a removed link goes on", async () => {
+  const { b, support, private_, builder, onB, given } = await ownLink();
+  const shown = { spaces: ids(support.id), level: "full" as const };
+  await given({}, shown);
+  const fields = {
+    name: "theirs",
+    spaceId: support.id,
+    schedule: "0 0 1 1 *",
+    action: { kind: "prompt" as const, text: "from there" },
+  };
+  const { id } = b.s.tasks.create(fields, { link: onB });
+  const ran = async (n: number) => {
+    b.s.tasks.runNow(id);
+    return until(async () => {
+      const all = ((await b.s.activityOf(`task-${id}`)) ?? []) as ActivityEvent[];
+      const ended = all.filter((e) => e.type === "task_run_ended");
+      return ended.length >= n ? ended.at(-1) : undefined;
+    }, "a run's end");
+  };
+  expect(await ran(1)).toMatchObject({ outcome: "ok" });
+  await b.s.idle(builder);
+
+  b.links.change(onB, { gives: gives({ ...shown, level: "chat-only" }) });
+  expect(await ran(2)).toMatchObject({ outcome: "failed", error: expect.stringContaining("Full access") });
+  b.links.change(onB, { gives: gives({ ...shown, spaces: ids(private_.id) }) });
+  expect(await ran(3)).toMatchObject({ outcome: "failed", error: expect.stringContaining("isn't shown") });
+  b.links.change(onB, { gives: gives(shown) });
+  b.s.tasks.replace(id, { ...fields, output: { spaceId: private_.id } });
+  expect(await ran(4)).toMatchObject({ outcome: "failed", error: expect.stringContaining("result") });
+  // Nor is it said where the link doesn't show.
+  const there = b.s.spaceAgents.of(private_.id)?.id as string;
+  expect((await b.inbox(there)).filter((e) => e.kind === "task_output")).toEqual([]);
+
+  // Rewritten here, it's this one's user's.
+  b.links.change(onB, { gives: gives({ ...shown, level: "chat-only" }) });
+  b.s.tasks.replace(id, { ...fields, action: { kind: "prompt", text: "mine now" } });
+  expect(await ran(5)).toMatchObject({ outcome: "ok" });
+  await b.s.idle(builder);
+
+  b.s.tasks.replace(id, fields, { link: onB });
+  expect(await ran(6)).toMatchObject({ outcome: "failed" });
+  b.links.remove(onB);
+  expect(await ran(7)).toMatchObject({ outcome: "ok" });
 });

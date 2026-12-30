@@ -196,7 +196,7 @@ export class ClaudeAccounts {
   private notLent() {
     if (this.lent())
       throw new AccountError(
-        "this machine is on the shared account: keep it on its own first, in Admin › Agent CLIs there or Sharing here",
+        "this machine is on the shared account: keep it on its own first, in Admin › Accounts & defaults there or Sharing here",
       );
   }
 

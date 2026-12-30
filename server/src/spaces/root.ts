@@ -5,7 +5,7 @@ import { madeFolder } from "./folders";
 import type { SpaceStore } from "./store";
 
 /**
- * Admin › Spaces folder: the spaces root, where Auto (and New git repo, New worktree) folders are
+ * Admin › General's spaces folder: the spaces root, where Auto (and New git repo, New worktree) folders are
  * made, in settings.json's `spacesRoot` (relative to the config folder). Changing it affects only
  * folders made afterwards: the ones made before never move.
  */

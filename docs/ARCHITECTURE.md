@@ -60,7 +60,7 @@ A machine's id and the role "runs Meatspace" are two things. settings.json's `ru
 
 ## Background work
 
-Meatspace's own work with an agent CLI (summaries, briefings, descriptions, daily goals, the needs-you judge, the reading of how a machine's own files differ) runs on one machine: Meatspace's, unless the user picked another in Admin › Reporting (settings.json's `summaries.host`, the user's only). `server/src/background/` is the path to it, and the plan the usage bar shows is that machine's. Login and usage checks of a machine's own agents are apart, and always each machine's.
+Meatspace's own work with an agent CLI (summaries, briefings, descriptions, daily goals, the needs-you judge, the reading of how a machine's own files differ) runs on one machine: Meatspace's, unless the user picked another in Admin › Summaries & background work (settings.json's `summaries.host`, the user's only). `server/src/background/` is the path to it, and the plan the usage bar shows is that machine's. Login and usage checks of a machine's own agents are apart, and always each machine's.
 
 - The machine picked is given every chat these are written from, and what it writes reaches every agent, so only one with Full access can be. It's never changed or bypassed for the user: a machine that can't do the work (offline, an older client, logged out, no longer Full access) fails it with why, and nothing is sent anywhere else. Removing it is refused while it's picked.
 - On another machine the client runs it (`POST /writer`, `client/writer.ts`): the server sends the prompt and a model, never a command. Both sides run the CLI with the same code (`background/run.ts`).
@@ -97,7 +97,7 @@ The user's tasks: one store that the global tracker and a space's own board (its
 The user's todos, and an entry for each past day (`server/src/daily/`, `/api/daily`, the page `/daily`).
 
 - A todo has the day it's for and the day it was done. Nothing moves it at night: an open one counts as today's from its day on.
-- When the day ends (midnight, or the hour set in Admin, App settings), every past day still missing an entry is written. The summarizer is asked twice, so agents' work can't end up in what the user did: once with the messages the user wrote and what each was answering, once with the agents' log. A part that fails is tried again an hour later, and one the user corrected is never written over.
+- When the day ends (midnight, or the hour set in Admin, General), every past day still missing an entry is written. The summarizer is asked twice, so agents' work can't end up in what the user did: once with the messages the user wrote and what each was answering, once with the agents' log. A part that fails is tried again an hour later, and one the user corrected is never written over.
 - The activity log keeps what the user wrote in a prompt of theirs (`wrote`), as typed. Prompts an agent sends through the API aren't marked as theirs, and answers given on another machine's Site are left out, as an agent's message there could pose as one.
 - `<config>/data/daily.json` has the todos and entries, `<config>/data/daily/<day>.json` the user's messages of that day.
 - Agents on this machine read it with the `daily_goals` tool, by day or by plain text search. Of the agents on other machines only those with full access have it, and only the user can change it.

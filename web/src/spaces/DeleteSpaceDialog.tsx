@@ -147,7 +147,7 @@ export function DeleteSpaceDialog({
             </div>
           ))}
           {left.map((why) => (
-            <ErrorState key={why} message={`Not deleted, see Admin › Hosts. ${why}`} />
+            <ErrorState key={why} message={`Not deleted, see Admin › Ephemeral environments. ${why}`} />
           ))}
         </>
       ) : !deletion ? (

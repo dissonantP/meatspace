@@ -311,7 +311,7 @@ export class MachineMoves {
     if (isMeatspaceHost(from)) return undefined;
     if (!prefixOf(from) || !machines.connected(from)) return `${from} isn't connected through Meatspace's client.`;
     if ((machines.releaseOf(from) ?? 0) < MOVES_SINCE)
-      return `The Meatspace client on ${from} is too old to move from: update it in Admin\u00a0›\u00a0Hosts.`;
+      return `The Meatspace client on ${from} is too old to move from: update it in Admin\u00a0›\u00a0Ephemeral environments.`;
     return undefined;
   }
 
@@ -494,7 +494,7 @@ export class MachineMoves {
       if (settings.siteFolder) {
         if (!isMeatspaceHost(host) && !agents.hostInfo().find((h) => h.name === host)?.sitesAddress)
           warnings.push(
-            `Its Site can't be opened until ${host} has an address for Sites in Admin\u00a0›\u00a0Hosts.`,
+            `Its Site can't be opened until ${host} has an address for Sites in Admin\u00a0›\u00a0Ephemeral environments.`,
             m,
           );
         const files = this.opts.folders.files(m.space.id);
@@ -513,7 +513,7 @@ export class MachineMoves {
     else {
       const level = this.opts.levels.ofMachine(host);
       warnings.push(
-        `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Hosts.`,
+        `${host} is set to ${LEVEL_NAMES[level]}: ${LEVEL_MEANS[level]} You can change it in Admin\u00a0›\u00a0Ephemeral environments.`,
       );
     }
     for (const m of members)

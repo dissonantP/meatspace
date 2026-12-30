@@ -1,7 +1,7 @@
 import type { BackgroundMachine } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText } from "../api";
-import { machineName, meatspaceHost } from "../meatspaceHost";
+import { isMeatspaceHost, meatspaceHost } from "../meatspaceHost";
 import { Select } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
 import { ErrorState } from "../ui/StatePatterns";
@@ -15,6 +15,9 @@ type Props = {
   value: BackgroundMachine;
   onChanged: () => unknown;
 };
+
+/** A machine as an option: its name, which stays as it is written. */
+const optionName = (name: string) => (isMeatspaceHost(name) ? "The main machine" : name);
 
 /** Whether there's a machine to pick besides Meatspace's own, or one is picked. */
 const hasChoice = ({ host, machines }: BackgroundMachine) => machines.length > 1 || host !== meatspaceHost();
@@ -45,7 +48,7 @@ export function BackgroundMachinePicker({ value, onChanged }: Props) {
   };
   const options = machines.map(({ name, no }) => ({
     value: name,
-    label: no ? `${machineName(name)} (${no})` : machineName(name),
+    label: optionName(name) + (no ? ` (${no})` : ""),
     disabled: !!no,
   }));
   // One that was picked and has no client any more.

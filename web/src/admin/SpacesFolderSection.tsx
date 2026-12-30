@@ -13,10 +13,10 @@ const parse = (body: unknown) => SpacesRootSetting.parse(body);
 
 export const SPACES_FOLDER_ABOUT = "New spaces get their own folders here. Existing spaces keep theirs.";
 
-/** Admin › Spaces folder. */
+/** Admin › General's spaces folder. */
 export function SpacesFolderSection() {
   return (
-    <Panel title="New spaces">
+    <Panel title="Spaces folder" about={SPACES_FOLDER_ABOUT}>
       <SpacesFolderField />
     </Panel>
   );

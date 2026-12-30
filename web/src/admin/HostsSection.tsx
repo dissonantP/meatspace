@@ -1,99 +1,92 @@
 import type { HostInfo } from "@meatspace/shared";
 import { type ReactNode, useState } from "react";
+import { useEnvironments } from "../environments";
 import { isMeatspaceHost } from "../meatspaceHost";
 import { useMachineNeeds } from "../overview/overview";
-import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { Status } from "../ui/Status";
+import { AgentsAcrossSwitch } from "./AgentsAcrossSwitch";
 import { EnvironmentsPanels } from "./EnvironmentsPanels";
-import { HostDialog } from "./HostDialog";
-import { HostStatusWord } from "./HostStatus";
-import { deleteHost, useHosts } from "./hosts";
+import { machineStatus } from "./HostStatus";
+import { useHosts } from "./hosts";
 import { ListRow } from "./ListRow";
+import { MachineDialogs, type MachineOpen } from "./MachineDialogs";
 import { useMachines } from "./machines";
 import { NewButton, Panel } from "./Panel";
-
-/** What's open over the list: a host's dialog (or Add host's), or the question before removing one. */
-type Open = { edit: HostInfo | "new" } | { remove: HostInfo };
-
-/** The question before removing a machine that has the client, with what that doesn't do. */
-function DeleteMachine({
-  host,
-  onDelete,
-  onClose,
-}: {
-  host: HostInfo;
-  onDelete: () => Promise<void>;
-  onClose: () => void;
-}) {
-  const machine = useMachines().value?.machines.find((m) => m.name === host.name);
-  const claude =
-    machine?.claudeAccounts && !machine.connected
-      ? " It's offline, so Claude there gets its own login back only then."
-      : "";
-  return (
-    <ConfirmDelete
-      name={host.name}
-      what={`The client stays on ${host.name}. To remove it too, run ~/.local/bin/meatspace-client uninstall there.${claude}`}
-      onDelete={onDelete}
-      onClose={onClose}
-    />
-  );
-}
+import { sentence } from "./sentence";
 
 type Props = {
-  /** A heading, for where it isn't a section of its own. */
+  /** A heading, for where it isn't the page's other machines. */
   title?: string;
   /** Leaves out Meatspace's own machine. */
   othersOnly?: boolean;
+  /** Machines listed elsewhere: the ephemeral environments. */
+  without?: readonly string[];
   /** Goes under the list, in its panel. */
   children?: ReactNode;
 };
 
-/** Admin › Hosts. */
+/** Admin › Ephemeral environments: they and their types, then the other machines, apart, and the main one. */
 export function HostsSection() {
+  const environments = useEnvironments().value?.environments;
   return (
     <>
-      <HostsList />
       <EnvironmentsPanels />
+      <HostsList othersOnly without={environments?.map((e) => e.name) ?? []}>
+        <AgentsAcrossSwitch />
+      </HostsList>
+      <MainMachine />
     </>
   );
 }
 
 function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
-  const { short } = useMachineNeeds(host.name);
+  const { needs, short } = useMachineNeeds(host.name);
   const machine = useMachines().value?.machines.find((m) => m.name === host.name);
-  // What the status already says isn't said again after it.
-  const error = host.error && !host.error.endsWith("client isn't connected") ? host.error : undefined;
+  const status = machineStatus(host, needs, machine && !!machine.lastSeen);
+  const said = host.error?.endsWith("client isn't connected") ? undefined : host.error;
+  // "stopped" is also the status: the line says what did.
+  const error = said === "stopped" ? "The command that starts its agent ended" : said;
   return (
     <ListRow
       title={host.name}
       onOpen={onOpen}
       name={host.name}
-      detail={error ?? short}
+      detail={error ?? (short && sentence(short))}
       detailClass={error && "ms-row-error"}
-      status={<HostStatusWord host={host} seen={machine && !!machine.lastSeen} />}
+      status={<Status {...status} />}
     />
   );
 }
 
-/** This machine, then the other hosts agents can run on, with Add host. */
-export function HostsList({ title, othersOnly, children }: Props) {
+/** The machine Meatspace runs on, which isn't one of the others. */
+function MainMachine() {
+  const { list } = useHosts();
+  const [open, setOpen] = useState<MachineOpen>();
+  const main = list?.find((h) => isMeatspaceHost(h.name));
+  if (!main) return null;
+  return (
+    <Panel title="Main machine" about="The one Meatspace runs on.">
+      <HostRow host={main} onOpen={() => setOpen({ edit: main })} />
+      {open && <MachineDialogs open={open} onOpen={setOpen} onClose={() => setOpen(undefined)} />}
+    </Panel>
+  );
+}
+
+/** The machines agents can run on, with Add machine. */
+export function HostsList({ title, othersOnly, without, children }: Props) {
   const { list: hosts, error, refresh } = useHosts();
-  const [open, setOpen] = useState<Open>();
+  const [open, setOpen] = useState<MachineOpen>();
   const close = () => {
     setOpen(undefined);
     refresh();
-  };
-  const remove = async ({ name }: HostInfo) => {
-    await deleteHost(name);
-    close();
   };
 
   return (
     <>
       <Panel
-        title={title ?? "Machines"}
-        action={<NewButton label="Add host" onClick={() => setOpen({ edit: "new" })} />}
+        title={title ?? "Other machines"}
+        action={<NewButton label="Add machine" onClick={() => setOpen({ edit: "new" })} />}
       >
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
@@ -101,25 +94,12 @@ export function HostsList({ title, othersOnly, children }: Props) {
           <LoadingState />
         ) : (
           hosts
-            .filter((h) => !(othersOnly && isMeatspaceHost(h.name)))
+            .filter((h) => !(othersOnly && isMeatspaceHost(h.name)) && !without?.includes(h.name))
             .map((h) => <HostRow key={h.name} host={h} onOpen={() => setOpen({ edit: h })} />)
         )}
         {children}
       </Panel>
-      {open && "edit" in open && (
-        <HostDialog
-          host={open.edit === "new" ? undefined : open.edit}
-          onDelete={(h) => setOpen({ remove: h })}
-          onClose={close}
-        />
-      )}
-      {open &&
-        "remove" in open &&
-        (open.remove.client && open.remove.roots.length > 0 ? (
-          <DeleteMachine host={open.remove} onDelete={() => remove(open.remove)} onClose={close} />
-        ) : (
-          <ConfirmDelete name={open.remove.name} onDelete={() => remove(open.remove)} onClose={close} />
-        ))}
+      {open && <MachineDialogs open={open} onOpen={setOpen} onClose={close} />}
     </>
   );
 }

@@ -32,14 +32,14 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
 }, info) => {
   const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) });
   const name = unique("h");
-  await openSection(page, "Hosts");
+  await openSection(page, "Ephemeral environments");
   await expect(section(page).getByRole("button", { name: "local" })).toBeVisible();
   await expect(section(page).getByRole("img", { name: /default/i })).toHaveCount(0);
   await shot("1-list");
 
   // A command that fails at once.
-  await section(page).getByRole("button", { name: "Add host" }).click();
-  const add = page.getByRole("dialog", { name: "Add host" });
+  await section(page).getByRole("button", { name: "Add machine" }).click();
+  const add = page.getByRole("dialog", { name: "Add machine" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
@@ -85,7 +85,7 @@ test("hosts: what a machine's agents can do starts at Replies only and saves as 
   const name = unique("h");
   const settings = { command: ["false"], roots: ["/srv/work"] };
   expect((await page.request.put(`/api/hosts/${name}`, { data: settings })).ok()).toBe(true);
-  await openSection(page, "Hosts");
+  await openSection(page, "Ephemeral environments");
   const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
   await row.click();
   const dialog = page.getByRole("dialog", { name, exact: true });
@@ -118,14 +118,14 @@ test("hosts: what a machine's agents can do starts at Replies only and saves as 
   await expect(full).toBeChecked();
   await expect.poll(level).toBe("full");
   await page.reload();
-  await openSection(page, "Hosts");
+  await openSection(page, "Ephemeral environments");
   await row.click();
   await expect(full).toBeChecked();
   await page.request.delete(`/api/hosts/${name}`);
 });
 
 test("hosts: this machine shows its roots", async ({ page }) => {
-  await openSection(page, "Hosts");
+  await openSection(page, "Ephemeral environments");
   await section(page).getByRole("button", { name: "local" }).click();
   const dialog = page.getByRole("dialog", { name: "local" });
   await expect(dialog.getByText(projectsFixture, { exact: true })).toBeVisible();
@@ -150,7 +150,7 @@ test("a new top-level space is on this machine; a child of a space on another ho
 test("agent CLIs: the defaults new spaces get", async ({ page }, info) => {
   // The defaults are app-wide, so only one project changes them.
   test.skip(info.project.name !== "laptop", "app-wide defaults");
-  await openSection(page, "Agent CLIs");
+  await openSection(page, "Accounts & defaults");
   const older = await (await page.request.post("/api/spaces", { data: { name: unique("Older") } })).json();
   await section(page).getByRole("combobox", { name: "Permission mode" }).click();
   await page.getByRole("option", { name: "Plan" }).click();
@@ -177,11 +177,11 @@ test("spaces folder: pick a new one; Auto folders made afterwards go there, earl
   const before = await (await page.request.post("/api/spaces", { data: { name: unique("Before") } })).json();
   await page.request.put(`/api/spaces/${before.id}/docs/notes`, { data: { text: "x" } });
   try {
-    await openSection(page, "Spaces folder");
+    await openSection(page, "General");
     await expect(section(page).getByRole("textbox", { name: "Spaces folder" })).toHaveValue(was);
     // The page says what it is.
     await expect(section(page)).toContainText("New spaces get their own folders here");
-    await section(page).getByRole("button", { name: "Browse…" }).click();
+    await section(page).getByRole("region", { name: "Spaces folder" }).getByRole("button", { name: "Browse…" }).click();
     const browser = page.getByRole("dialog", { name: "Pick a folder" });
     await browser.getByRole("button", { name: "Expand projects" }).click();
     await browser.getByRole("button", { name: basename(target), exact: true }).click();
@@ -202,9 +202,9 @@ test("spaces folder: pick a new one; Auto folders made afterwards go there, earl
 
 test("hosts: the command fills in from the prefix until it's edited, and an edited one is kept", async ({ page }) => {
   const name = unique("p");
-  await openSection(page, "Hosts");
-  await section(page).getByRole("button", { name: "Add host" }).click();
-  const add = page.getByRole("dialog", { name: "Add host" });
+  await openSection(page, "Ephemeral environments");
+  await section(page).getByRole("button", { name: "Add machine" }).click();
+  const add = page.getByRole("dialog", { name: "Add machine" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   const command = add.getByRole("textbox", { name: "Command that starts the agent" });
   await add.getByRole("textbox", { name: "Name" }).fill(name);
@@ -232,9 +232,9 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
 
 // Task 475: the sidebar's connector lines shared a class with these text boxes, which then covered the dialog.
 test("hosts: each text box of a host's dialog stays inside its field", async ({ page }) => {
-  await openSection(page, "Hosts");
-  await section(page).getByRole("button", { name: "Add host" }).click();
-  const add = page.getByRole("dialog", { name: "Add host" });
+  await openSection(page, "Ephemeral environments");
+  await section(page).getByRole("button", { name: "Add machine" }).click();
+  const add = page.getByRole("dialog", { name: "Add machine" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   const boxes = add.getByRole("textbox");
   await expect(boxes).toHaveCount(4);
@@ -259,7 +259,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     return hosts.find((h) => h.name === name);
   };
   try {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
     await row.click();
     const dialog = page.getByRole("dialog", { name });
@@ -329,7 +329,7 @@ test("hosts: a client's update command says what it is and where to run it", asy
     route.fulfill({ json: { machines: [machine], installer: "/srv/meatspace/install-client.sh" } }),
   );
   try {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await section(page)
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();
@@ -362,7 +362,7 @@ test("hosts: Update runs it from the dialog, which says how it goes", async ({ p
   });
   const shot = (file: string) => page.screenshot({ path: info.outputPath(`${file}.png`) });
   try {
-    await openSection(page, "Hosts");
+    await openSection(page, "Ephemeral environments");
     await section(page)
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();

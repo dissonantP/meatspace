@@ -49,6 +49,8 @@ export type TasksOptions = {
   usedWorkflow: (spaceId: string, flowId: string) => void;
   /** The server started on hold (see startHold): only the user runs a task. */
   onHold?: boolean;
+  /** Why a task isn't run for the link whose user wrote it, if it isn't (see linked/scheduled.ts). */
+  linkRefuses?: (task: Task) => string | undefined;
   /** Whether a space is being moved to another machine, when its commands wait. */
   moving?: (spaceId: string) => boolean;
 };
@@ -69,7 +71,16 @@ type Outcome = {
   fromHost?: string;
 };
 type CommandAction = Extract<Task["action"], { kind: "process" }>;
-type Fields = Omit<Task, "id" | "createdAt" | "request" | "machine" | "fromHost">;
+type Fields = Omit<Task, "id" | "createdAt" | "request" | "machine" | "fromHost" | "link">;
+/** Who asks for a task to be saved, and on what leave. */
+export type Saving = {
+  /** The machine the user was asked about, for an agent's command. It's refused if the space has moved meanwhile. */
+  approvedFor?: string | undefined;
+  /** The agent on another machine that asks (see originOf). */
+  writer?: string | undefined;
+  /** The link whose user asks. */
+  link?: string | undefined;
+};
 /** A run that the server's end cut off. */
 const CUT_OFF: Outcome = { outcome: "failed", error: "Meatspace restarted during the run" };
 
@@ -120,6 +131,9 @@ const sameTarget = (fields: Fields, old: Task) =>
 /** An inbox entry's origin, for what another machine's agent wrote into the task. */
 const writtenOn = ({ fromHost, spaceId }: Task) =>
   fromHost && { fromHost, fromSpace: readOrigin(fromHost).spaceId ?? spaceId };
+
+/** What an inbox entry says of the link whose user wrote the task, which other links aren't shown it for. */
+const writtenOver = ({ link }: Task) => link && { link };
 
 /** Whether the request's command, its folder or its space differ from the task's, which saves it anew. */
 const newlySet = (fields: Fields, old: Task) =>
@@ -200,11 +214,11 @@ export class Tasks {
     return this.view(this.find(id));
   }
 
-  /**
-   * `approvedFor`: the machine the user was asked about, for an agent's command. It's refused if the space has moved
-   * meanwhile. `writer`: the agent on another machine that asks (see originOf).
-   */
-  create(req: CreateTaskRequest, request?: string, approvedFor?: string, writer?: string): TaskView {
+  /** `request`: the request on the tracker it's made for. */
+  create(
+    req: CreateTaskRequest,
+    { request, approvedFor, writer, link }: Saving & { request?: string | undefined } = {},
+  ): TaskView {
     const fields = this.checked(CreateTaskRequest.parse(req));
     const task: Task = {
       ...fields,
@@ -213,6 +227,7 @@ export class Tasks {
       createdAt: new Date().toISOString(),
       ...(request && { request }),
       ...(writer && { fromHost: writer }),
+      ...(link && { link }),
     };
     this.tasks = [...this.tasks, task];
     this.save();
@@ -225,7 +240,11 @@ export class Tasks {
    * orphaned task can still be disabled or edited. A command stays the machine's it was saved for unless it, its
    * folder or its space change. `limited`: the writer is an agent without full access.
    */
-  replace(id: string, req: CreateTaskRequest, approvedFor?: string, writer?: string, limited = !!writer): TaskView {
+  replace(
+    id: string,
+    req: CreateTaskRequest,
+    { approvedFor, writer, link, limited = !!writer }: Saving & { limited?: boolean } = {},
+  ): TaskView {
     const old = this.find(id);
     const { createdAt, request } = old;
     const fields = this.checked(CreateTaskRequest.parse(req), old);
@@ -233,8 +252,10 @@ export class Tasks {
     // Its words stay their writer's until someone else changes them; a limited one that sends them elsewhere makes them its own.
     const kept = sameWords(fields, old) && (!limited || sameTarget(fields, old));
     const fromHost = kept ? old.fromHost : writer;
+    const over = sameWords(fields, old) && (!link || sameTarget(fields, old)) ? old.link : link;
     return this.put({
       ...(fromHost && { fromHost }),
+      ...(over && { link: over }),
       ...fields,
       id,
       createdAt,
@@ -416,6 +437,8 @@ export class Tasks {
       this.record(task.id, { type: "task_run_ended", outcome: "skipped" });
       return;
     }
+    const refused = this.opts.linkRefuses?.(task);
+    if (refused) return this.refuse(task.id, trigger, refused);
     const running: Running = {};
     this.running.set(task.id, running);
     this.lastRuns.set(task.id, Date.now());
@@ -439,6 +462,13 @@ export class Tasks {
       this.running.delete(task.id);
     }
     await this.conclude(task, result);
+  }
+
+  /** A run that isn't started: only its log says so, as sending a result would take its words where they can't go. */
+  private refuse(id: string, trigger: "schedule" | "now", error: string) {
+    this.lastRuns.set(id, Date.now());
+    this.record(id, { type: "task_run_started", trigger });
+    this.ended(id, { outcome: "failed", error });
   }
 
   private ended(id: string, { output, ...rest }: Outcome) {
@@ -513,6 +543,7 @@ export class Tasks {
           task: task.id,
           taskName: task.name,
           ...writtenOn(task),
+          ...writtenOver(task),
           showInWhatsNew: task.showInWhatsNew,
           ...(byUser && { byUser }),
           request: task.request,
@@ -577,6 +608,7 @@ export class Tasks {
         taskName: task.name,
         request: task.request,
         ...writtenOn(task),
+        ...writtenOver(task),
         // What another machine says, sent or refused as that machine's.
         ...(ran && isRemote(ran) && { fromHost: originOf(ran), fromSpace: ran.spaceId }),
         ...(result.fromHost && { fromHost: result.fromHost, fromSpace: task.spaceId }),

@@ -195,7 +195,7 @@ export const HostList = z.array(HostId);
 const CommandWords = z.array(z.string().min(1));
 
 /**
- * A host other than this machine, as Admin › Hosts edits it: the command that starts its agent
+ * A host other than this machine, as Admin › Ephemeral environments edits it: the command that starts its agent
  * (the claude-agent-acp adapter, speaking over the command's stdio), the prefix that runs any other
  * command there, if any (e.g. `ssh -T box`, for the folder browser and agent CLI detection), and the
  * absolute folders agents there may work in.

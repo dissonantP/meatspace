@@ -65,6 +65,7 @@ import { Offering } from "./linked/offering";
 import { Others } from "./linked/others";
 import { Peers, peerSocketPath } from "./linked/peers";
 import { LinkRequests } from "./linked/requests";
+import { refusedRun } from "./linked/scheduled";
 import { Served } from "./linked/served";
 import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
@@ -530,6 +531,7 @@ const tasks = new Tasks({
   activity,
   dataDir,
   onHold,
+  linkRefuses: (task) => refusedRun(links, levels, task),
   moving: (space) => moves.isMovingSpace(space),
   workflow: runnableWorkflow(flows, roles, (id) => spaceReader(levels, spaces, agents, id), spaceSession(spaces)),
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),

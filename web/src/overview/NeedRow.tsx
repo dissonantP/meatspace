@@ -80,7 +80,7 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
             >
               <p className="ms-dialog-text">
                 This also puts Claude on {machine} on Meatspace's account, including sessions you start yourself. To
-                keep its own login, update by hand from Hosts.
+                keep its own login, update by hand from Admin › Ephemeral environments.
               </p>
             </Dialog>
           )}

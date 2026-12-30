@@ -48,9 +48,13 @@ export const SpaceWithState = Space.extend(SpaceStatus.shape).extend({ autoDescr
 export type SpaceWithState = z.infer<typeof SpaceWithState>;
 
 /** The tree as the API returns it: each space with its state. */
-export type SpaceTree = Omit<SpaceWithState, "parentId"> & { children: SpaceTree[] };
+/** `nameOnly`: over a link, a root it doesn't show, there only to hold the spaces it does. */
+export type SpaceTree = Omit<SpaceWithState, "parentId"> & { nameOnly?: true | undefined; children: SpaceTree[] };
 export const SpaceTree: z.ZodType<SpaceTree> = z.lazy(() =>
-  SpaceWithState.omit({ parentId: true }).extend({ children: z.array(SpaceTree) }),
+  SpaceWithState.omit({ parentId: true }).extend({
+    nameOnly: z.literal(true).optional(),
+    children: z.array(SpaceTree),
+  }),
 );
 
 /** Why a space is in What's new: it's blocked, its agent crashed, or it has new updates. */

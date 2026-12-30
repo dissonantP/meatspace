@@ -27,6 +27,11 @@ type Options<F, D> = {
   toDraft: (file: F) => D;
   /** Whether a draft may be saved; an invalid one is held back. */
   valid?: (draft: D) => boolean;
+  /**
+   * For an editor that can be taken away with its last save refused (access over a link taken back): what was typed,
+   * said then with why, as nothing else would.
+   */
+  words?: ((draft: D) => string) | undefined;
 };
 
 /**
@@ -34,7 +39,7 @@ type Options<F, D> = {
  * `reload`, which drops unsaved edits. `flush` saves a waiting edit now; going away does too.
  * `loads` counts the loads, so an editor that keeps its own copy of the text can start over on each.
  */
-export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true }: Options<F, D>) {
+export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true, words }: Options<F, D>) {
   const [file, setFile] = useState<F>();
   const [loadError, setLoadError] = useState<string>();
   const [unreached, setUnreached] = useState(0);
@@ -42,8 +47,12 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
   const [state, setState] = useState<SaveState>({ saving: false, untouched: true });
   const [loads, setLoads] = useState(0);
   const current = useRef<F>(undefined);
-  const options = useRef({ load, save, toDraft, valid });
-  options.current = { load, save, toDraft, valid };
+  const options = useRef({ load, save, toDraft, valid, words });
+  options.current = { load, save, toDraft, valid, words };
+
+  /** Says an edit was refused, when there's no editor left to show it. */
+  const sayLost = (error: string, draft: D) =>
+    window.alert(`What you typed wasn't saved: ${error}\n\n${(options.current.words ?? textOf)(draft)}`);
 
   const [saver] = useState(() => {
     const saver: Autosaver<D> = new Autosaver<D>(
@@ -58,7 +67,7 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
           if (saver.pending) return;
           settled(saver);
           // Refused after all, say as it changed there: with no editor left to show it, it's said here.
-          if (s.error) window.alert(`What you typed wasn't saved: ${s.error}\n\n${textOf(saver.value)}`);
+          if (s.error) sayLost(s.error, saver.value as D);
         } else if (s.saving || s.held || s.error) unstored.add(saver);
         else unstored.delete(saver);
         setState(s);
@@ -92,10 +101,15 @@ export function useAutosavedFile<F, D>({ load, save, toDraft, valid = () => true
     return () => clearTimeout(timer);
   }, [unreached, reload]);
   // Once it's gone there's nothing left on the page to lose, after the last save, unless that didn't get there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the editor goes.
   useEffect(
     () => () =>
       void saver.flush().finally(() => {
-        if (!saver.pending) return settled(saver);
+        if (!saver.pending) {
+          const { failed } = saver;
+          if (failed && options.current.words) sayLost(failed, saver.value as D);
+          return settled(saver);
+        }
         orphans.add(saver);
         window.addEventListener("beforeunload", askFirst);
       }),

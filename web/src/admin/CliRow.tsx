@@ -22,7 +22,7 @@ export function CliRow({
   onLogIn?: () => void;
 }) {
   const status = STATUS[cli.status];
-  const detail = cli.status === "ready" ? cli.version : cli.status === "not-logged-in" ? "not logged in" : undefined;
+  const detail = cli.status === "ready" ? cli.version : cli.status === "not-logged-in" ? "Not logged in" : undefined;
   return (
     <ListRow
       icons={mark}

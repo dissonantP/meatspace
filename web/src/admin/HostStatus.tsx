@@ -1,6 +1,6 @@
 import type { HostInfo, Need } from "@meatspace/shared";
 import { useMachineNeeds } from "../overview/overview";
-import { Status, type StatusKind } from "../ui/Status";
+import type { StatusKind } from "../ui/Status";
 import { StatusMark } from "../ui/StatusMark";
 
 /** A host's status in words: connected, not connected (with why, if it failed), or not checked yet. */
@@ -38,9 +38,4 @@ export function machineStatus(host: HostInfo, needs: Need[], seen: boolean | und
   }
   if (has("client", "text-off", "code-off")) return { kind: "setup", word: "Needs setup" };
   return { kind: "ok", word: "Connected" };
-}
-
-export function HostStatusWord({ host, seen }: { host: HostInfo; seen: boolean | undefined }) {
-  const { needs } = useMachineNeeds(host.name);
-  return <Status {...machineStatus(host, needs, seen)} />;
 }

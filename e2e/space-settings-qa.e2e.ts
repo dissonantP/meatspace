@@ -130,7 +130,7 @@ test.describe("114 Space settings dialog", () => {
     await page.screenshot({ path: info.outputPath("dialog.png") });
 
     await expect(dialog.getByRole("combobox", { name: "Role" })).toHaveText(role);
-    await expect(dialog.getByRole("combobox", { name: "Host" })).toHaveText(FAKE_HOST);
+    await expect(dialog.getByRole("combobox", { name: "Machine" })).toHaveText(FAKE_HOST);
     await expect(dialog.getByRole("combobox", { name: "Permission mode" })).toHaveText("Plan");
     await expect(dialog.getByRole("combobox", { name: "Model" })).toHaveText("Sonnet");
     await expect(dialog.getByRole("combobox", { name: "Hear about subspaces" })).toHaveText("Once enough has changed");
@@ -138,7 +138,7 @@ test.describe("114 Space settings dialog", () => {
     await expect(dialog.getByRole("textbox", { name: "Folder" })).toBeEditable();
 
     // The hosts and roles are the server's own (other tests add theirs meanwhile); no "Default (…)" entries anywhere.
-    const hostOptions = await optionsOf(dialog, "Host");
+    const hostOptions = await optionsOf(dialog, "Machine");
     const roleOptions = await optionsOf(dialog, "Role");
     const hosts = [...hostsBefore, ...(await hostNames())];
     const roles = ((await (await page.request.get("/api/roles")).json()) as { name?: string; error?: string }[])
@@ -149,7 +149,7 @@ test.describe("114 Space settings dialog", () => {
     expect(roleOptions[0]).toBe("None");
     expect(roleOptions).toContain(role);
     expect(roles).toEqual(expect.arrayContaining(roleOptions.slice(1)));
-    for (const label of ["Agent", "Role", "Host", "Permission mode", "Model", "Hear about subspaces"])
+    for (const label of ["Agent", "Role", "Machine", "Permission mode", "Model", "Hear about subspaces"])
       expect((await optionsOf(dialog, label)).some((o) => o.startsWith("Default ("))).toBe(false);
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
@@ -264,7 +264,7 @@ test.describe("114 Space settings dialog", () => {
     });
     expect(added.ok()).toBe(true);
     dialog = await openSettings(page, name);
-    await pick(dialog, "Host", other);
+    await pick(dialog, "Machine", other);
     // Its files and chat could be left behind, so it asks first.
     await page.getByRole("button", { name: "Start empty there" }).click();
     // A folder is on one host: the new host starts from Auto.
@@ -288,7 +288,7 @@ test.describe("114 Space settings dialog", () => {
 
     await page.reload();
     dialog = await openSettings(page, name);
-    await expect(dialog.getByRole("combobox", { name: "Host" })).toHaveText(other);
+    await expect(dialog.getByRole("combobox", { name: "Machine" })).toHaveText(other);
     await page.request.delete(`/api/spaces/${id}`);
     await page.request.delete(`/api/hosts/${other}`);
   });

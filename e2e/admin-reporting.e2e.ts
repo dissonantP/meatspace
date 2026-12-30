@@ -6,14 +6,11 @@ const panel = (page: Page, name: string) => section(page).getByRole("region", { 
 
 async function openReporting(page: Page) {
   await page.goto("/admin/reporting");
-  await expect(section(page).getByRole("heading", { name: "Reporting" })).toBeVisible();
+  await expect(section(page).getByRole("heading", { name: "Summaries & background work" })).toBeVisible();
 }
 
 test("the section at each width", async ({ page }, info) => {
   await openReporting(page);
-  await expect(
-    panel(page, "Defaults for new spaces").getByRole("combobox", { name: "Hear about subspaces" }),
-  ).toBeVisible();
   for (const name of ["Space summary", "Briefing", "Report tool description"])
     await expect(panel(page, "Prompts").getByRole("button", { name, exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("reporting.png"), fullPage: true });

@@ -76,7 +76,13 @@ const panel = (page: Page, name: string) => section(page).getByRole("region", { 
 
 async function openReporting(page: Page) {
   await page.goto("/admin/reporting");
-  await expect(section(page).getByRole("heading", { name: "Reporting" })).toBeVisible();
+  await expect(section(page).getByRole("heading", { name: "Summaries & background work" })).toBeVisible();
+}
+
+/** "Hear about subspaces" for new spaces is on Accounts & defaults. */
+async function openDefaults(page: Page) {
+  await page.goto("/admin/agent-clis");
+  await expect(panel(page, "Defaults for new spaces")).toBeVisible();
 }
 
 async function newSpace(page: Page, name: string, parentId?: string) {
@@ -128,21 +134,13 @@ const noHorizontalScroll = async (page: Page) =>
 
 test("each width: the panels, the info cards, a prompt and the estimate fit", async ({ page }, info) => {
   await openReporting(page);
-  await expect(panel(page, "Defaults for new spaces")).toBeVisible();
-  for (const name of ["Defaults for new spaces", "Summarizer", "Prompts"])
-    await expect(panel(page, name)).toBeVisible();
+  for (const name of ["Summarizer", "Prompts"]) await expect(panel(page, name)).toBeVisible();
   const summarizer = panel(page, "Summarizer");
   await expect(summarizer.getByRole("combobox", { name: "Model" })).toBeVisible();
   await expect(summarizer.getByRole("spinbutton", { name: "Timeout in seconds" })).toBeVisible();
   await expect(summarizer.getByRole("spinbutton", { name: "Concurrent runs" })).toBeVisible();
   await noHorizontalScroll(page);
   await page.screenshot({ path: info.outputPath("reporting.png"), fullPage: true });
-
-  // Hear about subspaces' info card explains the concept.
-  await panel(page, "Defaults for new spaces").getByRole("button", { name: "Hear about subspaces" }).click();
-  await expect(page.getByText(/Sets when a space's agent hears/)).toBeVisible();
-  await page.screenshot({ path: info.outputPath("hear-info.png") });
-  await page.keyboard.press("Escape");
 
   await panel(page, "Prompts").getByRole("button", { name: "Briefing", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Briefing" });
@@ -163,6 +161,13 @@ test("each width: the panels, the info cards, a prompt and the estimate fit", as
   await page.screenshot({ path: info.outputPath("estimate.png") });
   await page.keyboard.press("Escape");
   await expect(rewrite).toBeHidden();
+
+  await openDefaults(page);
+  // Hear about subspaces' info card explains the concept.
+  await panel(page, "Defaults for new spaces").getByRole("button", { name: "Hear about subspaces" }).click();
+  await expect(page.getByText(/Sets when a space's agent hears/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("hear-info.png") });
+  await page.keyboard.press("Escape");
 });
 
 test("Hear about subspaces for new spaces: after 3 turns goes to new spaces only, stays after a reload, and nothing invalid is saved", async ({
@@ -170,7 +175,7 @@ test("Hear about subspaces for new spaces: after 3 turns goes to new spaces only
 }, info) => {
   test.skip(info.project.name !== "laptop", "app-wide defaults");
   const older = await newSpace(page, "Older");
-  await openReporting(page);
+  await openDefaults(page);
   const defaults = panel(page, "Defaults for new spaces");
   const hear = defaults.getByRole("combobox", { name: "Hear about subspaces" });
   const turns = defaults.getByRole("spinbutton", { name: "Turns" });

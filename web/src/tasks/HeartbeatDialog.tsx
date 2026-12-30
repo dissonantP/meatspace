@@ -63,6 +63,8 @@ type Props = {
   /** The space a new heartbeat is for. */
   spaceId?: string;
   openRun?: boolean;
+  /** The space is a linked Meatspace's. */
+  linked?: boolean;
   onClose: () => void;
 };
 
@@ -105,12 +107,13 @@ function NewHeartbeat({ spaceId = HOME_SPACE_ID, onClose }: Props) {
   );
 }
 
-function EditHeartbeat({ task, openRun, onClose }: Props & { task: TaskView }) {
+function EditHeartbeat({ task, openRun, linked, onClose }: Props & { task: TaskView }) {
   const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: () => getTask(task.id),
-    save: (d: Draft, f: TaskView) => saveTask(task.id, toRequest(d, f)),
+    save: (d: Draft, f: TaskView) => saveTask(task.id, toRequest(d, f), f),
     toDraft,
     valid,
+    words: linked ? (d) => `${d.time}\n${d.prompt}` : undefined,
   });
   const [removing, setRemoving] = useState(false);
   const close = () => void flush().finally(onClose);

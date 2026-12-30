@@ -237,7 +237,7 @@ function Fields({
       />
       <Select label="Role" options={roles} value={draft.role} onChange={(v) => set("role", v)} />
       <Select
-        label="Host"
+        label="Machine"
         options={withValue(choices.hosts, draft.host)}
         value={draft.host}
         onChange={(host) => host !== draft.host && onHost(host)}

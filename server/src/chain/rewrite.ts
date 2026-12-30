@@ -4,7 +4,7 @@ import type { SummarizerSetting } from "./summarizer";
 
 export class RewriteRunningError extends Error {}
 
-/** Rewrite summaries, from Admin › Reporting: its estimate, and one rewrite at a time, whose progress `status` gives. */
+/** Rewrite summaries, from Admin › Summaries & background work: its estimate, and one rewrite at a time, whose progress `status` gives. */
 export class SummaryRewrite {
   private state: RewriteStatus = { running: false, done: 0, total: 0 };
 

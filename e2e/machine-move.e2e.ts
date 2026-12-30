@@ -34,7 +34,7 @@ async function openSettings(page: Page, { id, name }: { id: string; name: string
 }
 
 async function chooseHost(page: Page, host: string) {
-  await page.getByRole("combobox", { name: "Host" }).click();
+  await page.getByRole("combobox", { name: "Machine" }).click();
   await page.getByRole("option", { name: host, exact: true }).click();
 }
 
@@ -73,7 +73,7 @@ test("a space's files go to another machine and back, and its settings name wher
     const moved = page.getByRole("dialog", { name: `Moved ${space.name} to ${host}` });
     await expect(moved.getByText(space.folder)).toBeVisible({ timeout: 30_000 });
     await moved.getByRole("button", { name: "Close" }).click();
-    await expect(settings.getByRole("combobox", { name: "Host" })).toContainText(host);
+    await expect(settings.getByRole("combobox", { name: "Machine" })).toContainText(host);
     await expect(settings.getByRole("button", { name: "Show the old copy" })).toBeVisible();
 
     expect(await hostOf(page, space.id)).toBe(host);

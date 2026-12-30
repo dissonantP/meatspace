@@ -135,6 +135,8 @@ type Props = {
   onCreated?: (task: TaskView) => void;
   /** Where a saved schedule's link to its workflow goes; its space's Workflows tab when none is given. */
   workflowLink?: WorkflowLink;
+  /** The space is a linked Meatspace's, where a prompt is all that's scheduled from here. */
+  linked?: boolean;
   onClose: () => void;
 };
 
@@ -145,7 +147,7 @@ export function TaskDialog({ task, ...props }: Props) {
   return task ? <EditTask task={task} {...props} /> : <NewTask {...props} />;
 }
 
-function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onCreated, onClose }: Props) {
+function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onCreated, linked, onClose }: Props) {
   const [draft, setDraft] = useState<Draft>(() => ({
     ...newDraft(newIn),
     ...(workflow && { name: workflow.name, does: "workflow", workflow: workflow.id }),
@@ -169,6 +171,7 @@ function NewTask({ spaces, newIn = HOME_SPACE_ID, workflow, onCreated, onClose }
   return (
     <TaskFields
       title="New schedule"
+      linked={linked}
       spaces={spaces}
       draft={draft}
       onChange={setDraft}
@@ -192,14 +195,16 @@ function EditTask({
     spaceId: task.spaceId,
     onOpen: (id) => navigate(keepingNav({ view: "space", space: task.spaceId, tab: "tasks", workflow: id })),
   },
+  linked,
   onClose,
 }: Props & { task: TaskView }) {
   const { file, draft, setDraft, loadError, state, reload, flush, unsaved } = useAutosavedFile({
     load: () => getTask(task.id),
     // Only a valid draft is saved.
-    save: (d: Draft) => saveTask(task.id, toRequest(d) as CreateTaskRequest),
+    save: (d: Draft, f: TaskView) => saveTask(task.id, toRequest(d) as CreateTaskRequest, f),
     toDraft,
     valid: (d) => !!toRequest(d),
+    words: linked ? (d) => [d.name, d.schedule, d.prompt].join("\n") : undefined,
   });
   const [removing, setRemoving] = useState(false);
   /** The workflow to go to, once it's been asked whether what couldn't be saved can go. */
@@ -247,6 +252,7 @@ function EditTask({
   return (
     <TaskFields
       title={task.name}
+      linked={linked}
       spaces={spaces}
       draft={draft}
       machine={task.action.kind === "process" ? (task.machine ?? meatspaceHost()) : undefined}
@@ -306,8 +312,10 @@ function TaskFields({
   onChange,
   workflowLink,
   dialog,
+  linked,
   children,
 }: {
+  linked?: boolean;
   title: string;
   spaces: Spaces;
   draft?: Draft;
@@ -337,12 +345,14 @@ function TaskFields({
           <>
             <TextField label="Name" required value={draft.name} onChange={(e) => set({ name: e.target.value })} />
             <Select label="Space" options={options} value={draft.spaceId} onChange={(spaceId) => set({ spaceId })} />
-            <RadioOptions
-              label="Does"
-              options={DOES}
-              value={draft.does}
-              onChange={(does) => set({ does: does as Does })}
-            />
+            {!linked && (
+              <RadioOptions
+                label="Does"
+                options={DOES}
+                value={draft.does}
+                onChange={(does) => set({ does: does as Does })}
+              />
+            )}
             {draft.does === "workflow" ? (
               <WorkflowPicker value={draft.workflow} link={workflowLink} onChange={(workflow) => set({ workflow })} />
             ) : draft.does === "prompt" ? (

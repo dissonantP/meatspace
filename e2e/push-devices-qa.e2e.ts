@@ -67,7 +67,7 @@ test("list names each device, this one first, never leaks the subscription; remo
   await expect(pushSwitch(page)).toBeChecked();
 
   await expect(rows(page)).toHaveCount(3);
-  await expect(rows(page).first()).toContainText("this device");
+  await expect(rows(page).first()).toContainText("This device");
   await expect(rows(page).filter({ hasText: "Firefox on Android" })).toHaveCount(1);
   await expect(rows(page).filter({ hasText: "Safari on iPhone" })).toHaveCount(1);
   const body = JSON.stringify(await listed(page));
@@ -242,13 +242,13 @@ test("a lost device is removed from another one and stops getting alerts", async
   await clearDevices(page);
   // The lost phone turns push on.
   const { context: lost, page: phone } = await deviceWithPush(browser, ANDROID, `https://127.0.0.1:9/lost-${stamp()}`);
-  await expect(rows(phone).filter({ hasText: "Firefox on Android" })).toContainText("this device");
+  await expect(rows(phone).filter({ hasText: "Firefox on Android" })).toContainText("This device");
 
   // From the laptop, it's listed by name and removed.
   await page.goto("/admin/notifications");
   const row = rows(page).filter({ hasText: "Firefox on Android" });
   await expect(row).toHaveCount(1);
-  await expect(row).not.toContainText("this device");
+  await expect(row).not.toContainText("This device");
   await expect(row).toContainText(/ [A-Z][a-z]{2} \d+/);
   await page.screenshot({ path: info.outputPath("devices.png"), fullPage: true });
   await removeRow(page, "Firefox on Android");

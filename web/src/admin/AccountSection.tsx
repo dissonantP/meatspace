@@ -8,7 +8,7 @@ import { SaveStatus } from "../ui/SaveStatus";
 import { Panel, Setting } from "./Panel";
 
 /**
- * Admin › Account: change the password (which logs out every other browser), marked Saved once
+ * Admin › General's password: change the password (which logs out every other browser), marked Saved once
  * changed, with the form empty again; and Log out.
  */
 export function AccountSection() {

@@ -10,8 +10,8 @@ const rootSize = (page: Page) => page.evaluate(() => getComputedStyle(document.d
 const panel = (page: Page, name: string) => page.getByRole("region", { name });
 
 async function openAppSettings(page: Page) {
-  await page.goto("/admin/app");
-  await expect(page.locator("#ms-admin-title")).toHaveText("App settings");
+  await page.goto("/admin/appearance");
+  await expect(page.locator("#ms-admin-title")).toHaveText("Appearance");
 }
 
 test("text size: A+ grows the text like Ctrl +, and reset goes back", async ({ page }) => {

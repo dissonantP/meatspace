@@ -56,7 +56,8 @@ export function HostDialog({ host, onDelete, onClose }: Props) {
 const LocalHost = ({ host, onClose }: { host: HostInfo; onClose: () => void }) => (
   <Dialog title={host.name} onClose={onClose}>
     <p className="ms-dialog-text">
-      The machine Meatspace runs on. To let agents here use more folders, add them in Allowed folders.
+      The machine Meatspace runs on. To let agents here use more folders, add them in Admin › General, under Allowed
+      folders.
     </p>
     <fieldset className="ms-field ms-host-roots">
       <legend>{FOLDERS}</legend>
@@ -101,7 +102,7 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
   };
   return (
     <Dialog
-      title="Add host"
+      title="Add machine"
       primary={saving ? "Adding…" : "Add"}
       primaryDisabled={saving || !name || !!badName || !settings}
       onPrimary={() => settings && void save(name, settings, true)}
@@ -347,7 +348,7 @@ function WayFields({ way, name, draft, onChange }: FieldsProps & { way: Way; nam
 }
 
 const REACH_HINT =
-  "What goes before a command to run it there. It must connect without asking anything: set up an SSH key, and connect once by hand from Meatspace's machine first.";
+  "What goes before a command to run it there. It must connect without asking anything: set up an SSH key, and connect once by hand from the main machine first.";
 
 /** The prefix, all that a host with the client needs. */
 const PrefixField = ({ name, draft, onChange, onBlur }: FieldsProps & { name: string; onBlur?: () => void }) => (

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // QA for tasks 135 (text size and font), 136 (the preset color schemes) and 137 (custom schemes), in
-// Admin › App settings. The builder's flows are in appearance.e2e.ts; these cover what they don't.
+// Admin › Appearance. The builder's flows are in appearance.e2e.ts; these cover what they don't.
 
 const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const panel = (page: Page, name: string) => page.getByRole("region", { name });
@@ -16,8 +16,8 @@ const appStyle = (page: Page, prop: string) =>
     .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p).trim(), prop);
 
 async function openAppSettings(page: Page) {
-  await page.goto("/admin/app");
-  await expect(page.locator("#ms-admin-title")).toHaveText("App settings");
+  await page.goto("/admin/appearance");
+  await expect(page.locator("#ms-admin-title")).toHaveText("Appearance");
 }
 
 /** The page doesn't scroll sideways, and nothing in the settings sticks out of the window. */
@@ -190,7 +190,7 @@ test("the look is kept per device: a fresh browser has the defaults", async ({ p
   await expect.poll(() => appStyle(page, "--accent")).toBe("#9ccc65");
   const other = await browser.newContext({ storageState: "e2e/.auth.json" });
   const fresh = await other.newPage();
-  await fresh.goto("/admin/app");
+  await fresh.goto("/admin/appearance");
   await expect(schemes(fresh).getByRole("radio", { name: "Ember" })).toBeChecked();
   expect(await appStyle(fresh, "--accent")).toBe(EMBER.accent);
   await other.close();

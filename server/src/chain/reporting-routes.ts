@@ -10,7 +10,7 @@ import type { ReportingPrompts } from "./prompts";
 import { RewriteRunningError, type SummaryRewrite } from "./rewrite";
 import type { SummarizerSetting } from "./summarizer";
 
-/** What Admin › Reporting edits and runs. */
+/** What Admin › Summaries & background work edits and runs. */
 export type Reporting = {
   summarizer: SummarizerSetting;
   prompts: ReportingPrompts;
@@ -19,7 +19,7 @@ export type Reporting = {
 };
 
 /**
- * Admin › Reporting, under /api/reporting: the summarizer's settings at /summarizer, the machine that does the
+ * Admin › Summaries & background work, under /api/reporting: the summarizer's settings at /summarizer, the machine that does the
  * background work at /machine, the prompts at
  * /prompts (each PUT at /prompts/:id), and Rewrite summaries at /rewrite (GET its progress, POST to
  * start it) with its estimate at /rewrite/estimate.

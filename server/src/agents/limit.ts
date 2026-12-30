@@ -146,7 +146,7 @@ export class ResumeAfterLimitSetting {
 
 const Body = z.object({ enabled: z.boolean() });
 
-/** /api/settings/resume-after-limit (Admin › App settings). */
+/** /api/settings/resume-after-limit (Admin › Accounts & defaults). */
 export const resumeAfterLimitRoutes = (setting: ResumeAfterLimitSetting) =>
   new Hono()
     .get("/", (c) => c.json({ enabled: setting.get() }))

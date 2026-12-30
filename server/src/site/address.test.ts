@@ -173,7 +173,7 @@ test("a site on a machine without an address for its Sites says where to set it"
   const res = await get();
   expect([res.status, await res.text()]).toEqual([
     404,
-    'box has no address for its Sites yet. Set "Address of its Sites" in Admin › Hosts › box, then open this Site again.',
+    'box has no address for its Sites yet. Set "Address of its Sites" in Admin › Ephemeral environments › box, then open this Site again.',
   ]);
 });
 

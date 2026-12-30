@@ -166,7 +166,7 @@ function Form({
         />
         <Select label="Agent" options={agentOptions} value={agentCli} onChange={setAgentCli} />
         <Select label="Role" options={roleOptions(choices)} value={role} onChange={setRole} />
-        <Select label="Host" options={hostOptions} value={host} onChange={changeHost} />
+        <Select label="Machine" options={hostOptions} value={host} onChange={changeHost} />
         {kind?.claudeAccount && <p className="ms-dialog-text">Uses {meatspaceHost()}'s Claude account.</p>}
         {!kind && (
           <RadioOptions
