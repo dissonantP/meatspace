@@ -124,6 +124,28 @@ test("a queued message shows once, and taken back it's just gone", async ({ page
   await page.getByRole("button", { name: "Stop" }).click();
 });
 
+test("an image pasted into its chat shows as one here and there", async ({ page }, info) => {
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.evaluate((el) => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DAwMDAwAAAAP//AwBSxwP9AAAAAElFTkSuQmCC";
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], "pasted.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByText("pasted.png").first()).toBeVisible();
+  await say(page, "look at this");
+  const thumb = page.locator(".ms-chat-thumbs img");
+  await expect.poll(() => thumb.evaluate((i: HTMLImageElement) => i.naturalWidth).catch(() => 0)).toBe(2);
+  await page.screenshot({ path: `test-results/shots/operate-image-${info.project.name}.png` });
+
+  await logIn(page, b);
+  await page.goto(`${b.base}/s/${support}/chat`);
+  await expect.poll(() => thumb.evaluate((i: HTMLImageElement) => i.naturalWidth).catch(() => 0)).toBe(2);
+});
+
 test("its files are read and saved, but for what has programs run", async ({ page }, info) => {
   const shot = (name: string) =>
     page.screenshot({ path: `test-results/shots/operate-${name}-${info.project.name}.png` });

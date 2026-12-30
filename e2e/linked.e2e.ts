@@ -160,10 +160,34 @@ test("the App lists the spaces there apart, and its chat can be read and written
   if (info.project.name === "phone") await page.getByRole("button", { name: /Toggle spaces sidebar/ }).click();
   const section = page.getByRole("region", { name: "Spaces on box" });
   await expect(section.getByRole("button", { name: "Support", exact: true })).toBeVisible();
+  if (info.project.name === "laptop") {
+    // Dragged out of there, it says it can't be done yet.
+    await section
+      .getByRole("button", { name: "Support", exact: true })
+      .dragTo(page.getByRole("button", { name: "Meatspace", exact: true }).first());
+    await expect(page.getByText("can't be done yet")).toBeVisible();
+  }
   await section.getByRole("button", { name: "Spaces box gets" }).click();
   const dialog = page.getByRole("dialog", { name: "Spaces box gets" });
   await expect(dialog.getByRole("switch", { name: "Meatspace" })).toBeChecked();
   await page.screenshot({ path: `test-results/shots/linked-share-${info.project.name}.png` });
+
+  // Below Full access a pasted file says why it isn't taken.
+  const gives = (level: string) => b.api.patch(`/api/linked/${onB}`, { data: { gives: { spaces: "all", level } } });
+  expect((await gives("chat-only")).status()).toBe(204);
+  const box = page.getByRole("textbox", { name: "Message Support" });
+  await expect(async () => {
+    await page.goto(`${a.base}/linked/${onA}/${support}`);
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Attach files" })).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await box.evaluate((el) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "x.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByText("need Full access")).toBeVisible();
+  expect((await gives("full")).status()).toBe(204);
 });
 
 test("an option of a reply from there is picked into the box, and too long a message says why", async ({ page }) => {

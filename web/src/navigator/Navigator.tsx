@@ -1,6 +1,6 @@
 import type { LinkInfo } from "@meatspace/shared";
 import { useId } from "react";
-import { LinkedList, type OpenLinked } from "../linked/LinkedList";
+import { LinkedList, listed, type NotMoved, type OpenLinked } from "../linked/LinkedList";
 import type { Pin } from "../shell/pins";
 import type { Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
@@ -29,7 +29,7 @@ export type NavigatorProps = {
     NavigatorState,
     "mode" | "setMode" | "openSpace" | "openPage" | "openLinked" | "searchInput" | "expansion" | "filter" | "setFilter"
   >;
-  actions: Pick<SpaceActions, "menuFor">;
+  actions: Pick<SpaceActions, "menuFor" | "moveToMachine">;
 };
 
 /**
@@ -42,7 +42,12 @@ export function Navigator({ data, open, openPin, page, linked, openedLinked, nav
   const search = useSpaceSearch(data.spaces ?? [], nav.openSpace);
   if (!data.spaces)
     return data.error ? <ErrorState message={data.error} onRetry={() => void data.refresh()} /> : <LoadingState />;
-  const [home] = data.spaces;
+  const links = linked.filter(listed);
+  const linkedParts = links.length
+    ? (notMoved?: NotMoved) => (
+        <LinkedList linked={links} data={data} open={openedLinked} onOpen={nav.openLinked} notMoved={notMoved} />
+      )
+    : undefined;
 
   return (
     <div className="ms-navigator">
@@ -72,19 +77,21 @@ export function Navigator({ data, open, openPin, page, linked, openedLinked, nav
           <SearchResults search={search} listId={listId} />
         </div>
       ) : nav.mode === "pinned" ? (
-        <PinnedList data={data} open={openPin} openSpace={nav.openSpace} menuFor={actions.menuFor} />
+        <PinnedList data={data} open={openPin} openSpace={nav.openSpace} menuFor={actions.menuFor}>
+          {linkedParts?.()}
+        </PinnedList>
       ) : (
         <FolderTree
           data={data}
-          home={home}
           open={open}
           expansion={nav.expansion}
           filter={nav.filter}
           openSpace={nav.openSpace}
           menuFor={actions.menuFor}
+          onMachine={actions.moveToMachine}
+          linked={linkedParts}
         />
       )}
-      {!search.searching && <LinkedList linked={linked} data={data} open={openedLinked} onOpen={nav.openLinked} />}
     </div>
   );
 }

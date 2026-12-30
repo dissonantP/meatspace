@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// Which machine a space runs on (task 487): a mark in its sidebar row, and its name in its header.
+// Which machine a space runs on: its part of the sidebar's tree (task 544), and its name in its header (487).
 
 async function create(page: Page, name: string, host?: string) {
   const data = { name, ...(host && { settings: { host, folder: { kind: "existing", path: FAKE_FOLDER } } }) };
@@ -10,7 +10,9 @@ async function create(page: Page, name: string, host?: string) {
   return ((await res.json()) as { id: string }).id;
 }
 
-test("a space on another machine says so, and its row's name stays where a local one's is", async ({ page }, info) => {
+test("a space on another machine is under it in the sidebar, and dragging it elsewhere asks first", async ({
+  page,
+}, info) => {
   const stamp = `${info.project.name} ${Date.now().toString(36).slice(-4)}`;
   const here = `Here ${stamp}`;
   const there = `Away ${stamp}`;
@@ -24,12 +26,29 @@ test("a space on another machine says so, and its row's name stays where a local
   if (phone) await page.getByRole("button", { name: /sidebar/i }).click();
   const nav = page.getByRole("complementary", { name: "Navigator" });
   const row = (name: string) => nav.locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
-  await expect(row(there).getByRole("img", { name: `On ${FAKE_HOST}` })).toBeVisible();
-  await expect(row(here).getByRole("img", { name: /^On / })).toHaveCount(0);
-  const box = async (name: string) => {
-    const b = await nav.getByRole("button", { name, exact: true }).boundingBox();
-    return b && { x: b.x, height: b.height };
-  };
-  expect(await box(there)).toEqual(await box(here));
+  // Each is under the machine it runs on, which says it for the row.
+  const part = (host: string) => nav.getByRole("region", { name: `Spaces on ${host}` });
+  await expect(part(FAKE_HOST).getByRole("button", { name: there, exact: true })).toBeVisible();
+  await expect(part("local").getByRole("button", { name: here, exact: true })).toBeVisible();
+  await expect(row(there).getByRole("img", { name: /^On / })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("machine.png") });
+
+  // Closed, a machine's part shows none of its spaces, also after a reload.
+  await nav.getByRole("button", { name: `Collapse ${FAKE_HOST}` }).click();
+  await expect(nav.getByRole("button", { name: there, exact: true })).toHaveCount(0);
+  await page.reload();
+  if (phone) await page.getByRole("button", { name: /sidebar/i }).click();
+  await nav.getByRole("button", { name: `Expand ${FAKE_HOST}` }).click();
+
+  // Dropped on another machine, a space is asked about before it moves.
+  if (!phone) {
+    await nav
+      .getByRole("button", { name: there, exact: true })
+      .dragTo(nav.getByRole("button", { name: "local", exact: true }));
+    const dialog = page.getByRole("dialog", { name: `Move ${there} to local` });
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: info.outputPath("move.png") });
+    await page.keyboard.press("Escape");
+    await expect(part(FAKE_HOST).getByRole("button", { name: there, exact: true })).toBeVisible();
+  }
 });

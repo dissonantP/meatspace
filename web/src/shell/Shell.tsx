@@ -4,6 +4,7 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { Admin } from "../admin/Admin";
 import { Daily } from "../daily/Daily";
+import { listed } from "../linked/LinkedList";
 import { LinkedSpace } from "../linked/LinkedSpace";
 import { useLinked } from "../linked/linked";
 import { Navigator } from "../navigator/Navigator";
@@ -61,7 +62,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   /** The space and tab showing, which a pin of them marks. */
   const openPin = route.view === "space" ? { space: route.space, tab: tabOf(route.tab) } : undefined;
   useShortcutSettings();
-  useNavShortcuts(spaces, nav, pins, openPin);
+  useNavShortcuts(spaces, nav, pins, openPin, !!linked.value?.some(listed));
   // The frame is all of it but a space's content, whose own zoom SpaceView sets; the split's widths need both.
   const { style, ...frame } = usePaneZoom("frame");
   const sizes = { ...style, "--content-zoom": useZoom("content") } as CSSProperties;
@@ -127,6 +128,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     link={route.link}
                     info={linked.value?.find((l) => l.id === route.link)}
                     space={route.space}
+                    loading={!linked.value && !linked.error}
                   />
                 ) : route.view === "tracker" ? (
                   <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />

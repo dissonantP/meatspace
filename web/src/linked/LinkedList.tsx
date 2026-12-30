@@ -1,11 +1,15 @@
 import type { LinkInfo } from "@meatspace/shared";
 import { useEffect, useState } from "react";
+import { branch, LINKED_DROP } from "../navigator/FolderTree";
+import { MachineHeader, PartMark } from "../navigator/MachineHeader";
+import { Lines } from "../navigator/SpaceRow";
+import { OfflineMark } from "../spaces/HostOffline";
+import { machineOf } from "../spaces/machine";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
-import { Row } from "../ui/Row";
+import { Row, type RowProps } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
 import { useStoredFlag } from "../ui/storedFlag";
-import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { useTree } from "../ui/tree";
 import { ShareDialog } from "./ShareDialog";
 import "./linked.css";
@@ -13,20 +17,21 @@ import "./linked.css";
 type LinkedSpaceRow = LinkInfo["spaces"][number];
 export type OpenLinked = { link: string; space: string };
 
-/** Each space with how far down it is, parents before their children. */
-function inTreeOrder(spaces: LinkedSpaceRow[]): { space: LinkedSpaceRow; depth: number }[] {
+/** Drag and drop for a linked Meatspace's rows: nothing moves onto or out of one yet. */
+export type NotMoved = (id: string) => RowProps["dnd"];
+
+/** Its spaces as the tree's rows, parents before their children. */
+function rowsOf(spaces: LinkedSpaceRow[], isOpen: (s: LinkedSpaceRow) => boolean) {
   const ids = new Set(spaces.map((s) => s.id));
   const seen = new Set<string>();
-  const under = (parent: string | undefined, depth: number): { space: LinkedSpaceRow; depth: number }[] =>
-    spaces
-      .filter((s) => (s.parentId && ids.has(s.parentId) ? s.parentId : undefined) === parent)
-      .flatMap((space) => {
-        // What the other side says need not be a tree.
-        if (seen.has(space.id)) return [];
-        seen.add(space.id);
-        return [{ space, depth }, ...under(space.id, depth + 1)];
-      });
-  return under(undefined, 0);
+  // What the other side says need not be a tree.
+  const childrenOf = (parent?: LinkedSpaceRow) =>
+    spaces.filter((s) => (s.parentId && ids.has(s.parentId) ? s.parentId : undefined) === parent?.id);
+  const once = (s: LinkedSpaceRow) => childrenOf(s).filter((c) => !seen.has(c.id) && seen.add(c.id));
+  return childrenOf().flatMap((root) => {
+    seen.add(root.id);
+    return branch(once, isOpen, root);
+  });
 }
 
 function Link({
@@ -34,19 +39,22 @@ function Link({
   data,
   open,
   onOpen,
+  notMoved,
+  machines,
 }: {
   linked: LinkInfo;
   data: Spaces;
   open?: OpenLinked;
   onOpen: (to: OpenLinked) => void;
+  notMoved?: NotMoved;
+  /** This one's machines by name: a link with the same name as one says it's the linked one. */
+  machines: ReadonlySet<string>;
 }) {
   const { id, name, reachable, spaces } = linked;
   const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${id}`);
   const [sharing, setSharing] = useState(false);
-  const unread = spaces.some((s) => s.unread);
-  const rows = inTreeOrder(spaces);
   const tree = useTree(
-    rows.map(({ space, depth }) => ({ id: space.id, depth })),
+    rowsOf(spaces, () => true).map(({ space, depth }) => ({ id: space.id, depth })),
     { reveal: open?.link === id ? [open.space] : [], storageKey: `meatspace.linkedOpen.${id}` },
   );
   // A space opened from elsewhere (a link, the URL) shows in the list.
@@ -60,22 +68,17 @@ function Link({
     tree.open(space) === false && spaces.some((s) => s.unread && tree.ancestors(s.id).includes(space));
   return (
     <section aria-label={`Spaces on ${name}`}>
-      <Row
-        raised
+      <MachineHeader
+        name={name}
+        open={!closed}
+        onToggle={() => setClosed(!closed)}
         muted={!reachable}
-        icons={
-          <IconButton
-            name={closed ? "right" : "down"}
-            label={`${closed ? "Expand" : "Collapse"} ${name}`}
-            aria-expanded={!closed}
-            className="ghost"
-            onClick={() => setClosed(!closed)}
-          />
-        }
+        dnd={notMoved?.(`${LINKED_DROP}${id}`)}
         actions={
           <>
-            {closed && unread && <StateIndicator state="new" dot />}
-            {!reachable && <span className="ms-linked-note">unreachable</span>}
+            {closed && <PartMark spaces={spaces} />}
+            {machines.has(name) && <span className="ms-linked-note">linked</span>}
+            <OfflineMark host={reachable ? undefined : name} />
             <IconButton
               name="share"
               label={`Spaces ${name} gets`}
@@ -84,50 +87,58 @@ function Link({
             />
           </>
         }
-      >
-        {name}
-      </Row>
+      />
       {!closed &&
-        rows
-          .filter(({ space }) => tree.shown.has(space.id))
-          .map(({ space, depth }) => (
-            <TreeKeys key={space.id} open={tree.open(space.id)} onToggle={(to) => tree.setOpen(space.id, to)}>
-              <Row
-                depth={depth}
-                // Muted grey can't be read on the selection's fill.
-                muted={!reachable && !(open?.link === id && open.space === space.id)}
-                icons={
+        rowsOf(spaces, (s) => tree.open(s.id) !== false).map(({ space, depth, hasChildren, lines }) => {
+          const isOpen = tree.open(space.id) !== false;
+          const selected = open?.link === id && open.space === space.id;
+          return (
+            <Row
+              key={space.id}
+              depth={depth}
+              // Muted grey can't be read on the selection's fill.
+              muted={!reachable && !selected}
+              dnd={notMoved?.(`${LINKED_DROP}${id}~${space.id}`)}
+              icons={
+                <>
+                  <Lines lines={lines} />
+                  <span className="ms-icon">
+                    {/* What it was doing when last heard isn't what it's doing now. */}
+                    <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
+                  </span>
+                </>
+              }
+              actions={
+                hasChildren && (
                   <>
-                    {tree.branches.size > 0 && (
-                      <TreeCaret
-                        name={space.name}
-                        open={tree.open(space.id)}
-                        onToggle={(to) => tree.setOpen(space.id, to)}
-                      />
-                    )}
-                    <span className="ms-icon">
-                      {/* What it was doing when last heard isn't what it's doing now. */}
-                      <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
-                    </span>
+                    <IconButton
+                      name={isOpen ? "down" : "right"}
+                      label={`${isOpen ? "Collapse" : "Expand"} ${space.name}`}
+                      aria-expanded={isOpen}
+                      className="ghost ms-nav-caret"
+                      tabIndex={-1}
+                      onClick={() => tree.setOpen(space.id, !isOpen)}
+                    />
+                    {unreadInside(space.id) && <StateIndicator state="new" dot />}
                   </>
-                }
-                actions={unreadInside(space.id) && <StateIndicator state="new" dot />}
-                selected={open?.link === id && open.space === space.id}
-                onOpen={() => onOpen({ link: id, space: space.id })}
-              >
-                {space.name}
-              </Row>
-            </TreeKeys>
-          ))}
+                )
+              }
+              selected={selected}
+              onOpen={() => onOpen({ link: id, space: space.id })}
+            >
+              {space.name}
+            </Row>
+          );
+        })}
       {sharing && <ShareDialog link={linked} data={data} onClose={() => setSharing(false)} />}
     </section>
   );
 }
 
 /** Whether there's anything of it to list: its spaces, or, for one that came with a machine, which of this one's it gets. */
-const listed = (link: LinkInfo) => link.on && (link.spaces.length > 0 || link.kind === "client");
+export const listed = (link: LinkInfo) => link.on && (link.spaces.length > 0 || link.kind === "client");
 
-/** The spaces of the Meatspaces this one is linked to, apart from its own, by link. */
+/** The parts of the tree for the Meatspaces this one is linked to, by link. */
 export function LinkedList({
   linked,
   ...props
@@ -136,14 +147,8 @@ export function LinkedList({
   data: Spaces;
   open?: OpenLinked;
   onOpen: (to: OpenLinked) => void;
+  notMoved?: NotMoved;
 }) {
-  const links = linked.filter(listed);
-  if (!links.length) return null;
-  return (
-    <div className="ms-nav-linked">
-      {links.map((l) => (
-        <Link key={l.id} linked={l} {...props} />
-      ))}
-    </div>
-  );
+  const machines = new Set(props.data.spaces?.map(machineOf));
+  return linked.filter(listed).map((l) => <Link key={l.id} linked={l} machines={machines} {...props} />);
 }

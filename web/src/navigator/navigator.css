@@ -202,6 +202,19 @@
 .ms-nav-list {
   --tree-step: calc(var(--icon) / 2);
 }
+/* A machine's spaces are inside its part: in from its header. */
+.ms-nav-tree section > .ms-row:not(.raised) {
+  margin-left: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap) + var(--icon));
+}
+.ms-nav-tree section > .ms-row.raised {
+  margin-left: 0;
+}
+.ms-nav-error {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
 .ms-nav-tree {
   --tree-step: calc(1.5 * var(--icon));
   /* The connector runs this far into the state slot, so the row's fill, dot and marks start only after the tree line ends. */

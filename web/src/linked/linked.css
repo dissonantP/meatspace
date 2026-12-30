@@ -1,9 +1,15 @@
 /* The spaces and chats of linked Meatspaces. Only tokens. */
-.ms-nav-linked {
-  flex: 0 1 auto;
-  max-height: 50%;
-  overflow-y: auto;
-  border-top: var(--bw) solid var(--border-strong);
+/* Its button sits at the row's end, shown as a row's ⋯ is. */
+.ms-row > .ms-linked-share {
+  margin-left: auto;
+}
+@media (hover: hover) {
+  .ms-row > .ms-linked-share {
+    opacity: 0;
+  }
+  .ms-row:is(:hover, :focus-within) > .ms-linked-share {
+    opacity: 1;
+  }
 }
 .ms-linked-note {
   margin-left: var(--sp-3);
@@ -21,15 +27,6 @@
 .ms-linked-asked {
   font-weight: var(--fw-bold);
   color: var(--fg);
-}
-.ms-nav-linked .ms-row {
-  padding-left: calc(var(--sp-3) + var(--depth, 0) * var(--tree-step));
-}
-.ms-nav-linked .ms-row > .ms-icon {
-  width: var(--icon);
-}
-.ms-nav-linked .ms-row > .ms-icon > .ms-st[data-state="idle"] {
-  visibility: hidden;
 }
 /* A linked space's name is all there is of it on a phone, so it wraps. */
 @media (max-width: 700px) {

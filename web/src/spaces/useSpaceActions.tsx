@@ -7,6 +7,7 @@ import type { MenuItem } from "../ui/Menu";
 import { RenameDialog } from "../ui/RenameDialog";
 import { AgentActionDialog } from "./AgentActionDialog";
 import { DeleteSpaceDialog } from "./DeleteSpaceDialog";
+import { DropMove } from "./DropMove";
 import { MoveSpaceDialog } from "./MoveSpaceDialog";
 import { NewSpaceForm } from "./NewSpaceForm";
 import { SpaceColorPopover } from "./SpaceColorPopover";
@@ -29,6 +30,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
   // Finding the agent CLIs takes a moment: found now, the Agent field of settings and the new-space form has them at once.
   useAgentClis();
   /** The parent the new-space form is open with. */
+  const [toMachine, setToMachine] = useState<{ space: Space; host: string }>();
   const [newSpaceIn, setNewSpaceIn] = useState<string>();
   /** The space the Move to… picker is open for. */
   const [moving, setMoving] = useState<Space>();
@@ -98,6 +100,16 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
         setNewSpaceIn(undefined);
         navigate({ view: "space", space: id, nav: { mode: nav.mode } });
       }}
+    />
+  );
+
+  const machineDialog = toMachine && (
+    <DropMove
+      key={`${toMachine.space.id}/${toMachine.host}`}
+      space={toMachine.space}
+      host={toMachine.host}
+      onChanged={() => void spaces.refresh()}
+      onClose={() => setToMachine(undefined)}
     />
   );
 
@@ -218,11 +230,18 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
       {restartDialog}
       {newSpaceForm}
       {moveDialog}
+      {machineDialog}
       {deleteDialog}
     </>
   );
 
-  return { newSpace: setNewSpaceIn, deleteSpace: (space: Space) => askDelete(space, true), menuFor, dialogs };
+  return {
+    moveToMachine: (space: Space, host: string) => setToMachine({ space, host }),
+    newSpace: setNewSpaceIn,
+    deleteSpace: (space: Space) => askDelete(space, true),
+    menuFor,
+    dialogs,
+  };
 }
 
 export type SpaceActions = ReturnType<typeof useSpaceActions>;

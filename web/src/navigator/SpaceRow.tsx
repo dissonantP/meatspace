@@ -40,6 +40,7 @@ export function SpaceRow({
   depth,
   raised,
   dnd,
+  machineNamed,
 }: {
   space: Space;
   /** The open space's id, whose row is selected. */
@@ -54,6 +55,8 @@ export function SpaceRow({
   trailing?: ReactNode;
   /** Reads the spaces again after the row's check marks the space viewed; without it, no check shows (only with What's new on). */
   refresh?: () => Promise<void>;
+  /** The row is under its machine's name, so it needs no mark of it. */
+  machineNamed?: boolean;
 } & Pick<RowProps, "depth" | "raised" | "dnd">) {
   return (
     <Row
@@ -94,7 +97,7 @@ export function SpaceRow({
               <StateIndicator state={s.state} dot />
             </span>
           )}
-          <MachineMark space={s} />
+          {!machineNamed && <MachineMark space={s} />}
         </>
       }
     >

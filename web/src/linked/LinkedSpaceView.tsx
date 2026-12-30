@@ -165,6 +165,11 @@ export function LinkedSpaceView(props: ViewProps) {
               value={text}
               onChange={draft.set}
               onSubmit={send}
+              onPaste={(e) => {
+                if (!e.clipboardData.files.length) return;
+                e.preventDefault();
+                setFailed("Images and files need Full access on this link");
+              }}
             >
               <IconButton name="send" label="Send" type="submit" className="primary" disabled={!text.trim()} />
             </MessageBox>

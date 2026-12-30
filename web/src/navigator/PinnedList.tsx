@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { type Pin, pinLabel, samePin, usePins } from "../shell/pins";
 import { tabInfo } from "../space/tabs";
 import type { Space, Spaces } from "../spaces/spaces";
@@ -23,12 +23,15 @@ export function PinnedList({
   open,
   openSpace,
   menuFor,
+  children,
 }: {
   data: Spaces;
   /** The space and tab showing. */
   open?: Pin;
   openSpace: (s: Space, tab: string) => void;
   menuFor: SpaceActions["menuFor"];
+  /** What follows the pins: the linked Meatspaces' parts. */
+  children?: ReactNode;
 }) {
   const pins = usePins();
   const pinned = pins.shown(data);
@@ -66,6 +69,8 @@ export function PinnedList({
           />
         );
       })}
+      {/* Drawn as the tree draws them. */}
+      <div className="ms-nav-tree">{children}</div>
     </div>
   );
 }
