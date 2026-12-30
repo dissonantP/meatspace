@@ -7,7 +7,7 @@ import type { Others } from "./others";
 import type { Peers } from "./peers";
 import { type LinkRequests, linkCode } from "./requests";
 import type { Served } from "./served";
-import { authorizedKeysLine, canAsk, linkKey } from "./ssh";
+import { authorizedKeysLine, canAsk, keyFile, linkKey } from "./ssh";
 import { type LinkRecord, newLinkId } from "./store";
 
 export type LinkAdminOptions = {
@@ -32,7 +32,9 @@ export class LinkAdmin {
   constructor(private readonly opts: LinkAdminOptions) {
     const { links, folder } = opts;
     links.on("removed", (link) => {
-      rmSync(folder(link.id), { recursive: true, force: true });
+      // The key goes at once; asking there needs only the rest.
+      rmSync(keyFile(folder(link.id)), { force: true });
+      void opts.requests.withdraw(link).finally(() => rmSync(folder(link.id), { recursive: true, force: true }));
       if (link.way.kind === "accept" && link.way.line) this.takeOut(link.way.line);
     });
     // Ssh is asked again what it knows the host by.

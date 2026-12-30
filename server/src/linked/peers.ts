@@ -19,7 +19,7 @@ import {
 } from "./hello";
 import type { Links } from "./links";
 import { ANSWER, type Channel } from "./others";
-import { dialCommand, pinHost } from "./ssh";
+import { canAsk, dialCommand, pinHost } from "./ssh";
 import type { LinkRecord } from "./store";
 
 /** How long a pipe gets to be made and the other side to speak. */
@@ -27,6 +27,8 @@ const HELLO_MS = 30_000;
 /** Between tries, the first and the longest. */
 const FIRST_WAIT_MS = 1000;
 const LONGEST_WAIT_MS = 30_000;
+/** Between tries after SSH refused the key: any more often, and a ban tool there shuts this machine out. */
+const REFUSED_WAIT_MS = 180_000;
 
 /** `<config>/peer.sock`: where the command of a link someone dials reaches this server (see linked/serve.ts). */
 export const peerSocketPath = (configDir: string) => join(configDir, "peer.sock");
@@ -141,8 +143,10 @@ export class Peers {
     if (!this.server) return;
     if (!link || !this.opts.links.live(link)) return this.drop(id);
     if (link.way.kind !== "dial") return;
-    // Not dialled while the other side hasn't approved it: the refused logins could get this machine banned there.
-    if (link.way.ask && link.way.ask.state !== "failed") return this.drop(id);
+    // Not dialled while the other side hasn't approved it, or couldn't be asked: its key isn't let in there, and the
+    // refused logins could get this machine banned.
+    // One that has connected was let in since, whatever asking said.
+    if (link.way.ask && link.peer === undefined) return this.drop(id);
     const command = JSON.stringify(link.way.command);
     const before = this.connections.get(id);
     if (before?.command === command) return;
@@ -165,7 +169,11 @@ export class Peers {
         connection.error = plain(e instanceof Error ? e.message : String(e)).slice(0, 300);
       }
       if (Date.now() - since > LONGEST_WAIT_MS) wait = FIRST_WAIT_MS;
-      await sleep(wait * (0.5 + Math.random() / 2), undefined, { signal }).catch(() => undefined);
+      const way = this.opts.links.get(id)?.way;
+      // Only ssh reaches a machine where a ban tool counts.
+      const refused = way?.kind === "dial" && canAsk(way.command) && REFUSED.test(connection.error);
+      const next = refused ? REFUSED_WAIT_MS : wait * (0.5 + Math.random() / 2);
+      await sleep(next, undefined, { signal }).catch(() => undefined);
       wait = Math.min(wait * 2, LONGEST_WAIT_MS);
     }
   }
@@ -289,6 +297,9 @@ export class Peers {
     }
   }
 }
+
+/** What ssh says when it doesn't let the key in. */
+const REFUSED = /permission denied|too many authentication failures/i;
 
 /** What ssh says of a host whose key isn't the one kept for it. */
 const HOST_KEY_WRONG = /host key verification failed|host identification has changed/i;

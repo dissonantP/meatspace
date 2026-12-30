@@ -6,7 +6,7 @@ import { addKeyLine } from "./authorized-keys";
 import { type LinkRequested, type Requested, requestLine } from "./hello";
 import { keyBody, LinkedError, type Links } from "./links";
 import { askThere, authorizedKeysLine, canAsk } from "./ssh";
-import { newLinkId } from "./store";
+import { type LinkRecord, newLinkId } from "./store";
 
 // A link approved on the other side instead of its key and line being carried by hand. The side that dials asks over
 // the user's own ssh; the request gives nothing. The user there approves it, which makes their end and writes the line.
@@ -73,10 +73,14 @@ export class LinkRequests {
   /** Another Meatspace's request, which came to the peer socket. */
   take(asked: LinkRequested): Requested["state"] {
     const { links } = this.opts;
-    const { id: peer, name, check } = asked;
+    const { id: peer, name, check, withdraw } = asked;
     // As parsed: what it was sent with around it must not get into authorized_keys.
     const key = PublicKey.parse(asked.key);
     if (links.accepting(key)) return "linked";
+    if (withdraw) {
+      links.requests = this.waiting().filter((r) => keyBody(r.key) !== keyBody(key));
+      return "gone";
+    }
     if (check) return this.waiting().some((r) => keyBody(r.key) === keyBody(key)) ? "waiting" : "gone";
     const others = this.waiting().filter((r) => keyBody(r.key) !== keyBody(key) && r.peer !== peer);
     const request = { id: randomUUID(), peer, name: plain(name).trim().slice(0, 60) || "Meatspace", key, at: this.now };
@@ -116,6 +120,17 @@ export class LinkRequests {
   /** Asks the other side of a dialled link to approve it. */
   async ask(id: string): Promise<void> {
     await this.send(id, false);
+  }
+
+  /** Takes back what a link that's being removed still waits on, so it can't be approved there. */
+  async withdraw({ id, way }: LinkRecord): Promise<void> {
+    if (this.opts.onHold || way.kind !== "dial" || way.ask?.state !== "waiting") return;
+    const line = requestLine({ id: this.opts.links.self, name: hostname(), key: way.key, check: true, withdraw: true });
+    try {
+      await (this.opts.ask ?? askThere)(way.command, this.opts.folder(id), line);
+    } catch (e) {
+      console.error(`a removed link's request stays there until it expires: ${(e as Error).message}`);
+    }
   }
 
   private async poll() {

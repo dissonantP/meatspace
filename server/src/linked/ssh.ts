@@ -126,8 +126,7 @@ export async function pinHost(command: readonly string[], dir: string): Promise<
     const { stdout } = await run("ssh-keygen", ["-F", name, "-f", file]).catch(() => ({ stdout: "" }));
     found.push(...stdout.split("\n").filter((line) => line && !line.startsWith("#")));
   }
-  if (!found.length)
-    throw new Error(`ssh here doesn't know ${name} yet: connect to it once with ssh, then the link goes on`);
+  if (!found.length) throw new Error(`ssh here doesn't know ${name} yet: connect to it once with ssh, then ask again`);
   mkdirSync(dirname(knownHostsFile(dir)), { recursive: true, mode: 0o700 });
   writeFileSync(knownHostsFile(dir), `${found.join("\n")}\n`, { mode: 0o600 });
 }

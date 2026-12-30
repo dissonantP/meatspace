@@ -26,12 +26,14 @@ const DIALER = "meatspace-link-dialer ";
 const REQUESTED = "meatspace-link-requested ";
 
 const Id = z.string().regex(/^[A-Za-z0-9-]{1,100}$/);
-/** Instead of naming its link, a Meatspace can ask for one, or (`check`) how what it asked stands. */
+/** Instead of naming its link, a Meatspace can ask for one, or (`check`) how what it asked stands, or take it back. */
 const Request = z.object({
   id: Id,
   name: z.string().max(200),
   key: z.string().max(400),
   check: z.boolean(),
+  /** With `check`: the link is removed over there, so what it asked is dropped. One from before only checks. */
+  withdraw: z.boolean().optional(),
 });
 export type LinkRequested = z.infer<typeof Request>;
 export const ToHello = z.union([z.object({ link: Id }), z.object({ request: Request })]);

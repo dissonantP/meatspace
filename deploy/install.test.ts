@@ -298,6 +298,7 @@ test("what runs the agents is made of few files, none of them the server's end",
   for (const source of sources) expect(existsSync(resolve(import.meta.dirname, "..", source)), source).toBe(true);
   expect(sources.filter((s) => s.startsWith("server/") && !s.startsWith("server/src/agents/holder/"))).toEqual([
     "server/src/agents/host-error.ts",
+    "server/src/lock.ts",
   ]);
   expect(sources.filter((s) => /\/(client|current-call)\.ts$/.test(s))).toEqual([]);
 });

@@ -84,3 +84,21 @@ test("authorized_keys keeps the rest and its mode; a link or another's file is l
   expect(() => addKeyLine(other, "ours")).toThrow("isn't a file of yours");
   expect(() => removeKeyLine(other, "ssh-rsa AAAA me")).toThrow("isn't a file of yours");
 });
+
+test("removing a link takes back what it asked, so it can't be approved", async () => {
+  const there = side();
+  const links = new Links(tmp());
+  const requests = new LinkRequests({
+    links,
+    home: tmp(),
+    folder: () => tmp(),
+    serveCommand: () => [],
+    ask: async (_command, _dir, line) => there.requests.take(JSON.parse(line.slice(line.indexOf("{"))).request),
+  });
+  const ask = { state: "waiting" as const, at: Date.now() };
+  const way = { kind: "dial" as const, command: ["ssh", "debian"], key: key("A"), ask };
+  there.ask({ id: "other", key: key("B") });
+  there.ask({ id: links.self, key: key("A") });
+  await requests.withdraw(links.add({ name: "debian", way }));
+  expect(there.requests.list().map((r) => r.code)).toEqual([linkCode(key("B"))]);
+});

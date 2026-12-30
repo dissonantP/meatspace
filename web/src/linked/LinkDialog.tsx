@@ -49,7 +49,7 @@ const ASKS = {
 /** What it takes by hand for the other end to be let in; only until it has been, and only if asking there can't. */
 function Setup({ link }: { link: LinkInfo }) {
   if (link.joined) return null;
-  if (link.key && link.ask?.state !== "waiting" && link.ask?.state !== "gone")
+  if (link.key && !link.ask)
     return (
       <>
         <p className="ms-dialog-text">
@@ -82,7 +82,7 @@ function Asking({ link, onAsk, onByHand }: { link: LinkInfo; onAsk: () => void; 
       <button type="button" onClick={onAsk}>
         {ask ? "Ask again" : "Ask it to approve"}
       </button>
-      {ask?.state === "gone" && (
+      {ask && (
         <button type="button" onClick={onByHand}>
           Set up by hand
         </button>
