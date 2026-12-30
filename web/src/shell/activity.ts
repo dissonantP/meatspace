@@ -1,5 +1,6 @@
 import type { WhatsNewReason } from "@meatspace/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sayCall } from "../chat/meatspaceCall";
 import { askedOf, isBlocked } from "../chat/Waiting";
 import type { Space } from "../spaces/spaces";
 
@@ -18,7 +19,9 @@ export function newActivity(seen: Map<string, string>, spaces: Space[], looking?
             spaceId: s.id,
             name: s.name,
             reason: s.reason,
-            ...(isBlocked(s) && { text: askedOf(s) }),
+            ...(isBlocked(s) && {
+              text: askedOf(s, (call) => sayCall(call, (id) => spaces.find((o) => o.id === id)?.name)),
+            }),
           },
         ]
       : [],

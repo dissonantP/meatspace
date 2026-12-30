@@ -51,6 +51,7 @@ import { ImageViewer, Thumb } from "./ImageViewer";
 import { BriefingRow, InboxRow, InboxText, previewOf } from "./InboxRow";
 import { nameInPrompt, senderName, senderSpace } from "./inboxEntries";
 import { LoginCard } from "./LoginCard";
+import { SpaceOf } from "./MeatspaceCallView";
 import { isOpen, markOf, PermissionCard } from "./PermissionCard";
 import { Plan } from "./Plan";
 import { type PendingMessage, usePendingMessages } from "./pendingMessages";
@@ -79,9 +80,11 @@ import "./chat.css";
  */
 export function Chat(props: ChatProps) {
   return (
-    <ImageViewer space={props.space.id} folder={props.space.folder}>
-      <ChatTab {...props} />
-    </ImageViewer>
+    <SpaceOf value={props.spaceOf}>
+      <ImageViewer space={props.space.id} folder={props.space.folder}>
+        <ChatTab {...props} />
+      </ImageViewer>
+    </SpaceOf>
   );
 }
 

@@ -4,6 +4,8 @@ import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/StatePatterns";
+import { MeatspaceCallView, useSayCall } from "./MeatspaceCallView";
+import { meatspaceCall } from "./meatspaceCall";
 import { type ToolCallItem, ToolLabel, type ToolMark, ToolOutput, toolIcon } from "./ToolRow";
 import "./permission-card.css";
 
@@ -21,7 +23,8 @@ export function contextOf({ toolCall }: PermissionItem): { description?: string;
   const input = toolCall.rawInput as Record<string, unknown> | null | undefined;
   const meta = toolCall._meta as Record<string, unknown> | null | undefined;
   return {
-    description: text(input?.description),
+    // Meatspace's own tools take a `description` as something to save, not as word of what the call is for.
+    description: meatspaceCall(toolCall) ? undefined : text(input?.description),
     reason: text(meta?.reason) ?? text(meta?.decisionReason) ?? text(meta?.blockedPath),
   };
 }
@@ -84,14 +87,20 @@ export function PermissionCard({
   };
 
   const { description, reason } = contextOf(permission);
+  const sayCall = useSayCall();
+  const call = meatspaceCall(permission.toolCall);
   const raw = (
     <>
-      <div className="ms-perm-head">
-        <Icon name={toolIcon(tool)} />
-        <span className="ms-perm-what">
-          <ToolLabel item={tool} />
-        </span>
-      </div>
+      {call ? (
+        <MeatspaceCallView call={call} />
+      ) : (
+        <div className="ms-perm-head">
+          <Icon name={toolIcon(tool)} />
+          <span className="ms-perm-what">
+            <ToolLabel item={tool} />
+          </span>
+        </div>
+      )}
       {content.length > 0 && (
         <div className="ms-perm-out">
           <ToolOutput content={content} />
@@ -101,7 +110,10 @@ export function PermissionCard({
   );
 
   return (
-    <section className="ms-perm" aria-label={`Permission: ${description ?? tool.toolCall.title}`}>
+    <section
+      className="ms-perm"
+      aria-label={`Permission: ${call ? sayCall(call) : (description ?? tool.toolCall.title)}`}
+    >
       {asked && (
         <p className="ms-perm-asked">
           {asked.by} asked {agoOf(asked.since)}

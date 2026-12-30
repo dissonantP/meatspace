@@ -103,3 +103,58 @@ test("a child's permission shows what it's for, who asked and when, and can be d
   await expect(card(page)).toContainText("List the files in the folder");
   await card(page).getByRole("button", { name: "Deny" }).click();
 });
+
+test("a card for Meatspace's own tool says which space it goes to and what is sent", async ({ page }, info) => {
+  const stamp = Date.now().toString(36);
+  const make = async (name: string, parentId?: string) =>
+    (
+      (await (
+        await page.request.post("/api/spaces", {
+          data: {
+            name,
+            ...(parentId && { parentId }),
+            settings: { host: FAKE_HOST, folder: { kind: "existing", path: FAKE_FOLDER } },
+          },
+        })
+      ).json()) as { id: string }
+    ).id;
+  const parent = await make(`Lead ${stamp}`);
+  const to = await make(`Docs ${stamp}`, parent);
+  const from = await make(`Sender ${stamp}`, parent);
+  const text = [
+    "The release notes are ready for review.",
+    "<!-- shown as written --> [a link](https://example.com)",
+    "Hidden: \u202Eabc",
+    ...Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the details.`),
+    "The last line.",
+  ].join("\n");
+  const prompt = `allow message_agent ${JSON.stringify({ spaceId: to, text, steer: true })}`;
+  expect((await page.request.post(`/api/spaces/${from}/agent/prompt`, { data: { text: prompt } })).ok()).toBe(true);
+  await page.goto(`/s/${from}`);
+
+  await expect(card(page)).toContainText(`Send a message to`);
+  await expect(card(page)).toContainText(`Lead ${stamp} › Docs ${stamp}`);
+  await expect(card(page)).toContainText("<!-- shown as written --> [a link](https://example.com)");
+  await expect(card(page)).toContainText("Hidden: ⟨U+202E⟩abc");
+  await expect(card(page)).toContainText("Delivered into its current turn");
+  await expect(card(page).locator("button")).toHaveText([/^Show all/, "Allow", "Always allow", "Deny"]);
+  const box = card(page).locator(".ms-perm-text");
+  const collapsed = (await box.boundingBox())?.height ?? 0;
+  await page.screenshot({ path: info.outputPath("collapsed.png") });
+  await card(page)
+    .getByRole("button", { name: /^Show all/ })
+    .click();
+  expect((await box.boundingBox())?.height ?? 0).toBeGreaterThan(collapsed * 2);
+  await page.screenshot({ path: info.outputPath("open.png") });
+
+  // In the parent's chat the blocked row says the same, and opens to the same card.
+  await page.goto(`/s/${parent}`);
+  const row = page.getByRole("region", { name: "Blocked subspaces" });
+  await expect(row).toContainText(`Send a message to Docs ${stamp}`);
+  await row.getByText(`Sender ${stamp}`).click();
+  await expect(row).toContainText("The release notes are ready for review.");
+  await expect(row.getByRole("button", { name: "Allow", exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("parent.png") });
+  await row.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(row).toHaveCount(0);
+});

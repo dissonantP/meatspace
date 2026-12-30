@@ -7,6 +7,7 @@
  * - `think and plan`: thinks, then writes a to-do list and works through it, sending the whole list after
  *   each step, like the Claude adapter's TodoWrite plans.
  * - `next step`: completes the second step and starts the third.
+ * - `allow <tool> <json>`: calls Meatspace's tool with that input, asking permission first.
  * - `edit <path>`: an Edit call with its diff that asks Allow, Always allow or Deny, like Claude in its
  *   default mode; once always allowed, later edits in the session don't ask. In plan mode it only
  *   says what it would edit.
@@ -183,6 +184,35 @@ const sendCommands = (client: acp.AgentContext, sessionId: string, availableComm
       update: { sessionUpdate: "available_commands_update", availableCommands },
     }),
   );
+
+/**
+ * A call of Meatspace's tool `tool` that asks first, as Claude does in its default mode. The request names only the
+ * call, so the card has to find the rest in the chat, as with Codex.
+ */
+async function asksFirst(
+  client: acp.AgentContext,
+  sessionId: string,
+  tool: string,
+  rawInput: Record<string, unknown>,
+  send: (update: acp.SessionUpdate) => Promise<void>,
+): Promise<string> {
+  const toolCallId = randomUUID();
+  const _meta = { claudeCode: { toolName: `mcp__meatspace__${tool}` } };
+  const title = `meatspace: ${tool}`;
+  await send({ sessionUpdate: "tool_call", toolCallId, title, status: "pending", rawInput, _meta });
+  const answer: acp.RequestPermissionResponse = await client.request(acp.methods.client.session.requestPermission, {
+    sessionId,
+    toolCall: { toolCallId },
+    options: [
+      { optionId: "allow-once", name: "Yes", kind: "allow_once" },
+      { optionId: "allow-always", name: "Yes, and don't ask again", kind: "allow_always" },
+      { optionId: "reject", name: "No", kind: "reject_once" },
+    ],
+  });
+  const chosen = answer.outcome.outcome === "selected" ? answer.outcome.optionId : "cancelled";
+  await send({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", _meta });
+  return `answered ${chosen}`;
+}
 
 /** Sessions whose edits were allowed for good ("Always allow"), so later ones don't ask. */
 const editsAllowed = new Set<string>();
@@ -741,6 +771,11 @@ acp
     const cat = /^cat (.+)$/.exec(text);
     if (cat) {
       await say(readFileSync(cat[1] ?? "", "utf8"));
+      return { stopReason: "end_turn" };
+    }
+    const allow = /^allow (\w+) (\{.*\})$/s.exec(text);
+    if (allow) {
+      await say(await asksFirst(client, sessionId, allow[1] ?? "", JSON.parse(allow[2] ?? "{}"), send));
       return { stopReason: "end_turn" };
     }
     const edit = /^edit (\S+)$/.exec(text);

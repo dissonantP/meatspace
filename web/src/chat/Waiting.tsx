@@ -4,6 +4,8 @@ import type { Space } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
 import { StateIndicator } from "../ui/State";
 import { ExpandRow } from "./ExpandRow";
+import { useSayCall } from "./MeatspaceCallView";
+import { type MeatspaceCall, meatspaceCall } from "./meatspaceCall";
 import { contextOf, PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import "./waiting.css";
@@ -13,11 +15,12 @@ type Blocked = Space & { waiting: NonNullable<Space["waiting"]> };
 /** Whether a space waits on you, with the request it waits on. */
 export const isBlocked = (s: Space | undefined): s is Blocked => s?.state === "blocked" && !!s.waiting;
 
-/** What a blocked space asks, in a line: the question, or the tool call's title. */
-export const askedOf = ({ waiting }: Blocked) =>
-  waiting.kind === "question"
-    ? waiting.message
-    : (contextOf(waiting).description ?? waiting.toolCall.title ?? "a permission");
+/** What a blocked space asks, in a line: the question, or what the tool call does, as `sayCall` puts Meatspace's own. */
+export const askedOf = ({ waiting }: Blocked, sayCall: (call: MeatspaceCall) => string) => {
+  if (waiting.kind === "question") return waiting.message;
+  const call = meatspaceCall(waiting.toolCall);
+  return call ? sayCall(call) : (contextOf(waiting).description ?? waiting.toolCall.title ?? "a permission");
+};
 
 /** The card a blocked space's request is answered on, away from its chat: the permission or the question. */
 export function WaitingCard({ space }: { space: Blocked }) {
@@ -69,6 +72,7 @@ export function BlockedChildren({ spaces }: { spaces: Blocked[] }) {
 
 /** A blocked subspace in its parent's chat: its state, name and what it asks, opening to the card to answer it. */
 export function BlockedRow({ space, onDismiss }: { space: Blocked; onDismiss?: () => void }) {
+  const asked = askedOf(space, useSayCall());
   return (
     <ExpandRow
       className="ms-blocked-row"
@@ -77,7 +81,7 @@ export function BlockedRow({ space, onDismiss }: { space: Blocked; onDismiss?: (
           <StateIndicator state="blocked" dot />
         </span>
       }
-      title={askedOf(space)}
+      title={asked}
       actions={
         onDismiss && (
           <IconButton
@@ -91,7 +95,7 @@ export function BlockedRow({ space, onDismiss }: { space: Blocked; onDismiss?: (
       label={(open) => (
         <>
           <b className="ms-xrow-name">{space.name}</b>
-          {!open && ` ${askedOf(space)}`}
+          {!open && ` ${asked}`}
         </>
       )}
       body={<WaitingCard space={space} />}

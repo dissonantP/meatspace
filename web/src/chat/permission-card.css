@@ -82,6 +82,68 @@
 .ms-perm-raw > summary ~ * {
   margin-top: var(--sp-2);
 }
+/* One of Meatspace's own tools: what it does, then its arguments as plain text. */
+.ms-perm-call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ms-perm-call p {
+  margin: 0;
+}
+.ms-perm-to {
+  font-weight: 600;
+}
+.ms-perm-up {
+  color: var(--muted);
+}
+.ms-perm-arg,
+.ms-perm-tool {
+  padding-left: calc(2 * var(--row-h));
+  overflow-wrap: anywhere;
+}
+.ms-perm-arg > span,
+.ms-perm-tool {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+/* The agent's words, set off from the card's own by a rule. */
+.ms-perm-text {
+  max-width: var(--chat-text-w);
+  padding-left: var(--sp-3);
+  border-left: var(--bw) solid var(--border-strong);
+  line-height: var(--lh);
+  white-space: pre-wrap;
+}
+.ms-perm-text.short {
+  max-height: calc(5 * var(--lh) * var(--fs));
+  overflow: hidden;
+}
+.ms-perm-text.clipped {
+  mask-image: linear-gradient(to bottom, var(--fg) 60%, transparent);
+}
+.ms-perm-value {
+  white-space: pre-wrap;
+}
+.ms-perm-call .ms-perm-more {
+  padding-left: 0;
+}
+.ms-perm-call .ms-perm-tool {
+  margin-top: var(--sp-2);
+}
+/* In the parent's blocked strip, which scrolls in little room, so the buttons stay in view. */
+@media (max-width: 700px) {
+  .ms-blocked .ms-perm-text.short {
+    max-height: calc(3 * var(--lh) * var(--fs));
+  }
+}
+.ms-blocked .ms-perm-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: var(--sp-2);
+  background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--bg);
+}
 /* On a phone the card takes the full width and drops the empty chevron slot. */
 @media (max-width: 700px) {
   .ms-perm {
@@ -90,7 +152,17 @@
   .ms-perm-head {
     padding-left: 0;
   }
-  .ms-perm :is(.ms-perm-actions, .ms-state, .ms-perm-asked, .ms-perm-why, .ms-perm-reason, .ms-perm-raw > summary) {
+  .ms-perm
+    :is(
+      .ms-perm-actions,
+      .ms-state,
+      .ms-perm-asked,
+      .ms-perm-why,
+      .ms-perm-reason,
+      .ms-perm-raw > summary,
+      .ms-perm-arg,
+      .ms-perm-tool
+    ) {
     padding-left: var(--row-h);
   }
   .ms-perm-out {

@@ -5,7 +5,7 @@ import { isQuiet, type Marker, markerOf, plainReply, QUIET_TOKEN, withoutMarkers
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import type { AgentRequest, RequestAnswer } from "./holder/protocol";
-import { toolNameOf } from "./toolName";
+import { toolNameOf, withToolName } from "./toolName";
 import { type Reply, TurnTracker } from "./turn";
 
 /** A server-sent event: `id` is `<epoch>:<seq>`. */
@@ -447,15 +447,27 @@ export class LiveSession {
   }
 
   /**
+   * The call a permission request is about, with what it leaves out and the chat already knows: Codex names no title
+   * or input for some (our own tools'), and the tool's name is what says it's one of those.
+   */
+  private asked(toolCall: acp.ToolCallUpdate): acp.ToolCallUpdate {
+    const index = this.toolCalls.get(toolCall.toolCallId);
+    const item = index === undefined ? undefined : this.entries[index]?.item;
+    const call = item?.kind === "tool_call" ? item : undefined;
+    const title = toolCall.title ?? call?.toolCall.title;
+    const rawInput = toolCall.rawInput ?? call?.toolCall.rawInput;
+    const whole = { ...toolCall, title, ...(rawInput !== undefined && { rawInput }) };
+    return call?.name ? withToolName(whole, call.name) : whole;
+  }
+
+  /**
    * Shows what the agent waits for the user on. `answer` gets the user's answer, or a cancel; the request goes on
    * waiting until `settleRequest`. A question that isn't a form we can check is cancelled at once.
    */
   showRequest(requestId: string, request: AgentRequest, answer: (answer: RequestAnswer) => void) {
     if (request.kind === "permission") {
       const { toolCall, options } = request.params;
-      // Codex names no title for some (our own tools'): the call's, as the chat shows it.
-      const title = toolCall.title ?? this.toolTitle(toolCall.toolCallId);
-      return this.wait({ kind: "permission", requestId, toolCall: { ...toolCall, title }, options }, answer);
+      return this.wait({ kind: "permission", requestId, toolCall: this.asked(toolCall), options }, answer);
     }
     const { params } = request;
     if (!acp.CreateElicitationRequest.isForm(params)) return answer({ action: "cancel" });
