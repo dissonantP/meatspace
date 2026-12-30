@@ -5,7 +5,18 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { endsWithServer } from "../machines/dial";
 import { answer, Link, plain, socketOver, type Wire } from "../machines/link";
-import { hearDialer, hearServer, hearTo, LINK_PROTOCOL, type Pipe, sayDialer, sayServer } from "./hello";
+import {
+  hearDialer,
+  hearServer,
+  hearTo,
+  LINK_PROTOCOL,
+  type LinkRequested,
+  type Pipe,
+  type Requested,
+  sayDialer,
+  sayRequested,
+  sayServer,
+} from "./hello";
 import type { Links } from "./links";
 import { ANSWER, type Channel } from "./others";
 import { dialCommand, pinHost } from "./ssh";
@@ -26,6 +37,8 @@ export type PeersOptions = {
   folder: (link: string) => string;
   /** What answers the other end of the link, and nothing else. */
   serve: (link: string) => (req: Request) => Response | Promise<Response>;
+  /** Takes another Meatspace's request for a link, and says how it stands. */
+  request?: (request: LinkRequested) => Requested["state"];
   /** A link has just been connected, so what waits for it can go. */
   up: (link: string) => void;
   onHold?: boolean;
@@ -122,6 +135,8 @@ export class Peers {
     if (!this.server) return;
     if (!link || !this.opts.links.live(link)) return this.drop(id);
     if (link.way.kind !== "dial") return;
+    // Not dialled while the other side hasn't approved it: the refused logins could get this machine banned there.
+    if (link.way.ask && link.way.ask.state !== "failed") return this.drop(id);
     const command = JSON.stringify(link.way.command);
     const before = this.connections.get(id);
     if (before?.command === command) return;
@@ -229,6 +244,11 @@ export class Peers {
   private async accept(socket: Socket) {
     const to = await hearTo(socket, HELLO_MS);
     if (!to) return void socket.destroy();
+    if ("request" in to) {
+      if (!this.opts.request) return void socket.destroy();
+      sayRequested(socket, this.opts.request(to.request));
+      return void socket.end();
+    }
     const record = this.opts.links.get(to.link);
     if (!record || record.way.kind !== "accept" || !this.opts.links.live(record))
       throw new Error("there's no link here for this key, or it's off");

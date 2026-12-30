@@ -8,7 +8,7 @@ import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Switch, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
-import { approveLink, changeLink, removeLink } from "./linked";
+import { approveLink, askToApprove, changeLink, removeLink, setUpByHand } from "./linked";
 import { OfferPick } from "./OfferPick";
 import { SpacePick } from "./SpacePick";
 
@@ -38,12 +38,49 @@ const ASKS = {
   },
 };
 
-/** What it takes, in one command or code, for the other end to be let in; only until it has been. */
+/** What it takes by hand for the other end to be let in; only until it has been, and only if asking there can't. */
 function Setup({ link }: { link: LinkInfo }) {
   if (link.joined) return null;
-  if (link.key) return <ToCopy label="Key for Add link on the other Meatspace" text={link.key} />;
-  if (link.line) return <ToCopy label="Line for ~/.ssh/authorized_keys on this machine" text={link.line} />;
+  if (link.key && link.ask?.state !== "waiting" && link.ask?.state !== "gone")
+    return (
+      <>
+        <p className="ms-dialog-text">
+          By hand: on the other Meatspace, Add link › Other ways › Use a key from the other Meatspace.
+        </p>
+        <ToCopy label="This link's key" text={link.key} />
+      </>
+    );
+  if (link.line && !link.wroteLine)
+    return <ToCopy label="Add this line to ~/.ssh/authorized_keys on this machine" text={link.line} />;
   return null;
+}
+
+/** A link this side dials that the other hasn't approved: how asking stands, and asking again. */
+function Asking({ link, onAsk, onByHand }: { link: LinkInfo; onAsk: () => void; onByHand: () => void }) {
+  const { ask } = link;
+  // One that can't be asked there is set up by hand alone.
+  if (link.joined || !link.key || (!ask && !link.canAsk)) return null;
+  if (ask?.state === "waiting")
+    return (
+      <p className="ms-dialog-text" role="status">
+        Now open Meatspace on the other machine and approve it in Admin › Links. It shows this code:
+        <strong className="ms-linked-code">{ask.code}</strong>
+      </p>
+    );
+  return (
+    <div className="ms-linked-changed">
+      {ask?.state === "gone" && <ErrorState message="It was rejected there, or waited too long." />}
+      {ask?.state === "failed" && <ErrorState message={`Couldn't ask it over SSH: ${ask.error}`} />}
+      <button type="button" onClick={onAsk}>
+        {ask ? "Ask again" : "Ask it to approve"}
+      </button>
+      {ask?.state === "gone" && (
+        <button type="button" onClick={onByHand}>
+          Set up by hand
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** How the link is doing, and what's to be done if it isn't. */
@@ -57,7 +94,7 @@ function Status({ link, onApprove }: { link: LinkInfo; onApprove: () => void }) 
         </button>
       </div>
     );
-  if (!link.on) return null;
+  if (!link.on || (!link.joined && link.key)) return null;
   if (link.reachable) return <p className="ms-dialog-text">Connected</p>;
   const why = link.error ? `: ${link.error}` : "";
   if (!link.joined) return <p className="ms-dialog-text">Not connected yet{why}</p>;
@@ -80,7 +117,12 @@ function RemoveLink({
       : link.waiting
         ? `${link.waiting} waiting messages are dropped. `
         : "";
-  const line = link.kind === "accept" ? " Take its line out of ~/.ssh/authorized_keys." : "";
+  const line =
+    link.kind !== "accept"
+      ? ""
+      : link.wroteLine
+        ? " Its line is taken out of ~/.ssh/authorized_keys."
+        : " Take its line out of ~/.ssh/authorized_keys.";
   const lent = link.gives.account ? " A login lent to it works there for some hours yet." : "";
   return (
     <ConfirmDelete
@@ -136,7 +178,17 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         }
       >
         <Status link={link} onApprove={() => act(approveLink(link.id), onChanged)} />
+        <Asking
+          link={link}
+          onAsk={() => act(askToApprove(link.id), onChanged)}
+          onByHand={() => act(setUpByHand(link.id), onChanged)}
+        />
         <Setup link={link} />
+        {(link.joined || link.wroteLine) && !gives.user && gives.level === "isolated" && (
+          <p className="ms-dialog-text">
+            Nothing here is shared with it yet: choose below. What it shares with you is chosen there.
+          </p>
+        )}
         <TextField label="Name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
         <Switch label="On" checked={on} onChange={setOn} />
         {itAsks && (

@@ -275,6 +275,22 @@ retire_legacy_unit() {
   systemctl --user disable --now meatstick.service || true
   rm -f "$LEGACY_UNIT"
 }
+# What an SSH login runs to reach this Meatspace: the key of a link is limited to its own command, and another
+# Meatspace asks here for one (server/src/linked/ssh.ts), wherever this checkout and config folder are.
+link_launcher() { if [[ -n $(env_of UNIT_DIR) ]]; then echo "$UNIT_DIR/meatspace-link"; else echo "$HOME/.meatspace/link"; fi; }
+render_launcher() {
+  [[ "$ROOT$CONFIG$NODE" != *\'* ]] || { echo "install.sh: a path with a quote can't go into the link launcher" >&2; return 1; }
+  printf '#!/bin/sh\n# Written by install.sh: reaches this Meatspace over SSH.\n'
+  [[ -z $NODE ]] || printf "MEATSPACE_NODE='%s'; export MEATSPACE_NODE\n" "$NODE"
+  printf "exec '%s' link '%s' \"\$@\"\n" "$ROOT/deploy/run.sh" "$CONFIG/peer.sock"
+}
+write_launcher() {
+  local file; file=$(link_launcher)
+  mkdir -p "$(dirname "$file")"
+  render_launcher >"$file.tmp"
+  chmod 700 "$file.tmp"
+  mv "$file.tmp" "$file"
+}
 apply_service() {
   node_bin >/dev/null || { echo "node not found (set MEATSPACE_NODE)" >&2; return 1; }
   [[ -n $ALLOWED || $HOST == 127.* || $HOST == localhost ]] ||
@@ -282,6 +298,7 @@ apply_service() {
   local agents_next
   prepare_agents
   write_unit meatspace.service
+  write_launcher
   if use_systemd; then
     retire_legacy_unit
     systemctl --user daemon-reload
@@ -296,6 +313,7 @@ apply_service() {
 check_service() {
   [[ -f $UNIT ]] || { echo "$UNIT missing"; return 1; }
   [[ "$(render_unit meatspace.service)" == "$(cat "$UNIT")" ]] || { echo "$UNIT differs from deploy/meatspace.service for this checkout"; return 1; }
+  [[ "$(render_launcher)" == "$(cat "$(link_launcher)" 2>/dev/null)" ]] || { echo "$(link_launcher) is missing or out of date"; return 1; }
   use_systemd || { echo "$UNIT is current (systemctl skipped)"; return 0; }
   [[ ! -f $LEGACY_UNIT ]] || { echo "$LEGACY_UNIT still installed"; return 1; }
   local s e

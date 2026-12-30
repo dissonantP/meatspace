@@ -54,6 +54,9 @@ test("the service step renders the unit for the settings it's given", () => {
   expect(unit).toContain("\nOOMPolicy=continue\n");
   expect(unit).not.toMatch(/@[A-Z]+@/);
   expect(unit).toContain("run.sh --agents %t/meatspace-agents\n");
+  const launcher = readFileSync(join(dir, "meatspace-link"), "utf8");
+  expect(launcher).toContain(`MEATSPACE_NODE='${process.execPath}'; export MEATSPACE_NODE\n`);
+  expect(launcher).toContain(`deploy/run.sh' link '${join(dir, "config", "peer.sock")}' "$@"\n`);
   expect(run("check", "service").status).toBe(0);
 }, 60_000);
 

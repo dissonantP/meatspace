@@ -209,12 +209,26 @@ export const LinkGives = z.object({
 });
 export type LinkGives = z.infer<typeof LinkGives>;
 
+/** What a side that dials has asked of the other: to approve the link there. */
+export const LinkAsk = z.object({
+  /** `waiting` for the other side's user; `gone`: rejected or expired; `failed`: SSH didn't get the request there. */
+  state: z.enum(["waiting", "gone", "failed"]),
+  error: z.string().optional(),
+});
+export type LinkAsk = z.infer<typeof LinkAsk>;
+
 export const LinkInfo = z.object({
   id: z.string(),
   name: z.string(),
   kind: LinkKind,
   /** Turned off, it gives and takes nothing. */
   on: z.boolean(),
+  /** Whether the other side can be asked to approve it: it's dialled by ssh. */
+  canAsk: z.boolean().optional(),
+  /** For a dialled link that isn't approved on the other side yet. */
+  ask: LinkAsk.extend({ code: z.string() }).optional(),
+  /** Its line in `~/.ssh/authorized_keys` was written here, and is taken out with it. */
+  wroteLine: z.boolean().optional(),
   /** Whether it answered the last time it was asked, or has asked lately. */
   reachable: z.boolean(),
   /** Whether the other end has ever connected: until it has, the link is still being set up. */
@@ -252,13 +266,26 @@ export const SendLinked = z.object({ text: z.string().trim().min(1).max(LINK_LIM
 
 const LinkName = z.string().trim().min(1, "a link needs a name").max(60);
 /** An ssh public key, one line. */
-const PublicKey = z
+export const PublicKey = z
   .string()
   .trim()
   .regex(
     /^ssh-ed25519 [A-Za-z0-9+/=]{40,200}( [\w.@-]{1,100})?$/,
     "paste the whole key, which starts with ssh-ed25519",
   );
+
+/** A Meatspace asking to link with this one, until the user approves or rejects it. */
+export const LinkRequestInfo = z.object({
+  id: z.string(),
+  /** What it calls itself: its words. */
+  name: z.string(),
+  /** Short, from its key: the asking side shows the same. */
+  code: z.string(),
+  /** A link there already is with that Meatspace, by name. */
+  already: z.string().optional(),
+});
+export type LinkRequestInfo = z.infer<typeof LinkRequestInfo>;
+export const LinkRequestInfos = z.array(LinkRequestInfo);
 
 export const NewLink = z.discriminatedUnion("kind", [
   /** This side dials: `command` reaches the other, e.g. ssh and where to. */

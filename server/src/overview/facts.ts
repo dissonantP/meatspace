@@ -2,6 +2,7 @@ import type {
   AgentCliStatus,
   ClaudeAccount,
   Environment,
+  LinkRequestInfo,
   MachineInfo,
   Need,
   NotificationSettings,
@@ -38,6 +39,8 @@ export type Facts = {
   clis?: AgentCliStatus[] | undefined;
   /** Those something runs on here. */
   usedClis: ReadonlySet<string>;
+  /** Meatspaces asking to link with this one. */
+  linkRequests?: LinkRequestInfo[] | undefined;
   /** What a linked Meatspace has that's taken here and waits for review. */
   taken?: ReturnType<Taking["waiting"]> | undefined;
   /** Where turns wait for a login. */

@@ -17,6 +17,20 @@ export const linkedRoutes = (admin: LinkAdmin, others: Others) =>
     })
     .use(usersOnly)
     .get("/", (c) => c.json(admin.list()))
+    .get("/requests", (c) => c.json(admin.requests()))
+    .post("/requests/:id/approve", (c) => c.json(admin.approveRequest(c.req.param("id")), 201))
+    .delete("/requests/:id", (c) => {
+      admin.rejectRequest(c.req.param("id"));
+      return c.body(null, 204);
+    })
+    .post("/:id/by-hand", (c) => {
+      admin.byHand(c.req.param("id"));
+      return c.body(null, 204);
+    })
+    .post("/:id/ask", async (c) => {
+      await admin.askAgain(c.req.param("id"));
+      return c.body(null, 204);
+    })
     .post("/", withBody(NewLink), async (c) => c.json(await admin.add(c.var.body), 201))
     .patch("/:id", withBody(LinkChange), async (c) => {
       await admin.change(c.req.param("id"), c.var.body);

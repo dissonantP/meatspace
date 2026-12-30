@@ -1,4 +1,11 @@
-import { type LinkChange, LinkedSpaceChat, LinkInfo, LinkInfos, type NewLink } from "@meatspace/shared";
+import {
+  type LinkChange,
+  LinkedSpaceChat,
+  LinkInfo,
+  LinkInfos,
+  LinkRequestInfos,
+  type NewLink,
+} from "@meatspace/shared";
 import { api, patchJson, postJson } from "../api";
 import { usePolled } from "../usePolled";
 
@@ -25,3 +32,13 @@ export const addLink = async (link: NewLink) => LinkInfo.parse(await (await post
 export const changeLink = (id: string, change: LinkChange) => patchJson(of(id), change);
 export const approveLink = (id: string) => postJson(`${of(id)}/approve`, {});
 export const removeLink = (id: string) => api(of(id), { method: "DELETE" });
+
+const parseRequests = (body: unknown) => LinkRequestInfos.parse(body);
+/** Meatspaces asking to link with this one. */
+export const useLinkRequests = () => usePolled("/api/linked/requests", parseRequests, POLL_MS);
+export const approveRequest = async (id: string) =>
+  LinkInfo.parse(await (await postJson(`/api/linked/requests/${encodeURIComponent(id)}/approve`, {})).json());
+export const rejectRequest = (id: string) =>
+  api(`/api/linked/requests/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const setUpByHand = (id: string) => postJson(`${of(id)}/by-hand`, {});
+export const askToApprove = (id: string) => postJson(`${of(id)}/ask`, {});

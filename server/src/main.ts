@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, watchFile } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
@@ -63,7 +64,9 @@ import { Links } from "./linked/links";
 import { Offering } from "./linked/offering";
 import { Others } from "./linked/others";
 import { Peers, peerSocketPath } from "./linked/peers";
+import { LinkRequests } from "./linked/requests";
 import { Served } from "./linked/served";
+import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
@@ -367,6 +370,7 @@ const peers: Peers = new Peers({
   links,
   folder: linkFiles,
   serve: (link) => linkRoutes(served, () => link).fetch,
+  request: (asked) => linkRequests.take(asked),
   up: (link) => {
     others.now(link);
     void others.sync(link);
@@ -400,23 +404,23 @@ const taking: Taking = new Taking({
   client: clientHere,
   onHold,
 });
+const serveCommand = (link: string) =>
+  linkCommand(homedir(), resolve(import.meta.dirname, "../../deploy/run.sh"), peerSocketPath(config.configDir), link);
+const linkRequests = new LinkRequests({ links, folder: linkFiles, serveCommand, home: homedir(), onHold });
 const linkAdmin = new LinkAdmin({
+  requests: linkRequests,
+  home: homedir(),
   links,
   others,
   served,
   peers,
   folder: linkFiles,
-  // Through run.sh, which finds Node at each start, as the service's does.
-  serveCommand: (link) => [
-    resolve(import.meta.dirname, "../../deploy/run.sh"),
-    "link",
-    peerSocketPath(config.configDir),
-    link,
-  ],
+  serveCommand,
 });
 others.start();
 taking.start();
 peers.start(peerSocketPath(config.configDir));
+linkRequests.start();
 const notifications = notificationsFor(config.configDir);
 sendAlerts({ agents, spaces, updates, ...notifications });
 const moves = new MachineMoves({
@@ -876,7 +880,7 @@ const app = createApp({
   // Right from both server/src and server/dist, like webDist.
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
-  linked: { admin: linkAdmin, others, taking },
+  linked: { admin: linkAdmin, others, taking, requests: linkRequests },
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {

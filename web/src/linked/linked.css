@@ -78,3 +78,21 @@ main form .ms-linked-offer label {
   flex: none;
   margin: 0;
 }
+
+.ms-linked-other summary {
+  min-height: var(--row-h);
+  align-content: center;
+}
+.ms-linked-hint {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-linked-code {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-l);
+  font-weight: var(--fw-bold);
+  color: var(--fg);
+  white-space: nowrap;
+}

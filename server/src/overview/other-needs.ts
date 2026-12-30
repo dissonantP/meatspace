@@ -30,6 +30,17 @@ const reviews: Needs = ({ items, machines }) =>
     ];
   });
 
+/** A Meatspace that asks to link with this one, which only the user approves. */
+const linkRequests: Needs = ({ linkRequests = [] }) =>
+  linkRequests.map(({ id, name, code }) => ({
+    id: `link:${id}`,
+    version: code,
+    short: `${name} wants to link`,
+    title: `${name} wants to link with this Meatspace`,
+    detail: `Check that it shows the code ${code} before you approve.`,
+    actions: [open("links", "Review")],
+  }));
+
 /** What's taken from a linked Meatspace and waits. */
 const taken: Needs = ({ taken = [] }) =>
   taken.map(({ id, type, name, waiting, hash, link }) => {
@@ -204,6 +215,7 @@ export const otherNeeds: Needs[] = [
   meatspace,
   reviews,
   taken,
+  linkRequests,
   logins,
   notifications,
   background,

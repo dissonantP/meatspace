@@ -47,6 +47,7 @@ import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
 import type { InstructionsStore } from "./instructions/store";
 import type { LinkAdmin } from "./linked/admin";
 import type { Others } from "./linked/others";
+import type { LinkRequests } from "./linked/requests";
 import { linkedRoutes } from "./linked/routes";
 import type { Taking } from "./linked/taking";
 import { takingRoutes } from "./linked/taking-routes";
@@ -260,7 +261,7 @@ export function createApp({
   /** Where conversation mode's timings go; left out by tests that don't use it. */
   speechTimings?: TimingLog;
   /** The Meatspaces this one is linked to; left out by tests that don't use them. */
-  linked?: { admin: LinkAdmin; others: Others; taking?: Taking };
+  linked?: { admin: LinkAdmin; others: Others; taking?: Taking; requests?: LinkRequests };
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
@@ -298,6 +299,7 @@ export function createApp({
               infos: () => (machines && updates ? machineInfos(machines, updates, shared, atWork) : []),
               shared,
               taking: linked?.taking,
+              linkRequests: linked?.requests,
               ownAccount: (name) => {
                 const host = loadSettings(configDir).hosts[name];
                 return !!host?.client && host.ownClaudeAccount === true;

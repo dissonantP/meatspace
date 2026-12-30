@@ -10,7 +10,8 @@ if (!socketPath || !link) {
   process.exit(2);
 }
 const socket = connect(socketPath, () => {
-  sayTo(socket, link);
+  // With `request` for a link, the caller says itself what it asks (linked/requests.ts).
+  if (link !== "request") sayTo(socket, link);
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);
 });

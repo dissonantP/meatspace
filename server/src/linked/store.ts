@@ -1,14 +1,21 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LinkContact, LinkedSpace, LinkGives, LinkOutgoing, LinkSentState } from "@meatspace/shared";
+import { LinkAsk, LinkContact, LinkedSpace, LinkGives, LinkOutgoing, LinkSentState } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
 
 /** How a link is made (see LinkKind). */
 const Way = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("dial"), command: z.array(z.string()), key: z.string() }),
-  z.object({ kind: z.literal("accept"), key: z.string() }),
+  z.object({
+    kind: z.literal("dial"),
+    command: z.array(z.string()),
+    key: z.string(),
+    /** While the other side hasn't approved it: how asking went, and since when. */
+    ask: LinkAsk.extend({ at: z.number() }).optional(),
+  }),
+  /** `line`: the authorized_keys line, where approving the link wrote it. */
+  z.object({ kind: z.literal("accept"), key: z.string(), line: z.string().optional() }),
   z.object({ kind: z.literal("client"), machine: z.string() }),
   z.object({ kind: z.literal("asked") }),
 ]);
@@ -84,10 +91,21 @@ export const nothingYet = () => ({
   calls: [],
 });
 
+/** A Meatspace waiting for the user to approve a link from it. */
+export const LinkRequest = z.object({
+  id: z.string(),
+  peer: z.string(),
+  name: z.string(),
+  key: z.string(),
+  at: z.number(),
+});
+export type LinkRequest = z.infer<typeof LinkRequest>;
+
 const State = z.object({
   /** This Meatspace, always the same one: what the other sides know it by. */
   self: z.string(),
   links: z.array(LinkRecord),
+  requests: z.array(LinkRequest).default([]),
   /** When each space's agent last finished a reply. */
   repliedAt: z.record(z.string(), z.string()),
 });
@@ -164,7 +182,7 @@ function fromBefore(dataDir: string): State {
     const contacts = spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
     links.push(newRecord({ name: machine, way: { kind: "client", machine }, peer, gives, spaces, contacts, ...kept }));
   }
-  return { self: served?.id ?? randomUUID(), links, repliedAt: served?.repliedAt ?? {} };
+  return { self: served?.id ?? randomUUID(), links, requests: [], repliedAt: served?.repliedAt ?? {} };
 }
 
 /** `<data>/links.json`, read once and written at every change. */

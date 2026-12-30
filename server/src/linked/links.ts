@@ -4,6 +4,9 @@ import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
 
+/** A public key without its comment. */
+export const keyBody = (key: string) => key.split(" ").slice(0, 2).join(" ");
+
 export class LinkedError extends Error {
   constructor(
     message: string,
@@ -40,6 +43,20 @@ export class Links extends EventEmitter<{
   constructor(dataDir: string) {
     super();
     this.store = new LinkStore(dataDir);
+  }
+
+  get requests() {
+    return this.store.value.requests;
+  }
+
+  set requests(requests) {
+    this.store.value.requests = requests;
+    this.store.save();
+  }
+
+  /** The link that accepts `key`, whatever comment it has. */
+  accepting(key: string): LinkRecord | undefined {
+    return this.all().find((l) => l.way.kind === "accept" && keyBody(l.way.key) === keyBody(key));
   }
 
   get self(): string {
@@ -157,6 +174,11 @@ export class Links extends EventEmitter<{
       return false;
     }
     return true;
+  }
+
+  /** What a link is has been changed in place. */
+  touch(id: string) {
+    this.changed(id);
   }
 
   private changed(id: string) {

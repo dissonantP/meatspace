@@ -4,6 +4,7 @@ import { hostOf, isMeatspaceHost, meatspaceHost } from "../agents/off-machine";
 import type { BackgroundWork } from "../background/machine";
 import type { AccountWatch } from "../claude-accounts/watch";
 import type { Environments } from "../environments/admin";
+import type { LinkRequests } from "../linked/requests";
 import type { Taking } from "../linked/taking";
 import type { Machines } from "../machines/machines";
 import type { SharedSync } from "../machines/shared-sync";
@@ -23,6 +24,7 @@ export type Sources = {
   infos: () => MachineInfo[];
   shared?: SharedSync | undefined;
   taking?: Pick<Taking, "waiting"> | undefined;
+  linkRequests?: Pick<LinkRequests, "list"> | undefined;
   /** Whether the user keeps the machine's Claude account its own. */
   ownAccount: (name: string) => boolean;
   clis?: (() => AgentCliStatus[] | undefined) | undefined;
@@ -83,6 +85,7 @@ export async function gather(sources: Sources): Promise<Facts> {
     machines: infos.map((info) => machineFacts(sources, info)),
     items: listed?.items ?? [],
     taken: sources.taking?.waiting() ?? [],
+    linkRequests: sources.linkRequests?.list() ?? [],
     left: listed?.left ?? [],
     clis: sources.clis?.(),
     usedClis,

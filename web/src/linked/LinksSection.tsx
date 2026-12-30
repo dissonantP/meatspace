@@ -8,16 +8,20 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { StatusMark } from "../ui/StatusMark";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { LinkDialog } from "./LinkDialog";
-import { useLinked } from "./linked";
+import { useLinked, useLinkRequests } from "./linked";
+import { RequestDialog } from "./RequestDialog";
 
 function LinkRow({ link, onOpen }: { link: LinkInfo; onOpen: () => void }) {
+  const asked = link.ask && { waiting: "waiting for approval there", gone: "not approved", failed: undefined };
   const said = !link.on
     ? "off"
-    : link.joined || link.changed
-      ? link.error
-      : link.reachable
-        ? undefined
-        : "not connected yet";
+    : link.ask && asked?.[link.ask.state]
+      ? asked[link.ask.state]
+      : link.joined || link.changed
+        ? link.error
+        : link.reachable
+          ? undefined
+          : "not connected yet";
   const failed = link.on && link.joined && link.error;
   const tone = link.changed || failed ? "bad" : link.reachable ? "ok" : "unknown";
   return (
@@ -37,6 +41,10 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
   const { value: links, error, refresh } = useLinked();
   const [open, setOpen] = useState<string>();
   const [adding, setAdding] = useState(false);
+  const requests = useLinkRequests();
+  const [answering, setAnswering] = useState<string>();
+  const request = requests.value?.find((r) => r.id === answering);
+  const opened = (link: LinkInfo) => void refresh().then(() => setOpen(link.id));
   const shown = links?.find((l) => l.id === open);
   const close = () => {
     setOpen(undefined);
@@ -46,6 +54,12 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
   return (
     <>
       <Panel>
+        {requests.value?.map((r) => (
+          <Row key={r.id} icons={<StatusMark tone="unknown" label="Asking" />} onOpen={() => setAnswering(r.id)}>
+            {r.name}
+            <span className="ms-row-detail"> · wants to link</span>
+          </Row>
+        ))}
         {links.map((link) => (
           <LinkRow key={link.id} link={link} onOpen={() => setOpen(link.id)} />
         ))}
@@ -57,9 +71,24 @@ export function LinksSection({ spaces }: { spaces: Spaces }) {
         <AddLinkDialog
           onAdded={(link) => {
             setAdding(false);
-            void refresh().then(() => setOpen(link.id));
+            opened(link);
           }}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {request && (
+        <RequestDialog
+          request={request}
+          onApproved={(link) => {
+            setAnswering(undefined);
+            void requests.refresh();
+            // Straight on to what it gets.
+            opened(link);
+          }}
+          onClose={() => {
+            setAnswering(undefined);
+            void requests.refresh();
+          }}
         />
       )}
       {shown && <LinkDialog link={shown} data={spaces} onChanged={() => void refresh()} onClose={close} />}
