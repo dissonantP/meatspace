@@ -1,5 +1,5 @@
 // Meatspace's service worker, registered on every load so the App can be installed (main.tsx): it shows
-// push alerts, and a tap opens the alert's space. Whether an alert is sent at all (e.g. not about a space
+// push alerts, and a tap opens the alert's page. Whether an alert is sent at all (e.g. not about a space
 // you're looking at) is the server's call (server/src/notify/alerts.ts).
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -8,7 +8,9 @@ const windows = () => self.clients.matchAll({ type: "window", includeUncontrolle
 
 self.addEventListener("push", (event) => {
   const alert = event.data?.json() ?? {};
-  const url = new URL(alert.url ?? "/", self.location.origin).href;
+  let url = new URL(alert.url ?? "/", self.location.origin).href;
+  // An outside address can't be one of the App's own, under whatever name this device knows it.
+  if (alert.external && new URL(url).origin === self.location.origin) url = new URL("/", url).href;
   event.waitUntil(
     self.registration.showNotification(alert.title ?? "Meatspace", {
       body: alert.body,
@@ -23,6 +25,8 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { url } = event.notification.data;
+  // Another site opens beside the App, which stays where it is. At once: the tap allows it only briefly.
+  if (new URL(url).origin !== self.location.origin) return event.waitUntil(self.clients.openWindow(url));
   event.waitUntil(
     (async () => {
       const [open] = await windows();

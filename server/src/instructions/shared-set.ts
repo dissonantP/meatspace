@@ -1,6 +1,7 @@
 import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
+  generated,
   HOOK_CONFIG,
   HOOK_MANIFEST,
   MACHINE_RULE,
@@ -88,7 +89,8 @@ export function sharedFiles(claudeDir: string): SharedFiles {
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const child = `${path}/${entry.name}`;
-      if (entry.name.startsWith(".") || entry.name === "node_modules" || child === "skills/synced") continue;
+      if (entry.name.startsWith(".") || entry.name === "node_modules" || child === "skills/synced" || generated(child))
+        continue;
       try {
         const target = entry.isSymbolicLink() ? inside(child) : undefined;
         if (entry.isSymbolicLink() && !target) left.push({ path: child, why: "it links outside the Claude folder" });

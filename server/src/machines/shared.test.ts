@@ -268,6 +268,27 @@ test("nothing is written through a link, and remove takes back only what was wri
   expect(b.at("rules/own.md")).toBe("own");
 });
 
+test("what programs write for themselves isn't shared, listed as left out, or asked about", () => {
+  const dir = temp();
+  put(dir, "skills/s/SKILL.md", "x");
+  for (const path of ["skills/s/__pycache__/a.cpython-313.pyc", "skills/s/b.pyc", "skills/s/SKILL.md~"])
+    put(dir, path, "made");
+  const { files, left } = sharedFiles(dir);
+  expect([files.map((f) => f.path), left]).toEqual([["skills/s/SKILL.md"], []]);
+
+  // One sent before this: unchanged it's removed, and one the machine wrote anew stays.
+  const b = box();
+  b.apply([file("skills/s/a.pyc", "sent"), file("skills/s/b.pyc", "sent")]);
+  put(b.claudeDir, "skills/s/b.pyc", "written here");
+  const result = b.apply([]);
+  expect(existsSync(join(b.claudeDir, "skills/s/a.pyc"))).toBe(false);
+  expect(b.at("skills/s/b.pyc")).toBe("written here");
+  const sharing = new Sharing(temp(), temp());
+  sharing.record("box", result);
+  expect(sharing.state("box")?.kept).toEqual([]);
+  expect(b.apply([]).kept).toEqual([]);
+});
+
 test("the set is the instruction files, and nothing from outside the Claude folder", () => {
   const dir = temp();
   const outside = temp();

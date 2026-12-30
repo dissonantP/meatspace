@@ -33,6 +33,13 @@ const goodSegment = (s: string) =>
   !SECRET_NAME.test(s) &&
   s !== "node_modules";
 
+/**
+ * A file or folder a program writes for itself (Python's compiled files, an editor's backup, a file manager's notes):
+ * each machine makes its own, so it's not shared, compared or said to be left out.
+ */
+export const generated = (path: string) =>
+  path.split("/").some((part) => /^__pycache__$|\.py[co]$|~$|^Thumbs\.db$|^desktop\.ini$/i.test(part));
+
 /** What's shared, by type, in the order it's listed. One that `runsCode` is reviewed unless the user says otherwise,
  * and a machine takes it only if its owner said so for code too. `since` is the client release that first took it,
  * for one that didn't from the start. */

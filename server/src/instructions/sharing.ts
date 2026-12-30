@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  generated,
   HOOK_CONFIG,
   hookConfig,
   hookFolders,
@@ -232,11 +233,13 @@ export class Sharing {
 
   record(machine: string, { kept, left, hooks, ...state }: SharedState) {
     const settings = this.settings();
+    // A machine may still have one it was once sent, changed since: nothing to tell the user of.
+    const told = <T extends { path: string }>(all: T[]) => all.filter((f) => !generated(f.path));
     // Cut to what's read back: a machine picks what's in these.
     settings.machines[machine] = {
       ...state,
-      ...(kept && { kept: kept.slice(0, SHARED_LIMITS.files * 2) }),
-      ...(left && { left: left.slice(0, SHARED_LIMITS.files * 2) }),
+      ...(kept && { kept: told(kept).slice(0, SHARED_LIMITS.files * 2) }),
+      ...(left && { left: told(left).slice(0, SHARED_LIMITS.files * 2) }),
       ...(hooks && { hooks: hooks.slice(0, SHARED_LIMITS.files) }),
     };
     this.save(settings);

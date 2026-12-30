@@ -15,7 +15,9 @@ export async function pushoverSend(
     user: keys.userKey,
     title: alert.title,
     message: alert.body,
-    ...(/^https?:\/\//.test(alert.url) ? { url: alert.url, url_title: "Open in Meatspace" } : {}),
+    ...(/^https?:\/\//.test(alert.url)
+      ? { url: alert.url, url_title: alert.external ? "Open the site" : "Open in Meatspace" }
+      : {}),
   });
   const res = await fetcher(API, { method: "POST", body, signal: AbortSignal.timeout(15_000) }).catch((e: Error) => {
     throw new PushoverError(`can't reach Pushover: ${e.message}`);

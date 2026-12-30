@@ -152,7 +152,7 @@ test.each(BELOW_FULL)("%s: its docs, Site and settings are its own to change", a
   expect((await api("POST", `/spaces/${far.id}/agent/restart`)).status).toBe(202);
 });
 
-test("its notifications say which machine they're from and open only its own pages, if the user lets it send", async () => {
+test("its notifications say which machine they're from and open its own pages or an outside site, if the user lets it send", async () => {
   const { s, task, far, api } = await setup("isolated");
   const send = (url?: string) => api("POST", "/notifications/send", { title: "Money", body: "look", url });
   expect((await send()).status).toBe(403);
@@ -160,8 +160,40 @@ test("its notifications say which machine they're from and open only its own pag
   expect((await s.call("/notifications", { method: "PATCH", body })).status).toBe(200);
   expect((await send()).status).toBe(204);
   expect(s.alerts.at(-1)?.alert).toMatchObject({ title: "box: Money", url: `/s/${far.id}` });
-  for (const url of [`/s/${task.id}`, `/site/${far.id}/../${task.id}/`, "https://example.com/", "//example.com/"])
+  expect((await send("HTTPS://Ex\u0430mple.com:443/a/../paper?q=1#top")).status).toBe(204);
+  expect(s.alerts.at(-1)?.alert).toMatchObject({
+    title: "box: Money",
+    // The host as the browser reads it, so the Cyrillic letter shows.
+    body: "xn--exmple-4nf.com\nlook",
+    url: "https://xn--exmple-4nf.com/paper?q=1#top",
+  });
+  const long = `trusted.example.${"a".repeat(60)}.other.example`;
+  expect((await send(`https://${long}/`)).status).toBe(204);
+  expect(s.alerts.at(-1)?.alert.body).toBe(`…${long.slice(-60)}\nlook`);
+  // The App's own address, as the user saving the settings from it recorded it.
+  const headers = { origin: "https://meatspace.example" };
+  await s.call("/notifications", { method: "PATCH", body: {}, headers });
+  const sent = s.alerts.length;
+  for (const url of [
+    `/s/${task.id}`,
+    `/site/${far.id}/../${task.id}/`,
+    "//example.com/",
+    "http://example.com/",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "blob:https://example.com/x",
+    "file:///etc/passwd",
+    "https://user@example.com/",
+    "https://:secret@example.com/",
+    "https://",
+    "https://a b/",
+    `https://example.com/${"a".repeat(500)}`,
+    `https://meatspace.example/s/${task.id}`,
+    "https://MEATSPACE.example.:8443/",
+    "https:\\\\meatspace.example/admin",
+  ])
     expect((await send(url)).status, url).toBe(403);
+  expect(s.alerts.length).toBe(sent);
 });
 
 test("what an unheard machine's agent wrote into a schedule isn't given to other agents, until the user rewrites it", async () => {

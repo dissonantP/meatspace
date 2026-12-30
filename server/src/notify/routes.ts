@@ -1,4 +1,10 @@
-import { AgentNotification, NotificationSettingsChange, PushEndpoint, PushSubscription } from "@meatspace/shared";
+import {
+  AgentNotification,
+  NotificationSettingsChange,
+  type PushAlert,
+  PushEndpoint,
+  PushSubscription,
+} from "@meatspace/shared";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { ZodError, type z } from "zod";
@@ -50,8 +56,9 @@ export const notificationRoutes = (
       if (agent && !(sendMode === "all" || (sendMode === "some" && space && senders.includes(space))))
         return c.json({ error: "this space may not send notifications" }, 403);
       const own = c.get("ownOnly");
-      const sent = own ? fromThere(c.var.body, own) : c.var.body;
-      if (!sent) return c.json({ error: "the url has to be a page of your own space" }, 403);
+      const sent = own ? fromThere(c.var.body, own, store.appUrl) : c.var.body;
+      if (!sent)
+        return c.json({ error: "the url has to be a page of your own space or an outside https address" }, 403);
       await notifier.notify(sent);
       return c.body(null, 204);
     })
@@ -74,16 +81,37 @@ export const notificationRoutes = (
 type Notification = z.infer<typeof AgentNotification>;
 
 /**
- * A notification of an agent with only its own space: marked with its machine, and opening that space or its Site
- * (the space without a url); undefined if it would open anything else.
+ * A notification of an agent with only its own space, marked with its machine. It opens that space or its Site (the
+ * space without a url), or an outside https address, whose host the text then starts with; undefined for anything else.
  */
-function fromThere({ title, body, url }: Notification, { spaceId, host }: OwnOnly): Notification | undefined {
-  const at = new URL(url === "/" ? `/s/${spaceId}` : url, "http://meatspace");
-  // As the browser would read it: no `..` left, and no other address.
-  const within = [`/s/${spaceId}`, `/site/${spaceId}`].some((own) => `${at.pathname}/`.startsWith(`${own}/`));
-  if (at.origin !== "http://meatspace" || !within) return undefined;
-  return { title: `${host}: ${title}`, body, url: at.pathname + at.search + at.hash };
+function fromThere(
+  { title, body, url }: Notification,
+  { spaceId, host }: OwnOnly,
+  appUrl: string | undefined,
+): PushAlert | undefined {
+  const path = url === "/" ? `/s/${spaceId}` : url;
+  if (!URL.canParse(path, "http://meatspace")) return undefined;
+  const at = new URL(path, "http://meatspace");
+  const marked = { title: `${host}: ${title}`, body };
+  // As the browser would read it: no `..` left.
+  if (at.origin === "http://meatspace") {
+    const within = [`/s/${spaceId}`, `/site/${spaceId}`].some((own) => `${at.pathname}/`.startsWith(`${own}/`));
+    return within ? { ...marked, url: at.pathname + at.search + at.hash } : undefined;
+  }
+  // Meatspace's own address written out in full isn't outside, whatever its port or a trailing dot.
+  const name = (hostname: string) => hostname.replace(/\.$/, "");
+  const ours = appUrl && URL.canParse(appUrl) && name(new URL(appUrl).hostname) === name(at.hostname);
+  if (at.protocol !== "https:" || at.username || at.password || ours || at.href.length > PUSHOVER_URL_MAX)
+    return undefined;
+  // First, so nothing the agent wrote can push it out of sight.
+  return { ...marked, body: `${shownHost(at.hostname)}\n${body}`, url: at.href, external: true };
 }
+
+/** A long host name by its end, which says whose it is; a notification would cut that off. */
+const shownHost = (host: string) => (host.length > 60 ? `…${host.slice(-60)}` : host);
+
+/** Pushover refuses a whole message over a longer address. */
+const PUSHOVER_URL_MAX = 512;
 
 const KEEPALIVE_MS = 30_000;
 

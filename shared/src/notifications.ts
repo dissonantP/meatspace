@@ -75,7 +75,13 @@ export const PushEndpoint = z.object({ endpoint: z.string() });
 export const PushKey = z.object({ publicKey: z.string() });
 
 /** What a push alert carries: shown as a notification, and `url` opens on a tap. */
-export const PushAlert = z.object({ title: z.string(), body: z.string(), url: z.string() });
+export const PushAlert = z.object({
+  title: z.string(),
+  body: z.string(),
+  url: z.string(),
+  /** `url` is an outside address given by an agent that may open no other page of Meatspace. */
+  external: z.boolean().optional(),
+});
 export type PushAlert = z.infer<typeof PushAlert>;
 
 /** A push notification an allowed space's agent sends itself: `url` (a path in the App, e.g. a site page, or a full address) opens on a tap. */
