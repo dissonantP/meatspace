@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import "./folder-field.css";
-import { Field } from "../ui/Field";
+import { describedBy, Field, FieldHint } from "../ui/Field";
 import { IconButton } from "../ui/Icon";
 
 export type FolderFieldProps = {
@@ -15,6 +15,8 @@ export type FolderFieldProps = {
   placeholder?: string;
   /** Beside the label, e.g. an info card. */
   aside?: ReactNode;
+  /** What to enter, under it. */
+  hint?: string;
   /** Why the typed path is wrong, under it; marks it too. Given at all, it keeps the line for it. */
   error?: string;
 } & (
@@ -38,7 +40,7 @@ export type FolderFieldProps = {
  * any path.
  */
 export function FolderField(props: FolderFieldProps) {
-  const { label, path, onBrowse, onEdit, onCommit, invalid, placeholder, aside, error } = props;
+  const { label, path, onBrowse, onEdit, onCommit, invalid, placeholder, aside, hint, error } = props;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   // What's typed, spaces and all: the path it's given is trimmed. A new path (picked, or loaded) shows
@@ -70,7 +72,7 @@ export function FolderField(props: FolderFieldProps) {
           placeholder={placeholder}
           title={path}
           aria-invalid={invalid || !!error || undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-describedby={describedBy(id, hint, error)}
           onChange={(e) => {
             setText(e.currentTarget.value);
             onEdit?.(e.currentTarget.value.trim());
@@ -85,6 +87,8 @@ export function FolderField(props: FolderFieldProps) {
         />
         <IconButton name="folder" label="Browse…" onClick={onBrowse} />
       </div>
+      {/* Over the error's line, which is empty as a rule. */}
+      {hint && <FieldHint id={id}>{hint}</FieldHint>}
       {"error" in props && (
         <span className="ms-field-error" id={`${id}-error`}>
           {error}

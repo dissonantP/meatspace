@@ -13,7 +13,7 @@ import { ErrorState } from "../ui/StatePatterns";
 import { StatusMark } from "../ui/StatusMark";
 import { when } from "../ui/time";
 import { CheckPanel, type Status } from "./CheckPanel";
-import { clientSettings, FOLDERS, type HostDraft, lines } from "./hosts";
+import { clientSettings, FOLDERS, type HostDraft, lines, SLEEP_HINT, WAKE_HINT } from "./hosts";
 import { installCommand, startUpdate } from "./machines";
 import { splitWords } from "./shellWords";
 
@@ -231,12 +231,14 @@ export const MaySleep = ({ draft, onChange, failed }: MaySleepProps) => (
       <>
         <CommandLine
           label={`Wake command on ${meatspaceHost()} (optional)`}
+          hint={WAKE_HINT}
           value={draft.wakeCommand}
           failed={failed?.wake}
           onSet={(wakeCommand) => onChange({ ...draft, wakeCommand })}
         />
         <CommandLine
           label={`Sleep command on ${meatspaceHost()} (optional)`}
+          hint={SLEEP_HINT}
           value={draft.sleepCommand}
           failed={failed?.sleep}
           onSet={(sleepCommand) => onChange({ ...draft, sleepCommand })}
@@ -246,15 +248,22 @@ export const MaySleep = ({ draft, onChange, failed }: MaySleepProps) => (
   </>
 );
 
-type CommandLineProps = { label: string; value: string; failed?: string | undefined; onSet: (value: string) => void };
+type CommandLineProps = {
+  label: string;
+  hint: string;
+  value: string;
+  failed?: string | undefined;
+  onSet: (value: string) => void;
+};
 
 /** A command Meatspace runs by itself: set on leaving the field, so that a half-typed one is never run. */
-function CommandLine({ label, value, failed, onSet }: CommandLineProps) {
+function CommandLine({ label, hint, value, failed, onSet }: CommandLineProps) {
   const [typed, setTyped] = useState<string>();
   const shown = typed ?? value;
   return (
     <TextField
       label={label}
+      hint={hint}
       autoCapitalize="none"
       spellCheck={false}
       invalid={!splitWords(shown)}
@@ -273,24 +282,18 @@ type SitesAddressProps = { name: string; draft: HostDraft; onChange: (d: HostDra
 
 /** Where the browser finds the Sites of the spaces there. */
 export const SitesAddress = ({ name, draft, onChange }: SitesAddressProps) => (
-  <>
-    <TextField
-      label="Address of its Sites"
-      type="url"
-      inputMode="url"
-      autoCapitalize="none"
-      spellCheck={false}
-      placeholder="https://sites.example.com"
-      invalid={!clientSettings(draft)}
-      value={draft.sitesAddress}
-      onChange={(e) => onChange({ ...draft, sitesAddress: e.target.value })}
-    />
-    <p className="ms-dialog-text">
-      Where your browser opens the Sites of spaces on {name}: https, without a path. Only needed if they have Sites. A
-      reverse proxy there has to forward it to the client, at <code>127.0.0.1:8466</code> unless you changed that. See
-      “Sites on the machine” in <code>docs/INSTALL.md</code>.
-    </p>
-  </>
+  <TextField
+    label="Address of its Sites"
+    type="url"
+    inputMode="url"
+    autoCapitalize="none"
+    spellCheck={false}
+    placeholder="https://sites.example.com"
+    invalid={!clientSettings(draft)}
+    value={draft.sitesAddress}
+    onChange={(e) => onChange({ ...draft, sitesAddress: e.target.value })}
+    hint={`Sites are web pages agents make. To open those on ${name}, enter the https address, without a path, that your web server there forwards to port 8466 (unless changed).`}
+  />
 );
 
 /** Where the installer's command is run: it uses the SSH key and known machines that Meatspace connects with. */

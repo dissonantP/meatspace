@@ -193,8 +193,8 @@ test.describe("164 host Command follows the prefix", () => {
     await section(page).getByRole("button", { name: "Add host" }).click();
     const add = page.getByRole("dialog", { name: "Add host" });
     await add.getByRole("radio", { name: "Plain SSH" }).check();
-    const prefix = add.getByRole("textbox", { name: "Command prefix" });
-    const command = add.getByRole("textbox", { name: "Command", exact: true });
+    const prefix = add.getByRole("textbox", { name: "Command to reach it" });
+    const command = add.getByRole("textbox", { name: "Command that starts the agent" });
     // Prefix comes before Command.
     expect((await prefix.boundingBox())?.y ?? 0).toBeLessThan((await command.boundingBox())?.y ?? 0);
     await expect(command).toHaveValue("claude-agent-acp");
@@ -227,12 +227,12 @@ test.describe("164 host Command follows the prefix", () => {
         .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
         .click();
       const dialog = page.getByRole("dialog", { name });
-      await expect(dialog.getByRole("textbox", { name: "Command", exact: true })).toHaveValue(
+      await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue(
         "sprite exec -s box /opt/acp",
       );
       // Still an override: changing the prefix in the edit dialog leaves it.
-      await dialog.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
-      await expect(dialog.getByRole("textbox", { name: "Command", exact: true })).toHaveValue(
+      await dialog.getByRole("textbox", { name: "Command to reach it" }).fill("sh -c");
+      await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue(
         "sprite exec -s box /opt/acp",
       );
       await expect(dialog.getByRole("status")).toHaveText("Saved");
@@ -251,7 +251,7 @@ test.describe("164 host Command follows the prefix", () => {
     const add = page.getByRole("dialog", { name: "Add host" });
     await add.getByRole("radio", { name: "Plain SSH" }).check();
     await add.getByRole("textbox", { name: "Name" }).fill(name);
-    await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
+    await add.getByRole("textbox", { name: "Command to reach it" }).fill("sh -c");
     await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
     await add.getByRole("button", { name: "Add" }).click();
     await expect(add).toBeHidden();
@@ -260,9 +260,9 @@ test.describe("164 host Command follows the prefix", () => {
         .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
         .click();
       const dialog = page.getByRole("dialog", { name });
-      const command = dialog.getByRole("textbox", { name: "Command", exact: true });
+      const command = dialog.getByRole("textbox", { name: "Command that starts the agent" });
       await expect(command).toHaveValue("sh -c claude-agent-acp");
-      await dialog.getByRole("textbox", { name: "Command prefix" }).fill("env");
+      await dialog.getByRole("textbox", { name: "Command to reach it" }).fill("env");
       await expect(command).toHaveValue("env claude-agent-acp");
       await expect(dialog.getByRole("status")).toHaveText("Saved");
       const saved = (await (await page.request.get("/api/hosts")).json()).find(

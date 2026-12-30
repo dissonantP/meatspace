@@ -44,7 +44,7 @@ type Draft = {
   cwd?: string;
   /** After how many minutes the command is stopped, as typed; "" for never. */
   minutes: string;
-  /** The Result to space's id, or "" for none. */
+  /** The "Send the result to" space's id, or "" for none. */
   output: string;
   enabled: boolean;
   showInWhatsNew: boolean;
@@ -360,7 +360,7 @@ function TaskFields({
               onChange={(e) => set({ schedule: e.target.value })}
             />
             <Select
-              label="Result to"
+              label="Send the result to"
               options={[{ value: NO_OUTPUT, label: "None" }, ...options]}
               value={draft.output}
               onChange={(output) => set({ output })}

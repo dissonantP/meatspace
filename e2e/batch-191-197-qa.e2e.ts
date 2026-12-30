@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { FAKE_HOST, projectsFixture, withHc } from "../playwright.config";
 
 // QA for tasks 191 (a pane beside the chat on wide screens), 192 (installable), 193 (no wordmark in the
-// top bar), 194 (the navigator dragged narrow), 196 (Spaces folder's info card) and 197 (MEATSPACE=1 in
+// top bar), 194 (the navigator dragged narrow), 196 (Spaces folder's explanation) and 197 (MEATSPACE=1 in
 // every agent session). 195 (set-password without a restart) changes the server's secret, which logs
 // out every other test, so it's checked by hand and by server/src/auth/store.test.ts.
 
@@ -218,17 +218,11 @@ test.describe("194 the navigator dragged narrow, on a touch screen", () => {
   });
 });
 
-test.describe("196 Spaces folder's info card", () => {
+test.describe("196 Spaces folder's explanation", () => {
   test("Admin › Spaces folder explains what it is", async ({ page }, info) => {
     test.skip(!["laptop", "phone"].includes(info.project.name));
     await page.goto("/admin/spaces-folder");
-    await page.getByRole("button", { name: "About Spaces folder" }).click();
-    const card = page.locator(":popover-open");
-    await expect(card).toContainText("The folder where new spaces get their own folders.");
-    const box = await card.boundingBox();
-    expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= (page.viewportSize()?.width ?? 0)).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(card).toHaveCount(0);
+    await expect(page.getByText("New spaces get their own folders here.")).toBeVisible();
   });
 });
 

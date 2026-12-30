@@ -65,6 +65,7 @@ export function Admin({
             )}
             <h1 id="ms-admin-title">{shown.label}</h1>
           </div>
+          {shown.about && <p className="ms-admin-about">{shown.about}</p>}
           <shown.Body spaces={spaces} item={item} />
         </section>
       )}

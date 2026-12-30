@@ -14,7 +14,9 @@ export function SettingsHooks({ hooks, onMoved }: Props) {
   const [open, setOpen] = useState<SettingsHook>();
   return (
     <>
-      <p className="ms-dialog-text ms-share-command">In settings.json, not shared:</p>
+      <p className="ms-dialog-text ms-share-command">
+        Hooks in your Claude settings file, which aren't copied. Open one to share it:
+      </p>
       {hooks.map((hook) => (
         <Row key={hook.id} icons={<Icon name="code" />} title={hook.command} onOpen={() => setOpen(hook)}>
           {hook.name || hook.command} <span className="ms-row-detail">· {hook.events.join(", ")}</span>
@@ -64,8 +66,8 @@ function MoveDialog({ hook, onMoved, onClose }: MoveProps) {
         onChange={(e) => setName(e.target.value)}
       />
       <p className="ms-dialog-text">
-        It moves out of settings.json into its own folder, ~/.claude/skills/{name || "<name>"}, and runs from there.
-        Claude sessions already open don't run it until restarted.
+        It moves out of your Claude settings file into its own folder, ~/.claude/skills/{name || "<name>"}, and runs
+        from there. Claude sessions already open don't run it until restarted.
       </p>
       {error && <ErrorState message={error} />}
     </Dialog>

@@ -17,7 +17,11 @@ export function AccountSection() {
   const [changes, setChanges] = useState(0);
   return (
     <>
-      <Panel title="Password" aside={changes > 0 && <SaveStatus state={{ saving: false }} />}>
+      <Panel
+        title="Password"
+        about="Changing it logs out your other browsers."
+        aside={changes > 0 && <SaveStatus state={{ saving: false }} />}
+      >
         <ChangePassword key={changes} onChanged={() => setChanges((n) => n + 1)} />
       </Panel>
       <Panel>

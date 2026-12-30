@@ -130,7 +130,11 @@ function SummarizerPanel() {
   const { draft, setDraft } = summarizer;
   const set = (change: Partial<SummarizerDraft>) => draft && setDraft({ ...draft, ...change });
   return (
-    <Panel title="Summarizer" aside={<SaveStatus state={summarizer.state} />}>
+    <Panel
+      title="Summarizer"
+      aside={<SaveStatus state={summarizer.state} />}
+      about="The agent that writes summaries and briefings in the background."
+    >
       {summarizer.loadError ? (
         <ErrorState message={summarizer.loadError} onRetry={summarizer.reload} />
       ) : !draft ? (
@@ -190,7 +194,7 @@ function PromptsPanel() {
   const [open, setOpen] = useState<PromptId>();
   return (
     <>
-      <Panel title="Prompts">
+      <Panel title="Prompts" about="The instructions behind summaries, briefings and reports. Open one to change it.">
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : !prompts ? (

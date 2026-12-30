@@ -43,7 +43,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   await expect(add.getByRole("button", { name: "Add" })).toBeDisabled();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
-  await add.getByRole("textbox", { name: "Command", exact: true }).fill("false");
+  await add.getByRole("textbox", { name: "Command that starts the agent" }).fill("false");
   await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
   await shot("2-add");
   await add.getByRole("button", { name: "Add" }).click();
@@ -58,7 +58,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await shot("3-error");
 
   // A command that works (the fake host's, with a quoted script for sh -c): connected.
-  await dialog.getByRole("textbox", { name: "Command", exact: true }).fill(joinWords(await fakeCommand(page)));
+  await dialog.getByRole("textbox", { name: "Command that starts the agent" }).fill(joinWords(await fakeCommand(page)));
   await expect(dialog.getByRole("status")).toHaveText("Saved");
   await dialog.getByRole("button", { name: "Check" }).click();
   await expect(dialog.getByText("Connected", { exact: true })).toBeVisible();
@@ -179,10 +179,8 @@ test("spaces folder: pick a new one; Auto folders made afterwards go there, earl
   try {
     await openSection(page, "Spaces folder");
     await expect(section(page).getByRole("textbox", { name: "Spaces folder" })).toHaveValue(was);
-    // Its info card says what it is, as first run's does.
-    await section(page).getByRole("button", { name: "About Spaces folder" }).click();
-    await expect(page.getByRole("dialog", { name: "Spaces folder" })).toContainText("new spaces get their own folders");
-    await page.keyboard.press("Escape");
+    // The page says what it is.
+    await expect(section(page)).toContainText("New spaces get their own folders here");
     await section(page).getByRole("button", { name: "Browse…" }).click();
     const browser = page.getByRole("dialog", { name: "Pick a folder" });
     await browser.getByRole("button", { name: "Expand projects" }).click();
@@ -208,12 +206,12 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
   await section(page).getByRole("button", { name: "Add host" }).click();
   const add = page.getByRole("dialog", { name: "Add host" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
-  const command = add.getByRole("textbox", { name: "Command", exact: true });
+  const command = add.getByRole("textbox", { name: "Command that starts the agent" });
   await add.getByRole("textbox", { name: "Name" }).fill(name);
-  await add.getByRole("textbox", { name: "Command prefix" }).fill("sh -c");
+  await add.getByRole("textbox", { name: "Command to reach it" }).fill("sh -c");
   await expect(command).toHaveValue("sh -c claude-agent-acp");
   await command.fill("sh -c 'exec /opt/acp'");
-  await add.getByRole("textbox", { name: "Command prefix" }).fill("env");
+  await add.getByRole("textbox", { name: "Command to reach it" }).fill("env");
   await expect(command).toHaveValue("sh -c 'exec /opt/acp'");
   await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work");
   await add.getByRole("button", { name: "Add" }).click();
@@ -223,8 +221,10 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();
     const dialog = page.getByRole("dialog", { name });
-    await expect(dialog.getByRole("textbox", { name: "Command", exact: true })).toHaveValue("sh -c 'exec /opt/acp'");
-    await expect(dialog.getByRole("textbox", { name: "Command prefix" })).toHaveValue("env");
+    await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue(
+      "sh -c 'exec /opt/acp'",
+    );
+    await expect(dialog.getByRole("textbox", { name: "Command to reach it" })).toHaveValue("env");
   } finally {
     await page.request.delete(`/api/hosts/${name}`);
   }
@@ -272,7 +272,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
     await ssh.check();
     await expect(save).toHaveCount(0);
-    await expect(dialog.getByRole("textbox", { name: "Command prefix" })).toHaveValue("");
+    await expect(dialog.getByRole("textbox", { name: "Command to reach it" })).toHaveValue("");
     await client.check();
     await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
     await dialog.getByRole("button", { name: "Cancel" }).click();

@@ -19,11 +19,13 @@ export function DescribedFields({
   draft,
   onChange,
   descriptionLabel,
+  descriptionHint,
   descriptionRequired,
 }: {
   draft: DescribedDraft;
   onChange: (d: DescribedDraft) => void;
   descriptionLabel: string;
+  descriptionHint?: string | undefined;
   descriptionRequired?: boolean;
 }) {
   const [view, setView] = useState(false);
@@ -31,6 +33,7 @@ export function DescribedFields({
     <>
       <TextArea
         label={descriptionLabel}
+        hint={descriptionHint}
         className="ms-lines"
         rows={1}
         required={descriptionRequired}
@@ -72,6 +75,7 @@ export function EditDescribed({
   url,
   name,
   descriptionLabel,
+  descriptionHint,
   descriptionRequired,
   children,
   onDelete,
@@ -80,6 +84,7 @@ export function EditDescribed({
   url: string;
   name: string;
   descriptionLabel: string;
+  descriptionHint?: string;
   descriptionRequired?: boolean;
   children?: ReactNode;
   onDelete: () => void;
@@ -115,6 +120,7 @@ export function EditDescribed({
             draft={draft}
             onChange={setDraft}
             descriptionLabel={descriptionLabel}
+            descriptionHint={descriptionHint}
             descriptionRequired={descriptionRequired}
           />
           {children}
@@ -128,7 +134,9 @@ export function EditDescribed({
 export function NewDescribed({
   title,
   namePattern,
+  nameHint,
   descriptionLabel,
+  descriptionHint,
   descriptionRequired,
   children,
   create,
@@ -137,7 +145,9 @@ export function NewDescribed({
   title: string;
   /** What a name must look like, if not anything. */
   namePattern?: string;
+  nameHint?: string;
   descriptionLabel: string;
+  descriptionHint?: string;
   descriptionRequired?: boolean;
   children?: ReactNode;
   create: (name: string, draft: DescribedDraft) => Promise<unknown>;
@@ -166,11 +176,19 @@ export function NewDescribed({
       onPrimary={() => void submit()}
       onClose={onClose}
     >
-      <TextField label="Name" required pattern={namePattern} value={name} onChange={(e) => setName(e.target.value)} />
+      <TextField
+        label="Name"
+        hint={nameHint}
+        required
+        pattern={namePattern}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
       <DescribedFields
         draft={draft}
         onChange={setDraft}
         descriptionLabel={descriptionLabel}
+        descriptionHint={descriptionHint}
         descriptionRequired={descriptionRequired}
       />
       {children}

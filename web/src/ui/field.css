@@ -18,6 +18,12 @@
   gap: var(--sp-2);
 }
 
+/* What to enter, or what it does, under a control. */
+.ms-field-hint {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+
 /* Why a field is invalid, under it. */
 .ms-field-error {
   min-height: calc(var(--fs-s) * var(--lh));

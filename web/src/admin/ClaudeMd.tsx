@@ -19,6 +19,7 @@ export function ClaudeMd({ folder }: { folder?: string }) {
   return (
     <Panel
       title="CLAUDE.md"
+      about="Agents on Meatspace's machine, and on machines you share it with, read this when they start."
       path={folder && `${folder}/CLAUDE.md`}
       aside={draft !== undefined && <SaveStatus state={state} action={<ReloadButton onClick={reload} />} />}
     >

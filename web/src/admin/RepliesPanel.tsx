@@ -9,7 +9,7 @@ export function RepliesPanel() {
   const { replies, save, error } = useReplies();
   if (!replies) return null;
   return (
-    <Panel title="Reply format">
+    <Panel title="Reply format" about="The format agents are asked to use for chat replies.">
       <Segmented
         label="Reply format"
         segments={FORMATS}

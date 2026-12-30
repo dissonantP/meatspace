@@ -393,7 +393,7 @@ test("a command task with Result to another space delivers its output to that sp
   await dialog.getByRole("radio", { name: "Command" }).check();
   await dialog.getByRole("textbox", { name: "Command" }).fill("echo delivered-$((8*8)); pwd");
   await expect(dialog.getByRole("textbox", { name: "Prompt" })).toHaveCount(0);
-  await dialog.getByRole("combobox", { name: "Result to" }).click();
+  await dialog.getByRole("combobox", { name: "Send the result to" }).click();
   await page.getByRole("option", { name: inbox.name }).click();
   await shot(page, "dialog-2-command-result-to");
   await dialog.getByRole("button", { name: "Create" }).click();

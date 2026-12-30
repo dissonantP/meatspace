@@ -6,6 +6,10 @@ import { joinWords, splitWords } from "./shellWords";
 /** What a host's folders are called, wherever they show. */
 export const FOLDERS = "Folders its spaces may use";
 
+/** What a machine that can sleep has its commands for. */
+export const WAKE_HINT = "Only if connecting doesn't wake the machine by itself.";
+export const SLEEP_HINT = "Run after disconnecting.";
+
 const hostUrl = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
 export const parseHosts = (body: unknown) => HostInfo.array().parse(body);

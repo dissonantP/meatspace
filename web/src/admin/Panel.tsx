@@ -6,12 +6,15 @@ export function Panel({
   title,
   path,
   aside,
+  about,
   children,
 }: {
   title?: string;
   path?: string;
   /** At the heading's far end, e.g. a Saved mark. */
   aside?: ReactNode;
+  /** What its settings are for, under the heading. */
+  about?: string;
   children: ReactNode;
 }) {
   return (
@@ -23,6 +26,7 @@ export function Panel({
           {aside}
         </header>
       )}
+      {about && <p className="ms-panel-about">{about}</p>}
       {children}
     </section>
   );

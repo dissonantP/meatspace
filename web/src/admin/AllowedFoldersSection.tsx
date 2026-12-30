@@ -6,7 +6,6 @@ import { FolderField } from "../folders/FolderField";
 import { homeFolders } from "../folders/folders";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Icon } from "../ui/Icon";
-import { InfoCard } from "../ui/InfoCard";
 import { Row } from "../ui/Row";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
@@ -41,10 +40,6 @@ export function AllowedFoldersSection() {
         <LoadingState />
       ) : (
         <>
-          <InfoCard label="Allowed folders">
-            Agents on this machine may work in these folders and the folders under them, besides the projects folder and
-            the spaces folder. Type a path (~ is your home folder) or browse from home.
-          </InfoCard>
           <div className="ms-whole-rows">
             {list.folders.map((f) => (
               <Row key={f} icons={<Icon name="dir" />} title={f} onOpen={() => setRemoving(f)}>
@@ -55,7 +50,8 @@ export function AllowedFoldersSection() {
           <FolderField
             key={list.folders.length}
             label="Add folder"
-            placeholder="Type or paste a path, e.g. ~/Projects"
+            placeholder="~/code"
+            hint="~ is your home folder."
             onCommit={add}
             error={saveError ?? ""}
             onBrowse={() => setBrowsing(true)}

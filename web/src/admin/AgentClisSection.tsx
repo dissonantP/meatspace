@@ -77,6 +77,7 @@ export function AgentClisSection() {
             <div className="ms-field-pair">
               <Select
                 label="Permission mode"
+                hint="How much an agent may do without asking you."
                 options={optionsWith(startModes(draft.agentCli), draft.permissionMode)}
                 value={draft.permissionMode}
                 onChange={(v) => set("permissionMode", v)}

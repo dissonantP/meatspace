@@ -28,6 +28,8 @@ import { TakingPanels } from "./TakingPanels";
 import { useTaking } from "./taking";
 import "./sharing.css";
 
+const REVIEW_WAITS = "anything new or changed isn't copied until you approve it.";
+
 /** What switching review off for a type that runs code gives up. */
 const UNSEEN =
   "Whatever writes these on Meatspace's machine, agents included, will then run on your other machines without you seeing it.";
@@ -49,7 +51,13 @@ export function SharingSection() {
   if (!taking.value && !machines)
     return taking.error ? <ErrorState message={taking.error} onRetry={taking.refresh} /> : <LoadingState />;
   const linked = (taking.value?.links.length ?? 0) > 0;
-  if (!machines && !linked) return <EmptyState icon="server" label="No other machines" />;
+  if (!machines && !linked)
+    return (
+      <EmptyState
+        icon="server"
+        label="Nothing to share with yet. Add a Meatspace client machine in Hosts, or a link in Links."
+      />
+    );
   // With no machine to send to, the choice of what's reviewed is for what's taken.
   const reviewed = machines ? value.reviewed : (taking.value?.reviewed ?? {});
   const change = (url: string, body: unknown) => {
@@ -84,7 +92,7 @@ export function SharingSection() {
       {taking.value && <TakingPanels taking={taking.value} alone={!machines} done={() => void taking.refresh()} />}
       {machines && <Machines machines={value.machines} done={refresh} />}
       {!machines && (
-        <Panel title="Review changes">
+        <Panel title="Review changes" about={`For a type that's on, ${REVIEW_WAITS}`}>
           {SHARED_TYPES.map(({ id, label, runsCode }) => (
             <Switch
               key={id}
@@ -102,6 +110,7 @@ export function SharingSection() {
             <Panel
               key={id}
               title={typeLabel(id)}
+              {...(id === "hooks" && { about: "Commands Claude runs by itself, such as before it uses a tool." })}
               aside={
                 <Switch
                   label="Review changes"
@@ -174,7 +183,7 @@ export function SharingSection() {
 /** How each machine stands, with the button that turns on what it doesn't take yet. */
 function Machines({ machines, done }: { machines: Machine[]; done: () => void }) {
   return (
-    <Panel title="Machines">
+    <Panel title="Machines" about={`Choose below what each machine gets. With Review changes on, ${REVIEW_WAITS}`}>
       {machines.map((m) => (
         <MachineRow key={m.name} machine={m} done={done} />
       ))}

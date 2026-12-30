@@ -49,7 +49,7 @@ function toDraft(t: TaskView): Draft {
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const valid = (d: Draft) => TIME.test(d.time) && !!d.prompt.trim() && (!d.weekly || d.days.length > 0);
 
-/** The draft as the schedule's fields; the rest (name, Result to, What's new) is `base`'s. */
+/** The draft as the schedule's fields; the rest (name, result space, What's new) is `base`'s. */
 const toRequest = (d: Draft, base: CreateTaskRequest): CreateTaskRequest => ({
   ...base,
   schedule: heartbeatCron({ days: d.weekly ? d.days : ALL_DAYS, time: d.time }),

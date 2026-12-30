@@ -67,9 +67,9 @@ export function NotificationsSection() {
   ];
   return (
     <>
-      <Panel title="Default notifier" aside={<SaveStatus state={form.state} />}>
+      <Panel title="Send alerts with" aside={<SaveStatus state={form.state} />}>
         <Segmented
-          label="Default notifier"
+          label="Send alerts with"
           segments={notifiers}
           value={draft.notifier}
           onChange={(notifier) => set({ notifier })}
@@ -109,7 +109,10 @@ export function NotificationsSection() {
           ))}
         </div>
       </Panel>
-      <Panel title="Spaces that may send their own notification">
+      <Panel
+        title="Spaces that may send their own notification"
+        about="Their agents can alert you with a message of their own, when they choose."
+      >
         <Segmented
           label="Which spaces may send"
           segments={SEND_MODES}

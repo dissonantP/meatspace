@@ -61,7 +61,11 @@ export function TakingPanels({ taking, alone, done }: Props) {
       )}
       {alone && !shown.length && <EmptyState icon="globe" label="Nothing offered by a linked Meatspace yet" />}
       {shown.map((link) => (
-        <Panel key={link.id} title={`Take from ${link.name}`}>
+        <Panel
+          key={link.id}
+          title={`Take from ${link.name}`}
+          about="Tick what to copy here. A copy follows theirs until you change it here."
+        >
           {!link.reachable && <p className="ms-dialog-text">Not connected</p>}
           {link.error && <ErrorState message={link.error} />}
           {(link.lends || link.account) && (

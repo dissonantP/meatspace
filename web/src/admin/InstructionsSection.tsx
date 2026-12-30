@@ -7,6 +7,7 @@ import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { SelectControl, Switch } from "../ui/Field";
 import { Icon } from "../ui/Icon";
+import { InfoCard } from "../ui/InfoCard";
 import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -67,10 +68,24 @@ function Skills({ folder }: { folder?: string }) {
     setOpen(undefined);
     refresh();
   };
-  const SKILL = { descriptionLabel: "When to use it", descriptionRequired: true };
+  const SKILL = {
+    descriptionLabel: "When to use it",
+    descriptionHint: "Agents read this to decide whether to load the skill.",
+    descriptionRequired: true,
+  };
   return (
     <>
-      <Panel title="Skills" path={folder && `${folder}/skills/`}>
+      <Panel
+        title="Skills"
+        path={folder && `${folder}/skills/`}
+        aside={
+          <InfoCard label="Skills">
+            The menu on a skill sets what agents are told of it. On: its name and description. Name only: no
+            description. You only: nothing, until you type /name. Off: hidden. Default: as the skill says.
+          </InfoCard>
+        }
+        about="Instructions an agent loads only when a task needs them."
+      >
         <Listed list={list} error={error} refresh={refresh} empty="No skills">
           {(s) => (
             <Row
@@ -102,6 +117,7 @@ function Skills({ folder }: { folder?: string }) {
         <NewDescribed
           title="New skill"
           namePattern="[a-z0-9]+(-[a-z0-9]+)*"
+          nameHint="Lowercase with dashes, like release-notes."
           {...SKILL}
           create={(name, d) => createSkill(name, d.description, d.body)}
           onClose={close}
@@ -164,7 +180,11 @@ function OutputStyles({ folder }: { folder?: string }) {
 
   return (
     <>
-      <Panel title="Output styles" path={folder && `${folder}/output-styles/`}>
+      <Panel
+        title="Output styles"
+        path={folder && `${folder}/output-styles/`}
+        about="Each changes how Claude behaves and writes. Only one can be active."
+      >
         <Listed list={list?.styles} error={error} refresh={refresh} empty="No output styles">
           {(s) => (
             <Row

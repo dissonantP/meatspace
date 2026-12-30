@@ -47,7 +47,10 @@ export function MachineInstructions() {
   ];
   return (
     <>
-      <Panel title="Each machine's own instructions">
+      <Panel
+        title="Each machine's own instructions"
+        about="Extra instructions only agents on that machine read, after the shared ones. Another machine gets them once sharing is on for it."
+      >
         {rows.map(({ name, detail }) => (
           <Row key={name} icons={<Icon name="file" />} title={`${name}: ${detail}`} onOpen={() => setOpen(name)}>
             {name} <span className="ms-row-detail">· {detail}</span>

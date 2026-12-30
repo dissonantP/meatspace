@@ -18,11 +18,13 @@ type FieldProps = {
   id: string;
   /** Beside the label, e.g. an info card. */
   aside?: ReactNode;
+  /** What to enter or what it does, under the control, which names it `id`-hint as its description. */
+  hint?: string;
   children: ReactNode;
 };
 
 /** A label above its control (`id`); the label itself is `id`-label. */
-export function Field({ label, id, aside, children }: FieldProps) {
+export function Field({ label, id, aside, hint, children }: FieldProps) {
   const labelEl = (
     <label htmlFor={id} id={`${id}-label`}>
       {label}
@@ -39,14 +41,28 @@ export function Field({ label, id, aside, children }: FieldProps) {
         labelEl
       )}
       {children}
+      {hint && <FieldHint id={id}>{hint}</FieldHint>}
     </div>
   );
 }
+
+/** The hint under the control `id`, which the control names as its description. */
+export const FieldHint = ({ id, children }: { id: string; children: ReactNode }) => (
+  <span className="ms-field-hint" id={`${id}-hint`}>
+    {children}
+  </span>
+);
+
+/** The ids that describe a field's control: those of the hint and error it has. */
+export const describedBy = (id: string, hint?: string, error?: string) =>
+  [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
 
 type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "onInvalid" | "aria-invalid"> & {
   label: string;
   /** Beside the label, e.g. an info card. */
   aside?: ReactNode;
+  /** What to enter or what it does, under the input. */
+  hint?: string;
   /** Shows the invalid mark whatever the field's own validity. */
   invalid?: boolean;
   /**
@@ -61,7 +77,7 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "onInva
  * invalid until it's fixed.
  */
 export function TextField(props: TextFieldProps) {
-  const { label, aside, invalid: rejected, error, onChange, ...input } = props;
+  const { label, aside, hint, invalid: rejected, error, onChange, ...input } = props;
   const id = useId();
   const [invalid, setInvalid] = useState(false);
   const change = (e: ChangeEvent<HTMLInputElement>) => {
@@ -69,12 +85,12 @@ export function TextField(props: TextFieldProps) {
     onChange?.(e);
   };
   return (
-    <Field label={label} id={id} aside={aside}>
+    <Field label={label} id={id} aside={aside} hint={hint}>
       <input
         {...input}
         id={id}
         aria-invalid={rejected || !!error || invalid || undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={describedBy(id, hint, error)}
         onChange={change}
         onInvalid={() => setInvalid(true)}
       />
@@ -91,18 +107,21 @@ type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> & {
   label: string;
   /** Beside the label, e.g. an info card. */
   aside?: ReactNode;
+  /** What to enter or what it does, under the box. */
+  hint?: string;
   /** In the monospace font, for text kept exactly as typed, such as instructions. */
   mono?: boolean;
 };
 
 /** A labelled multi-line input. */
-export function TextArea({ label, aside, mono, className, ...textarea }: TextAreaProps) {
+export function TextArea({ label, aside, hint, mono, className, ...textarea }: TextAreaProps) {
   const id = useId();
   return (
-    <Field label={label} id={id} aside={aside}>
+    <Field label={label} id={id} aside={aside} hint={hint}>
       <textarea
         {...textarea}
         id={id}
+        aria-describedby={describedBy(id, hint)}
         className={[mono && "ms-mono", className].filter(Boolean).join(" ") || undefined}
       />
     </Field>
@@ -125,11 +144,11 @@ export const withValue = (
 type ChoiceProps = { label: string; options: readonly Option[]; value: string; onChange: (value: string) => void };
 
 /** A labelled select (see SelectControl). */
-export function Select({ label, aside, ...control }: ChoiceProps & { aside?: ReactNode }) {
+export function Select({ label, aside, hint, ...control }: ChoiceProps & { aside?: ReactNode; hint?: string }) {
   const id = useId();
   return (
-    <Field label={label} id={id} aside={aside}>
-      <SelectControl id={id} {...control} />
+    <Field label={label} id={id} aside={aside} hint={hint}>
+      <SelectControl id={id} {...control} describedBy={describedBy(id, hint)} />
     </Field>
   );
 }
@@ -139,7 +158,13 @@ export function Select({ label, aside, ...control }: ChoiceProps & { aside?: Rea
  * Field's `id`-label) that opens a listbox popover anchored under it. Arrows, Home and End move
  * through the list, Enter or Space picks, Esc closes; focus stays on the button throughout.
  */
-export function SelectControl({ id, options, value, onChange }: Omit<ChoiceProps, "label"> & { id: string }) {
+export function SelectControl({
+  id,
+  options,
+  value,
+  onChange,
+  describedBy,
+}: Omit<ChoiceProps, "label"> & { id: string; describedBy?: string | undefined }) {
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -184,6 +209,7 @@ export function SelectControl({ id, options, value, onChange }: Omit<ChoiceProps
         id={id}
         className="ms-select"
         role="combobox"
+        aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${id}-list`}

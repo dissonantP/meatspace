@@ -1,16 +1,17 @@
 import { SpacesRootSetting } from "@meatspace/shared";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { errorText, putJson } from "../api";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
 import { meatspaceHost } from "../meatspaceHost";
-import { InfoCard } from "../ui/InfoCard";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
 import { Panel } from "./Panel";
 
 const ROOT_URL = "/api/settings/spaces-root";
 const parse = (body: unknown) => SpacesRootSetting.parse(body);
+
+export const SPACES_FOLDER_ABOUT = "New spaces get their own folders here. Existing spaces keep theirs.";
 
 /** Admin › Spaces folder. */
 export function SpacesFolderSection() {
@@ -22,10 +23,10 @@ export function SpacesFolderSection() {
 }
 
 /**
- * Where new spaces' own folders are made (also first run's), with a card saying so: picked in the folder
+ * Where new spaces' own folders are made (also first run's, with `aside` to say so there): picked in the folder
  * browser and saved at once, or typed and saved when the field is left.
  */
-export function SpacesFolderField() {
+export function SpacesFolderField({ aside }: { aside?: ReactNode }) {
   const { list: root, error, refresh } = useList(ROOT_URL, parse);
   const [browsing, setBrowsing] = useState(false);
   const [saveError, setSaveError] = useState<string>();
@@ -52,11 +53,7 @@ export function SpacesFolderField() {
           onCommit={(path) => void choose(path)}
           invalid={!!saveError}
           onBrowse={() => setBrowsing(true)}
-          aside={
-            <InfoCard label="Spaces folder">
-              The folder where new spaces get their own folders. Existing spaces keep theirs.
-            </InfoCard>
-          }
+          aside={aside}
         />
       )}
       {saveError && <ErrorState message={saveError} />}

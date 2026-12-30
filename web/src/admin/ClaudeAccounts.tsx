@@ -257,7 +257,10 @@ export function ClaudeAccounts() {
   const { value, error, refresh } = usePolled(MACHINES, parseMachines, POLL_MS);
   const [open, setOpen] = useState(false);
   return (
-    <Panel title="Claude accounts">
+    <Panel
+      title="Claude accounts"
+      about="Your Claude agents run on the account in use, including on other machines that share it."
+    >
       <HostAccounts host={meatspaceHost()} onSwitched={refresh} />
       {error && <ErrorState message={error} onRetry={() => void refresh()} />}
       {value && value.machines.length > 0 && (

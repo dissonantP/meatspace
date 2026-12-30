@@ -29,7 +29,10 @@ export function EnvironmentsPanels() {
     open && "environment" in open ? value?.environments.find((e) => e.name === open.environment) : undefined;
   return (
     <>
-      <Panel title="Kinds of ephemeral environment">
+      <Panel
+        title="Kinds of ephemeral environment"
+        about="Machines made for a space; you can delete one along with its space. Add a kind with your vendor's commands, then pick it as a new space's Host."
+      >
         {error && <ErrorState message={error} onRetry={() => void refresh()} />}
         {value?.kinds.map((k) => (
           <Row key={k.name} icons={<Icon name="layers" />} title={k.name} onOpen={() => setOpen({ kind: k })}>

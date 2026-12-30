@@ -38,14 +38,14 @@ export const CreateTaskRequest = z.object({
   schedule: CronSchedule,
   action: TaskAction,
   /**
-   * Result to: the space whose queue gets each run's result, if any (the agent message a prompt's
+   * Send the result to: the space whose queue gets each run's result, if any (the agent message a prompt's
    * turn ended with, or a process's output and exit code).
    */
   output: z.object({ spaceId: SpaceId }).optional(),
   enabled: z.boolean().default(true),
   /**
    * Whether the turns it starts give their space new updates in What's new: its prompt's, and the
-   * one its result starts in the Result to space.
+   * one its result starts in the result space.
    */
   showInWhatsNew: z.boolean().default(true),
 });
@@ -72,7 +72,7 @@ export type Task = z.infer<typeof Task>;
 
 /**
  * A task as listed: with when it last ran (and how that ended) and is next due (ISO times),
- * whether a run is going, and whether its space or its Result to space is gone (`orphaned`; it
+ * whether a run is going, and whether its space or its result space is gone (`orphaned`; it
  * then fails when it runs, and stays listed until removed).
  */
 export const TaskView = Task.extend({

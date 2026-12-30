@@ -53,7 +53,7 @@ export const PROMPT_INFO: Record<PromptId, { name: string; info: string }> = {
 };
 
 export const CONCURRENT_INFO =
-  "Each summary and briefing is a headless Claude run on your subscription. Past this many at once, the rest wait their turn, so a message waiting on its briefing starts later.";
+  "Each summary or briefing uses your agent plan. Above this many at once, the rest wait, so a message waiting for its briefing starts later.";
 
 export const REWRITE_INFO =
   "A prompt change applies the next time each summary is updated. Rewrite summaries writes every space summary again now, from each agent's whole log, with the current prompt.";

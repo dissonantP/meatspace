@@ -38,7 +38,7 @@ async function addHost(page: Page, name: string, command: string, roots: string)
   const add = page.getByRole("dialog", { name: "Add host" });
   await add.getByRole("radio", { name: "Plain SSH" }).check();
   await add.getByRole("textbox", { name: "Name" }).fill(name);
-  await add.getByRole("textbox", { name: "Command", exact: true }).fill(command);
+  await add.getByRole("textbox", { name: "Command that starts the agent" }).fill(command);
   await add.getByRole("textbox", { name: /^Folders/ }).fill(roots);
   return add;
 }
@@ -84,7 +84,7 @@ test.describe("127 Admin › Hosts", () => {
 
     await hostRow(page, name).click();
     const dialog = page.getByRole("dialog", { name });
-    await expect(dialog.getByRole("textbox", { name: "Command", exact: true })).toHaveValue("false");
+    await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue("false");
     await dialog.getByRole("button", { name: "Check" }).click();
     await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
     await shot("1-error");
@@ -94,7 +94,7 @@ test.describe("127 Admin › Hosts", () => {
 
     // A command that works: connected, in the dialog and the list.
     await hostRow(page, name).click();
-    await dialog.getByRole("textbox", { name: "Command", exact: true }).fill(await fakeCommand(page));
+    await dialog.getByRole("textbox", { name: "Command that starts the agent" }).fill(await fakeCommand(page));
     await expect(dialog.getByRole("status")).toHaveText("Saved");
     await dialog.getByRole("button", { name: "Check" }).click();
     await expect(dialog.getByText("Connected", { exact: true })).toBeVisible();
@@ -134,13 +134,16 @@ test.describe("127 Admin › Hosts", () => {
     await add.getByRole("textbox", { name: /^Folders/ }).fill("relative/path");
     await expect(addButton).toBeDisabled();
     await add.getByRole("textbox", { name: /^Folders/ }).fill("/srv");
-    await add.getByRole("textbox", { name: "Command", exact: true }).fill("sh -c 'open");
-    await expect(add.getByRole("textbox", { name: "Command", exact: true })).toHaveAttribute("aria-invalid", "true");
+    await add.getByRole("textbox", { name: "Command that starts the agent" }).fill("sh -c 'open");
+    await expect(add.getByRole("textbox", { name: "Command that starts the agent" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     await expect(addButton).toBeDisabled();
-    await add.getByRole("textbox", { name: "Command", exact: true }).fill("");
+    await add.getByRole("textbox", { name: "Command that starts the agent" }).fill("");
     await expect(addButton).toBeDisabled();
 
-    await add.getByRole("textbox", { name: "Command", exact: true }).fill("x");
+    await add.getByRole("textbox", { name: "Command that starts the agent" }).fill("x");
     await add.getByRole("textbox", { name: "Name" }).fill("local");
     await addButton.click();
     await expect(add.getByText("local is this machine")).toBeVisible();

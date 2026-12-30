@@ -13,7 +13,7 @@ import { ConfirmDelete, DeleteButton } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { Switch, TextArea, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
-import { FOLDERS, lines } from "./hosts";
+import { FOLDERS, lines, SLEEP_HINT, WAKE_HINT } from "./hosts";
 import { LevelPicker } from "./LevelPicker";
 import { joinWords, splitWords } from "./shellWords";
 
@@ -28,6 +28,13 @@ const EXAMPLES: Partial<Record<string, string>> = {
   createCommand: `vendor create ${NAME_PLACEHOLDER}`,
   prefix: `vendor exec ${NAME_PLACEHOLDER} --`,
   deleteCommand: `vendor delete ${NAME_PLACEHOLDER}`,
+};
+const HINTS: Partial<Record<CommandKey, string>> = {
+  createCommand: `Creates the machine, and exits once it can run commands. ${NAME_PLACEHOLDER} is replaced with a name Meatspace picks.`,
+  prefix: "What goes before a command to run it on that machine.",
+  deleteCommand: "Deletes the machine. Must not ask for confirmation.",
+  wakeCommand: WAKE_HINT,
+  sleepCommand: SLEEP_HINT,
 };
 const POWER = [
   ["wakeCommand", "Wake command (optional)"],
@@ -119,6 +126,7 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
       key={key}
       label={`${label}, run on ${meatspaceHost()}`}
       placeholder={EXAMPLES[key]}
+      hint={HINTS[key]}
       mono
       required={required}
       autoCapitalize="none"
@@ -141,7 +149,13 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
         footer={kind && <DeleteButton onClick={() => setRemoving(true)} />}
       >
         {!kind && (
-          <TextField label="Name" required value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+          <TextField
+            label="Name"
+            hint="Shown in a new space's Host list."
+            required
+            value={draft.name}
+            onChange={(e) => set({ name: e.target.value })}
+          />
         )}
         {COMMANDS.map((c) => command(c, true))}
         <Switch
@@ -151,6 +165,7 @@ export function KindDialog({ kind, onClose }: { kind: Kind | undefined; onClose:
         />
         <TextArea
           label={`${FOLDERS}, one per line`}
+          hint="Made on each new machine. ~ is its home folder."
           mono
           autoCapitalize="none"
           spellCheck={false}

@@ -60,6 +60,9 @@ export function HostDialog({ host, onDelete, onClose }: Props) {
 /** The machine Meatspace runs on, which has nothing to set. */
 const LocalHost = ({ host, onClose }: { host: HostInfo; onClose: () => void }) => (
   <Dialog title={host.name} onClose={onClose}>
+    <p className="ms-dialog-text">
+      The machine Meatspace runs on. To let agents here use more folders, add them in Allowed folders.
+    </p>
     <fieldset className="ms-field ms-host-roots">
       <legend>{FOLDERS}</legend>
       {host.roots.map((r) => (
@@ -111,6 +114,7 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
     >
       <TextField
         label="Name"
+        hint="What you'll call this machine: lowercase letters, digits and dashes."
         required
         // Lower case, as phones start a field with a capital.
         autoCapitalize="none"
@@ -321,16 +325,21 @@ function useLevel(name: string) {
 }
 
 const WAYS = [
-  { value: "client", label: "Meatspace client" },
-  { value: "command", label: "Plain SSH" },
+  {
+    value: "client",
+    label: "Meatspace client",
+    about: "A Meatspace program you install on that machine. Choose this if unsure.",
+  },
+  {
+    value: "command",
+    label: "Plain SSH",
+    about: "Without that program. Runs only Claude, and can't show web pages agents make.",
+  },
 ];
 
 function HowItConnects({ way, onChange }: { way: Way; onChange: (way: Way) => void }) {
   return (
-    <>
-      <RadioOptions label="How it connects" options={WAYS} value={way} onChange={(v) => onChange(v as Way)} />
-      {way === "command" && <p className="ms-dialog-text">Runs only Claude, and has no Sites.</p>}
-    </>
+    <RadioOptions label="How it connects" options={WAYS} value={way} onChange={(v) => onChange(v as Way)} stacked />
   );
 }
 
@@ -339,25 +348,22 @@ type FieldsProps = { draft: HostDraft; onChange: (d: HostDraft) => void };
 /** The settings of a way that isn't saved yet. */
 function WayFields({ way, name, draft, onChange }: FieldsProps & { way: Way; name: string }) {
   if (way === "command") return <CommandFields draft={draft} onChange={onChange} />;
-  return (
-    <>
-      <PrefixField name={name} draft={draft} onChange={onChange} />
-      <p className="ms-dialog-text">
-        Meatspace connects with this and can't answer questions. For SSH, use a key, and connect once by hand first.
-      </p>
-    </>
-  );
+  return <PrefixField name={name} draft={draft} onChange={onChange} />;
 }
+
+const REACH_HINT =
+  "What goes before a command to run it there. It must connect without asking anything: set up an SSH key, and connect once by hand from Meatspace's machine first.";
 
 /** The prefix, all that a host with the client needs. */
 const PrefixField = ({ name, draft, onChange, onBlur }: FieldsProps & { name: string; onBlur?: () => void }) => (
   <TextArea
     label={`Command to reach ${name || "it"}`}
+    hint={REACH_HINT}
     mono
     required
     autoCapitalize="none"
     spellCheck={false}
-    placeholder="ssh myhost"
+    placeholder="ssh user@host"
     aria-invalid={!splitWords(draft.prefix) || undefined}
     className="ms-lines"
     value={draft.prefix}
@@ -368,9 +374,10 @@ const PrefixField = ({ name, draft, onChange, onBlur }: FieldsProps & { name: st
 
 /** The prefix, then the agent command, which follows the prefix until it's edited, then the folders. */
 function CommandFields({ draft, onChange }: FieldsProps) {
-  const field = (key: "prefix" | "command" | "roots", label: string, required = false) => (
+  const field = (key: "prefix" | "command" | "roots", label: string, hint: string, required = false) => (
     <TextArea
       label={label}
+      hint={hint}
       mono
       required={required}
       autoCapitalize="none"
@@ -386,9 +393,14 @@ function CommandFields({ draft, onChange }: FieldsProps) {
   );
   return (
     <>
-      {field("prefix", "Command prefix")}
-      {field("command", "Command", true)}
-      {field("roots", `${FOLDERS}, one per line`, true)}
+      {field("prefix", "Command to reach it", REACH_HINT)}
+      {field(
+        "command",
+        "Command that starts the agent",
+        "Filled in from the command above. That machine needs claude-agent-acp installed and Claude logged in.",
+        true,
+      )}
+      {field("roots", `${FOLDERS}, one per line`, "Full paths on that machine, starting with /.", true)}
     </>
   );
 }

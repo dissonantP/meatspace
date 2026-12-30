@@ -8,7 +8,7 @@ const panel = (page: Page, name: string) => section(page).getByRole("region", { 
 test("the section at each width", async ({ page }, info) => {
   await page.goto("/admin/notifications");
   await expect(section(page).getByRole("heading", { name: "Notifications" })).toBeVisible();
-  await expect(section(page).getByRole("radiogroup", { name: "Default notifier" })).toBeVisible();
+  await expect(section(page).getByRole("radiogroup", { name: "Send alerts with" })).toBeVisible();
   for (const name of ["User key", "App token"])
     await expect(panel(page, "Pushover").getByLabel(name)).toHaveAttribute("type", "password");
   for (const name of ["is blocked", "crashed", "has new updates"])

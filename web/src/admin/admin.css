@@ -45,6 +45,23 @@
   padding-left: var(--sp-4);
 }
 
+/* What a panel's settings are for, under its heading: the size of a field's hint, below the page's line. */
+.ms-panel-about {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms-admin-panel > .ms-panel-about {
+  margin-block: var(--sp-3) var(--sp-4);
+}
+
+/* What the page is for, lined up with the rows' text under it. */
+.ms-admin-about {
+  margin-block: 0 var(--sp-4);
+  padding-inline: var(--sp-4);
+  color: var(--muted);
+}
+
 /* A panel: its heading, then its rows on the panel background. */
 .ms-admin-panel {
   margin-bottom: var(--sp-5);

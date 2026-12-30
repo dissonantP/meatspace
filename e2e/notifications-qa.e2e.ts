@@ -52,7 +52,7 @@ test("push on this device: permission asked, subscription saved, Send a test goe
   await expect(pushSwitch(page)).toBeChecked();
   expect(await page.evaluate(() => Notification.permission)).toBe("granted");
   // The default notifier's warning that no device has push on is gone now that this one has.
-  await expect(panel(page, "Default notifier")).not.toContainText("No device has push on");
+  await expect(panel(page, "Send alerts with")).not.toContainText("No device has push on");
 
   // Send a test: the server sends it to this device's push service (which isn't there, so it says why).
   const sent = page.waitForRequest((r) => r.url().endsWith("/push/test"));
@@ -190,7 +190,7 @@ test.describe("app-wide settings", () => {
       };
     expect((await settings()).pushover).toEqual({ userKey: false, appToken: false });
     await page.goto("/admin/notifications");
-    const group = panel(page, "Default notifier").getByRole("radiogroup", { name: "Default notifier" });
+    const group = panel(page, "Send alerts with").getByRole("radiogroup", { name: "Send alerts with" });
     await group.getByText("Pushover", { exact: true }).click();
     await expect.poll(async () => (await settings()).notifier).toBe("pushover");
     await page.reload();

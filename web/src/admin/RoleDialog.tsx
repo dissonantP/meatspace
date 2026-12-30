@@ -134,7 +134,12 @@ function RoleFields({
     <>
       <TextField label="Name" required value={draft.name} onChange={(e) => set("name", e.target.value)} />
       <Switch label="Default role for new spaces" checked={isDefault} onChange={onDefault} />
-      <TextField label="Description" value={draft.description} onChange={(e) => set("description", e.target.value)} />
+      <TextField
+        label="Description"
+        hint="Agents read this to decide when to use the role."
+        value={draft.description}
+        onChange={(e) => set("description", e.target.value)}
+      />
       <TextArea
         label="Instructions"
         mono
@@ -151,6 +156,7 @@ function RoleFields({
         />
         <Select
           label="Permission mode"
+          hint="What it may do without asking."
           options={optionsWith(MODES, draft.permissionMode)}
           value={draft.permissionMode}
           onChange={(v) => set("permissionMode", v)}

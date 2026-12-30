@@ -5,7 +5,7 @@ import { BackgroundMachinePicker } from "../admin/BackgroundMachine";
 import { HostsList } from "../admin/HostsSection";
 import { Panel } from "../admin/Panel";
 import { BACKGROUND_URL, parseBackground } from "../admin/reporting";
-import { SpacesFolderField } from "../admin/SpacesFolderSection";
+import { SPACES_FOLDER_ABOUT, SpacesFolderField } from "../admin/SpacesFolderSection";
 import { useAgentClis } from "../agentClis";
 import { errorText, postJson } from "../api";
 import { focusNextComposer } from "../chat/composerFocus";
@@ -103,7 +103,7 @@ export function FirstRunSetup({ onStarted }: { onStarted: () => void }) {
             {chosen && <BackgroundMachinePicker value={chosen} onChanged={background.refresh} />}
           </HostsList>
         )}
-        <SpacesFolderField />
+        <SpacesFolderField aside={<InfoCard label="Spaces folder">{SPACES_FOLDER_ABOUT}</InfoCard>} />
         {error && <ErrorState message={error} />}
         <button type="button" className="primary" disabled={!ready || busy} onClick={() => void start()}>
           Start
