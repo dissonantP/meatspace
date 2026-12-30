@@ -230,7 +230,7 @@ export type AgentEvent =
    */
   | { type: "user_message"; id: string; text: string; waiting?: true }
   /** The agent asked the user something: a permission request (its tool call's title) or a question. */
-  | { type: "waiting"; id: string; text: string }
+  | { type: "waiting"; id: string; text: string; form?: true }
   /** The user stopped it, whether it was in a turn or not. */
   | { type: "stopped"; id: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
@@ -2372,7 +2372,8 @@ export class AgentManager {
     const record = (input: ActivityInput) => {
       this.opts.record(session.id, input);
       if (input.type === "permission_request") this.emit({ type: "waiting", id: session.id, text: input.title ?? "" });
-      if (input.type === "question_request") this.emit({ type: "waiting", id: session.id, text: input.message });
+      if (input.type === "question_request")
+        this.emit({ type: "waiting", id: session.id, text: input.message, form: true });
     };
     return new LiveSession(session, record, this.managed(session.id).turn);
   }

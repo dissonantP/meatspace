@@ -12,7 +12,7 @@ import {
   type QuestionItem,
   segments,
   splitBriefings,
-  withoutQuietToken,
+  withoutMarkers,
 } from "@meatspace/shared";
 import {
   Fragment,
@@ -645,7 +645,7 @@ function runsOf(shown: { at: string; item: Shown }[]): Run[] {
   return runs;
 }
 const hasText = (item: Extract<ChatItem, { kind: "message" }>) =>
-  (item.role === "user" ? textOf(item.content) : withoutQuietToken(textOf(item.content))).trim() !== "";
+  (item.role === "user" ? textOf(item.content) : withoutMarkers(textOf(item.content))).trim() !== "";
 /** A message with text, or a flagged reply, which counts even with nothing besides the token. */
 export const isMessage = (item: Shown): item is Message =>
   item.kind === "message" && (item.role === "user" || item.role === "agent") && (!!item.quiet || hasText(item));
@@ -701,7 +701,7 @@ export const Message = memo(function Message({
   const links = useImageLinks();
   const theme = useReplyTheme();
   if (by === "agent") {
-    const said = withoutQuietToken(text);
+    const said = withoutMarkers(text);
     const hasParts = said.includes("openui") && segments(said).some((s) => "source" in s);
     return (
       <>

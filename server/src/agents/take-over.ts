@@ -1,4 +1,4 @@
-import type { ActivityEvent } from "@meatspace/shared";
+import { type ActivityEvent, markerOf, plainReply } from "@meatspace/shared";
 import type { ActivityInput } from "../activity/log";
 import { timedChatFromLog } from "./history";
 import type { SessionEvent, Snapshot } from "./holder/protocol";
@@ -43,7 +43,7 @@ export function untoldEnd(
     update,
     ...(quiet && { quiet }),
     ...(by && { by }),
-    ...(said?.type === "message" && { reply: said.text }),
+    ...(said?.type === "message" && { reply: plainReply(said.text), needs: markerOf(said.text) }),
   };
 }
 

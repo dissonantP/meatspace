@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ReplyFormat, ReplySettings } from "@meatspace/shared";
+import { NEEDS_NOTHING_TOKEN, NEEDS_YOU_TOKEN, type ReplyFormat, type ReplySettings } from "@meatspace/shared";
 
 /**
  * What the session was last told (`toldKey`), if not by its instructions alone; "stale": it must be told again.
@@ -10,6 +10,9 @@ export type FormatTold = { get: () => ToldFormat | undefined; set: (told: ToldFo
 
 type Told = Pick<ReplySettings, "format" | "prompt">;
 
+/** What every agent is told of the marker that says whether the user is needed (see markerOf). */
+export const NEEDS_RULE = `End every reply in chat with ${NEEDS_YOU_TOKEN} or ${NEEDS_NOTHING_TOKEN}, as its very last text; Meatspace takes it out. ${NEEDS_YOU_TOKEN}: you're stuck until the user answers or does something here, and your reply says what; put it again while an earlier request of yours still stands. ${NEEDS_NOTHING_TOKEN}: anything else, such as when they put it off, it's optional, you only ask whether something was clear, you're waiting, or another space asks them itself. Never put either in a message to another agent.`;
+
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 /**
@@ -17,7 +20,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex").s
  * either is news, to running sessions too.
  */
 export const toldKey = ({ format, prompt }: Told): ToldFormat => {
-  const key = `${format}@${hash(FORMAT_INSTRUCTIONS[format])}`;
+  const key = `${format}@${hash(FORMAT_INSTRUCTIONS[format] + NEEDS_RULE)}`;
   return prompt ? `${key}:${hash(prompt)}` : key;
 };
 
@@ -52,7 +55,7 @@ export function formatNews(settings: Told, told: FormatTold): string | undefined
     !settings.prompt && last.includes(":")
       ? "\nThe user's earlier prompt for your chat replies no longer applies."
       : "";
-  return `The user's settings for your chat replies. This replaces what you were told about them before.\n${replyInstructions(settings)}${gone}`;
+  return `The user's settings for your chat replies. This replaces what you were told about them before.\n${replyInstructions(settings)}${gone}\n${NEEDS_RULE}`;
 }
 
 const WHERE = "It only shows in chat replies, not in messages to other agents.";

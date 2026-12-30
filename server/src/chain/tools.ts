@@ -39,7 +39,7 @@ import type { InboxStore } from "./inbox";
 import { manageTools } from "./manage-tools";
 import type { PromptSource } from "./prompts";
 import { remoteInstructions, remoteTools, TurnStopped } from "./remote-tools";
-import { replyInstructions } from "./reply-format";
+import { NEEDS_RULE, replyInstructions } from "./reply-format";
 import { replyTheme } from "./reply-theme";
 import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
@@ -524,6 +524,7 @@ export const instructions = (
       : []),
     "You run inside Meatspace, where work lives in a tree of spaces. You are the agent of your own space; the agent of the nearest space above it is your manager.",
     READER_INSTRUCTIONS,
+    NEEDS_RULE,
     "whoami: your space, manager and site. list_spaces: find other spaces and their agents. message_agent: write to another space's agent; it isn't fire-and-forget, so ask for a message back with the outcome, and when a non-manager agent messages you a request, message it back with the outcome yourself, since report only goes to your manager. get_workflow: follow one of the user's workflows, when one fits what's asked or you're asked to run it. report: tell your manager what you did when you finish or get stuck. start_worker: hand work to a new child space. create_space, sleep_agent, wake_agent, cancel_turn, delete_space: manage spaces below yours. list_hosts: the machines you can make spaces and workers on. app_api: anything the Meatspace UI can do (e.g. POST /api/spaces/<your spaceId>/agent/restart restarts your own session once your turn ends, so a new MCP server loads).",
     TRACKER_INSTRUCTIONS,
     HANDING_INSTRUCTIONS,

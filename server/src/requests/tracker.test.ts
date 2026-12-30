@@ -428,7 +428,7 @@ test("on a real server: a request through its columns, and the marker with it", 
   await s.idle(agent);
 
   // A question in chat blocks it too.
-  await s.ask(agent, "Which color?");
+  await s.ask(agent, "Which color? <needs-you/>");
   await until(marked, "marked");
   const [asked] = (await board()).blocked;
   expect(asked).toMatchObject({ id, ask: { kind: "asked", text: "echo: Which color?" } });
@@ -440,7 +440,7 @@ test("on a real server: a request through its columns, and the marker with it", 
   await put(false);
   expect(await board()).toMatchObject({ blocked: [{ id }], sleeping: [] });
   await put(true);
-  await s.ask(agent, "Which size?");
+  await s.ask(agent, "Which size? <needs-you/>");
   await until(marked, "marked again");
   expect(await board()).toMatchObject({ blocked: [{ id, ask: { text: "echo: Which size?" } }], sleeping: [] });
 
@@ -501,4 +501,20 @@ test("a block stays through what the user writes, is told every turn, and ends b
   block();
   s.tracker.finish(seed, s.work);
   expect(s.tracker.blockedIn(s.work)).toHaveLength(1);
+});
+
+test("a blocked task that's resumed takes the flag off the space that had it for that", () => {
+  const s = setup();
+  const id = s.add("a page");
+  s.tracker.block(s.work, id, "Pick a color", s.work);
+  s.mark(s.work, true);
+  s.said[s.work] = { text: "Which color?", about: { request: id } };
+  s.tracker.resume(s.work, id);
+  expect(s.marked(s.work)).toBe(false);
+  // One the user put there themselves stays.
+  s.tracker.block(s.work, id, "Pick a color", s.work);
+  s.mark(s.work, true);
+  s.said[s.work] = { byHand: true };
+  s.tracker.resume(s.work, id);
+  expect(s.marked(s.work)).toBe(true);
 });

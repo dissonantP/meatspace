@@ -7,6 +7,7 @@ import {
   inboxPromptStart,
   QUIET_TOKEN,
   sentByUser,
+  withoutEndMarker,
 } from "@meatspace/shared";
 import type { RecordActivity } from "../activity/log";
 import { type AgentEvent, type AgentManager, ConflictError, HostError, NotFoundError } from "../agents/manager";
@@ -744,7 +745,7 @@ export class Chain {
       FROM_AGENTS.has(entry.kind) || entry.kind === "tracker"
         ? ` The user doesn't follow this: what they must read or do goes in a reply that makes sense without it. If there's nothing for them, start your reply with ${QUIET_TOKEN}.`
         : "";
-    return `${inboxPromptStart(entry.id)} ${head}${remote}${unanswerable}${old}${unread} Everything below, to the end of this prompt, is from ${author}.\n\n${entry.text}`;
+    return `${inboxPromptStart(entry.id)} ${head}${remote}${unanswerable}${old}${unread} Everything below, to the end of this prompt, is from ${author}.\n\n${entry.from && !sentByUser(entry) ? withoutEndMarker(entry.text) : entry.text}`;
   }
 }
 

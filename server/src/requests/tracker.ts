@@ -1,4 +1,4 @@
-import { type ChangeRequest, RequestTitle, type TrackerAsk, withoutQuietToken } from "@meatspace/shared";
+import { type ChangeRequest, RequestTitle, type TrackerAsk, withoutMarkers } from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import { originOf } from "../agents/off-machine";
@@ -266,6 +266,15 @@ export class Tracker {
   /** The space's agent goes on with a request, finished or not. */
   resume(spaceId: string, id: string) {
     const request = this.must(id);
+    // It goes on, so it doesn't wait for the user any more, unless they marked that space themselves.
+    const waited = request.blocked?.space;
+    if (
+      waited &&
+      this.opts.spaces.has(waited) &&
+      !this.opts.needsYou.askOf(waited).byHand &&
+      this.workOf(waited).needs?.request === id
+    )
+      this.opts.spaces.change(waited, { settings: { needsYou: false } }, TASK_OVER);
     if (request.doneAt) this.store.reopen(request);
     request.stopped = undefined;
     request.waits = undefined;
@@ -481,7 +490,7 @@ export class Tracker {
       work.byUser = (e.type === "turn_end" && e.fromUser) || undefined;
       if (on) on.workedAt = at;
       if (on && e.type === "turn_end")
-        on.said = (e.reply && clip(withoutQuietToken(askedIn(replyEnd(e.reply, SAID))), SAID)) || undefined;
+        on.said = (e.reply && clip(withoutMarkers(askedIn(replyEnd(e.reply, SAID))), SAID)) || undefined;
     }
     this.store.save();
   }

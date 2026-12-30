@@ -12,6 +12,10 @@ import { SpaceStore } from "./store";
 
 afterEach(stopServers);
 
+/** What a turn's end says beside its reply when that ends with a marker. */
+const YOU = { needs: "you" } as const;
+const NOTHING = { needs: "nothing" } as const;
+
 /** The keeper over a real space store; `agent` is the session of the space it's about, and `judge` answers in the test's order. */
 function setup(
   dir = mkdtempSync(join(tmpdir(), "meatspace-needs-")),
@@ -44,7 +48,18 @@ function setup(
     new Promise<string>((resolve, reject) =>
       asked.push({ prompt, answer: (a) => (typeof a === "string" ? resolve(a) : reject(a)) }),
     );
-  const needs = new NeedsYou(dir, spaces, agents, judge, lastReply, () => on.request, onHold, tasks);
+  let waits = false;
+  const needs = new NeedsYou(
+    dir,
+    spaces,
+    agents,
+    judge,
+    lastReply,
+    () => on.request,
+    onHold,
+    tasks,
+    () => waits,
+  );
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
     dir,
@@ -60,6 +75,10 @@ function setup(
     marked: () => spaces.get(space.id).settings.needsYou ?? false,
     set: (needsYou: boolean, by?: string) => spaces.change(space.id, { settings: { needsYou } }, by),
     kept: () => JSON.parse(readFileSync(join(dir, "needs-you.json"), "utf8"))[space.id],
+    waits: (now: boolean) => {
+      waits = now;
+    },
+    form: () => emit({ type: "waiting", id: "agent", text: "Which?", form: true }),
     user: (text: string, waiting?: true) => emit({ type: "user_message", id: "agent", text, waiting }),
     ended: (replacedBy?: string) =>
       emit({ type: "ended", id: "old", session: { spaceId: space.id } as AgentSession, replacedBy }),
@@ -78,67 +97,72 @@ function setup(
   };
 }
 
-test("a reply that ends on a question marks the space without the judge; the user writing clears it at once", async () => {
+test("the reply's marker decides with no judge, whoever started the turn; the user writing clears it at once", async () => {
   const s = setup();
-  await s.end("Done.\n\n**Should I deploy it?**", { by: "user" });
+  await s.end("Should I deploy it?", { by: "agent", ...YOU });
   expect(s.marked()).toBe(true);
-  expect(s.asked).toEqual([]);
   s.user("yes");
   expect(s.marked()).toBe(false);
+  await s.end("Run it again?", { by: "user", ...NOTHING });
+  expect(s.marked()).toBe(false);
+  expect(s.asked).toEqual([]);
 });
 
-test("a question mark in a link, in code or before the last paragraph isn't a question at the end", async () => {
+test("without a marker the judge decides, also on a question, with what the user wrote", async () => {
   const s = setup();
-  await s.end("Is it done? Yes.\n\nSee [it](/x?a=1), https://x.test/?b and `c?`.");
+  s.user("what now");
+  await s.end("Shall I go on?", { by: "user" });
   expect(s.marked()).toBe(false);
-  await s.answer("no");
-  expect(s.marked()).toBe(false);
-});
-
-test("without a question at the end the judge decides", async () => {
-  const s = setup();
-  await s.end("It waits for your approval.");
+  expect(s.asked[0]?.prompt).toContain("what now");
   await s.answer("Yes.");
   expect(s.marked()).toBe(true);
-});
-
-test("one agent's question to another goes to the judge", async () => {
-  const s = setup();
-  await s.end("Which branch should I use?", { by: "agent" });
-  expect(s.marked()).toBe(false);
-  expect(s.asked[0]?.prompt).toContain("answers another agent");
-  await s.answer("no");
-  expect(s.marked()).toBe(false);
-});
-
-test("what was asked stays open through turns about something else, until it's settled", async () => {
-  const s = setup();
-  await s.end("Please run `x` for me?");
-  // Another agent's report.
+  // The next visible reply that needs nothing clears it, with no second question.
   await s.end("The other work is done.", { by: "agent" });
-  await s.answer("no", "no");
-  expect(s.marked()).toBe(true);
-  // The user writes about something else: off while the agent works, then on again.
-  s.user("what does x do");
+  await s.answer("no");
   expect(s.marked()).toBe(false);
-  await s.end("It lists files.", { by: "user" });
-  expect(s.asked[0]?.prompt).toContain("what does x do");
-  await s.answer("no");
-  expect(s.asked[0]?.prompt).toContain("Please run `x`");
-  await s.answer("no");
+  expect(s.asked).toEqual([]);
+  expect(s.kept()).toBeUndefined();
+});
+
+test("a hidden reply clears the flag only by its marker, and one that needs the user marks it", async () => {
+  const s = setup();
+  await s.end("Which one?", YOU);
+  await s.end("Same as before.", { quiet: true });
   expect(s.marked()).toBe(true);
-  s.user("ran it");
-  await s.end("Thanks.", { by: "user" });
-  await s.answer("no", "yes");
+  await s.end("", { quiet: true, ...NOTHING });
+  expect(s.marked()).toBe(false);
+  await s.end("Log in for me.", YOU);
+  expect(s.marked()).toBe(true);
+  expect(s.asked).toEqual([]);
+});
+
+test("a marker settles the turns still to be judged before it", async () => {
+  const s = setup();
+  await s.end("Tell me which.");
+  await s.end("Never mind.", NOTHING);
+  await s.answer("yes");
   expect(s.marked()).toBe(false);
   expect(s.kept()).toBeUndefined();
 });
 
+test("a turn ending while a message of the user's still waits doesn't mark over it", async () => {
+  const s = setup();
+  s.waits(true);
+  s.user("later", true);
+  await s.end("Shall I?", YOU);
+  expect(s.marked()).toBe(false);
+  // Delivered, or cancelled: either way nothing waits any more.
+  s.waits(false);
+  s.user("later");
+  await s.end("Fine, it's still yours to say.", { by: "user", ...YOU });
+  expect(s.marked()).toBe(true);
+});
+
 test("a turn with nothing to go by changes nothing: failed, stopped, hidden, no reply, or the judge failing", async () => {
   const s = setup();
-  await s.end("Which one?");
-  await s.end("Half a", {}, "error: x");
-  await s.end("Half a", {}, "cancelled");
+  await s.end("Which one?", YOU);
+  await s.end("Half a", NOTHING, "error: x");
+  await s.end("Half a", NOTHING, "cancelled");
   await s.end("Same as before.", { quiet: true });
   await s.end(undefined);
   expect(s.marked()).toBe(true);
@@ -147,35 +171,28 @@ test("a turn with nothing to go by changes nothing: failed, stopped, hidden, no 
   await s.end("News.");
   await s.answer(new Error("too slow"));
   await s.end("News.");
-  await s.answer("no", "I can't tell");
+  await s.answer("I can't tell");
   expect(s.marked()).toBe(true);
-  s.user("the first");
-  await s.end("On it.", { by: "user" });
-  await s.answer(new Error("too slow"));
-  expect(s.marked()).toBe(false);
   log.mockRestore();
 });
 
-test("a judgement that comes after the user wrote doesn't mark the space, but what it found is still open", async () => {
+test("a judgement that comes after the user wrote doesn't mark the space", async () => {
   const s = setup();
   await s.end("Run this command for me.");
   s.user("unrelated");
   await s.answer("yes");
   expect(s.marked()).toBe(false);
-  await s.end("Here's that.", { by: "user" });
-  await s.answer("no", "no");
-  expect(s.marked()).toBe(true);
 });
 
-test("turns are judged in order, each from what the one before left open", async () => {
+test("turns are judged in order", async () => {
   const s = setup();
   await s.end("Log in for me.");
   await s.end("Unrelated news.", { by: "agent" });
   expect(s.asked).toHaveLength(1);
-  await s.answer("yes", "no");
-  expect(s.asked[0]?.prompt).toContain("Log in for me.");
-  await s.answer("no");
+  await s.answer("yes");
   expect(s.marked()).toBe(true);
+  await s.answer("no");
+  expect(s.marked()).toBe(false);
 });
 
 test("an agent can't mark its own space ahead of its reply, only clear it", async () => {
@@ -184,31 +201,29 @@ test("an agent can't mark its own space ahead of its reply, only clear it", asyn
   // That it asks shows the reply, which then decides.
   expect(s.asksUser).toHaveBeenCalledWith("agent");
   expect(s.marked()).toBe(false);
-  await s.end("There's nothing for you to do right now.");
-  await s.answer("no");
+  await s.end("There's nothing for you to do right now.", NOTHING);
   expect(s.marked()).toBe(false);
-  await s.end("Which one?");
+  await s.end("Which one?", YOU);
   s.set(false, "agent");
   expect(s.marked()).toBe(false);
   await s.end("You did it all.");
   expect(s.marked()).toBe(false);
   expect(s.asked).toEqual([]);
-  // A question at the end still counts.
+  // What its reply says is later than what it did.
   s.set(false, "agent");
-  await s.end("And the other one?");
+  await s.end("And the other one?", YOU);
   expect(s.marked()).toBe(true);
 });
 
 test("marked by hand, it stays until the user clears it or writes", async () => {
   const s = setup();
   s.set(true);
-  await s.end("News.");
-  await s.answer("no");
+  await s.end("News.", NOTHING);
   expect(s.marked()).toBe(true);
   s.user("hi");
   expect(s.marked()).toBe(false);
   // Cleared by hand, what was asked is dropped too.
-  await s.end("Which one?");
+  await s.end("Which one?", YOU);
   s.set(false);
   await s.end("News.");
   await s.answer("no");
@@ -217,7 +232,7 @@ test("marked by hand, it stays until the user clears it or writes", async () => 
 
 test("a CLI command such as /compact answers nothing, so the marker stays; a skill is a message like any other", async () => {
   const s = setup();
-  await s.end("Which one?");
+  await s.end("Which one?", YOU);
   s.user("/compact", true);
   s.user("/compact");
   await s.end(undefined, { by: "user" });
@@ -228,7 +243,7 @@ test("a CLI command such as /compact answers nothing, so the marker stays; a ski
 
 test("a message that waits clears the marker at once, and is told to the judge once", async () => {
   const s = setup();
-  await s.end("Which one?");
+  await s.end("Which one?", YOU);
   s.user("the first", true);
   expect(s.marked()).toBe(false);
   s.user("the first");
@@ -250,18 +265,9 @@ test("the user's own click during a turn beats what the agent said before it, bo
   expect(s.marked()).toBe(true);
 });
 
-test("marked by hand, a question asked and settled meanwhile doesn't clear it", async () => {
-  const s = setup();
-  s.set(true);
-  await s.end("Which one?");
-  await s.end("Never mind, I found it.");
-  await s.answer("no", "yes");
-  expect(s.marked()).toBe(true);
-});
-
 test("a new conversation starts with nothing open; one that goes on in another CLI keeps it", async () => {
   const s = setup();
-  await s.end("Which one?");
+  await s.end("Which one?", YOU);
   s.ended("other CLI");
   expect(s.marked()).toBe(true);
   s.ended("agent");
@@ -278,32 +284,29 @@ test("a new conversation starts with nothing open; one that goes on in another C
 
 test("a restart keeps what was asked and judges the turn it cut off", async () => {
   const before = setup();
-  await before.end("Which one?");
+  await before.end("Which one?", YOU);
   await before.end("News.", { by: "agent" });
   const s = setup(before.dir);
+  expect(s.marked()).toBe(true);
+  expect(s.asked[0]?.prompt).toContain("News.");
   await s.answer("no");
-  expect(s.asked[0]?.prompt).toContain("Which one?");
-  await s.answer("yes");
   expect(s.marked()).toBe(false);
 });
 
-test("what a marked space asked is known, and since when, until it's settled", async () => {
+test("what a marked space asked is known, and since when, until a reply needs nothing", async () => {
   const s = setup();
   s.on.request = "page";
-  await s.end("Two ways: a or b.\n\nIt's ready. Which one?", { by: "user" });
+  await s.end("Two ways: a or b.\n\nIt's ready. Which one?", YOU);
   const { at, ...ask } = s.askOf();
   expect(ask).toEqual({
     text: "It's ready. Which one?",
     about: { request: "page" },
   });
-  expect(at).toBeDefined();
-  // Other news leaves it as it was, whatever that's about.
-  s.on.request = "list";
-  await s.end("The other work is done.", { by: "agent" });
-  await s.answer("no", "no");
-  expect(s.askOf()).toEqual({ at, ...ask });
-  await s.end("Took a.", { by: "agent" });
-  await s.answer("no", "yes");
+  // Said again for the same request, it isn't a new ask.
+  await new Promise((r) => setTimeout(r, 5));
+  await s.end("Still waiting for which one.", { by: "agent", ...YOU });
+  expect(s.askOf().at).toBe(at);
+  await s.end("Took a.", { by: "agent", ...NOTHING });
   expect(s.askOf()).toEqual({});
   s.set(true);
   expect(s.askOf()).toEqual({ at: expect.any(String), byHand: true });
@@ -329,7 +332,7 @@ test("on a real server: marked by a question, cleared by the user's message, not
   const marked = () => s.spaces.get(space.id).settings.needsYou ?? false;
   await until(() => judged.length === 1, "the first turn judged");
   expect(judged[0]).toContain("<message>\nhi\n</message>");
-  await s.ask(agent, "Which one?");
+  await s.ask(agent, "Which one? <needs-you/>");
   await until(marked, "marked");
   const patch = { method: "PATCH", path: `/api/spaces/${space.id}`, body: { settings: { needsYou: true } } };
   await s.prompt(agent, "wait");
@@ -355,10 +358,10 @@ test("on hold, a turn the judge must decide waits for the start after it", async
   await until(() => next.asked.length, "the judge being asked");
 });
 
-test("on hold, a plain question marks the space though a turn before it waits for the judge", async () => {
+test("on hold, a marker counts though a turn before it waits for the judge", async () => {
   const held = setup(undefined, undefined, true);
   await held.end("Tell me whether to delete it.");
-  await held.end("Shall I delete it?");
+  await held.end("Shall I delete it?", YOU);
   await until(held.marked, "the mark");
   expect(held.asked).toEqual([]);
 });
@@ -372,12 +375,10 @@ test("a turn waits while the machine that judges is away, and is judged when it'
   expect(s.kept().turns.map((t: { reply: string }) => t.reply)).toEqual(["First.", "Say the word."]);
   expect(s.judging()).toBe(false);
   s.retry();
-  await s.answer("yes", "no", "no");
+  await s.answer("no", "yes");
   expect(s.marked()).toBe(true);
   expect(s.kept().turns).toEqual([]);
 });
-
-// The complaints of 2026-12-28 (docs/tasks/521_NEEDS_YOU_FOLLOWS_THE_REPLY.md).
 
 /** The setup with one task the tracker has as blocked, by its agent in the turn that's running. */
 function blocked(what: string) {
@@ -393,19 +394,51 @@ function blocked(what: string) {
 test("the flag doesn't come on before the reply that asks: blocking a task marks nothing", async () => {
   const s = blocked("A yes to move the sessions");
   expect(s.marked()).toBe(false);
-  await s.end("Ready to move them.\n\nShall I?");
+  await s.end("Ready to move them.\n\nShall I?", YOU);
   expect(s.marked()).toBe(true);
   expect(s.askOf()).toMatchObject({ about: { request: "task" }, at: "2027-01-01T00:00:00.000Z" });
 });
+
+test("a question form marks the space while it waits", async () => {
+  const s = setup();
+  s.form();
+  expect(s.marked()).toBe(true);
+  s.user("the first");
+  expect(s.marked()).toBe(false);
+  s.form();
+  await s.end(undefined, {}, "cancelled");
+  expect(s.marked()).toBe(false);
+});
+
+// The complaints of docs/tasks/521 and 525.
 
 test("a reply with nothing for the user leaves no flag, whatever the agent marked or blocked", async () => {
   for (const reply of ["There's nothing for you to do right now.", "So it goes into next Monday's batch."]) {
     const s = blocked("A yes in the other space");
     s.set(true, "agent");
-    await s.end(reply);
-    await s.answer("no");
+    await s.end(reply, NOTHING);
     expect(s.marked()).toBe(false);
   }
+});
+
+test("what the user put off doesn't come back, though the task stays blocked and the judge is asked nothing more", async () => {
+  for (const more of [NOTHING, {} as Partial<TurnEnd>]) {
+    const s = setup();
+    await s.end("The page is up. What do you think of it?", YOU);
+    s.user("Cool, that's fine for now. I'll give you more feedback later");
+    expect(s.marked()).toBe(false);
+    await s.end("Sounds good. The page stays as it is until I hear your feedback.", { by: "user", ...more });
+    if (!more.needs) await s.answer("no");
+    expect(s.marked()).toBe(false);
+    expect(s.asked).toEqual([]);
+  }
+});
+
+test("answered in another space or through a parent, the next reply clears it, also a hidden one", async () => {
+  const s = setup();
+  await s.end("I need a yes to merge.", YOU);
+  await s.end("", { by: "agent", quiet: true, ...NOTHING });
+  expect(s.marked()).toBe(false);
 });
 
 test("a later turn the user wrote in ends a block only if it shows it's over", async () => {
@@ -437,7 +470,7 @@ test("a question marks the space though a block's check waits for the judge, whi
   };
   const s = setup(undefined, undefined, false, tasks);
   s.user("blue");
-  await s.end("Painted. Anything else?", { by: "user" });
+  await s.end("Painted. Anything else?", { by: "user", ...YOU });
   expect(s.marked()).toBe(true);
   await s.answer(new Unavailable("box is offline"));
   s.user("no");

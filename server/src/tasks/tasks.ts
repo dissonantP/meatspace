@@ -8,6 +8,7 @@ import {
   Task,
   type TaskView,
   taskLog,
+  withoutMarkers,
 } from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
@@ -77,7 +78,7 @@ function turnOutcome(prompted: string, stopReason: string, output?: string): Out
   return {
     outcome: ok ? "ok" : "failed",
     prompted,
-    ...(output ? { output } : {}),
+    ...(output ? { output: withoutMarkers(output) } : {}),
     ...(ok ? {} : { error: `the turn stopped: ${stopReason}` }),
   };
 }

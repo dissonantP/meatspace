@@ -1,4 +1,4 @@
-import { type acp, type ChatItem, type QuestionAnswer, withoutQuietToken } from "@meatspace/shared";
+import { type acp, type ChatItem, type QuestionAnswer, withoutMarkers } from "@meatspace/shared";
 import { type FormEvent, useState } from "react";
 import { sessionApi } from "../../agentApi";
 import { errorText } from "../../api";
@@ -218,7 +218,7 @@ function Item({
 function Content({ blocks }: { blocks: acp.ContentBlock[] }) {
   return (
     <span style={{ whiteSpace: "pre-wrap" }}>
-      {withoutQuietToken(blocks.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(""))}
+      {withoutMarkers(blocks.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(""))}
     </span>
   );
 }

@@ -7,7 +7,7 @@ import { agentName, RateLimit } from "../agents/off-machine";
 import { LEVEL_NAMES } from "../machines/levels";
 import { ChainError } from "./chain";
 import { manageTools } from "./manage-tools";
-import { formatNews, replyInstructions } from "./reply-format";
+import { formatNews, NEEDS_RULE, replyInstructions } from "./reply-format";
 import { READER_INSTRUCTIONS, reportDescription, siteOf, type Tool, type ToolsOptions, unanswered } from "./tools";
 import { TRACKER_INSTRUCTIONS, trackerNews, trackerTools } from "./tracker-tool";
 
@@ -126,7 +126,7 @@ export function remoteTools(
   }
   tool(
     "set_needs_you",
-    "Clear the mark that your own space needs the user, when that's wrong. Meatspace marks it itself from your replies: `true` only makes sure your next one is shown.",
+    "Clear the mark that your own space needs the user, when that's wrong. Meatspace marks it itself from the marker your reply ends with: `true` only makes sure your next one is shown.",
     { needsYou: z.boolean() },
     ({ needsYou }) => {
       const space = ownSpace();
@@ -229,13 +229,14 @@ export const remoteInstructions = (host: string, level: MachineLevel, own = fals
   [
     `You run inside Meatspace, where work lives in a tree of spaces, on the machine "${host}", not on the host, the machine Meatspace runs on. You are the agent of your own space; the agent of the nearest space above it is your manager.`,
     READER_INSTRUCTIONS,
+    NEEDS_RULE,
     ...(level === "full"
       ? []
       : [
           `The user's setting for your ${own ? "space" : "machine"} is "${LEVEL_NAMES[level]}". ${SENDING[level]}`,
           OWN_API,
         ]),
-    "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: clear your space's mark as needing the user, which Meatspace works out from your replies, if it's wrong. Your own machine you use as usual.",
+    "whoami: your space and manager. list_spaces: find other spaces. set_needs_you: clear your space's mark as needing the user, which your replies' markers decide, if it's wrong. Your own machine you use as usual.",
     TRACKER_INSTRUCTIONS,
     replyInstructions(reply),
     ...(reply.format === "text"

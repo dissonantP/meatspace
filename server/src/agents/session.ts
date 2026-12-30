@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSession, ChatItem, QuestionAnswer, SessionEvent } from "@meatspace/shared";
-import { isQuiet, mayBeQuiet, plainReply } from "@meatspace/shared";
+import { isQuiet, type Marker, markerOf, mayBeQuiet, plainReply } from "@meatspace/shared";
 import { type ZodType, z } from "zod";
 import { type ActivityInput, summarize } from "../activity/log";
 import type { AgentRequest, RequestAnswer } from "./holder/protocol";
@@ -41,7 +41,7 @@ export const CUT_OFF_BY_RESTART = "Cut off by a Meatspace restart";
  * (also if they wrote into it) or another agent; neither for one that Meatspace, a schedule or the agent itself did.
  * `reply`: its last message, if it wrote any.
  */
-export type TurnEnd = { quiet?: true; by?: "user" | "agent"; reply?: string };
+export type TurnEnd = { quiet?: true; by?: "user" | "agent"; reply?: string; needs?: Marker };
 
 export class AnswerError extends Error {}
 
@@ -356,8 +356,14 @@ export class LiveSession {
     this.startTurn();
     const by = answersUser ? "user" : byAgent ? "agent" : undefined;
     if (last?.item.kind !== "message") return { ...(by && { by }) };
-    const reply = plainReply(textOf(last.item.content));
-    return { ...(by && { by }), reply, ...(ok && last.item.quiet && { quiet: true }) };
+    const text = textOf(last.item.content);
+    const needs = markerOf(text);
+    return {
+      ...(by && { by }),
+      reply: plainReply(text),
+      ...(needs && { needs }),
+      ...(ok && last.item.quiet && { quiet: true }),
+    };
   }
 
   /** Shows the turn's flagged replies after all. */

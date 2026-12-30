@@ -1,4 +1,4 @@
-import { type DeliveredEntry, type InboxKind, plainReply, withoutQuietToken } from "@meatspace/shared";
+import { type DeliveredEntry, type InboxKind, plainReply, withoutMarkers } from "@meatspace/shared";
 import type { Space } from "../spaces/spaces";
 
 /** Who an entry is from when it isn't from you, a space that's listed (yet) or a task. */
@@ -41,4 +41,4 @@ const NOT_BY_AGENTS = new Set<InboxKind | undefined>([
 
 /** An entry's text as its row shows it. */
 export const entryText = (kind: InboxKind | undefined, text: string) =>
-  NOT_BY_AGENTS.has(kind) ? withoutQuietToken(text) : plainReply(text);
+  NOT_BY_AGENTS.has(kind) ? withoutMarkers(text) : plainReply(text);

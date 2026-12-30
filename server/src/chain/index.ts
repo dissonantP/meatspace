@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { type AgentsAcross, plainReply } from "@meatspace/shared";
+import { type AgentsAcross, plainReply, sentByUser } from "@meatspace/shared";
 import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
@@ -247,6 +247,7 @@ export function agentsWithChain(
       turnBegan: (id) => tracker.turnBegan(id),
       unblock: (id) => tracker.unblock(id),
     },
+    (sessionId) => inbox.waiting(sessionId).some(sentByUser),
   );
   const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
   const context = sessionContext({
