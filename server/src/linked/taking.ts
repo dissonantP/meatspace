@@ -156,11 +156,14 @@ export class Taking {
 
   /** What waits for the user's review. */
   waiting() {
-    return Object.entries(this.state().items).flatMap(([id, r]) => {
+    const all = Object.entries(this.state().items).flatMap(([id, r]) => {
       const waiting = waitingOf(r);
       const link = this.opts.links.get(r.link)?.name;
       return waiting && link ? [{ id, type: r.type, name: r.name, waiting, hash: r.offered ?? "gone", link }] : [];
     });
+    // Read only where something new waits, which may be in the way of the user's own.
+    const here = all.some((w) => w.waiting === "new") ? items(sharedFiles(this.opts.claudeDir).files) : undefined;
+    return all.map((w) => ({ ...w, ...(w.waiting === "new" && here?.has(w.id) && { replaces: true }) }));
   }
 
   /** Reads what's offered and brings what follows it up to date. */

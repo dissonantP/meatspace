@@ -1,4 +1,4 @@
-import { type SharedItem, SharedItemContent } from "@meatspace/shared";
+import { type SharedItem, SharedItemContent, type TakenItem } from "@meatspace/shared";
 import { useState } from "react";
 import { errorText, postJson } from "../api";
 import { Dialog } from "../ui/Dialog";
@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useList } from "../useList";
 import { type DiffLine, diffRuns, lineDiff } from "./lineDiff";
 import { typeName } from "./sharing";
+import { approveTaken, takenUrl } from "./taking";
 import "./sharing.css";
 
 const parse = (body: unknown) => SharedItemContent.parse(body);
@@ -37,6 +38,33 @@ export function ReviewDialog({ item, machines, onClose }: Props) {
   );
 }
 
+/** What it waits as, in a title or by its name. */
+export const waits = ({ waiting, replaces }: Pick<TakenItem, "waiting" | "replaces">) =>
+  replaces ? "replaces yours" : waiting;
+
+type TakenProps = {
+  item: Pick<TakenItem, "id" | "type" | "name" | "waiting" | "replaces">;
+  /** The linked Meatspace it's from, by name. */
+  link: string;
+  onClose: () => void;
+};
+
+/** What a linked Meatspace has, against what's here, to approve or leave waiting. */
+export function TakenDialog({ item, link, onClose }: TakenProps) {
+  const removal = item.waiting === "removed";
+  return (
+    <ContentDialog
+      title={`${typeName(item.type)} ${item.name}: ${waits(item)}`}
+      url={takenUrl(item.id)}
+      approve={(hash) => approveTaken(item.id, hash)}
+      removal={removal}
+      replaces={item.replaces}
+      note={removal ? `${link} no longer has it. It stays here until you approve.` : `From ${link}`}
+      onClose={onClose}
+    />
+  );
+}
+
 type ContentProps = {
   title: string;
   /** Where its files are read from. */
@@ -49,7 +77,7 @@ type ContentProps = {
 };
 
 /** An item's files against what's there now, to approve or leave. */
-export function ContentDialog({ title, url, approve: send, removal, replaces, note, onClose }: ContentProps) {
+function ContentDialog({ title, url, approve: send, removal, replaces, note, onClose }: ContentProps) {
   const { list: content, error, refresh } = useList(url, parse);
   const [failed, setFailed] = useState<string>();
   const approve = () => {

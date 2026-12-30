@@ -6,9 +6,8 @@ import { EmptyState, ErrorState } from "../ui/StatePatterns";
 import { TickAll } from "../ui/TickAll";
 import { ToCopy } from "./MachineStatus";
 import { Panel } from "./Panel";
-import { ContentDialog } from "./ReviewDialog";
-import { typeName } from "./sharing";
-import { approveTaken, leaveItem, takeAccount, takeItems, takenUrl } from "./taking";
+import { TakenDialog, waits } from "./ReviewDialog";
+import { leaveItem, takeAccount, takeItems } from "./taking";
 
 type Link = Taking["links"][number];
 
@@ -17,8 +16,6 @@ const STANDS: Partial<Record<TakenItem["state"], string>> = {
   yours: "changed here",
   kept: "no longer offered",
 };
-
-const waits = ({ waiting, replaces }: TakenItem) => (replaces ? "replaces yours" : waiting);
 
 /** What a kind's box covers: not what's taken from another link, which only its own row moves here. */
 const ownOf = (items: TakenItem[]) => items.filter((i) => !i.from);
@@ -96,17 +93,9 @@ export function TakingPanels({ taking, alone, done }: Props) {
         </Panel>
       ))}
       {reviewing && (
-        <ContentDialog
-          title={`${typeName(reviewing.item.type)} ${reviewing.item.name}: ${waits(reviewing.item)}`}
-          url={takenUrl(reviewing.item.id)}
-          approve={(hash) => approveTaken(reviewing.item.id, hash)}
-          removal={reviewing.item.waiting === "removed"}
-          replaces={reviewing.item.replaces}
-          note={
-            reviewing.item.waiting === "removed"
-              ? `${reviewing.link.name} no longer has it. It stays here until you approve.`
-              : `From ${reviewing.link.name}`
-          }
+        <TakenDialog
+          item={reviewing.item}
+          link={reviewing.link.name}
           onClose={() => {
             setReviewing(undefined);
             done();

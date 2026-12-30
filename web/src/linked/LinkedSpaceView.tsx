@@ -4,6 +4,7 @@ import { errorText } from "../api";
 import { loadDraftFiles, loadDraftText, saveDraftText } from "../chat/drafts";
 import { InboxRow } from "../chat/InboxRow";
 import { MessageBox } from "../chat/MessageBox";
+import { NotSent } from "../chat/NotSent";
 import { DraftContext, draftStore, useDraftText } from "../replies/draft";
 import { useReplyTheme } from "../replies/store";
 import { OfflineChip } from "../spaces/HostOffline";
@@ -104,6 +105,8 @@ export function LinkedSpaceView(props: ViewProps) {
   const text = useDraftText(draft);
   useEffect(() => draft.subscribe(() => saveDraftText(kept, draft.get())), [draft, kept]);
   const [failed, setFailed] = useState<string>();
+  // Why the message in the box didn't go.
+  const [unsent, setUnsent] = useState<string>();
   const phone = usePhone();
   const { log, onScroll } = useStaysAtEnd(`${chat?.items.length} ${chat?.pending.length}`);
   const send = () => {
@@ -113,11 +116,12 @@ export function LinkedSpaceView(props: ViewProps) {
     if (loadDraftFiles(kept).length) return setFailed(`What's attached can only go once ${on} can be reached`);
     draft.set("");
     setFailed(undefined);
+    setUnsent(undefined);
     sendLinked(link, space, message)
       .then(() => refresh())
       .catch((e) => {
         draft.set(message);
-        setFailed(errorText(e));
+        setUnsent(errorText(e));
       });
   };
   const act = (done: Promise<unknown>) => {
@@ -158,6 +162,7 @@ export function LinkedSpaceView(props: ViewProps) {
         <div className="ms-composer">
           {!writes && <p className="ms-chat-notice">{on} lets you read this chat, not write in it.</p>}
           {failed && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
+          {unsent && <NotSent error={unsent} onDismiss={() => setUnsent(undefined)} />}
           {writes && (
             <MessageBox
               label={`Message ${name}`}

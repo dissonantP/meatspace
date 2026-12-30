@@ -35,6 +35,8 @@ export const UpdateInfo = z.object({
   newer: Version.optional(),
   /** Why the last look failed, or why it can't be updated as it is. */
   problem: z.string().optional(),
+  /** What git said when the last look failed. */
+  said: z.string().optional(),
   run: UpdateRun.optional(),
 });
 export type UpdateInfo = z.infer<typeof UpdateInfo>;

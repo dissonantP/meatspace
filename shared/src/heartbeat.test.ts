@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeHeartbeat, heartbeatCron, heartbeatOf } from "./heartbeat";
+import { describeHeartbeat, describeMonthly, heartbeatCron, heartbeatOf } from "./heartbeat";
 
 describe("heartbeat", () => {
   it("makes a cron from weekdays and a time", () => {
@@ -31,5 +31,12 @@ describe("heartbeat", () => {
     expect(describeHeartbeat({ days: [1], time: "09:00" })).toBe("Every Monday at 9:00");
     expect(describeHeartbeat({ days: [0, 6], time: "10:00" })).toBe("Every weekend day at 10:00");
     expect(describeHeartbeat({ days: [0, 3, 1], time: "09:00" })).toBe("Every Mon, Wed, Sun at 9:00");
+  });
+  it("says a monthly cron in words, and no other", () => {
+    expect(describeMonthly("0 10 1 * *")).toBe("Monthly on the 1st at 10:00");
+    expect(describeMonthly("5 9 22 * *")).toBe("Monthly on the 22nd at 9:05");
+    expect(describeMonthly("0 9 13 * *")).toBe("Monthly on the 13th at 9:00");
+    for (const c of ["0 9 1 6 *", "0 9 1 * 1", "0 9 32 * *", "*/30 * * * *"])
+      expect(describeMonthly(c)).toBeUndefined();
   });
 });

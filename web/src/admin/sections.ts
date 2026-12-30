@@ -69,7 +69,7 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
       {
         id: "reporting",
         label: "Summaries & background work",
-        icon: "layers",
+        icon: "summary",
         about:
           "Summaries and briefings tell you and your agents what other spaces did. Meatspace writes them in the background.",
         Body: ReportingSection,
@@ -91,7 +91,7 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
         id: "tasks",
         label: "Schedules",
         icon: "clock",
-        about: "Prompts, commands and workflows that run by themselves at set times, in any space.",
+        about: "Prompts, commands and workflows that run by themselves at set times, in any space of this Meatspace.",
         Body: TasksTable,
       },
       { id: "workflows", label: "Workflows", icon: "layers", about: FLOWS_ABOUT, Body: FlowsSection },

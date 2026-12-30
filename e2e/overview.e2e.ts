@@ -39,14 +39,17 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await page.goto("/");
     await page.request.put(`/api/hosts/${machine}`, { data: { client: true, prefix: box.prefix } });
 
-    const popup = page.locator(".ms-toast", { hasText: `aren't copied to ${machine}` });
+    // Or folded behind what's more urgent, left by other tests, as "and 2 more".
+    const popup = page.locator(".ms-toast", { hasText: new RegExp(`aren't copied to ${machine}|and \\d+ more`) });
     await expect(popup).toBeVisible({ timeout: 40_000 });
     await page.screenshot({ path: info.outputPath("popup.png") });
     await popup.getByRole("button").first().click();
     // To its line, or to the list where more than one thing is new.
     await expect(page).toHaveURL(/\/admin\/overview(\/text-off|$)/);
-    const off = line(/aren't copied/);
-    await expect(off).toBeVisible();
+    // Not the line about hooks, which follows where another test left some.
+    const off = line(/styles.* aren't copied/);
+    // The pop-up that was opened may have been up before this machine connected.
+    await expect(off).toBeVisible({ timeout: 40_000 });
     await page.screenshot({ path: info.outputPath("overview.png") });
     // It was popped up once.
     await page.reload();
@@ -58,7 +61,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     const own = line(/has its own version/);
     await expect(own).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: info.outputPath("own.png") });
-    await expect(own).toContainText(`brief-${stamp}.md differs from your shared one`);
+    await expect(own).toContainText(`brief-${stamp}.md differs from yours`);
     // Also from the machine's row in Instructions, in place of its dialog.
     await page.goto("/admin/instructions");
     await page.getByRole("button", { name: new RegExp(`^${machine}( |$)`) }).click();

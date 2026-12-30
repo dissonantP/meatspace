@@ -436,6 +436,41 @@
 .ms-row.selected .ms-nav-pin-tab {
   color: inherit;
 }
+/* A pin naming its parent: the space's own name and the controls have the first line, the tab goes under them and the
+   parent's name is what gets cut. (A narrow navigator stacks every pin, below.) */
+@container nav (width > 16rem) {
+  .ms-nav-pins > .ms-row:has(.ms-nav-pin-parent) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .ms-nav-pins > .ms-row:has(.ms-nav-pin-parent) > .ms-row-open {
+    flex: 1 1 0;
+  }
+  /* A space's color chip stays as wide as its name. */
+  .ms-nav-pins > .ms-row.colored:has(.ms-nav-pin-parent) > .ms-row-open {
+    max-width: max-content;
+  }
+  /* The chip leaves room after it, so the controls go to the right edge by themselves. */
+  .ms-nav-pins > .ms-row.colored:has(.ms-nav-pin-parent) > button.icon:not(.ms-row-more) {
+    margin-left: auto;
+  }
+  .ms-nav-list.ms-nav-pins > .ms-row.colored:has(.ms-nav-pin-parent) > button.icon.ms-row-more {
+    margin-left: 0;
+  }
+  .ms-nav-pin-tab:has(.ms-nav-pin-parent) {
+    order: 1;
+    flex: 0 0 calc(100% - var(--state-w));
+    min-width: 0;
+    margin-left: var(--state-w);
+    padding-bottom: var(--sp-2);
+  }
+  .ms-nav-pin-parent {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
 
 /* A pin in a narrow navigator: its name has the first line to itself, and its tab and controls go under it, wrapping
    again when they don't fit beside each other. */

@@ -16,6 +16,7 @@ import { MachineDialogs, type MachineOpen } from "./MachineDialogs";
 import { useMachines } from "./machines";
 import { NewButton, Panel } from "./Panel";
 import { sentence } from "./sentence";
+import { useLinkedItem } from "./useLinkedItem";
 
 type Kind = EnvironmentList["kinds"][number];
 /** What's open over the lists: a kind's dialog, an environment's, or the question before deleting one. */
@@ -48,9 +49,13 @@ function EnvironmentRow({ environment: e, onOpen }: { environment: Environment; 
 }
 
 /** Admin › Ephemeral environments: the environments there are, and their types. */
-export function EnvironmentsPanels() {
+export function EnvironmentsPanels({ item }: { item?: string | undefined }) {
   const { value, error, refresh } = useEnvironments();
   const [open, setOpen] = useState<Open>();
+  // One that isn't made yet, or failed to be, is its own dialog's matter; a made one's is its machine's.
+  useLinkedItem(item, value?.environments.find((e) => e.name === item && e.state !== "ready")?.name, (environment) =>
+    setOpen({ environment }),
+  );
   const close = () => {
     setOpen(undefined);
     void refresh();

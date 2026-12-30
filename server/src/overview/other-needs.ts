@@ -6,7 +6,12 @@ import { kind, listed, plural, versionOf } from "./words";
 const SOON_MS = 7 * 24 * 3600_000;
 
 const cliName = (id: string) => AGENT_CLIS[id as AgentCliId] ?? id;
-const open = (section: string, label: string): NeedAction => ({ do: "open", section, label });
+const open = (section: string, label: string, item?: string): NeedAction => ({
+  do: "open",
+  section,
+  label,
+  ...(item && { item }),
+});
 
 /** What waits for the user's review. */
 const reviews: Needs = ({ items, machines }) =>
@@ -17,6 +22,7 @@ const reviews: Needs = ({ items, machines }) =>
     const code = type === "hooks" || type === "workflows";
     return [
       {
+        kind: "review",
         id: `review:${type}:${name}`,
         version: item.hash || waiting,
         short: `${what} ${name} to review`,
@@ -33,26 +39,30 @@ const reviews: Needs = ({ items, machines }) =>
 /** A Meatspace that asks to link with this one, which only the user approves. */
 const linkRequests: Needs = ({ linkRequests = [] }) =>
   linkRequests.map(({ id, name, code }) => ({
+    kind: "review",
     id: `link:${id}`,
     version: code,
     short: `${name} wants to link`,
     title: `${name} wants to link with this Meatspace`,
     detail: `Check that it shows the code ${code} before you approve.`,
-    actions: [open("links", "Review")],
+    actions: [open("links", "Review", id)],
   }));
 
 /** What's taken from a linked Meatspace and waits. */
 const taken: Needs = ({ taken = [] }) =>
-  taken.map(({ id, type, name, waiting, hash, link }) => {
+  taken.map(({ id, type, name, waiting, hash, link, replaces }) => {
     const what = kind(type);
     const how = waiting === "new" ? "New" : waiting === "changed" ? "Changed" : "Removed";
     return {
+      kind: "review",
       id: `take:${id}`,
       version: hash,
       short: `${what} ${name} to review`,
       title: `${how} ${what} to review: ${name}`,
-      detail: `From ${link}. Nothing here changes until you approve.`,
-      actions: [open("sharing", "Review")],
+      detail: replaces
+        ? `From ${link}. Approving replaces your own one here.`
+        : `From ${link}. Nothing here changes until you approve.`,
+      actions: [{ do: "review-taken", id, type, name, waiting, link, ...(replaces && { replaces }) }],
     };
   });
 
@@ -62,6 +72,7 @@ const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
   const out = (clis ?? []).filter((c) => c.status === "not-logged-in" && usedClis.has(c.id));
   for (const { id } of out)
     needs.push({
+      kind: "broken",
       id: `login:${id}:${here}`,
       version: "out",
       short: `${cliName(id)} logged out`,
@@ -72,6 +83,7 @@ const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
   for (const { host, cli } of waiting)
     if (host !== here || !out.some((c) => c.id === cli))
       needs.push({
+        kind: "broken",
         id: `login:${cli}:${host}`,
         version: "waiting",
         ...(host !== here && { machine: host }),
@@ -84,6 +96,7 @@ const logins: Needs = ({ here, clis, usedClis, waiting, account, now }) => {
   const left = ends ? Date.parse(ends) - now : undefined;
   if (ends && left !== undefined && left < SOON_MS && !out.some((c) => c.id === "claude"))
     needs.push({
+      kind: "setup",
       id: "login-ending:claude",
       version: ends,
       short: "login ending",
@@ -102,6 +115,7 @@ const notifications: Needs = ({ notifications: n }) => {
   if (!sends || !nobody) return [];
   return [
     {
+      kind: "setup",
       id: "notifications",
       version: n.notifier,
       short: "alerts reach nobody",
@@ -119,6 +133,7 @@ const background: Needs = ({ background: b }) =>
   b?.problem
     ? [
         {
+          kind: "broken",
           id: "background",
           version: versionOf(b.host, b.problem),
           short: "background work stopped",
@@ -134,18 +149,17 @@ const environments: Needs = ({ environments }) =>
     e.state === "failed"
       ? [
           {
+            kind: "broken",
             id: `environment:${e.name}`,
             version: versionOf(e.error),
             machine: e.name,
             short: "environment failed",
             title: `The environment ${e.name} failed`,
-            detail: [
-              e.spaces.length && `${listed(e.spaces.map((s) => s.name))} can't run on it.`,
-              e.error ?? "it isn't finished",
-            ]
-              .filter(Boolean)
-              .join(" "),
-            actions: [{ do: "retry", environment: e.name }, open("hosts", "Open environments")],
+            detail: e.spaces.length
+              ? `${listed(e.spaces.map((s) => s.name))} can't run on it.`
+              : "It isn't ready to use.",
+            raw: e.error,
+            actions: [{ do: "retry", environment: e.name }, open("hosts", "Open environment", e.name)],
           },
         ]
       : [],
@@ -157,12 +171,14 @@ const UNREADABLE = /can't be read/;
 const unreadable: Needs = ({ left, machines, brokenRoles }: Facts) => {
   const roles = brokenRoles.map(
     ({ id, error }): Need => ({
+      kind: "broken",
       id: `role:${id}`,
       version: versionOf(error),
       short: `role ${id} can't be read`,
       title: `The role “${id}” can't be read`,
-      detail: `No space can start with it. ${error}`,
-      actions: [open("roles", "Open Roles")],
+      detail: "No space can start with it until its file is fixed.",
+      raw: error,
+      actions: [open("roles", "Open role", id)],
     }),
   );
   const known = new Set(brokenRoles.map((r) => `agents/${r.id}.md`));
@@ -176,6 +192,7 @@ const unreadable: Needs = ({ left, machines, brokenRoles }: Facts) => {
   return [
     ...roles,
     ...files.map(({ path, why, machine }) => ({
+      kind: "broken" as const,
       id: machine ? `unreadable:${machine}:${path}` : `unreadable:${path}`,
       version: versionOf(why),
       ...(machine && { machine }),
@@ -201,11 +218,13 @@ const meatspace: Needs = ({ update, now }) => {
   const days = Math.floor(age / (24 * 3600_000));
   return [
     {
+      kind: failed ? "broken" : "setup",
       id: "update:meatspace",
       version: failed ? run.startedAt : running.commit,
       short: failed ? "update failed" : "newer version",
       title: failed ? "Updating Meatspace failed" : "A newer Meatspace is available",
-      detail: failed ? (run.error ?? "") : `The one running is ${plural(days, "day")} old.`,
+      detail: failed ? "The update didn't finish." : `The one running is ${plural(days, "day")} old.`,
+      ...(failed && run.error && { raw: run.error }),
       actions: [{ do: "update-host", again: failed, byHand: kind === "by-hand" }],
     },
   ];

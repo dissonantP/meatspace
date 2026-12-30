@@ -15,13 +15,3 @@
   flex-wrap: wrap;
   gap: var(--sp-3);
 }
-.ms-version details {
-  align-self: stretch;
-}
-.ms-version pre {
-  max-height: calc(16 * var(--u));
-  overflow: auto;
-  margin: var(--sp-3) 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

@@ -16,7 +16,7 @@ async function openAppSettings(page: Page) {
 
 test("text size: A+ grows the text like Ctrl +, and reset goes back", async ({ page }) => {
   await openAppSettings(page);
-  const size = panel(page, "Text size");
+  const size = panel(page, "Text");
   await expect(size.getByLabel("Text size")).toHaveText("100%");
   await size.getByRole("button", { name: "Larger text" }).click();
   await size.getByRole("button", { name: "Larger text" }).click();
@@ -33,10 +33,10 @@ test("text size: A+ grows the text like Ctrl +, and reset goes back", async ({ p
 
 test("fonts apply at once and a reload keeps them", async ({ page }) => {
   await openAppSettings(page);
-  const font = panel(page, "Font");
-  await font.getByRole("combobox", { name: "Text" }).click();
+  const font = panel(page, "Text");
+  await font.getByRole("combobox", { name: "Font", exact: true }).click();
   await page.getByRole("option", { name: "IBM Plex Sans" }).click();
-  await font.getByRole("combobox", { name: "Code" }).click();
+  await font.getByRole("combobox", { name: "Code font" }).click();
   await page.getByRole("option", { name: "IBM Plex Mono" }).click();
   await font.getByRole("combobox", { name: "Style" }).click();
   await page.getByRole("option", { name: "Light" }).click();
@@ -44,7 +44,7 @@ test("fonts apply at once and a reload keeps them", async ({ page }) => {
   expect(await appStyle(page, "--mono")).toMatch(/^"IBM Plex Mono"/);
   expect(await appStyle(page, "font-weight")).toBe("300");
   await page.reload();
-  await expect(font.getByRole("combobox", { name: "Text" })).toHaveText("IBM Plex Sans");
+  await expect(font.getByRole("combobox", { name: "Font", exact: true })).toHaveText("IBM Plex Sans");
   expect(await appStyle(page, "font-family")).toMatch(/^"IBM Plex Sans Variable"/);
 });
 

@@ -17,7 +17,7 @@ import { Switch } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { Row } from "../ui/Row";
 import { RowMark } from "../ui/RowMark";
-import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status, type StatusKind } from "../ui/Status";
 import { TreeCaret, TreeKeys } from "../ui/TreeItem";
 import { useList } from "../useList";
@@ -101,6 +101,7 @@ function HostAccounts({
           Add account
         </Row>
       )}
+      {list.accounts.length === 0 && <EmptyState label="No Claude account yet" />}
       {list.accounts.map((account) => (
         <ListRow
           key={account.id}

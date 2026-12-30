@@ -2,11 +2,12 @@ import { HOME_SPACE_ID, type Need, type NeedAction } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { DifferencesDialog } from "../admin/DifferencesDialog";
 import { startUpdate } from "../admin/machines";
-import { ReviewDialog } from "../admin/ReviewDialog";
+import { ReviewDialog, TakenDialog } from "../admin/ReviewDialog";
 import { api, errorText, postJson } from "../api";
 import { navigate } from "../route";
 import { CliLoginDialog } from "../terminals/CliLoginDialog";
 import { Dialog } from "../ui/Dialog";
+import { RawDetails } from "../ui/RawDetails";
 import { ErrorState } from "../ui/StatePatterns";
 import { UpdateButton } from "../updates/UpdateButton";
 import { useOverview } from "./overview";
@@ -14,8 +15,16 @@ import { TurnOn } from "./TurnOn";
 import { UseShared } from "./UseShared";
 import "./overview.css";
 
-/** One thing that needs the user, with the buttons that fix it. `linked` is the one a link named. */
-export function NeedRow({ need, linked }: { need: Need; linked?: boolean }) {
+type Props = {
+  need: Need;
+  /** The one a link named. */
+  linked?: boolean;
+  /** Its first button is the page's one filled button. */
+  first?: boolean;
+};
+
+/** One thing that needs the user, with the buttons that fix it. */
+export function NeedRow({ need, linked, first }: Props) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (linked) ref.current?.scrollIntoView({ block: "center" });
@@ -25,17 +34,20 @@ export function NeedRow({ need, linked }: { need: Need; linked?: boolean }) {
       <div className="ms-need-text">
         <p>{need.title}</p>
         <p className="ms-need-detail">{need.detail}</p>
+        <RawDetails text={need.raw} />
       </div>
       <div className="ms-need-actions">
-        {need.actions.map((action) => (
-          <Action key={action.do} need={need} action={action} />
+        {need.actions.map((action, i) => (
+          <Action key={action.do} need={need} action={action} primary={first && i === 0} />
         ))}
       </div>
     </li>
   );
 }
 
-function Action({ need, action }: { need: Need; action: NeedAction }) {
+type ActionProps = { need: Need; action: NeedAction; primary?: boolean | undefined };
+
+function Action({ need, action, primary }: ActionProps) {
   const { refresh } = useOverview();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -52,9 +64,9 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
       .then(refresh, (e) => setError(errorText(e)))
       .finally(() => setBusy(false));
   };
-  const button = (label: string, onClick: () => void, className?: string) => (
+  const button = (label: string, onClick: () => void) => (
     <>
-      <button type="button" className={className} disabled={busy} onClick={onClick}>
+      <button type="button" className={primary ? "primary" : undefined} disabled={busy} onClick={onClick}>
         {label}
       </button>
       {error && <ErrorState message={error} />}
@@ -67,7 +79,7 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
       const label = action.again ? "Try again" : "Update client";
       return (
         <>
-          {button(label, () => (action.account ? setOpen(true) : start()), "primary")}
+          {button(label, () => (action.account ? setOpen(true) : start()))}
           {open && (
             <Dialog
               title={`Update the client on ${machine}?`}
@@ -91,15 +103,21 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
       return action.byHand ? (
         button("How to update", () => document.querySelector(".ms-version")?.scrollIntoView({ block: "center" }))
       ) : (
-        <UpdateButton again={action.again} started={done} />
+        <UpdateButton again={action.again} primary={primary} started={done} />
       );
     case "turn-on":
-      return <TurnOn machine={machine} what={action.what} done={done} />;
+      return <TurnOn machine={machine} what={action.what} plain={!primary} done={done} />;
     case "use-shared":
       return (
         <>
-          {action.shows && button("Show differences", () => setOpen(true), "primary")}
-          <UseShared machine={machine} take={action.take} all={action.all} done={done} plain={action.shows} />
+          {action.shows && button("Show differences", () => setOpen(true))}
+          <UseShared
+            machine={machine}
+            take={action.take}
+            all={action.all}
+            done={done}
+            plain={action.shows || !primary}
+          />
           {open && (
             <DifferencesDialog
               machine={machine}
@@ -115,24 +133,31 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
     case "dismiss":
       return button(action.label, () => send(() => postJson("/api/overview/dismiss", { id: need.id })));
     case "retry":
-      return button(
-        "Retry",
-        () => send(() => api(`/api/environments/${encodeURIComponent(action.environment)}/retry`, { method: "POST" })),
-        "primary",
+      return button("Retry", () =>
+        send(() => api(`/api/environments/${encodeURIComponent(action.environment)}/retry`, { method: "POST" })),
       );
     case "open":
-      return button(action.label, () => navigate({ view: "admin", section: action.section }));
+      return button(action.label, () =>
+        navigate({ view: "admin", section: action.section, ...(action.item && { item: action.item }) }),
+      );
     case "review":
       return (
         <>
-          {button("Review", () => setOpen(true), "primary")}
+          {button("Review", () => setOpen(true))}
           {open && <ReviewDialog item={action.item} machines={action.machines} onClose={close} />}
+        </>
+      );
+    case "review-taken":
+      return (
+        <>
+          {button("Review", () => setOpen(true))}
+          {open && <TakenDialog item={action} link={action.link} onClose={close} />}
         </>
       );
     case "login":
       return (
         <>
-          {button("Log in", () => setOpen(true), "primary")}
+          {button("Log in", () => setOpen(true))}
           {open && <CliLoginDialog cli={action.cli} spaceId={HOME_SPACE_ID} onClose={close} />}
         </>
       );

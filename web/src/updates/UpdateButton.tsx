@@ -5,7 +5,9 @@ import { Dialog } from "../ui/Dialog";
 import { ErrorState } from "../ui/StatePatterns";
 
 /** Starts an update of Meatspace, after saying what its restart would interrupt. */
-export function UpdateButton({ again, started }: { again?: boolean | undefined; started: () => void }) {
+type Props = { again?: boolean | undefined; primary?: boolean | undefined; started: () => void };
+
+export function UpdateButton({ again, primary, started }: Props) {
   const [interrupted, setInterrupted] = useState<string[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -29,7 +31,7 @@ export function UpdateButton({ again, started }: { again?: boolean | undefined; 
   };
   return (
     <>
-      <button type="button" className="primary" disabled={busy} onClick={ask}>
+      <button type="button" className={primary ? "primary" : undefined} disabled={busy} onClick={ask}>
         {again ? "Try again" : "Update"}
       </button>
       {error && <ErrorState message={error} />}

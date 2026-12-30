@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ListRow } from "../admin/ListRow";
 import { NewButton, Panel } from "../admin/Panel";
 import { sentence } from "../admin/sentence";
+import { useLinkedItem } from "../admin/useLinkedItem";
 import type { Spaces } from "../spaces/spaces";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status, type StatusKind } from "../ui/Status";
@@ -39,13 +40,14 @@ function LinkRow({ link, onOpen }: { link: LinkInfo; onOpen: () => void }) {
 }
 
 /** Admin › Links: the Meatspaces this one is linked to, and adding one. */
-export function LinksSection({ spaces }: { spaces: Spaces }) {
+export function LinksSection({ spaces, item }: { spaces: Spaces; item?: string | undefined }) {
   const { value: links, error, refresh } = useLinked();
   const [open, setOpen] = useState<string>();
   const [adding, setAdding] = useState(false);
   const requests = useLinkRequests();
   const [answering, setAnswering] = useState<string>();
   const request = requests.value?.find((r) => r.id === answering);
+  useLinkedItem(item, requests.value?.find((r) => r.id === item)?.id, setAnswering);
   const opened = (link: LinkInfo) => void refresh().then(() => setOpen(link.id));
   const shown = links?.find((l) => l.id === open);
   const close = () => {

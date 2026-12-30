@@ -96,13 +96,12 @@
   font-weight: 600;
   color: var(--fg);
 }
-/* A heading is never squeezed by its button, which goes under it where both don't fit. */
+/* A heading's button is under it, on every page and width, so it's never squeezed. */
 .ms-panel-head > header:has(> .ms-new) {
   row-gap: var(--sp-3);
 }
 .ms-panel-head > header:has(> .ms-new) h2 {
-  flex: 1 0 auto;
-  max-width: 100%;
+  flex: 0 0 100%;
 }
 /* A file's path, after the heading, on a line of its own. */
 .ms-panel-head > header code {
@@ -220,8 +219,11 @@
   .ms-row:has(> .ms-row-text > .ms-item-name) {
     flex-wrap: wrap;
   }
-  .ms-row > .ms-item-status {
+  /* Wherever it's under its row, not only in a list's. */
+  .ms-item-status {
     justify-content: flex-start;
+  }
+  .ms-row > .ms-item-status {
     order: 1;
     width: 100%;
     margin-top: calc(-1 * var(--sp-4));
@@ -283,6 +285,12 @@
   position-area: bottom span-left;
   min-width: anchor-size(width);
   max-width: var(--admin-field-w);
+}
+/* With no hint under the name, name and control share one line, so they're centred on each other. */
+@media (min-width: 701px) {
+  .ms-panel-body .ms-field:not(:has(> .ms-field-hint), dialog *) > :is(.ms-select, input, .ms-hear) {
+    grid-row: 1;
+  }
 }
 .ms-panel-body .ms-field:not(dialog *) > .ms-field-hint {
   grid-column: 1;

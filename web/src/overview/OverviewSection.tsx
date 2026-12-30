@@ -18,7 +18,7 @@ function working({ ok, label, detail }: Overview["working"][number]): { kind: "o
   return { kind: "off", word: detail.includes("offline") ? "Some offline" : "Not tested" };
 }
 
-/** Admin › Overview: what needs the user, each with its button, then what was looked at and works. */
+/** Admin › Overview: what needs the user, each with its button, then how what was looked at stands. */
 export function OverviewSection({ item }: { item?: string | undefined }) {
   const { value, error, refresh } = useOverview();
   const seen = useRef(new Set<string>());
@@ -29,6 +29,8 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
   // Not for one that was here and has just been fixed.
   for (const n of value.needs) seen.current.add(n.id);
   const gone = item !== undefined && !seen.current.has(item);
+  // One filled button on the page: the first of the first row that fixes something, in the order the list has.
+  const first = needs.find((n) => n.actions.some((a) => a.do !== "dismiss"))?.id;
   const version = <VersionPanel update={update} need={needs.find((n) => n.id === "update:meatspace")} />;
   // While it updates, how that goes is what was just asked for.
   const updating = update.value?.run?.state === "running";
@@ -41,7 +43,7 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
         {needs.length ? (
           <ul className="ms-needs">
             {needs.map((need) => (
-              <NeedRow key={need.id} need={need} linked={need.id === item} />
+              <NeedRow key={need.id} need={need} linked={need.id === item} first={need.id === first} />
             ))}
           </ul>
         ) : (
@@ -49,7 +51,7 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
         )}
       </Panel>
       {value.working.length > 0 && (
-        <Panel title="Working">
+        <Panel title="Status">
           <ul className="ms-working">
             {value.working.map((line) => (
               <li key={line.label}>

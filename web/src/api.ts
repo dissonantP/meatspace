@@ -18,13 +18,22 @@ export class ApiError extends Error {
   }
 }
 
-/** fetch() for /api routes: throws Unauthorized on a 401 and ApiError on any other failure. */
+/** What the proxy in front of the server answers when the server didn't. */
+const GATEWAY = [502, 503, 504];
+
+/**
+ * fetch() for /api routes: throws Unauthorized on a 401 and ApiError on any other failure. A failure the server
+ * gave no message for gets a plain one, with the address and status in the console.
+ */
 export async function api(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(atLink(path), init);
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(typeof body?.error === "string" ? body.error : `${path}: ${res.status}`, res.status);
+    if (typeof body?.error === "string") throw new ApiError(body.error, res.status);
+    console.warn(`${path}: ${res.status}`);
+    const plain = GATEWAY.includes(res.status) ? "The server didn’t answer." : "The server couldn’t do that.";
+    throw new ApiError(plain, res.status);
   }
   return res;
 }
@@ -46,4 +55,4 @@ export function errorText(e: unknown): string {
 
 /** The server didn't answer: the request never connected, or the proxy in front of it got no reply. */
 export const isUnreachable = (e: unknown) =>
-  e instanceof TypeError || (e instanceof ApiError && [502, 503, 504].includes(e.status));
+  e instanceof TypeError || (e instanceof ApiError && GATEWAY.includes(e.status));

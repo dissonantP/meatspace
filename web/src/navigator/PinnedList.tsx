@@ -53,7 +53,7 @@ export function PinnedList({
             afterName={
               <span className="ms-nav-pin-tab">
                 <Glyph name={icon} />
-                <span>
+                <span className={full === space.name ? undefined : "ms-nav-pin-parent"}>
                   {label}
                   {/* Two pinned spaces with one name: the parent tells them apart. */}
                   {full !== space.name && ` · ${full.slice(0, -space.name.length - " / ".length)}`}

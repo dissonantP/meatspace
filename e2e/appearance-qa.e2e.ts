@@ -93,7 +93,7 @@ test("A+ twice is the same size as Ctrl + twice, it grows the App's text, and th
   page,
 }) => {
   await openAppSettings(page);
-  const size = panel(page, "Text size");
+  const size = panel(page, "Text");
   const title = page.locator("#ms-admin-title");
   const before = await title.evaluate((e) => Number.parseFloat(getComputedStyle(e).fontSize));
   await expect(size.getByRole("button", { name: /^Reset/ })).toBeDisabled();
@@ -139,13 +139,13 @@ test("A+ twice is the same size as Ctrl + twice, it grows the App's text, and th
 
 test("a text and code font picked here apply across the App, load, and are kept after a reload", async ({ page }) => {
   await openAppSettings(page);
-  const font = panel(page, "Font");
-  await font.getByRole("combobox", { name: "Text" }).click();
+  const font = panel(page, "Text");
+  await font.getByRole("combobox", { name: "Font", exact: true }).click();
   await page.getByRole("option", { name: "Atkinson Hyperlegible" }).click();
-  await font.getByRole("combobox", { name: "Code" }).click();
+  await font.getByRole("combobox", { name: "Code font" }).click();
   await page.getByRole("option", { name: "IBM Plex Mono" }).click();
-  await expect(font.getByRole("combobox", { name: "Text" })).toHaveText("Atkinson Hyperlegible");
-  await expect(font.getByRole("combobox", { name: "Code" })).toHaveText("IBM Plex Mono");
+  await expect(font.getByRole("combobox", { name: "Font", exact: true })).toHaveText("Atkinson Hyperlegible");
+  await expect(font.getByRole("combobox", { name: "Code font" })).toHaveText("IBM Plex Mono");
   // The settings' own text is in it at once, and the font's files load.
   await expect
     .poll(() => page.locator("#ms-admin-title").evaluate((e) => getComputedStyle(e).fontFamily))
@@ -161,8 +161,8 @@ test("a text and code font picked here apply across the App, load, and are kept 
 
   // Elsewhere in the App after a reload: the navigator in the text font, an instructions editor in the code font.
   await page.reload();
-  await expect(font.getByRole("combobox", { name: "Text" })).toHaveText("Atkinson Hyperlegible");
-  await expect(font.getByRole("combobox", { name: "Code" })).toHaveText("IBM Plex Mono");
+  await expect(font.getByRole("combobox", { name: "Font", exact: true })).toHaveText("Atkinson Hyperlegible");
+  await expect(font.getByRole("combobox", { name: "Code font" })).toHaveText("IBM Plex Mono");
   await page.goto("/admin/instructions");
   const mono = page.locator("textarea.ms-mono").first();
   await expect(mono).toBeVisible();
@@ -177,9 +177,9 @@ test("a text and code font picked here apply across the App, load, and are kept 
 
   // Back to the defaults.
   await openAppSettings(page);
-  await font.getByRole("combobox", { name: "Text" }).click();
+  await font.getByRole("combobox", { name: "Font", exact: true }).click();
   await page.getByRole("option", { name: "Inter" }).click();
-  await font.getByRole("combobox", { name: "Code" }).click();
+  await font.getByRole("combobox", { name: "Code font" }).click();
   await page.getByRole("option", { name: "JetBrains Mono" }).click();
   await expect.poll(() => appStyle(page, "--mono")).toMatch(/^"JetBrains Mono Variable"/);
   expect(await appStyle(page, "font-family")).toMatch(/^"Inter Variable"/);

@@ -9,15 +9,21 @@ import { useClaudeFolder } from "./api";
 import { ListRow } from "./ListRow";
 import { NewButton, Panel } from "./Panel";
 import { RoleDialog } from "./RoleDialog";
+import { useLinkedItem } from "./useLinkedItem";
 
 /** What's open over the list: a role's dialog (or New role's), or the question before deleting one. */
 type Open = { edit: Role | BadRole | "new" } | { remove: Role | BadRole };
 
 /** Admin › Roles: the user's Claude agents, the default one starred. */
-export function RolesSection() {
+export function RolesSection({ item }: { item?: string | undefined }) {
   const { list: roles, error, refresh } = useRoles();
   const folder = useClaudeFolder();
   const [open, setOpen] = useState<Open>();
+  useLinkedItem(
+    item,
+    roles?.find((r) => r.id === item),
+    (edit) => setOpen({ edit }),
+  );
   const close = () => {
     setOpen(undefined);
     refresh();

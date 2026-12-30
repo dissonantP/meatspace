@@ -121,6 +121,18 @@ test("the other takes what it picks, reviews code and what would replace its own
   await shot(page, "waiting");
   expect(read(server, "CLAUDE.md")).toBe("The server's own.\n");
   expect(read(server, "workflows/ship.js")).toBe("");
+
+  // Also from the Overview, which says where approving replaces the user's own.
+  await page.goto(`${server.base}/admin/overview`);
+  const own = page.getByRole("listitem").filter({ hasText: "New instructions file to review: CLAUDE.md" });
+  await expect(own).toContainText("Approving replaces your own one here.");
+  await shot(page, "overview");
+  await own.getByRole("button", { name: "Review" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Replace" })).toBeEnabled();
+  await expect(page.getByRole("dialog")).toContainText("- The server's own.");
+  await shot(page, "overview-review");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.goto(`${server.base}/admin/sharing`);
   for (let left = 2; left; left--) {
     await review().first().click();
     const dialog = page.getByRole("dialog");

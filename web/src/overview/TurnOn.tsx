@@ -45,12 +45,25 @@ export function CommandFailed({ machine, failed }: { machine: string; failed: { 
   );
 }
 
+type TurnOnProps = {
+  machine: string;
+  what: "text" | "code";
+  /** Not the one filled button where it stands. */
+  plain?: boolean;
+  done: () => void;
+};
+
 /** Turn on: sharing text, or hooks and workflows, on a machine. */
-export function TurnOn({ machine, what, done }: { machine: string; what: "text" | "code"; done: () => void }) {
+export function TurnOn({ machine, what, plain, done }: TurnOnProps) {
   const { running, failed, run } = useMachineCommand(machine, done);
   return (
     <>
-      <button type="button" className="primary" disabled={running} onClick={() => void run("turn-on", { what })}>
+      <button
+        type="button"
+        className={plain ? undefined : "primary"}
+        disabled={running}
+        onClick={() => void run("turn-on", { what })}
+      >
         {running ? "Turning on…" : "Turn on"}
       </button>
       {failed && <CommandFailed machine={machine} failed={failed} />}

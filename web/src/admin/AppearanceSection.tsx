@@ -10,56 +10,53 @@ import { NewButton, Panel, Setting } from "./Panel";
 import { SchemeCard } from "./SchemeCard";
 import { SchemeEditor } from "./SchemeEditor";
 
-/** Admin › Appearance: text size, fonts and color scheme, kept by this browser. */
+/** Admin › Appearance: the text's size and fonts, and the color scheme, kept by this browser. */
 export function AppearanceSection() {
   return (
     <>
-      <TextSizePanel />
-      <FontPanel />
+      <TextPanel />
       <SchemePanel />
     </>
   );
 }
 
 /** A−, the size as a share of the default, A+ and reset: the same setting zooming changes. */
-function TextSizePanel() {
+function TextSize() {
   const size = useTextSize();
   const smaller = stepTextSize(size, -1);
   const larger = stepTextSize(size, 1);
   const share = Math.round((size / DEFAULT_TEXT_SIZE) * 100);
   return (
-    <Panel title="Text size">
-      <Setting name="Size">
-        <div className="ms-text-size">
-          <button
-            type="button"
-            title="Smaller text (Ctrl −)"
-            aria-label="Smaller text"
-            disabled={smaller === size}
-            onClick={() => setTextSize(smaller)}
-          >
-            A−
-          </button>
-          <output aria-label="Text size">{share}%</output>
-          <button
-            type="button"
-            title="Larger text (Ctrl +)"
-            aria-label="Larger text"
-            disabled={larger === size}
-            onClick={() => setTextSize(larger)}
-          >
-            A+
-          </button>
-          <IconButton
-            name="reset"
-            label="Reset to 100% (Ctrl 0)"
-            className="ghost"
-            disabled={size === DEFAULT_TEXT_SIZE}
-            onClick={() => setTextSize(DEFAULT_TEXT_SIZE)}
-          />
-        </div>
-      </Setting>
-    </Panel>
+    <Setting name="Size">
+      <div className="ms-text-size">
+        <button
+          type="button"
+          title="Smaller text (Ctrl −)"
+          aria-label="Smaller text"
+          disabled={smaller === size}
+          onClick={() => setTextSize(smaller)}
+        >
+          A−
+        </button>
+        <output aria-label="Text size">{share}%</output>
+        <button
+          type="button"
+          title="Larger text (Ctrl +)"
+          aria-label="Larger text"
+          disabled={larger === size}
+          onClick={() => setTextSize(larger)}
+        >
+          A+
+        </button>
+        <IconButton
+          name="reset"
+          label="Reset to 100% (Ctrl 0)"
+          className="ghost"
+          disabled={size === DEFAULT_TEXT_SIZE}
+          onClick={() => setTextSize(DEFAULT_TEXT_SIZE)}
+        />
+      </div>
+    </Setting>
   );
 }
 
@@ -69,19 +66,20 @@ const TEXT_OPTIONS = optionsOf(TEXT_FONTS);
 const CODE_OPTIONS = optionsOf(CODE_FONTS);
 const STYLE_OPTIONS = optionsOf(STYLES);
 
-function FontPanel() {
+function TextPanel() {
   const look = useLook();
   return (
-    <Panel title="Font">
+    <Panel title="Text">
+      <TextSize />
       <div className="ms-fonts">
         <Select
-          label="Text"
+          label="Font"
           options={TEXT_OPTIONS}
           value={look.font}
           onChange={(v) => setLook({ font: v as typeof look.font })}
         />
         <Select
-          label="Code"
+          label="Code font"
           options={CODE_OPTIONS}
           value={look.mono}
           onChange={(v) => setLook({ mono: v as typeof look.mono })}

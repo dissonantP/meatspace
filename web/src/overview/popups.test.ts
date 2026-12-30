@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { newNeeds } from "./popups";
 
 const need = (id: string, version = "1"): Need => ({
+  kind: "setup",
   id,
   version,
   title: id,

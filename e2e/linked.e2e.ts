@@ -216,6 +216,21 @@ test("the App lists the spaces there apart, and its chat can be read and written
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   });
   await expect(page.getByText("need Full access")).toBeVisible();
+
+  // A failed request says so plainly, without its address, and keeps the text.
+  await page.route("**/messages", (route) => route.fulfill({ status: 500 }));
+  await box.fill("never sent");
+  await page.getByRole("button", { name: "Send" }).click();
+  const unsent = page.getByRole("alert").filter({ hasText: "Your message wasn’t sent." });
+  await unsent.getByText("Details").click();
+  await expect(unsent).toContainText("The server couldn’t do that.");
+  await expect(unsent).not.toContainText("/api/");
+  await expect(unsent.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(box).toHaveValue("never sent");
+  await page.screenshot({ path: `test-results/shots/linked-not-sent-${info.project.name}.png` });
+  await unsent.getByRole("button", { name: "Dismiss" }).click();
+  await box.fill("");
+  await page.unroute("**/messages");
   expect((await gives("full")).status()).toBe(204);
 });
 

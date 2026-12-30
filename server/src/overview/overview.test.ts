@@ -101,7 +101,7 @@ test("a machine's own files are one line, and keeping them stops those items bei
   const [need] = (await it.list()).needs;
   expect(need?.title).toBe("box has its own version of the output style “brief”");
   expect(need?.detail).toBe(
-    "brief.md differs from your shared one. Update the client on box to see how. If you use the shared version, a backup stays on box.",
+    "brief.md differs from yours. Update the client on box to see how. Replacing it with yours keeps a backup on box.",
   );
   expect(need?.actions[0]).toEqual({ do: "use-shared", take: ["output-styles/brief.md"], all: [], shows: false });
   expect(await it.dismiss("own-files:box")).toBe(true);
@@ -176,7 +176,7 @@ test("a sign-in about to end, a failed environment and command, and what can't b
       ],
       background: { host: "box", problem: "box is offline" },
     }),
-  ).toEqual(["wake:box", "login-ending:claude", "background", "environment:e-1", "role:x", "unreadable:skills/a/s.md"]);
+  ).toEqual(["wake:box", "background", "environment:e-1", "role:x", "unreadable:skills/a/s.md", "login-ending:claude"]);
 });
 
 test("what waits for review", async () => {
@@ -226,7 +226,7 @@ test("the files that differ are named, within their item where there's one, and 
   const sent = new Set(kept.map((k) => k.path));
   const [need] = await needs({ machines: [machine({ showsOwn: true, shared: { kept } }, { sent })] });
   expect(need?.detail).toBe(
-    "SKILL.md, a.md and 2 more files differ from your shared one. If you use the shared version, a backup stays on box.",
+    "SKILL.md, a.md and 2 more files differ from yours. Replacing it with yours keeps a backup on box.",
   );
   expect(need?.actions[0]).toMatchObject({ do: "use-shared", shows: true });
 });
@@ -236,4 +236,47 @@ test("a client that can't show its own files says an update is needed", async ()
   const machines = [machine({ updateAvailable: true, shared }, { release: 22, sent: new Set(["CLAUDE.md"]) })];
   const [client] = await needs({ machines });
   expect(client?.detail).toContain("How box's own files differ from yours can't be shown until then.");
+});
+
+test("what's broken is listed first, then what waits for an OK, then what isn't set up", async () => {
+  const list = await needs({
+    machines: [machine({ sharedCode: false, commandFailed: { wake: "no" } })],
+    items: [item("hooks", "guard", { waiting: "new", hash: "h1" })],
+  });
+  expect(list.map((n) => [n.id, n.kind])).toEqual([
+    ["wake:box", "broken"],
+    ["review:hooks:guard", "review"],
+    ["code-off:box", "setup"],
+  ]);
+});
+
+test("raw errors stand apart from the plain sentence", async () => {
+  const [environment, role] = await needs({
+    environments: [{ name: "e-1", kind: "k", state: "failed", said: "", error: "exit 1: no", spaces: [] }],
+    brokenRoles: [{ id: "x", error: "bad yaml at 3" }],
+  });
+  expect(environment).toMatchObject({ detail: "It isn't ready to use.", raw: "exit 1: no" });
+  expect(role).toMatchObject({ raw: "bad yaml at 3" });
+  expect(role?.detail).not.toContain("bad yaml");
+  expect(role?.actions).toEqual([{ do: "open", section: "roles", label: "Open role", item: "x" }]);
+});
+
+test("a taken item is reviewed from the list, saying where it replaces the user's own", async () => {
+  const taken = [
+    { id: "styles:brief", type: "styles" as const, name: "brief", waiting: "new" as const, hash: "h", link: "desk" },
+  ];
+  const [need] = await needs({ taken: [{ ...taken[0]!, replaces: true }] });
+  expect(need?.detail).toBe("From desk. Approving replaces your own one here.");
+  expect(need?.actions).toEqual([
+    {
+      do: "review-taken",
+      id: "styles:brief",
+      type: "styles",
+      name: "brief",
+      waiting: "new",
+      link: "desk",
+      replaces: true,
+    },
+  ]);
+  expect((await needs({ taken }))[0]?.detail).toBe("From desk. Nothing here changes until you approve.");
 });

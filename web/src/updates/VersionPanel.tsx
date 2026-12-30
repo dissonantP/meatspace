@@ -4,6 +4,7 @@ import { ToCopy } from "../admin/MachineStatus";
 import { Panel } from "../admin/Panel";
 import { api, errorText, putJson } from "../api";
 import { Switch } from "../ui/Field";
+import { RawDetails } from "../ui/RawDetails";
 import { ErrorState } from "../ui/StatePatterns";
 import { usePolled } from "../usePolled";
 import { UpdateButton } from "./UpdateButton";
@@ -40,7 +41,7 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
   const listed = !!need;
   useEffect(() => void (listed || refresh()), [listed, refresh]);
   if (!value) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : null;
-  const { kind, running, newer, problem, run, check, checkedAt } = value;
+  const { kind, running, newer, problem, said, run, check, checkedAt } = value;
   if (kind === "none" || !running) return null;
   const attempt = (request: () => Promise<unknown>) => {
     setBusy(true);
@@ -61,12 +62,10 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
           {kind === "developed" && " This install was set up with deploy.sh, so run that to update it."}
         </p>
         {updating && <p role="status">{run.step}… The page comes back by itself after the restart.</p>}
-        {run?.state === "failed" && !need && <ErrorState message={run.error ?? "The update failed."} />}
-        {run?.state === "failed" && run.output && (
-          <details>
-            <summary>What it said</summary>
-            <pre>{run.output}</pre>
-          </details>
+        {run?.state === "failed" && !need && <ErrorState message="The update didn't finish." />}
+        {run?.state === "failed" && (
+          // The list's own entry for it has what went wrong in a sentence already.
+          <RawDetails text={[!need && run.error, run.output].filter(Boolean).join("\n\n")} />
         )}
         {offered && !updating && (
           <>
@@ -81,6 +80,7 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
           </>
         )}
         {problem && !updating && <ErrorState message={problem} />}
+        {!updating && <RawDetails text={said} />}
         {kind === "by-hand" && newer && (
           <ToCopy label="Run these in the checkout, then restart Meatspace" text={BY_HAND} />
         )}

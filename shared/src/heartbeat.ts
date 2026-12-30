@@ -62,3 +62,17 @@ export function describeHeartbeat({ days, time }: Heartbeat): string {
       .join(", ");
   return `Every ${when} at ${at}`;
 }
+
+const ordinal = (n: number) => {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${(!teen && ["st", "nd", "rd"][(n % 10) - 1]) || "th"}`;
+};
+
+/** "Monthly on the 1st at 10:00", where the cron is one day of every month at one time. */
+export function describeMonthly(cron: string): string | undefined {
+  const m = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/.exec(cron.trim().replace(/\s+/g, " "));
+  if (!m) return undefined;
+  const [minute, hour, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (minute > 59 || hour > 23 || day < 1 || day > 31) return undefined;
+  return `Monthly on the ${ordinal(day)} at ${hour}:${String(minute).padStart(2, "0")}`;
+}

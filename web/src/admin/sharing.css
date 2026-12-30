@@ -13,7 +13,12 @@
   height: auto;
   min-height: var(--row-h);
 }
-.ms-share .ms-row-text {
+/* Past Row's one-line height, the button's too (.ms-row .ms-row-open), or a long name is cut through. */
+.ms-share .ms-row > .ms-row-text {
+  height: auto;
+  min-height: var(--row-h);
+  padding-block: var(--row-wrap-pad);
+  line-height: var(--lh);
   white-space: normal;
   overflow-wrap: anywhere;
 }

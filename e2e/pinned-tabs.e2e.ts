@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { projectsFixture } from "../playwright.config";
-import { pinRow, unpinAll } from "./pins";
+import { pin, pinRow, unpinAll } from "./pins";
 
 // Task 425: a space's tabs pinned to the top bar, and listed in the sidebar's Pinned mode.
 test.skip(!!process.env.MEATSPACE_E2E_URL, "makes fixture folders on the server's own machine");
@@ -127,4 +127,40 @@ test("tabs are pinned by their button, and open from the top bar and the sidebar
 
   await unpinAll(page);
   await expect(row).toBeHidden();
+});
+
+test("in Pinned, a pin with a long parent name keeps its own name, and the parent's is cut", async ({ page }, info) => {
+  const stamp = Date.now().toString(36).slice(-3);
+  const post = async (name: string, parentId?: string) => {
+    const res = await page.request.post("/api/spaces", { data: { name, ...(parentId && { parentId }) } });
+    const { id } = (await res.json()) as { id: string };
+    // Children first, for the clean-up.
+    made.unshift(id);
+    return id;
+  };
+  const notes = `Newspapers ${stamp}`;
+  for (const parent of ["Home renovation", "Newsletter"])
+    await pin(page, await post(notes, await post(`${parent} plans and everything else about it ${stamp}`)));
+  await page.goto("/");
+  // A sidebar just wide enough not to count as narrow (a phone's is the screen).
+  await page.evaluate(() => localStorage.setItem("meatspace.navigatorWidth", "300"));
+  await page.goto("/?mode=pinned");
+  const rows = page.locator(".ms-nav-pins > .ms-row").filter({ hasText: stamp });
+  await expect(rows).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("pinned.png") });
+  for (const row of await rows.all()) {
+    const name = row.locator(".ms-row-text");
+    const cut = (el: Element) => el.scrollWidth > el.clientWidth;
+    expect(await name.evaluate(cut)).toBe(false);
+    expect(await row.locator(".ms-nav-pin-parent").evaluate(cut)).toBe(true);
+    const [box, tab] = [await row.boundingBox(), await row.locator(".ms-nav-pin-tab").boundingBox()];
+    const title = await name.boundingBox();
+    if (!box || !tab || !title) throw new Error("not shown");
+    expect(tab.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(tab.y + tab.height).toBeLessThanOrEqual(box.y + box.height);
+    expect(tab.x + tab.width).toBeLessThanOrEqual(box.x + box.width);
+  }
+  // The label is part of the row: a click on it opens the space.
+  await rows.first().locator(".ms-nav-pin-parent").click({ force: true });
+  await expect(page).toHaveURL(/\/s\//);
 });

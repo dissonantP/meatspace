@@ -62,7 +62,7 @@ The top bar's gear (the first thing at the left; task 266) replaces the navigato
 
 ### Pages
 
-- Overview: what needs you, what works, the version.
+- Overview: what needs you, how things stand, the version.
 - Agents: Instructions & skills; Roles; Accounts & defaults (accounts, agent CLIs, one form for what a new space starts with, usage limit, reply format); Summaries & background work.
 - Automation: Schedules; Workflows.
 - Machines: Ephemeral environments (the environments, their types, then Other machines, listed apart, and the main machine; an environment's own machine settings open from its dialog); Links.
@@ -82,7 +82,7 @@ The group names are small muted labels in the list. No page holds one setting. "
 
 - A setting is a row: its name in `--fg`, a muted line under it only where a wrong choice costs something, and its control at its natural width at the right (under it on a phone). A select or number field is never as wide as the page. Space for an error appears with the error.
 - A list row is its name, a muted description (wrapping to a second line, never cut off with no way to read it), its status, and its actions. A line Meatspace writes under a name starts with a capital (`admin/sentence.ts` where it's made of parts); a name, path or raw error there stays as it is, and it never just repeats the status. A leading icon only where it tells rows apart.
-- The button that makes a new one is in the section's heading, before the items; where both don't fit on a line it goes under the heading, which is never squeezed.
+- The button that makes a new one is under the section's heading, before the items, on every page and width.
 - A tree is collapsible and collapsed to begin with. A page's main list stays open; a long secondary list is collapsed: a row that says how many, opening to them.
 - An empty list is one row saying what would be there, beside the same New button.
 
@@ -92,7 +92,7 @@ One glyph and word, the same words on every page, never the machine's own name a
 
 ### Overview
 
-A "Needs you" row is a one-line title, one muted line, and its actions in the right column (under the text on a phone), with at most one filled button on the page. Broken comes first, then waiting for your OK, then setup. "Working" is a row per thing with its status in the status column. On a phone the page list comes first, its Overview row carrying the count.
+A "Needs you" row is a one-line title, one muted line, and its actions in a column at the right (under the text on a phone). Broken comes first, then waiting for your OK, then setup. The page has one filled button: the first of the first row that fixes something. Raw output is behind "Details". A button that opens another page opens the thing itself where the need names one. "Status" is a row per thing with its status in the status column. On a phone the page list comes first, its Overview row carrying the count.
 
 ### Explanations and words
 

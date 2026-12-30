@@ -13,7 +13,7 @@ function machineLine({ machines, plainHosts }: Facts): Working | undefined {
     asleep.length && `${listed(asleep.map((m) => m.info.name))} asleep`,
     away.length && `${listed(away.map((m) => m.info.name))} offline`,
     plainHosts.length &&
-      `${plainHosts.length > 3 ? plural(plainHosts.length, "host") : listed(plainHosts)} not checked`,
+      `${plainHosts.length > 3 ? plural(plainHosts.length, "machine") : listed(plainHosts)} not checked`,
   ].filter(Boolean);
   return { label: "Machines", detail: detail.join(" · "), ok: !away.length && !plainHosts.length };
 }
@@ -44,6 +44,6 @@ export function working(facts: Facts, needs: Need[]): Working[] {
     return connected && !!shared?.at && !shared.error && !shared.kept?.length;
   });
   if (inStep.length && inStep.length === sharing.length)
-    lines.push({ label: "Shared files", detail: `in step on ${plural(inStep.length, "machine")}`, ok: true });
+    lines.push({ label: "Copied files", detail: `up to date on ${plural(inStep.length, "machine")}`, ok: true });
   return lines;
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SharedItem } from "./shared-instructions";
+import { SharedItem, SharedTypeId } from "./shared-instructions";
 
 /**
  * What needs the user, made in one place on the server (/api/overview) and read by everything that says something is
@@ -26,15 +26,30 @@ export const NeedAction = z.discriminatedUnion("do", [
   /** Keeps its own, or leaves sharing off: not brought up again. */
   z.object({ do: z.literal("dismiss"), label: z.string() }),
   z.object({ do: z.literal("review"), item: SharedItem, machines: z.array(z.string()) }),
+  /** What a linked Meatspace (`link`) has, to approve here. `replaces`: something of the user's own makes way for it. */
+  z.object({
+    do: z.literal("review-taken"),
+    id: z.string(),
+    type: SharedTypeId,
+    name: z.string(),
+    waiting: z.enum(["new", "changed", "removed"]),
+    replaces: z.boolean().optional(),
+    link: z.string(),
+  }),
   z.object({ do: z.literal("login"), cli: z.string() }),
   z.object({ do: z.literal("retry"), environment: z.string() }),
   /** Updates Meatspace itself, after saying what that interrupts. */
   z.object({ do: z.literal("update-host"), again: z.boolean(), byHand: z.boolean() }),
-  z.object({ do: z.literal("open"), section: z.string(), label: z.string() }),
+  /** `item`: what on that page it's about, which opens there. */
+  z.object({ do: z.literal("open"), section: z.string(), label: z.string(), item: z.string().optional() }),
 ]);
 export type NeedAction = z.infer<typeof NeedAction>;
 
+/** The order they're listed in: something doesn't work, something waits for the user's OK, something isn't set up. */
+export const NEED_KINDS = ["broken", "review", "setup"] as const;
+
 export const Need = z.object({
+  kind: z.enum(NEED_KINDS),
   /** What a link to it names (`/admin/overview/<id>`), readable and the same for as long as the matter is. */
   id: z.string(),
   /** Another one is news again. */
@@ -43,6 +58,8 @@ export const Need = z.object({
   title: z.string(),
   /** What doesn't work because of it, and what the button does. */
   detail: z.string(),
+  /** What a command or a file said, as it is: shown only when asked for. */
+  raw: z.string().optional(),
   /** A few words, for a row that already says which machine. */
   short: z.string(),
   machine: z.string().optional(),

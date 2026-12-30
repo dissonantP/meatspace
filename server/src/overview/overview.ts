@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hookFolders, itemOf, type Need, type Overview as OverviewInfo } from "@meatspace/shared";
+import { hookFolders, itemOf, NEED_KINDS, type Need, type Overview as OverviewInfo } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
 import type { Facts } from "./facts";
@@ -63,4 +63,7 @@ export class Overview {
   }
 }
 
-const needsOf = (facts: Facts): Need[] => [machineNeeds, ...otherNeeds].flatMap((of) => of(facts));
+const needsOf = (facts: Facts): Need[] =>
+  [machineNeeds, ...otherNeeds]
+    .flatMap((of) => of(facts))
+    .sort((a, b) => NEED_KINDS.indexOf(a.kind) - NEED_KINDS.indexOf(b.kind));

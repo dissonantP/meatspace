@@ -27,6 +27,7 @@ import {
 } from "./sharing";
 import { TakingPanels } from "./TakingPanels";
 import { useTaking } from "./taking";
+import { useLinkedItem } from "./useLinkedItem";
 import "./sharing.css";
 
 const REVIEW_WAITS = "anything new or changed isn't copied until you approve it.";
@@ -42,7 +43,7 @@ type Tick = (item: SharedItem, machine: string, on: boolean) => void;
 type Compare = (item: SharedItem, machine: string) => void;
 
 /** Admin › Sharing: what the other machines get, which of them, and what waits for review. */
-export function SharingSection() {
+export function SharingSection({ item: linkedItem }: { item?: string | undefined }) {
   const { value, error, refresh } = useSharing(SHARING_POLL_MS.page);
   const [failed, setFailed] = useState<string>();
   const [opened, setOpened] = useState<string>();
@@ -50,6 +51,7 @@ export function SharingSection() {
   const [comparing, setComparing] = useState<{ id: string; machine: string }>();
   const [unreviewing, setUnreviewing] = useState<SharedType>();
   const taking = useTaking(SHARING_POLL_MS.page);
+  useLinkedItem(linkedItem, value?.items.find((i) => i.id === linkedItem)?.id, setOpened);
   if (!value) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   const machines = value.machines.length > 0;
   if (!taking.value && !machines)

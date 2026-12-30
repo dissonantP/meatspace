@@ -6,6 +6,16 @@ const run = promisify(execFile);
 /** A fetch that would ask for something fails instead, and one that hangs ends. */
 const FETCH_MS = 120_000;
 
+/** A fetch that failed: in words for the user, with what git said apart. */
+export class FetchError extends Error {
+  constructor(
+    message: string,
+    readonly said: string,
+  ) {
+    super(message);
+  }
+}
+
 /** The git checkout the server runs from. */
 export class Checkout {
   constructor(readonly root: string) {}
@@ -55,7 +65,7 @@ export class Checkout {
     const { remote, merge } = await this.upstream();
     const args = ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, merge];
     await this.git(args, FETCH_MS).catch((e: { stderr?: string; message: string }) => {
-      throw new Error(`Couldn't fetch from ${remote}: ${(e.stderr || e.message).trim()}`);
+      throw new FetchError(`Couldn't fetch from ${remote}.`, (e.stderr || e.message).trim());
     });
     return this.git(["rev-parse", "FETCH_HEAD"]);
   }

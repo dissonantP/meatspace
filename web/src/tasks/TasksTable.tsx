@@ -279,12 +279,13 @@ function TaskName({
     // The narrowest tables have no columns for these two.
     (task.running || task.lastOutcome) && { text: <LastRun task={task} onOpen={onLastRun} />, only: "ms-task-mark" },
     task.showInWhatsNew && { text: <Icon name="bell" label="Shows in What's new" />, only: "ms-task-mark" },
-    !task.enabled && { text: "off" },
     // Outside a space, these two have columns of their own when the table is wide.
     !inSpace && space && { text: space, only: "ms-task-narrow" },
     { text: <ScheduleText task={task} />, only: inSpace ? "" : "ms-task-narrow" },
     inSpace && task.enabled && !task.held && task.nextRun && { text: `next ${when(task.nextRun)}` },
     inSpace && task.lastRun && { text: `last ${when(task.lastRun)}` },
+    // After when it runs: first, it took a line to itself on a phone.
+    !task.enabled && { text: "off" },
     linked ? thereNote(task) : commandNote(task),
     flow && {
       text:

@@ -39,15 +39,18 @@ function updateNotes({ info }: MachineFacts): string {
   return "Its agents stop for the update, and go on when next used.";
 }
 
+const openMachine = (name: string): NeedAction => ({ do: "open", section: "hosts", label: "Open machine", item: name });
+
 /** The client has to be installed, forgotten or updated for something to work. */
 function client(machine: MachineFacts, facts: Facts): Need | undefined {
   const { info, updatable } = machine;
   const { name, needs, update, lastSeen } = info;
   const about = { machine: name, actions: [] as NeedAction[] };
-  const hosts: NeedAction = { do: "open", section: "hosts", label: "Open machines" };
+  const hosts = openMachine(name);
   if (needs === "forget")
     return {
       ...about,
+      kind: "broken",
       id: `client:${name}`,
       version: "forget",
       short: "client is another Meatspace's",
@@ -59,6 +62,7 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
   if (needs === "install" && lastSeen)
     return {
       ...about,
+      kind: "broken",
       id: `client:${name}`,
       version: "install",
       short: "client missing",
@@ -76,6 +80,7 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
   if (running)
     return {
       ...id,
+      kind: "setup",
       short: "updating",
       title: `The Meatspace client on ${name} is being updated`,
       detail: "This takes a few minutes.",
@@ -84,11 +89,14 @@ function client(machine: MachineFacts, facts: Facts): Need | undefined {
   const again: NeedAction[] = updatable ? [{ do: "update", again: failed, account }] : [];
   return {
     ...id,
+    // Behind, but everything that's asked of it works, only where nothing is offline or failed.
+    kind: failed || needs === "update" ? "broken" : "setup",
     short: failed ? "update failed" : "client out of date",
     title: failed
       ? `Updating the Meatspace client on ${name} failed`
       : `The Meatspace client on ${name} is out of date`,
-    detail: [...lacks, failed ? update.said : updateNotes(machine)].filter(Boolean).join(" "),
+    detail: [...lacks, !failed && updateNotes(machine)].filter(Boolean).join(" ") || "The client is as it was.",
+    ...(failed && update.said && { raw: update.said }),
     actions: failed ? [...again, hosts] : again.length ? again : [hosts],
   };
 }
@@ -113,6 +121,7 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
   const items = itemsAt(paths, sent);
   const shows = !!info.showsOwn;
   return {
+    kind: "setup",
     id: `own-files:${name}`,
     version: versionOf(paths.toSorted()),
     machine: name,
@@ -120,11 +129,11 @@ function ownFiles({ info, sent }: MachineFacts): Need | undefined {
     title:
       items.length === 1 && items[0]
         ? `${name} has its own version of ${named(items[0])}`
-        : `${name} has its own versions of ${items.length} things you share`,
+        : `${name} has its own versions of ${items.length} things you copy to it`,
     detail: [
-      `${differing(paths, items.length)} from your shared ${items.length === 1 ? "one" : "ones"}.`,
+      `${differing(paths, items.length)} from yours.`,
       ...(shows ? [] : [`Update the client on ${name} to see how.`]),
-      `If you use the shared ${items.length === 1 ? "version" : "versions"}, a backup stays on ${name}.`,
+      `Replacing ${items.length === 1 ? "it" : "them"} with yours keeps a backup on ${name}.`,
     ].join(" "),
     actions: [
       { do: "use-shared", take, all, shows },
@@ -142,12 +151,13 @@ function sharingOff(machine: MachineFacts, facts: Facts): Need | undefined {
   const text = theirs.filter((i) => !runsCode(i));
   const code = theirs.filter(runsCode);
   const off = (what: "text" | "code", items: SharedItem[], risk: string): Need => ({
+    kind: "setup",
     id: `${what}-off:${name}`,
     version: "off",
     machine: name,
-    short: what === "text" ? "sharing is off" : "hooks and workflows off",
+    short: what === "text" ? "copying is off" : "hooks and workflows off",
     title: `Your ${typeNames(items.map((i) => i.type))} aren't copied to ${name}`,
-    detail: `Sharing them is off there. ${risk}`,
+    detail: `Copying them is off there. ${risk}`,
     actions: [
       { do: "turn-on", what },
       { do: "dismiss", label: "Leave it off" },
@@ -167,12 +177,14 @@ function trouble({ info }: MachineFacts, facts: Facts): Need[] {
   const needs: Need[] = [];
   if (shared?.error)
     needs.push({
+      kind: "broken",
       id: `send:${name}`,
       version: "failed",
       machine: name,
       short: "couldn't send",
-      title: `Your shared files couldn't be copied to ${name}`,
-      detail: `${name} has what it had before. ${shared.error}`,
+      title: `Your files couldn't be copied to ${name}`,
+      detail: `${name} has what it had before.`,
+      raw: shared.error,
       actions: [{ do: "open", section: "sharing", label: "Open Sharing" }],
     });
   if (!sharedCode) return needs;
@@ -180,13 +192,15 @@ function trouble({ info }: MachineFacts, facts: Facts): Need[] {
   for (const hook of shared?.hooks ?? [])
     if (hook.broken && hooks.has(hook.name))
       needs.push({
+        kind: "broken",
         id: `hook:${name}:${hook.name}`,
         version: versionOf(hook.broken),
         machine: name,
         short: `hook ${hook.name} can't run`,
         title: `The ${kind("hooks")} “${hook.name}” can't run on ${name}`,
-        detail: `What it should block goes through there. ${hook.broken}`,
-        actions: [{ do: "open", section: "sharing", label: "Open Sharing" }],
+        detail: "What it should block goes through there.",
+        raw: hook.broken,
+        actions: [{ do: "open", section: "sharing", label: "Open hook", item: `hooks:${hook.name}` }],
       });
   return needs;
 }
@@ -199,13 +213,15 @@ function commands({ info }: MachineFacts): Need[] {
     if (!said) return [];
     return [
       {
+        kind: "broken",
         id: `${which}:${name}`,
         version: versionOf(said),
         machine: name,
         short: `${which} command failed`,
         title: `The ${which} command for ${name} failed`,
-        detail: `${which === "wake" ? `${name} may not wake when a space there needs it.` : `${name} may stay awake.`} ${said}`,
-        actions: [{ do: "open", section: "hosts", label: "Open machines" }],
+        detail: which === "wake" ? `${name} may not wake when a space there needs it.` : `${name} may stay awake.`,
+        raw: said,
+        actions: [openMachine(name)],
       },
     ];
   });

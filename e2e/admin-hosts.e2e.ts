@@ -181,7 +181,7 @@ test("spaces folder: pick a new one; Auto folders made afterwards go there, earl
     await expect(section(page).getByRole("textbox", { name: "Spaces folder" })).toHaveValue(was);
     // The page says what it is.
     await expect(section(page)).toContainText("New spaces get their own folders here");
-    await section(page).getByRole("region", { name: "Spaces folder" }).getByRole("button", { name: "Browse…" }).click();
+    await section(page).getByRole("region", { name: "New spaces" }).getByRole("button", { name: "Browse…" }).click();
     const browser = page.getByRole("dialog", { name: "Pick a folder" });
     await browser.getByRole("button", { name: "Expand projects" }).click();
     await browser.getByRole("button", { name: basename(target), exact: true }).click();

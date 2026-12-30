@@ -1,0 +1,16 @@
+/* Raw text behind "Details". Only tokens. */
+.ms-raw {
+  align-self: stretch;
+  min-width: 0;
+}
+.ms-raw summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+.ms-raw pre {
+  max-height: calc(16 * var(--u));
+  overflow: auto;
+  margin: var(--sp-3) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

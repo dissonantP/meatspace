@@ -6,7 +6,7 @@ import { type UpdateInfo, UpdateRun, type Version } from "@meatspace/shared";
 import { z } from "zod";
 import type { Keeps, Work } from "../health/restart-wait";
 import { writeJsonFile } from "../json-file";
-import { Checkout } from "./checkout";
+import { Checkout, FetchError } from "./checkout";
 
 const run = promisify(execFile);
 const UNIT = "meatspace-update.service";
@@ -25,6 +25,7 @@ const Stored = z.object({
     .regex(/^[0-9a-f]{40,64}$/)
     .optional(),
   problem: z.string().optional(),
+  said: z.string().optional(),
 });
 
 /** Why an update can't be started, in words for the user. */
@@ -105,7 +106,7 @@ export class Updates {
   /** `blockers`: also say why it couldn't be updated as it is now, which takes asking git about every file. */
   async info({ blockers = false } = {}): Promise<UpdateInfo> {
     const [kind, running] = await Promise.all([this.kind(), this.running]);
-    const { check, checkedAt, target, problem } = this.stored();
+    const { check, checkedAt, target, problem, said } = this.stored();
     const offered = kind === "button" || kind === "by-hand";
     const newer =
       offered && target && (await this.checkout.isBehind(target)) ? await this.checkout.version(target) : undefined;
@@ -120,6 +121,7 @@ export class Updates {
       ...(offered && checkedAt && { checkedAt }),
       ...(newer && { newer: { commit: newer.commit, date: newer.date } }),
       ...(offered && (problem || blocked) && { problem: problem ?? blocked }),
+      ...(offered && said && { said }),
       ...(last && { run: last }),
     };
   }
@@ -134,9 +136,10 @@ export class Updates {
     if (kind !== "button" && kind !== "by-hand") return;
     const checkedAt = new Date().toISOString();
     try {
-      this.store({ checkedAt, target: await this.checkout.fetch(), problem: undefined });
+      this.store({ checkedAt, target: await this.checkout.fetch(), problem: undefined, said: undefined });
     } catch (e) {
-      this.store({ checkedAt, problem: (e as Error).message });
+      const said = e instanceof FetchError ? e.said : undefined;
+      this.store({ checkedAt, problem: (e as Error).message, said });
     }
   }
 

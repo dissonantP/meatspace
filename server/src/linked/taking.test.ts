@@ -94,6 +94,7 @@ test("what's here by that name is replaced only once it was seen", async () => {
   offer(["instructions:CLAUDE.md"]);
   await b.taking.take(onB, "instructions:CLAUDE.md");
   expect(read(b, "CLAUDE.md")).toBe("mine\n");
+  expect(b.taking.waiting()).toMatchObject([{ waiting: "new", replaces: true }]);
   const seen = await b.taking.content("instructions:CLAUDE.md");
   expect(seen.files).toEqual([{ path: "CLAUDE.md", now: "be brief\n", approved: "mine\n" }]);
   await b.taking.approve("instructions:CLAUDE.md", seen.hash);

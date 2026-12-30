@@ -7,11 +7,11 @@ ul.ms-working.ms-working {
   border: 0;
   list-style: none;
 }
+/* The text, then its buttons in a column of their own at the right, so however many there are never squeeze it. */
 ul.ms-needs > .ms-need {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(11 * var(--u));
+  align-items: start;
   gap: var(--sp-3) var(--sp-4);
   padding: var(--sp-4) 0;
   border-bottom: var(--bw) solid var(--hair);
@@ -25,7 +25,6 @@ ul.ms-needs > .ms-need[data-linked] {
   box-shadow: inset var(--sp-1) 0 0 var(--accent);
 }
 .ms-need-text {
-  flex: 1 1 calc(20 * var(--u));
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -39,13 +38,27 @@ ul.ms-needs > .ms-need[data-linked] {
 }
 .ms-need-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--sp-3);
 }
-/* What a button says when it didn't work goes under them all. */
+/* What a button says when it didn't work goes under them all, and needs the row's width. */
 .ms-need-actions > :not(button, dialog) {
   order: 1;
-  flex: 1 1 100%;
+}
+ul.ms-needs > .ms-need:has(.ms-need-actions > :not(button, dialog)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Under the text, side by side: a phone has no room beside it. */
+@media (max-width: 700px) {
+  ul.ms-needs > .ms-need {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-need-actions {
+    flex-flow: row wrap;
+  }
+  .ms-need-actions > :not(button, dialog) {
+    flex: 1 1 100%;
+  }
 }
 .ms-need-failed {
   max-width: calc(40 * var(--u));
