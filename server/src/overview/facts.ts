@@ -6,6 +6,7 @@ import type {
   Need,
   NotificationSettings,
   SharedItem,
+  UpdateInfo,
 } from "@meatspace/shared";
 
 /** One machine with the client, as the list is made from it. */
@@ -43,6 +44,8 @@ export type Facts = {
   notifications?: NotificationSettings | undefined;
   background?: { host: string; problem?: string | undefined } | undefined;
   environments: Environment[];
+  /** Meatspace's own version, and whether there's a newer one. */
+  update?: UpdateInfo | undefined;
   brokenRoles: { id: string; error: string }[];
   /** Hosts without the client, which nothing is known of. */
   plainHosts: string[];

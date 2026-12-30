@@ -8,6 +8,8 @@ export const lifecycle: {
   waiting?: RestartWaiting | undefined;
   /** It started on hold (see startHold). */
   onHold?: boolean;
+  /** The commit it started on, for the update that started it to see (deploy/update.ts). */
+  commit?: string | undefined;
 } = {
   bootId: randomUUID(),
   restarting: false,

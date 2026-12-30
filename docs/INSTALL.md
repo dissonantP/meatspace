@@ -114,6 +114,16 @@ Then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/meatspace.plist`. 
 
 ## Updating
 
+Meatspace looks once a day whether the branch it was cloned from has something newer, with a plain `git fetch` from its own remote (it sends nothing about you or your install; turn it off in Admin › Overview). Admin › Overview shows the version that runs, its date and whether there's a newer one, with Check now. New versions can come several times a day, so it only brings one up (the icon at the top and a pop-up) once the one running is a week old.
+
+### The Update button
+
+On the Linux service from `install.sh`, press Update there. It builds the new version beside the running one, waits up to 5 minutes for working agents, then restarts, and the page comes back by itself. If the build fails, the running version stays; if the new one doesn't come up, the old one is put back, and either way Admin says why. What a new version has already changed in your data isn't undone. It refuses a checkout with local changes (untracked files that git doesn't ignore count), commits of its own, or another branch. The log is `<config>/update/log`.
+
+An install from before the button gets it by updating once by hand, as below.
+
+### By hand
+
 A Linux service from `install.sh`, which keeps its settings:
 
 ```

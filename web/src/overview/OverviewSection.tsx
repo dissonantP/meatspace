@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Panel } from "../admin/Panel";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { StatusMark } from "../ui/StatusMark";
+import { useUpdateInfo, VersionPanel } from "../updates/VersionPanel";
 import { NeedRow } from "./NeedRow";
 import { active, useOverview } from "./overview";
 import "./overview.css";
@@ -10,14 +11,19 @@ import "./overview.css";
 export function OverviewSection({ item }: { item?: string | undefined }) {
   const { value, error, refresh } = useOverview();
   const seen = useRef(new Set<string>());
+  const update = useUpdateInfo();
   if (!value) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   // One the user left as it is shows only when a link names it.
   const needs = value.needs.filter((n) => !n.dismissed || n.id === item);
   // Not for one that was here and has just been fixed.
   for (const n of value.needs) seen.current.add(n.id);
   const gone = item !== undefined && !seen.current.has(item);
+  const version = <VersionPanel update={update} need={needs.find((n) => n.id === "update:meatspace")} />;
+  // While it updates, how that goes is what was just asked for.
+  const updating = update.value?.run?.state === "running";
   return (
     <>
+      {updating && version}
       {error && <ErrorState message={error} onRetry={refresh} />}
       {gone && <p className="ms-need-gone">What that link was about doesn't need you any more.</p>}
       <Panel title="Needs you">
@@ -45,6 +51,7 @@ export function OverviewSection({ item }: { item?: string | undefined }) {
           </ul>
         </Panel>
       )}
+      {!updating && version}
     </>
   );
 }

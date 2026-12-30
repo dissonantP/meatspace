@@ -9,6 +9,7 @@ import type { SharedSync } from "../machines/shared-sync";
 import type { NotificationStore } from "../notify/store";
 import type { RoleStore } from "../roles/store";
 import type { SpaceDefaultsSetting } from "../spaces/defaults";
+import type { Updates } from "../updates/updates";
 import type { Facts, MachineFacts } from "./facts";
 
 /** Where the list's facts come from; a part left out has nothing to say. */
@@ -27,6 +28,7 @@ export type Sources = {
   notifications?: Pick<NotificationStore, "settings"> | undefined;
   background?: BackgroundWork | undefined;
   environments?: Pick<Environments, "list"> | undefined;
+  updates?: Pick<Updates, "info"> | undefined;
 };
 
 /** How long what another machine says of its login is waited for. */
@@ -85,6 +87,7 @@ export async function gather(sources: Sources): Promise<Facts> {
     account: accountWatch?.liveAccount(here),
     notifications: sources.notifications?.settings(),
     background: await backgroundFacts(sources.background),
+    update: await sources.updates?.info(),
     environments: sources.environments?.list().environments ?? [],
     brokenRoles: sources.roles.list().flatMap((r) => ("error" in r ? [{ id: r.id, error: r.error }] : [])),
     plainHosts: agents.hostInfo().flatMap((h) => (!h.client && !isMeatspaceHost(h.name) ? [h.name] : [])),

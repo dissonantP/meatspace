@@ -90,6 +90,8 @@ import { spaceMovesApproved, taskRoutes } from "./tasks/routes";
 import type { Tasks } from "./tasks/tasks";
 import type { TerminalBackend } from "./terminals/backend";
 import { terminalRoutes } from "./terminals/routes";
+import { updateRoutes } from "./updates/routes";
+import type { Updates } from "./updates/updates";
 import { usageRoutes } from "./usage/routes";
 import { type SpaceUsage, spaceUsageRoutes } from "./usage/space-usage";
 
@@ -163,6 +165,7 @@ export function createApp({
   prewarmDocs,
   configDir,
   clis,
+  selfUpdates,
 }: {
   auth: Auth;
   /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
@@ -253,6 +256,8 @@ export function createApp({
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
+  /** Meatspace updating itself; left out by tests that don't use it. */
+  selfUpdates?: Updates;
   /** Where the list of what needs the user keeps what they left as it is; without it there's no list. */
   configDir?: string;
   /** The agent CLIs on this machine, as last looked at. */
@@ -293,6 +298,7 @@ export function createApp({
               notifications: notifications?.store,
               background: reporting?.background,
               environments,
+              updates: selfUpdates,
             }),
           (id, machine, keep) => {
             shared?.sharing.keepOwn(id, machine, keep);
@@ -418,6 +424,7 @@ export function createApp({
         : new Hono(),
     )
     .route("/api/overview", overview ? overviewRoutes(overview) : new Hono())
+    .route("/api/updates", selfUpdates ? updateRoutes(selfUpdates) : new Hono())
     .route(
       "/api/agent-clis",
       spaces ? agentCliRoutes(logins ?? new AgentLogins({ terminals, agents }), spaces.store) : new Hono(),

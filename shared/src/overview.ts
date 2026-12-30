@@ -22,6 +22,8 @@ export const NeedAction = z.discriminatedUnion("do", [
   z.object({ do: z.literal("review"), item: SharedItem, machines: z.array(z.string()) }),
   z.object({ do: z.literal("login"), cli: z.string() }),
   z.object({ do: z.literal("retry"), environment: z.string() }),
+  /** Updates Meatspace itself, after saying what that interrupts. */
+  z.object({ do: z.literal("update-host"), again: z.boolean(), byHand: z.boolean() }),
   z.object({ do: z.literal("open"), section: z.string(), label: z.string() }),
 ]);
 export type NeedAction = z.infer<typeof NeedAction>;

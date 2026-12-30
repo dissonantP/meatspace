@@ -51,7 +51,7 @@ import { spaceReader } from "./flows/session";
 import { FlowStore } from "./flows/store";
 import { lifecycle } from "./health/lifecycle";
 import { released, startHold } from "./health/on-hold";
-import { RestartWait } from "./health/restart-wait";
+import { type Keeps, RestartWait, type Work } from "./health/restart-wait";
 import { MachineInstructions } from "./instructions/machine-instructions";
 import { SkillOverridesSetting } from "./instructions/overrides";
 import { Sharing } from "./instructions/sharing";
@@ -94,6 +94,7 @@ import { loadReader } from "./system/read";
 import { Tasks } from "./tasks/tasks";
 import { HerdrCoreBackend } from "./terminals/herdr-core/backend";
 import { attachTerminalSockets } from "./terminals/socket";
+import { isService, Updates } from "./updates/updates";
 import { readClaudeUsage } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
 import { cachedUsage } from "./usage/routes";
@@ -458,27 +459,28 @@ const spaceName = (id?: string) => (id && spaces.has(id) ? spaces.get(id).name :
 const holderUpdates = new Map<string, HolderUpdate>();
 // A deploy waits here until no agent is working. What it holds back meanwhile is on disk: the inboxes, the schedule's
 // clocks (what came due runs at the next start) and the marks of turns the limit cut off.
+const restartWorking = (keeps: Keeps): Work[] => [
+  ...agents
+    .atWork((host) => (isMeatspaceHost(host) ? keeps.here : keeps.elsewhere))
+    .map(({ id, doing }) => {
+      const session = agents.get(id);
+      return { spaceId: session?.spaceId, name: spaceName(session?.spaceId) ?? session?.title ?? id, doing };
+    }),
+  ...tasks.commandsRunning().map((spaceId) => ({
+    spaceId,
+    name: spaceName(spaceId) ?? spaceId,
+    doing: "a scheduled command",
+  })),
+  // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
+  ...(isResuming() ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
+  ...(moves.isMoving ? [{ name: "a space", doing: "moving to another machine" }] : []),
+  ...environments.atWork().map((name) => ({ name, doing: "being made or deleted" })),
+  ...([...holderUpdates.values()].some((update) => update.isSwitching)
+    ? [{ name: "the agents", doing: "moving to a new version of what runs them" }]
+    : []),
+];
 const restartWait = new RestartWait({
-  working: (keeps) => [
-    ...agents
-      .atWork((host) => (isMeatspaceHost(host) ? keeps.here : keeps.elsewhere))
-      .map(({ id, doing }) => {
-        const session = agents.get(id);
-        return { spaceId: session?.spaceId, name: spaceName(session?.spaceId) ?? session?.title ?? id, doing };
-      }),
-    ...tasks.commandsRunning().map((spaceId) => ({
-      spaceId,
-      name: spaceName(spaceId) ?? spaceId,
-      doing: "a scheduled command",
-    })),
-    // The turns a restart cut off start one at a time, and only this process knows what each was to be told.
-    ...(isResuming() ? [{ name: "turns the last restart cut off", doing: "resuming" }] : []),
-    ...(moves.isMoving ? [{ name: "a space", doing: "moving to another machine" }] : []),
-    ...environments.atWork().map((name) => ({ name, doing: "being made or deleted" })),
-    ...([...holderUpdates.values()].some((update) => update.isSwitching)
-      ? [{ name: "the agents", doing: "moving to a new version of what runs them" }]
-      : []),
-  ],
+  working: restartWorking,
   hold: (waitsFor) => {
     stopSchedule();
     const { changed, release } = chain.hold(waitsFor);
@@ -491,6 +493,19 @@ const restartWait = new RestartWait({
     };
   },
 });
+// Right from both server/src and server/dist, like webDist.
+const selfUpdates = new Updates({
+  root: resolve(import.meta.dirname, "../.."),
+  configDir: config.configDir,
+  isService,
+  working: (keeps) => restartWorking(keeps),
+  agentsApart: !!agentsFolder,
+});
+// Not waited for: nothing may come between the agents going on and the app they call.
+void selfUpdates.commit().then((commit) => {
+  lifecycle.commit = commit;
+});
+if (!onHold) selfUpdates.startChecking();
 const holderUpdateOn = (host: string) =>
   new HolderUpdate(() => agents.updateOf(host), {
     host,
@@ -702,6 +717,7 @@ agents.settingUp = (host) => environments.making(host);
 const app = createApp({
   ...config,
   environments,
+  selfUpdates,
   prewarmDocs: true,
   clis: () => seenClis,
   auth,

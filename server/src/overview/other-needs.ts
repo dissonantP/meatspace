@@ -1,6 +1,6 @@
 import { AGENT_CLIS, type AgentCliId, isReady, type Need, type NeedAction } from "@meatspace/shared";
 import type { Facts, Needs } from "./facts";
-import { kind, listed, versionOf } from "./words";
+import { kind, listed, plural, versionOf } from "./words";
 
 /** How long before a sign-in ends it's said, as the accounts in Agent CLIs do. */
 const SOON_MS = 7 * 24 * 3600_000;
@@ -161,4 +161,28 @@ const unreadable: Needs = ({ left, machines, brokenRoles }: Facts) => {
   ];
 };
 
-export const otherNeeds: Needs[] = [reviews, logins, notifications, background, environments, unreadable];
+/** How old the running version is before a newer one is brought up: new ones can come several times a day. */
+const OLD_MS = 7 * 24 * 3600_000;
+
+/** A newer Meatspace, once the running one has some age, and an update that failed. */
+const meatspace: Needs = ({ update, now }) => {
+  const { kind, running, newer, run } = update ?? {};
+  if (!running || (kind !== "button" && kind !== "by-hand")) return [];
+  const failed = run?.state === "failed";
+  if (run?.state === "running" || (!newer && !failed)) return [];
+  const age = now - Date.parse(running.date);
+  if (!failed && age < OLD_MS) return [];
+  const days = Math.floor(age / (24 * 3600_000));
+  return [
+    {
+      id: "update:meatspace",
+      version: failed ? run.startedAt : running.commit,
+      short: failed ? "update failed" : "newer version",
+      title: failed ? "Updating Meatspace failed" : "A newer Meatspace is available",
+      detail: failed ? (run.error ?? "") : `The one running is ${plural(days, "day")} old.`,
+      actions: [{ do: "update-host", again: failed, byHand: kind === "by-hand" }],
+    },
+  ];
+};
+
+export const otherNeeds: Needs[] = [meatspace, reviews, logins, notifications, background, environments, unreadable];

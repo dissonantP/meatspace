@@ -7,6 +7,7 @@ import { navigate } from "../route";
 import { CliLoginDialog } from "../terminals/CliLoginDialog";
 import { Dialog } from "../ui/Dialog";
 import { ErrorState } from "../ui/StatePatterns";
+import { UpdateButton } from "../updates/UpdateButton";
 import { useOverview } from "./overview";
 import { TurnOn } from "./TurnOn";
 import { UseShared } from "./UseShared";
@@ -85,6 +86,12 @@ function Action({ need, action }: { need: Need; action: NeedAction }) {
         </>
       );
     }
+    case "update-host":
+      return action.byHand ? (
+        button("How to update", () => document.querySelector(".ms-version")?.scrollIntoView({ block: "center" }))
+      ) : (
+        <UpdateButton again={action.again} started={done} />
+      );
     case "turn-on":
       return <TurnOn machine={machine} what={action.what} done={done} />;
     case "use-shared":

@@ -24,6 +24,15 @@ An agent's chat reply can hold HTML and inline CSS (`shared/src/styling.ts`, `we
 - Ready-made parts (an `openui` block) are the App's own components: only written-out strings, numbers and lists get through (`shared/src/parts`), within caps on their sizes and counts, and a block that isn't wholly valid stays code. Only the board names other statements, each once, so a few lines can't expand without end. Their strings are Markdown without HTML, so a link in one follows the rules above. The one thing they can do besides is a choice's button, which puts the name it shows in your message box; it never sends. That name is short, has no control or direction characters and doesn't start with `/`. The parser package's install script, which reports installs to its maker, is refused in `package.json` (`allowScripts`), and `OPENUI_TELEMETRY_DISABLED=1` is set for an npm too old to know that.
 - Only chat replies are drawn like this. Elsewhere (summaries, briefings, agents' queued messages, reading aloud) the listed tags are taken out, and a link's address stays, as Markdown.
 
+## Updating itself
+
+A new version is code that will run as your account, so this trusts the repo you cloned from, and whoever can push to it, as much as cloning it did. Nothing checks signatures, so the clone URL should be `https` or SSH: over `http` or `git://` anyone on the network could serve a version.
+
+- The server only fetches the branch the checkout follows, from the checkout's own remote. No request names a remote, a branch or a commit. The daily fetch sends what any `git fetch` sends; it can be switched off.
+- Only your login can see it, check, switch it off or start it; an agent's token is refused. That is a guard of the API, not of the machine: an agent with a shell on this machine can change the checkout itself.
+- The update runs in a unit of its own (`meatspace-update.service`), from a copy of the old version's `deploy/update.ts`. Fetched code first runs when it's built.
+- It moves only forward (`git merge --ff-only`) and refuses a checkout with changes of its own.
+
 ## Across machines
 
 Other hosts are assumed fully compromised, so nothing rests on what their agent says about itself (its mode, title or session id): only on the host Meatspace recorded for the session or set on the space, and on the level the user gave that machine (`machines/levels.ts`; Admin › Hosts, "What its agents can do"). Only the user changes a level, never an agent. The user's own calls aren't limited, and they can chat with a machine's agents and see all they say at any level. A space on another machine can have a level of its own instead ("A space's own level", below); what's said here of a machine's agents holds for each agent at its level.

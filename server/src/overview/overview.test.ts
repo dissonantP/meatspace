@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MachineInfo, SharedItem } from "@meatspace/shared";
+import type { MachineInfo, SharedItem, UpdateInfo } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import type { Facts, MachineFacts } from "./facts";
 import { Overview } from "./overview";
@@ -202,4 +202,20 @@ test("a machine is believed only about files it was sent", async () => {
   ];
   const machines = [machine({ shared: { left } }, { sent: new Set(["agents/a.md"]) })];
   expect(await ids({ machines })).toEqual(["unreadable:box:agents/a.md"]);
+});
+
+test("a newer Meatspace is brought up only once the running one is a week old, and a failed update at once", async () => {
+  const update = (date: string, more: Partial<UpdateInfo> = {}): UpdateInfo => ({
+    kind: "button",
+    check: true,
+    running: { commit: "abc1234", date },
+    newer: { commit: "def5678", date: "2029-12-31T00:00:00Z" },
+    ...more,
+  });
+  const failed = { state: "failed", step: "Building", startedAt: "2029-12-31T00:00:00Z", error: "no" } as const;
+  expect(await ids({ update: update("2029-12-30T00:00:00Z") })).toEqual([]);
+  expect(await ids({ update: update("2029-12-20T00:00:00Z") })).toEqual(["update:meatspace"]);
+  expect(await ids({ update: update("2029-12-30T00:00:00Z", { run: failed }) })).toEqual(["update:meatspace"]);
+  expect(await ids({ update: update("2029-12-20T00:00:00Z", { run: { ...failed, state: "running" } }) })).toEqual([]);
+  expect(await ids({ update: update("2029-12-20T00:00:00Z", { kind: "developed" }) })).toEqual([]);
 });

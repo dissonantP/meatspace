@@ -30,7 +30,7 @@ const AskRestart = z.object({
  * What a script on the host can do, with the token in `<config>/script-token` as `Authorization: Bearer` and nothing
  * else: POST /api/script/inbox posts a message to a space's agent, labeled as from the script `sender`, starting its
  * agent in the space's own settings if it has none. POST /api/script/restarting tells every open app that the server is about
- * to restart. With `restartWait` (on the script socket only), POST /api/script/restart-wait asks whether the server
+ * to restart. GET /api/script/health says which server this is. With `restartWait` (on the script socket only), POST /api/script/restart-wait asks whether the server
  * may restart now, holding back new work until it does or DELETE calls it off (see RestartWait; deploy.sh does all three). Goes before the session check, as it takes no session.
  */
 export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents, restartWait?: RestartWait) =>
@@ -49,6 +49,7 @@ export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents, resta
         await next();
       }),
     )
+    .get("/script/health", (c) => c.json({ bootId: lifecycle.bootId, commit: lifecycle.commit }))
     .post("/script/restarting", (c) => {
       lifecycle.restarting = true;
       return c.body(null, 204);

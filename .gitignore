@@ -1,6 +1,7 @@
 node_modules/
 node_modules.old/
 /.deps-stage/
+/.update/
 /config/
 /web/dist/
 *.tsbuildinfo
