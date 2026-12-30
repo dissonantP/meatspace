@@ -14,6 +14,9 @@
 .ms-dialog.narrow {
   --dialog-w: calc(22 * var(--u));
 }
+.ms-dialog.wide {
+  --dialog-w: calc(48 * var(--u));
+}
 .ms-dialog[open] {
   display: flex;
   flex-direction: column;

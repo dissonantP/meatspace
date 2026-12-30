@@ -419,6 +419,26 @@ acp
       }, 50);
       return { stopReason: "end_turn" };
     }
+    // A turn started by itself (a wakeup, a Monitor event) that only its hook tells of, at work until cancelled.
+    if (text === "woke") {
+      await say(text);
+      setTimeout(async () => {
+        const server = acpServer(sessionId);
+        // With no tools, the test runs the hook itself.
+        if (server)
+          await mcp.request(client, server.serverId, "tools/call", {
+            name: "pending_briefing",
+            arguments: { prompt: text },
+          });
+        const writing = setInterval(() => void say(" still working"), 200);
+        cancels.set(sessionId, () => {
+          clearInterval(writing);
+          cancels.delete(sessionId);
+          void say(" cancelled");
+        });
+      }, 100);
+      return { stopReason: "end_turn" };
+    }
     // Work of a turn no update tells the start of, once the file `work` is in its dir.
     if (text === "works later") {
       const look = setInterval(() => {

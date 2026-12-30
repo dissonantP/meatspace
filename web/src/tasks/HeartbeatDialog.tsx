@@ -174,7 +174,7 @@ function Heartbeat({
   const toggle = (day: number) =>
     draft && set({ days: draft.days.includes(day) ? draft.days.filter((d) => d !== day) : [...draft.days, day] });
   return (
-    <Dialog title={title} {...dialog}>
+    <Dialog wide title={title} {...dialog}>
       {draft && (
         <>
           <RadioOptions

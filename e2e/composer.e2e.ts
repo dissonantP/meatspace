@@ -89,6 +89,18 @@ test("while the agent works, Stop is beside Send, with text in the box too, and 
   await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
 });
 
+test("Stop shows in a turn the agent started by itself, and ends it", async ({ page }) => {
+  await openSpace(page);
+  await box(page).fill("woke");
+  await box(page).press("Control+Enter");
+  const reply = chat(page).locator(".ms-chat-agent").last();
+  await expect(reply).toContainText("still working");
+  const stop = chat(page).getByRole("button", { name: "Stop" });
+  await stop.click();
+  await expect(reply).toContainText("cancelled");
+  await expect(stop).toBeHidden();
+});
+
 test("the box grows to about 8 lines, then scrolls, and stays at the bottom, on the status bar", async ({
   page,
 }, info) => {

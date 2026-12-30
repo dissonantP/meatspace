@@ -50,6 +50,8 @@ export type DialogProps = {
   footer?: ReactNode;
   /** A narrower dialog, for a short list such as the keyboard shortcuts. */
   narrow?: boolean;
+  /** A wider dialog where the screen has the room, for one with long text to read or write. */
+  wide?: boolean;
   onClose: () => void;
 } & DialogAction;
 
@@ -64,6 +66,7 @@ export function Dialog({
   children,
   footer,
   narrow,
+  wide,
   primary,
   onPrimary,
   danger,
@@ -96,7 +99,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className={narrow ? "ms-dialog narrow" : "ms-dialog"}
+      className={`ms-dialog${narrow ? " narrow" : wide ? " wide" : ""}`}
       aria-labelledby={titleId}
       onKeyDown={trapTab}
       onCancel={(e) => {

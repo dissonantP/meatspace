@@ -108,7 +108,7 @@ export function SpaceSettingsDialog({ spaceId, onSaved, onClose }: Props) {
 
   return (
     <>
-      <Dialog title={file?.name ?? "Space settings"} onClose={close} footer={<SaveStatus state={state} />}>
+      <Dialog wide title={file?.name ?? "Space settings"} onClose={close} footer={<SaveStatus state={state} />}>
         {error ? (
           <ErrorState
             message={error}

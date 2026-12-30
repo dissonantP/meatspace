@@ -21,6 +21,7 @@ export function PromptDialog({ id, onClose }: { id: PromptId; onClose: () => voi
   const close = () => void flush().finally(onClose);
   return (
     <Dialog
+      wide
       title={PROMPT_INFO[id].name}
       onClose={close}
       footer={

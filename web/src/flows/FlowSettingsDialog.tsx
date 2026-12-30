@@ -27,6 +27,7 @@ export function FlowSettingsDialog({ flow, onClose }: { flow: FlowSummary; onClo
 
   return (
     <Dialog
+      wide
       title={`${flow.name} settings`}
       primary={saving ? "Saving…" : "Save"}
       onPrimary={() => void save()}

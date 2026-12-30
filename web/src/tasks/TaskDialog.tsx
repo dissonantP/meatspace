@@ -295,7 +295,7 @@ function TaskFields({
   const badSchedule = !!draft && !CronSchedule.safeParse(draft.schedule).success;
   return (
     <>
-      <Dialog title={title} {...dialog}>
+      <Dialog wide title={title} {...dialog}>
         {notice}
         {draft && (
           <>

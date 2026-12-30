@@ -102,6 +102,7 @@ export function EditDescribed({
 
   return (
     <Dialog
+      wide
       title={name}
       onClose={close}
       footer={
@@ -171,6 +172,7 @@ export function NewDescribed({
   };
   return (
     <Dialog
+      wide
       title={title}
       primary={creating ? "Creating…" : "Create"}
       primaryDisabled={creating}

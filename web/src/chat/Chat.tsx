@@ -167,7 +167,7 @@ function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
     space.state !== "blocked" &&
     !space.offlineHost &&
     !space.loginRequired;
-  const busy = session?.state === "running" || !!session?.background;
+  const busy = session?.state === "running" || !!session?.ownTurn || !!session?.background;
   const running = state === "running";
   const blocks = useMemo(
     () => blocksOf(turnsOf(all), collapse, working, running, collapseAgents),

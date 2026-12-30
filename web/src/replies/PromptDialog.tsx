@@ -19,6 +19,7 @@ export function PromptDialog({
   const [error, setError] = useState<string>();
   return (
     <Dialog
+      wide
       title="Reply prompt"
       primary="Save"
       onPrimary={() => void onSave(text).then(onClose, (e) => setError(errorText(e)))}

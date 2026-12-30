@@ -1155,6 +1155,20 @@ test("stop clears a wait on background work and ends an autonomous turn that nev
   await chat.close();
 });
 
+test("stop cancels a turn only its hook told of, and ends it", async () => {
+  const server = makeServer();
+  const { id } = await createSession(server);
+  const chat = await watch(server, id);
+  await server.post(`/sessions/${id}/prompt`, { text: "woke" });
+  await chat.until((v) => texts(v).some((t) => t.includes("still working")) && idle(v));
+  await server.agents.autonomousBriefing(id);
+  await chat.until((v) => !!v.session?.ownTurn);
+  await server.post(`/sessions/${id}/cancel`);
+  await chat.until((v) => !v.session?.ownTurn && texts(v).some((t) => t.endsWith("cancelled")));
+  expect(activityTypes(server, id)).toContain("turn_over");
+  await chat.close();
+});
+
 test("a turn Claude Code started that shows no work is a bare notice and ends by itself", async () => {
   const server = makeServer(undefined, undefined, undefined, 100);
   const session = await createSession(server);

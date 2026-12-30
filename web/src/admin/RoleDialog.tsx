@@ -62,6 +62,7 @@ function NewRole({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog
+      wide
       title="New role"
       primary={creating ? "Creating…" : "Create"}
       primaryDisabled={creating}
@@ -97,6 +98,7 @@ function EditRole({ role, onDelete, onClose }: { role: Role; onDelete: (role: Ro
 
   return (
     <Dialog
+      wide
       title={file?.name ?? role.name}
       onClose={close}
       footer={
