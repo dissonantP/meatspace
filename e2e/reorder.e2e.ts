@@ -86,3 +86,37 @@ test("rows are re-ordered by a drop between them and from the keyboard", async (
   await bea.press("Alt+Shift+ArrowUp");
   await expect.poll(() => childrenOf(page, top)).toEqual([n.b, n.c, n.other]);
 });
+
+test("a finger held at the list's edge scrolls it, and never takes the space to the root", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "drags by touch");
+  const top = await makeSpace(page, unique("Long"));
+  const first = unique("First");
+  await makeSpace(page, first, top);
+  for (let i = 0; i < 30; i++) await makeSpace(page, unique(`Row ${i}`), top);
+  await page.goto(`/s/${top}`);
+  await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
+  const navigator = page.getByRole("complementary", { name: "Navigator" });
+  const open = navigator.getByRole("button", { name: /^Expand Long / }).last();
+  if (await open.count()) await open.click();
+  const name = navigator.getByRole("button", { name: first, exact: true });
+  await name.scrollIntoViewIfNeeded();
+  const from = await name.boundingBox();
+  const list = navigator.locator(".ms-nav-tree");
+  const box = await list.boundingBox();
+  if (!from || !box) throw new Error("row not shown");
+  const scrolled = () => list.evaluate((node) => node.scrollTop);
+  const before = await scrolled();
+  const cdp = await page.context().newCDPSession(page);
+  const start = { x: from.x + 10, y: from.y + from.height / 2 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+  await page.waitForTimeout(500);
+  const edge = { x: start.x, y: box.y + box.height - 3 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [edge] });
+  await expect.poll(scrolled).toBeGreaterThan(before + 200);
+  await expect(navigator.locator(".ms-nav-root-drop")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("scrolled.png") });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  // Wherever in the list it landed, it wasn't taken to the root.
+  const tree = (await (await page.request.get("/api/spaces")).json()) as { children: { name: string; root?: true }[] };
+  expect(tree.children.filter((c) => c.root).map((c) => c.name)).not.toContain(first);
+});

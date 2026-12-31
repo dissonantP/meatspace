@@ -16,7 +16,7 @@ const HOLD_MS = 300;
 const SLOP = 10;
 const MOVE = 4;
 
-const dropIdAt = (x: number, y: number) =>
+export const dropIdAt = (x: number, y: number) =>
   document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-id]")?.dataset.dropId;
 
 /**

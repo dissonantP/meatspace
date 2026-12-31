@@ -16,6 +16,7 @@ import { MachineHeader, PartMark } from "./MachineHeader";
 import { closedKey, machinesOf, sameMachine } from "./machines";
 import { edgeAt, placeBeside, stepped } from "./reorder";
 import { type Line, SpaceRow } from "./SpaceRow";
+import { useDragScroll } from "./useDragScroll";
 
 /** The drag data type of a space row dragged to move it. */
 const ROW_DRAG = "application/x-meatspace-row";
@@ -127,6 +128,7 @@ export function FolderTree({
   const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
   // The spaces the current drag's hovering expanded.
   const hoverOpened = useRef(new Set<string>());
+  const [byTouch, setByTouch] = useState(false);
   const clearHover = () => {
     if (hover.current) clearTimeout(hover.current.timer);
     hover.current = undefined;
@@ -145,8 +147,12 @@ export function FolderTree({
     (!sameMachine(dragged, to) ||
       (to.id !== dragged.id && to.id !== dragged.parent && !data.ancestorsOf(to).some((a) => a.id === dragged.id)));
   // Its own machine's name takes it to the root there.
-  const canDropOnMachine = (host: string) => !!dragged && (machineOf(dragged) !== host || !!dragged.parent);
+  // A finger can't take it to the root there: reaching for the list's edge to scroll would do it unasked.
+  const canDropOnMachine = (host: string) =>
+    !!dragged && (machineOf(dragged) !== host || (!byTouch && !!dragged.parent));
   const endDrag = () => {
+    scrollFor(undefined);
+    setByTouch(false);
     clearHover();
     hoverOpened.current.clear();
     setDragged(undefined);
@@ -195,7 +201,9 @@ export function FolderTree({
     const edge = row && edgeAt(row.getBoundingClientRect(), y);
     if (!r || !edge) return;
     const first = isOpen(r) ? rows[rows.indexOf(r) + 1]?.space : undefined;
-    return placeBeside(data, moving, r.space, edge, first);
+    const to = placeBeside(data, moving, r.space, edge, first);
+    // A finger doesn't take a space to the root, by a gap either.
+    return byTouch && moving.parent && to && to.parent === null ? null : to;
   };
   const hoverGap = (to: ReturnType<typeof placeBeside>) => {
     clearHover();
@@ -206,6 +214,18 @@ export function FolderTree({
     endDrag();
     void move(moving, to.parent, to.index);
   };
+  // What a finger dragging `s` points at.
+  const fingerOver = (s: Space, id: string | undefined, y: number) => {
+    const r = rows.find((x) => x.space.id === id);
+    if (over && over !== id) leave(over);
+    const to = gapAt(s, id, y);
+    if (to !== undefined) return hoverGap(to);
+    setGap(undefined);
+    if (id?.startsWith(MACHINE_DROP) && canDropOnMachine(id.slice(MACHINE_DROP.length))) setOver(id);
+    if (r && !sameMachine(s, r.space)) setOver(`${MACHINE_DROP}${machineOf(r.space)}`);
+    else if (r && canDrop(r.space)) hoverOver(r.space, r.hasChildren, isOpen(r));
+  };
+  const scrollFor = useDragScroll(list, (id, { y }) => dragged && fingerOver(dragged, id, y));
   const dndFor = (s: Space, hasChildren: boolean, opened: boolean) => ({
     dropId: s.id,
     dragging: dragged?.id === s.id,
@@ -215,17 +235,12 @@ export function FolderTree({
         ? {
             onPick: () => {
               setError(undefined);
+              setByTouch(true);
               setDragged(s);
             },
-            onOver: (id: string | undefined, { y }: { y: number }) => {
-              const r = rows.find((x) => x.space.id === id);
-              if (over && over !== id) leave(over);
-              const to = gapAt(s, id, y);
-              if (to !== undefined) return hoverGap(to);
-              setGap(undefined);
-              if (id?.startsWith(MACHINE_DROP) && canDropOnMachine(id.slice(MACHINE_DROP.length))) setOver(id);
-              if (r && !sameMachine(s, r.space)) setOver(`${MACHINE_DROP}${machineOf(r.space)}`);
-              else if (r && canDrop(r.space)) hoverOver(r.space, r.hasChildren, isOpen(r));
+            onOver: (id: string | undefined, at: { x: number; y: number }) => {
+              scrollFor(at);
+              fingerOver(s, id, at.y);
             },
             onDrop: (id: string | undefined, { y }: { y: number }) => {
               const beside = gapAt(s, id, y);
@@ -345,7 +360,7 @@ export function FolderTree({
   const machines = machineRows(data, expanded, filter);
   const rows = treeRows(data, expanded, filter, headed);
   // With no machine names to drop on, a drag shows a row that takes the space to the root.
-  const rootHost = !headed && dragged?.parent ? machineOf(dragged) : undefined;
+  const rootHost = !headed && !byTouch && dragged?.parent ? machineOf(dragged) : undefined;
   const rootDrop = rootHost === undefined ? undefined : headerDnd(rootHost);
   // An open space inside a collapsed folder isn't revealed; its nearest shown ancestor is selected instead.
   const shownIds = new Set(rows.map((r) => r.space.id));
