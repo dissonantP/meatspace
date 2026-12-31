@@ -379,6 +379,11 @@ const handoverStores: Stores = {
   uses: flows.uses,
   follows: flows.follows,
   descriptions,
+  summaries: spaceSummaries,
+  // Made further down too.
+  get senders() {
+    return notifications.store;
+  },
   needsYou,
   pins,
   inbox,
@@ -554,6 +559,7 @@ const handoverTaker = new HandoverTaker({
   projectsDir: join(config.claudeDir, "projects"),
   loosestMode: () => spaceDefaults.get().permissionMode ?? DEFAULT_MODE,
   hasRole: (id) => roles.get(id) !== undefined,
+  sendMode: () => notifications.store.sendMode,
   client: { attachments: join(homedir(), ".meatspace", "attachments"), siteStorage: join(clientDir(), "site-storage") },
   arrived: () => void chain.retry(),
   onHold,

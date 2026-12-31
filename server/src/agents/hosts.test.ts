@@ -159,7 +159,7 @@ test("agents on a remote host: start, chat, a dropped connection, unreachable an
   expect((await server.post(`/sessions/${remote.id}/wake`)).status).toBe(502);
   const failed = await server.post("/sessions", { cwd: "/srv/work", host: "box" });
   expect(failed.status).toBe(502);
-  expect(((await failed.json()) as { error: string }).error).toMatch(/couldn't start the agent on host box/);
+  expect(((await failed.json()) as { error: string }).error).toMatch(/couldn't start the agent on box/);
   // Admin shows each host's folders, and why it last failed to start.
   const info = () => server.agents.hostInfo();
   expect(info()).toEqual([

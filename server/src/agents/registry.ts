@@ -23,6 +23,10 @@ export const SessionRecord = AgentSession.pick({
   handover: true,
   context: true,
 }).extend({
+  /** Handed over without its conversation (see handover/): it isn't loaded, and a new one takes its place. */
+  lost: z.boolean().optional(),
+  /** The sessions before it whose chats show above its own, as it took over from one that was `lost`. */
+  earlier: z.array(z.string()).optional(),
   /** The permission mode it was last in, restored when it's loaded. */
   mode: z.string().optional(),
   /** The mode to go back to, while it's in Ask mode for a turn over a link. */
@@ -121,7 +125,7 @@ export class Registry {
     return {
       schema: z.array(SessionRecord),
       export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)),
-      import: (part, { spaces, sessions, mode, folder }) => {
+      import: (part, { spaces, sessions, logs, mode, folder, lost }) => {
         for (const { id, role } of part) {
           if (!SESSION_ID.test(id)) throw new Error(`bad session id: ${id}`);
           if (role) RoleId.parse(role.id);
@@ -129,10 +133,24 @@ export class Registry {
         const arriving = part
           .filter((r) => sessions.has(r.id) && !this.get(r.id) && r.spaceId && spaces.has(r.spaceId))
           .map(
-            ({ host: _, loginWait: __, limit: ___, limitResumedAt: ____, offered: _____, modeBefore, role, ...r }) => ({
+            ({
+              host: _,
+              loginWait: __,
+              limit: ___,
+              limitResumedAt: ____,
+              offered: _____,
+              lost: ______,
+              earlier,
+              modeBefore,
+              role,
+              ...r
+            }) => ({
               ...r,
               asleep: true,
-              cwd: folder(r.cwd),
+              cwd: lost.has(r.id) ? r.cwd : folder(r.cwd),
+              ...(lost.has(r.id) && { lost: true }),
+              // Only logs that came along, never one of this side's.
+              ...(earlier && { earlier: earlier.filter((id) => logs.has(id)) }),
               // One that was in Ask for a turn over a link is back to what it was in.
               mode: mode(modeBefore ?? r.mode),
               ...(role && {

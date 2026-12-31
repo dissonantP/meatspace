@@ -383,6 +383,7 @@ export function makeServer(
     app,
     begin,
     descriptions,
+    spaceSummaries,
     leave,
     agentTokens,
     dirs,

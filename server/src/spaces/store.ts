@@ -302,7 +302,7 @@ export class SpaceStore {
     return {
       schema: StoredSpaces,
       export: ({ spaces }) => this.spaces.filter((s) => spaces.has(s.id)),
-      import: (part, { spaces, under, mode, folder }) => {
+      import: (part, { spaces, under, mode, folder, gone }) => {
         if (spaces.has(under)) throw new BadSpaceChangeError("a space can't be taken under one that's being taken");
         const arriving = part
           .filter((s) => spaces.has(s.id) && s.id !== HOME_SPACE_ID && !this.has(s.id))
@@ -314,7 +314,10 @@ export class SpaceStore {
               ...settings,
               // Never as a folder Meatspace made, which it may remove. One not made yet stays so.
               ...(settings.folder?.path && {
-                folder: { kind: "existing", path: folder(settings.folder.path) },
+                // One that's gone is left out, so the space gets a new one when its agent starts.
+                folder: gone(settings.folder.path)
+                  ? undefined
+                  : { kind: "existing", path: folder(settings.folder.path) },
               }),
               ...(permissionMode && { permissionMode: mode(permissionMode) }),
             }),

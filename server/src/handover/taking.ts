@@ -8,6 +8,7 @@ import {
   HOME_SPACE_ID,
   LINK_PATH,
   MachineLevel,
+  type SendMode,
   type Space,
 } from "@meatspace/shared";
 import { z } from "zod";
@@ -30,6 +31,8 @@ const Job = HandoverTaking.omit({ state: true }).extend({
   seen: z.string(),
   /** `staged`: the bundle is kept here, nothing of it taken in. `committed`: the other side has given them up. */
   phase: z.enum(["staged", "committed", "taken", "done"]),
+  /** The folders that were gone already, as the check said. */
+  gone: z.array(z.string()).optional(),
   /** The log's position before anything was taken in. */
   mark: z.number().optional(),
   /** The other side was asked to commit, so it may have. */
@@ -54,6 +57,8 @@ export type TakingOptions = {
   projectsDir: string;
   /** The loosest mode an arriving agent may be in. */
   loosestMode: () => string;
+  /** Which spaces may send notifications by this side's own setting. */
+  sendMode: () => SendMode;
   /** Whether there's a role of this id here. */
   hasRole: (id: string) => boolean;
   /** What the client on this machine kept: where files attached there are, and what its Sites' pages stored. */
@@ -158,10 +163,10 @@ export class HandoverTaker {
     this.opts.stores.spaces.get(under);
     const pulled = this.fetchBundle(link, { verb: "pull", id: grant }).then(async (bundle) => {
       writeJsonFile(this.bundleFile, bundle);
-      const { blockers, spaces } = await this.allowed(bundle, under, seen, link, grant);
+      const { blockers, spaces, gone } = await this.allowed(bundle, under, seen, link, grant);
       if (blockers.length) throw new LinkedError(blockers.join("; "), 409);
       const named = spaces.map(({ id, name }) => ({ id, name }));
-      this.keep({ link, grant, under, seen, ...(show && { show }), spaces: named, phase: "staged" });
+      this.keep({ link, grant, under, seen, ...(show && { show }), spaces: named, gone, phase: "staged" });
     });
     this.running = pulled.catch(() => undefined);
     try {
@@ -254,11 +259,13 @@ export class HandoverTaker {
   private takeIn(job: Job): string[] {
     const { stores, links } = this.opts;
     const bundle = this.staged();
-    const { parts, handed, spaces } = read(bundle);
+    const got = read(bundle);
+    const { parts, handed, spaces } = got;
     const notes: string[] = [];
     const under = stores.spaces.has(job.under) ? job.under : HOME_SPACE_ID;
     if (under !== job.under) notes.push("The place picked for them is gone: they're under Home");
-    const arrival = this.arrival(handed, job.link, under, (path) => notes.push(`The folder ${path} isn't there`));
+    const lost = new Set(this.lost(got).map((r) => r.id));
+    const arrival = this.arrival(handed, job, under, lost, (path) => notes.push(`The folder ${path} isn't there`));
     for (const [name, state] of statesOf(stores))
       if (parts[name] !== undefined) state.import(state.schema.parse(parts[name]), arrival);
     for (const { id, name } of spaces) {
@@ -310,10 +317,22 @@ export class HandoverTaker {
     return items?.length ? `(${SEED_SCRIPT})(${JSON.stringify(space)}, ${JSON.stringify(items)});\n` : undefined;
   }
 
-  private arrival(handed: Handed, link: string, under: string, missing: (path: string) => void): Arrival {
+  private arrival(
+    handed: Handed,
+    { link, gone = [] }: Job,
+    under: string,
+    lost: ReadonlySet<string>,
+    missing: (path: string) => void,
+  ): Arrival {
     const cap = this.opts.loosestMode();
     return {
       ...handed,
+      lost,
+      gone: (path) => {
+        if (existsSync(path)) return false;
+        if (!gone.includes(path)) missing(path);
+        return true;
+      },
       under,
       from: link,
       origin: arrivingOrigin(handed.spaces, link),
@@ -323,7 +342,7 @@ export class HandoverTaker {
         try {
           return this.opts.resolveFolder(path);
         } catch {
-          missing(path);
+          if (!gone.includes(path)) missing(path);
           return path;
         }
       },
@@ -339,6 +358,7 @@ export class HandoverTaker {
       runs: [] as Run[],
       spaces: bundle.spaces,
       seen: "",
+      gone: [] as string[],
     });
     if (bundle.version !== BUNDLE_VERSION) return unread();
     let got: ReturnType<typeof read>;
@@ -353,7 +373,9 @@ export class HandoverTaker {
     const { handed, spaces, sessions, tasks } = got;
     const name = (id?: string) => spaces.find((s) => s.id === id)?.name ?? "?";
     const blockers = [...bundle.blockers];
+    // One that's gone stops nothing: the check says what arrives without it.
     const folder = (path: string, of: string) => {
+      if (!existsSync(path)) return;
       try {
         this.opts.resolveFolder(path);
       } catch (e) {
@@ -388,15 +410,7 @@ export class HandoverTaker {
     }
     for (const s of spaces) if (s.settings.folder?.path) folder(s.settings.folder.path, s.name);
     for (const t of tasks) if (t.action.kind === "process" && t.action.cwd) folder(t.action.cwd, name(t.spaceId));
-    const logs = got.parts.activity as Record<string, { type: string }[]> | undefined;
-    for (const r of sessions) {
-      if (r.cli === "codex") continue;
-      folder(r.cwd, name(r.spaceId));
-      if (logs?.[r.id]?.some((e) => e.type === "prompt") && !transcriptPath(this.opts.projectsDir, r.id))
-        blockers.push(
-          `${name(r.spaceId)}'s chat history isn't on this machine. Hand over to the Meatspace on the machine it runs on`,
-        );
-    }
+    for (const r of sessions) if (r.cli !== "codex") folder(r.cwd, name(r.spaceId));
     const notes = this.notes(bundle, got);
     const shown = runs(got);
     const names = spaces.map(({ id, name, parentId }) => ({
@@ -410,10 +424,29 @@ export class HandoverTaker {
       runs: shown,
       spaces: names,
       seen: fingerprint(got, notes, shown),
+      gone: [
+        ...spaces.map((s) => s.settings.folder?.path),
+        ...sessions.map((r) => r.cwd),
+        ...tasks.map((t) => (t.action.kind === "process" ? t.action.cwd : undefined)),
+      ].filter((path): path is string => !!path && !existsSync(path)),
     };
   }
 
-  private notes(bundle: Bundle, { spaces, sessions, tasks, waiting }: ReturnType<typeof read>): string[] {
+  /** The sessions whose conversation can't go on here: their folder or their Claude transcript is gone. */
+  private lost({ parts, spaces, sessions }: ReturnType<typeof read>): SessionRecord[] {
+    const logs = parts.activity as Record<string, { type: string }[]> | undefined;
+    const gone = (path?: string) => !!path && !existsSync(path);
+    return sessions.filter(
+      (r) =>
+        r.cli !== "codex" &&
+        (gone(r.cwd) ||
+          gone(spaces.find((s) => s.id === r.spaceId)?.settings.folder?.path) ||
+          (!!logs?.[r.id]?.some((e) => e.type === "prompt") && !transcriptPath(this.opts.projectsDir, r.id))),
+    );
+  }
+
+  private notes(bundle: Bundle, got: ReturnType<typeof read>): string[] {
+    const { spaces, sessions, tasks, waiting, senders } = got;
     const cap = this.opts.loosestMode();
     const names = (list: string[]) => [...new Set(list)].join(", ");
     const name = (id?: string) => spaces.find((s) => s.id === id)?.name ?? "?";
@@ -427,7 +460,19 @@ export class HandoverTaker {
     const roles = spaces.flatMap((s) =>
       s.settings.role && !this.opts.hasRole(s.settings.role) ? [s.settings.role] : [],
     );
+    const gone = spaces.filter((s) => s.settings.folder?.path && !existsSync(s.settings.folder.path));
+    const fresh = this.lost(got).map((r) => name(r.spaceId));
+    const unrun = tasks.flatMap((t) =>
+      t.action.kind === "process" && t.action.cwd && !existsSync(t.action.cwd) ? [name(t.spaceId)] : [],
+    );
     return [
+      ...(gone.length
+        ? [`${names(gone.map((s) => s.name))}: the old folder is gone, so a new, empty one is made`]
+        : []),
+      ...(fresh.length
+        ? [`${names(fresh)}: the agent starts a new conversation and won't remember the chat, which still comes along`]
+        : []),
+      ...(unrun.length ? [`${names(unrun)}: a schedule's folder is gone`] : []),
       ...(capped.length ? [`${names(capped)}: permission mode lowered to ${MODE_NAMES[cap] ?? cap}`] : []),
       ...bundle.lower.map((l) => `${name(l.space)}: no longer limited to ${LEVEL_NAMES[l.level]} toward other spaces`),
       ...(sites.length ? [`${names(sites)}: Site pages run here with your full access`] : []),
@@ -438,11 +483,24 @@ export class HandoverTaker {
       "Open tasks arrive stopped",
       ...(waiting.length ? ["Waiting messages are delivered on arrival"] : []),
       ...bundle.cuts,
-      ...(codex.length ? [`${names(codex)}: the agent starts a new conversation`] : []),
-      "Not carried: pending wake-ups, summaries, past daily goals, What's new",
-      "Not carried: which spaces may send notifications. Turn phone notifications on here",
+      ...(codex.length ? [`${names(codex)}: Codex conversations aren't carried, the agent starts a new one`] : []),
+      ...this.sendNote(names(senders.map(name))),
+      "Not carried: pending wake-ups, past daily goals, What's new",
+      "Phone notifications aren't carried: turn them on here",
       "Managers get no briefing on earlier activity",
     ];
+  }
+
+  /**
+   * What becomes of the spaces that could send notifications there. With All here, every space can anyway; they're
+   * added to the chosen ones all the same, for when this side picks those again.
+   */
+  private sendNote(senders: string): string[] {
+    const mode = this.opts.sendMode();
+    if (!senders || mode === "all") return [];
+    return mode === "some"
+      ? [`${senders}: may still send you notifications`]
+      : [`${senders}: can't send notifications here, as Admin › Notifications lets no space`];
   }
 
   private async ask(link: string, body: HandoverAsk): Promise<unknown> {
@@ -517,7 +575,8 @@ function read(bundle: Bundle) {
   const inbox = (bundle.parts.inbox ?? []) as { to: string; kind: string; text?: string; deliveredAt?: string }[];
   const waiting = inbox.filter((e) => !e.deliveredAt && handed.sessions.has(e.to));
   const parts: Record<string, unknown> = { ...bundle.parts, sessions: arriving };
-  return { parts, handed, spaces, sessions, tasks, waiting };
+  const senders = ((bundle.parts.senders ?? []) as string[]).filter((id) => ids.has(id));
+  return { parts, handed, spaces, sessions, tasks, waiting, senders };
 }
 
 type Run = { space: string; what: string; text: string };
@@ -565,12 +624,17 @@ function runs({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>): Ru
 }
 
 /** What was shown, and all of what's taken that decides what runs: a bundle that differs in it isn't the one read. */
-function fingerprint({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>, notes: string[], shown: Run[]) {
+function fingerprint(
+  { spaces, sessions, tasks, waiting, senders }: ReturnType<typeof read>,
+  notes: string[],
+  shown: Run[],
+) {
   const of = [
     spaces.map(({ id, name, parentId, settings }) => [id, name, parentId, settings]),
     sessions.map((r) => [r.id, r.spaceId, r.cli, r.cwd, r.mode, r.model, r.role, r.handover]),
     tasks,
     waiting.map((e) => [e.to, e.kind, e.text]),
+    senders,
     notes,
     shown,
   ];

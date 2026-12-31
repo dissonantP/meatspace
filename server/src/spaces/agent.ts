@@ -120,7 +120,7 @@ export class SpaceAgents {
       // Its turn may have ended as the server before this one did.
       if (e.type === "went_on" && this.restarts.has(e.id) && opts.agents.get(e.id)?.state === "idle")
         return this.restartAsAsked(e.id);
-      if (e.type !== "crashed" || !e.gone) return;
+      if (e.type !== "lost" && (e.type !== "crashed" || !e.gone)) return;
       const spaceId = opts.agents.get(e.id)?.spaceId;
       if (spaceId) void this.recoverGone(spaceId, e.id);
     });
@@ -169,10 +169,15 @@ export class SpaceAgents {
 
   private async recoverGone(spaceId: string, id: string) {
     try {
-      if (this.of(spaceId)?.id === id && !this.starting.has(spaceId)) await this.newConversation(spaceId);
+      if (this.of(spaceId)?.id === id && !this.starting.has(spaceId)) await this.recover(spaceId);
     } catch (e) {
       console.error(`new conversation for ${spaceId} (session ${id} has no transcript):`, e);
     }
+  }
+
+  /** A new conversation in place of one that can't be loaded, or the one that's starting already. */
+  private recover(spaceId: string): Promise<AgentSession> {
+    return this.starting.get(spaceId) ?? this.newConversation(spaceId, undefined, undefined, true);
   }
 
   /** Replaces the session that never started for want of a login; what waits for it goes to the new one. */
@@ -272,7 +277,7 @@ export class SpaceAgents {
       // An agent with no transcript to load is replaced by a new conversation (see the constructor): the message goes there.
       return await send(session.id).catch(async (e) => {
         if (!isSessionGone(e)) throw e;
-        return send((await (this.starting.get(spaceId) ?? this.newConversation(spaceId))).id);
+        return send((await this.recover(spaceId)).id);
       });
     } catch (e) {
       if (preamble) this.opts.spaces.change(spaceId, { settings: { preamble } });
@@ -549,14 +554,25 @@ export class SpaceAgents {
    * Starts a new conversation: a fresh agent, started from the space's settings, takes
    * over from the space's agent (its inbox, the reports it owes, its subscriptions), which is ended
    * with nothing of it carried over; its transcript stays on disk. Prompts meanwhile go to the new one.
+   * `recovering`: the old one couldn't be loaded, so it isn't the user who asked for a clean one.
    */
-  newConversation(spaceId: string, switchTo?: AgentCliId, handover?: string): Promise<AgentSession> {
+  newConversation(
+    spaceId: string,
+    switchTo?: AgentCliId,
+    handover?: string,
+    recovering = false,
+  ): Promise<AgentSession> {
     if (this.starting.has(spaceId)) throw new ConflictError("the space's agent is starting");
     const old = this.mustOf(spaceId);
     const replace = (async () => {
       // One that never started may be switched to a CLI that isn't logged in either.
       const holdForLogin = this.opts.agents.unstarted(old.id) && switchTo !== undefined;
-      const fresh = await this.create(spaceId, { switchTo, handover: handover ?? old.handover, holdForLogin });
+      const fresh = await this.create(spaceId, {
+        switchTo,
+        handover: handover ?? old.handover,
+        holdForLogin,
+        ...(recovering && { continues: old.id }),
+      });
       await this.opts.agents.end(old.id, { replacedBy: fresh.id });
       return fresh;
     })().finally(() => this.starting.delete(spaceId));
@@ -638,11 +654,7 @@ export class SpaceAgents {
     this.opts.agents.setRole(id, this.opts.spaces.get(spaceId).settings.role);
     // One that never got a transcript (a restart came before its first turn) can't be loaded: a new conversation
     // takes over its inbox instead.
-    return this.opts.agents
-      .wake(id)
-      .catch((e) =>
-        isSessionGone(e) ? (this.starting.get(spaceId) ?? this.newConversation(spaceId)) : Promise.reject(e),
-      );
+    return this.opts.agents.wake(id).catch((e) => (isSessionGone(e) ? this.recover(spaceId) : Promise.reject(e)));
   }
 
   /**
@@ -692,8 +704,12 @@ export class SpaceAgents {
    * A new agent for a space being moved to another machine, where its conversation can't go. It takes over from the
    * space's agent once that is ended.
    */
-  createForMove(spaceId: string, handover: string): Promise<AgentSession> {
-    return this.create(spaceId, { handover: [handover, this.summaryOf(spaceId)].join("\n\n"), moving: true });
+  createForMove(spaceId: string, handover: string, continues: string): Promise<AgentSession> {
+    return this.create(spaceId, {
+      handover: [handover, this.summaryOf(spaceId)].join("\n\n"),
+      moving: true,
+      continues,
+    });
   }
 
   private summaryOf(spaceId: string): string {
@@ -709,7 +725,8 @@ export class SpaceAgents {
       handover,
       moving = false,
       holdForLogin = false,
-    }: { switchTo?: AgentCliId; handover?: string; moving?: boolean; holdForLogin?: boolean } = {},
+      continues,
+    }: { switchTo?: AgentCliId; handover?: string; moving?: boolean; holdForLogin?: boolean; continues?: string } = {},
   ): Promise<AgentSession> {
     const settingsNow = this.opts.spaces.get(spaceId).settings;
     // A model and thinking level are one CLI's own names, so a switch takes neither along.
@@ -732,6 +749,7 @@ export class SpaceAgents {
       spaceId,
       moving,
       holdForLogin,
+      ...(continues && { continues }),
     });
   }
 }

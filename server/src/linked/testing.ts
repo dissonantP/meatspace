@@ -94,6 +94,8 @@ export async function meatspace(made: { others: Others }[]) {
     uses: s.flows.uses,
     follows: s.flows.follows,
     descriptions: s.descriptions,
+    summaries: s.spaceSummaries,
+    senders: s.notifications.store,
     needsYou: s.needsYou,
     pins: s.pins,
     inbox: s.inbox,
@@ -191,6 +193,7 @@ export async function meatspace(made: { others: Others }[]) {
       projectsDir: s.dirs.projects,
       loosestMode: () => "auto",
       hasRole: () => true,
+      sendMode: () => s.notifications.store.sendMode,
       client,
     });
   const me = {

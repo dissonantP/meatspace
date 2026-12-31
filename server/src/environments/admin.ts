@@ -298,7 +298,7 @@ export class Environments {
     const { name } = record;
     const kind = this.kind(record.kind);
     const host = loadSettings(this.deps.configDir).hosts[name];
-    if (!host?.client) throw new Error("its host is gone");
+    if (!host?.client) throw new Error("its machine is gone");
     work.step = "installing";
     work.said = "";
     const claude = !host.ownClaudeAccount;

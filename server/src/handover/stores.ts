@@ -2,8 +2,10 @@ import type { ActivityLog } from "../activity/log";
 import type { Registry } from "../agents/registry";
 import type { InboxStore } from "../chain/inbox";
 import type { SpaceDescriptions } from "../chain/space-descriptions";
+import type { SpaceSummaries } from "../chain/space-summaries";
 import type { Subscriptions } from "../chain/subscriptions";
 import type { FlowUses } from "../flows/uses";
+import type { NotificationStore } from "../notify/store";
 import type { NeedsYou } from "../spaces/needs-you";
 import type { PinsSetting } from "../spaces/pins";
 import type { SpaceStore } from "../spaces/store";
@@ -25,6 +27,8 @@ export type Stores = {
   uses: FlowUses;
   follows: FlowUses;
   descriptions: SpaceDescriptions;
+  summaries: SpaceSummaries;
+  senders: NotificationStore;
   needsYou: NeedsYou;
   pins: PinsSetting;
   inbox: InboxStore;
@@ -46,6 +50,8 @@ export const ORDER = [
   "uses",
   "follows",
   "descriptions",
+  "summaries",
+  "senders",
   "needsYou",
   "pins",
   "inbox",

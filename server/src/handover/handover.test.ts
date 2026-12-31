@@ -8,8 +8,10 @@ import { Registry } from "../agents/registry";
 import { Closures } from "../chain/closures";
 import { InboxStore } from "../chain/inbox";
 import { SpaceDescriptions } from "../chain/space-descriptions";
+import { SpaceSummaries } from "../chain/space-summaries";
 import { Subscriptions } from "../chain/subscriptions";
 import { FlowUses } from "../flows/uses";
+import { NotificationStore } from "../notify/store";
 import { RequestStore } from "../requests/store";
 import { NeedsYou } from "../spaces/needs-you";
 import { PinsSetting } from "../spaces/pins";
@@ -51,6 +53,8 @@ function open(dir: string, lastReply?: (spaceId: string) => string | undefined) 
     follows: new FlowUses(dir, "flow-follows.json"),
     closures: new Closures(dir),
     descriptions: new SpaceDescriptions({ dataDir: dir } as never),
+    summaries: new SpaceSummaries({ dataDir: dir, activity, spaces } as never),
+    senders: new NotificationStore(dir),
     needsYou: new NeedsYou(dir, spaces, agents as never, undefined, lastReply),
     pins: new PinsSetting(dir),
   };
@@ -79,6 +83,8 @@ const states = (m: Meatspace): [string, SpaceState<any>][] =>
       "follows",
       "closures",
       "descriptions",
+      "summaries",
+      "senders",
       "needsYou",
       "pins",
     ] as const
@@ -150,6 +156,12 @@ function madeUp() {
     spaces: new Set([moved.id]),
   } as unknown as Arrival);
   m.pins.handover().import([{ space: moved.id, tab: "chat" }], { spaces: new Set([moved.id]) } as unknown as Arrival);
+  m.senders.change({ senders: [moved.id, stays.id] });
+  const at = new Date().toISOString();
+  for (const space of [moved, stays]) m.summaries.markSeen(space.id, { pos: m.activity.last(), at });
+  // Logged after the user looked, so not seen.
+  while (Date.now() <= Date.parse(at)) {}
+  m.activity.record("s-child", { type: "prompt", text: "later" });
   return { m, handed, moved, child, stays };
 }
 
@@ -161,6 +173,8 @@ function arrival(handed: Handed): Arrival {
     origin: arrivingOrigin(handed.spaces, "old"),
     mode: () => "default",
     folder: (path) => path,
+    gone: () => false,
+    lost: new Set(),
   };
 }
 
@@ -211,6 +225,11 @@ describe("handing spaces over", () => {
     expect(after.updates.has(moved.id)).toBe(true);
     expect(after.uses.of(child.id)).toEqual(["flow"]);
     expect(after.pins.get()).toEqual([{ space: moved.id, tab: "chat" }]);
+    expect(after.senders.settings().senders).toEqual([moved.id]);
+    // Seen there is seen here: the position is that of the last line that came, up to when it was looked at.
+    const bookmarks = JSON.parse(readFileSync(join(to.dir, "space-summaries.json"), "utf8"));
+    expect(Object.keys(bookmarks)).toEqual([moved.id]);
+    expect(bookmarks[moved.id].cursor.pos).toBe(after.activity.last() - 1);
     // Nothing anywhere names the space or the agent that stayed, but for who sent a message.
     for (const [name, text] of files(to.dir)) {
       if (name === "inbox.json") continue;

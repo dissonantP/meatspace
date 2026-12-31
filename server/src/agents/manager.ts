@@ -250,6 +250,8 @@ export type AgentEvent =
   /** The user stopped it, whether it was in a turn or not. */
   | { type: "stopped"; id: string }
   | { type: "crashed"; id: string; reason: string; running: boolean; gone?: true }
+  /** It was asked to go on, but its conversation didn't come with it (see handover/): a new one is to replace it. */
+  | { type: "lost"; id: string }
   /**
    * What ran it ended, and its agent with it: it's loaded again by the next prompt. `fromLastRun`: the server before
    * this one left it running, and it's known only now that it didn't go on.
@@ -405,7 +407,7 @@ export class AgentManager {
       of.process = undefined;
       if (!running) continue;
       this.onExit(agents, cli, running, {
-        reason: `host ${agents.name} was removed`,
+        reason: `machine ${agents.name} was removed`,
         status: Promise.resolve({}),
         lost,
       });
@@ -743,7 +745,7 @@ export class AgentManager {
   /** What runs the agents on the host called `name`. */
   private agentsOn(name: string): HostAgents {
     const agents = this.hosts.get(name);
-    if (!agents) throw new NotFoundError(`no host ${name}`);
+    if (!agents) throw new NotFoundError(`no machine ${name}`);
     return agents;
   }
 
@@ -765,6 +767,7 @@ export class AgentManager {
       handover,
       moving = false,
       holdForLogin = false,
+      continues,
     }: {
       mode?: string;
       model?: string;
@@ -778,6 +781,8 @@ export class AgentManager {
       moving?: boolean;
       /** If the CLI isn't logged in, the session is made anyway, unstarted, to hold what's sent to it. */
       holdForLogin?: boolean;
+      /** The session it takes over from as that one can't be loaded: a chat that never came along stays in view. */
+      continues?: string;
     } = {},
   ): Promise<AgentSession> {
     if (!moving) this.refuseMoving(spaceId);
@@ -804,7 +809,17 @@ export class AgentManager {
         if (!holdForLogin) throw new LoginRequiredError("the agent CLI isn't logged in");
         return undefined;
       });
-    const fields = { cwd: folder, title: titleOf(role, folder), role: recordRole, spaceId, host, cli, handover };
+    const earlier = this.earlierThan(continues);
+    const fields = {
+      cwd: folder,
+      title: titleOf(role, folder),
+      role: recordRole,
+      spaceId,
+      host,
+      cli,
+      handover,
+      earlier,
+    };
     if (!made) return this.addUnstarted(fields);
     const { sessionId: id, modes, model, effort } = made;
     // A session id is ours to identify it by only if it's new (another host's agent could reuse one). Another
@@ -812,7 +827,7 @@ export class AgentManager {
     const unfit = isRemote({ host }) && (!SESSION_ID.test(id) || !!this.opts.history?.(id).length);
     if (unfit || this.opts.registry.get(id) || this.sessions.get(id)?.loaded) {
       void runtime.closeSession(id).catch(() => undefined);
-      throw new HostError(`host ${host} returned a session id that is taken or malformed`);
+      throw new HostError(`machine ${host} returned a session id that is taken or malformed`);
     }
     started = id;
     const record = this.addRecord(id, fields);
@@ -822,6 +837,7 @@ export class AgentManager {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
     });
+    live.showHistory(this.earlierChat(record));
     this.managed(id).loaded = { live, runtime, host, cli };
     this.touch(id);
     await this.startIn(live, runtime, mode);
@@ -836,7 +852,7 @@ export class AgentManager {
 
   private addRecord(
     id: string,
-    { cwd, title, role, spaceId, host, cli, handover }: NewRecord,
+    { cwd, title, role, spaceId, host, cli, handover, earlier }: NewRecord,
     loginWait?: SessionRecord["loginWait"],
   ): SessionRecord {
     const record: SessionRecord = {
@@ -849,6 +865,7 @@ export class AgentManager {
       ...storedHost(host),
       ...(cli !== "claude" ? { cli } : {}),
       ...(handover ? { handover } : {}),
+      ...(earlier ? { earlier } : {}),
       ...(loginWait ? { loginWait } : {}),
       ...this.formatAtStart(),
     };
@@ -861,6 +878,21 @@ export class AgentManager {
       ...(spaceId ? { spaceId } : {}),
     });
     return record;
+  }
+
+  /** The chats a session that takes over from `id` shows above its own: none unless `id` was handed over without one. */
+  private earlierThan(id: string | undefined): string[] | undefined {
+    const record = id === undefined ? undefined : this.opts.registry.get(id);
+    return record && (record.lost || record.earlier) ? [...(record.earlier ?? []), record.id] : undefined;
+  }
+
+  private earlierChat({ earlier = [] }: SessionRecord) {
+    return earlier.flatMap((id) => timedChatFromLog(this.opts.history?.(id) ?? []));
+  }
+
+  /** The session's chat as the log has it, after those it goes on from. */
+  private loggedChat(record: SessionRecord) {
+    return [...this.earlierChat(record), ...timedChatFromLog(this.opts.history?.(record.id) ?? [])];
   }
 
   /** A session the CLI refused to start for want of a login: see `loginWait.unstarted`. */
@@ -2088,6 +2120,11 @@ export class AgentManager {
     return { host, cwd, mode, model, effort, handover, asleep, offered };
   }
 
+  /** Whether it was handed over without its conversation, so it's never loaded (see `continues`). */
+  isLost(id: string): boolean {
+    return !!this.opts.registry.get(id)?.lost;
+  }
+
   /** Has the session, asleep, load from `place` from now on. Its transcript has to be there. */
   setPlace(id: string, place: SessionPlace) {
     // Not waited for: a machine that's gone may never answer.
@@ -2238,6 +2275,13 @@ export class AgentManager {
     if (!record) return Promise.reject(new NotFoundError(`no session ${id}`));
     const { asleep } = s;
     const waking = !!asleep || !!record.asleep;
+    if (record.lost) {
+      this.emit({ type: "lost", id });
+      // As the agent would say of a session it doesn't have (see isSessionGone).
+      throw new Error("its conversation didn't come along: a new one takes its place", {
+        cause: acp.RequestError.resourceNotFound(),
+      });
+    }
     // A wake can't start until the agent has finished closing the session.
     await asleep?.closed;
     // Resumed on the host it started on, from that host's transcript.
@@ -2258,6 +2302,7 @@ export class AgentManager {
       ? asleep.live.restart(toSession(record, "asleep"))
       : (preview?.restart(toSession(record, "idle")) ?? this.liveSession(toSession(record, "idle")));
     live.hold();
+    live.showHistory(this.earlierChat(record));
     try {
       // Registered before loading, so the replayed updates reach it.
       s.loaded = { live, runtime, host, cli };
@@ -2307,13 +2352,13 @@ export class AgentManager {
       // A failed wake leaves it asleep, with the error shown.
       if (waking) {
         // Back to the chat from the log: the failed load cleared it, or replayed only part of it.
-        live.restart(toSession(record, "asleep")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
+        live.restart(toSession(record, "asleep")).showHistory(this.loggedChat(record));
         live.setSession({ ...toSession(record, "asleep"), error: message });
         s.asleep = { live, closed: Promise.resolve() };
       } else if (preview) {
         // Its watchers keep the chat from the log, with why it couldn't load; or, waiting for a
         // login, as it was, for the load after the login to take over.
-        live.restart(toSession(record, "idle")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
+        live.restart(toSession(record, "idle")).showHistory(this.loggedChat(record));
         if (isAuthRequired(e)) s.preview = live;
         else live.setSession({ ...toSession(record, "dead"), error: message });
       }
@@ -2380,7 +2425,7 @@ export class AgentManager {
   /** A session shown from its log (asleep, or loading), with the slash commands it last had. */
   private shownFromLog(record: SessionRecord, state: SessionState): LiveSession {
     const live = this.liveSession(toSession(record, state));
-    live.showHistory(timedChatFromLog(this.opts.history?.(record.id) ?? []));
+    live.showHistory(this.loggedChat(record));
     const commands = record.offered?.commands;
     if (commands?.length) live.applyUpdate({ sessionUpdate: "available_commands_update", availableCommands: commands });
     return live;
@@ -2618,7 +2663,7 @@ export class AgentManager {
           // Stopped while it started (its host removed): it's no longer the host's.
           if (of.runtime !== started) {
             runtime.kill();
-            throw new HostError(`host ${host} was removed`);
+            throw new HostError(`machine ${host} was removed`);
           }
           of.startError = undefined;
           of.up = true;
@@ -2628,7 +2673,7 @@ export class AgentManager {
         (e: Error) => {
           if (of.runtime === started) of.runtime = undefined;
           of.startError = e.message;
-          throw new HostError(`couldn't start the agent on host ${host}: ${e.message}`);
+          throw new HostError(`couldn't start the agent on ${host}: ${e.message}`);
         },
       );
     of.runtime = started;
@@ -2999,6 +3044,7 @@ export class AgentManager {
     preview?.hold();
     const live = preview?.restart(toSession(record, "idle")) ?? this.liveSession(toSession(record, "idle"));
     live.hold();
+    live.showHistory(this.earlierChat(record));
     const commands = record.offered?.commands;
     if (commands?.length) live.applyUpdate({ sessionUpdate: "available_commands_update", availableCommands: commands });
     const last = log.findLast((e) => e.type === "prompt" && !e.steering);
@@ -3285,7 +3331,7 @@ export class AgentManager {
     s.unload();
     const record = this.opts.registry.get(id);
     if (!record) return;
-    live.restart(toSession(record, "idle")).showHistory(timedChatFromLog(this.opts.history?.(id) ?? []));
+    live.restart(toSession(record, "idle")).showHistory(this.loggedChat(record));
     s.preview = live;
   }
 
@@ -3390,6 +3436,7 @@ type NewRecord = {
   host: string;
   cli: AgentCliId;
   handover: string | undefined;
+  earlier?: string[] | undefined;
 };
 
 /** A turn that failed because the agent CLI's login expired, to run again after a login. */

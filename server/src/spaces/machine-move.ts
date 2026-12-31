@@ -404,7 +404,8 @@ export class MachineMoves {
       try {
         m.folder = this.opts.folders.pathOf(m.space.id);
         if (m.folder && isMeatspaceHost(from)) m.folder = agents.resolveFolder(m.folder);
-        if (m.session && !(m.folder && isIn(m.session.cwd, m.folder)))
+        // One that was handed over without its conversation starts anew wherever it goes.
+        if (m.session && !agents.isLost(m.session.id) && !(m.folder && isIn(m.session.cwd, m.folder)))
           warnings.push(
             `Its agent works in ${m.session.cwd}, which isn't its folder: what's there doesn't go along.`,
             m,
@@ -892,8 +893,8 @@ export class MachineMoves {
       if (!at || !folder) throw new Error(`${space.name}'s folder wasn't copied`);
       const to = attached.get(space.id);
       const note = noteFor({ host, folder, at, from: hostOf(settings), attached: to });
-      if (!chats.has(session.id)) {
-        starts.push(() => spaceAgents.createForMove(space.id, note));
+      if (!chats.has(session.id) || agents.isLost(session.id)) {
+        starts.push(() => spaceAgents.createForMove(space.id, note, session.id));
         continue;
       }
       const place = agents.placeOf(session.id);
@@ -1007,7 +1008,7 @@ export class MachineMoves {
 
   private prefix(host: string): CommandPrefix {
     const prefix = this.prefixTo(host);
-    if (!prefix) throw new Error(`${host} isn't one of the hosts any more`);
+    if (!prefix) throw new Error(`${host} isn't one of your machines any more`);
     return prefix;
   }
 }

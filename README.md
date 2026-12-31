@@ -8,7 +8,7 @@ Needs Node 24 or newer and a local `claude` login. There is one password and no 
 
 ## Security
 
-An agent can run anything as the user running the server: it can set the command of a host or task, and in auto or bypass permission mode the Allow/Deny card is skipped. Treat anyone with the password, and every agent, as having shell access to that machine.
+An agent can run anything as the user running the server: it can set the command of a machine or task, and in auto or bypass permission mode the Allow/Deny card is skipped. Treat anyone with the password, and every agent, as having shell access to that machine.
 
 ## Get started
 
@@ -18,7 +18,7 @@ An agent can run anything as the user running the server: it can set the command
 
 - [Overview](docs/OVERVIEW.md): the spec, core ideas, decisions and dev process.
 - [Architecture](docs/ARCHITECTURE.md): code layout, activity log, notifications, usage.
-- [Agents and roles](docs/AGENTS.md): ACP sessions, other hosts, roles.
+- [Agents and roles](docs/AGENTS.md): ACP sessions, other machines, roles.
 - [Chain of command](docs/CHAIN_OF_COMMAND.md): who manages whom, inboxes, briefings, schedules.
 - [Terminals](docs/TERMINALS.md): shells held by herdr-core that outlive the server.
 - [Security](docs/SECURITY.md): the login and how to expose it.

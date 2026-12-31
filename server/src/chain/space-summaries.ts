@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BriefingCursor, type SpaceSummary, SummaryText } from "@meatspace/shared";
 import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
 import { type Briefings, type Found, USER } from "./briefings";
@@ -88,6 +89,38 @@ export class SpaceSummaries {
     this.bookmarks.set(spaceId, { cursor, ...(last && { last }) });
     for (const id of this.bookmarks.keys()) if (!this.opts.spaces.has(id)) this.bookmarks.delete(id);
     this.shown.delete(spaceId);
+    this.save();
+  }
+
+  /**
+   * See handover/state.ts: the bookmarks, with the summary seen last. A position counts in one Meatspace's log, so it's
+   * found again by its time among the handed spaces' logs, which are imported before.
+   */
+  handover(): SpaceState<z.infer<typeof Stored>> {
+    return {
+      schema: Stored,
+      export: ({ spaces }) => Object.fromEntries([...this.bookmarks].filter(([id]) => spaces.has(id))),
+      import: (part, { spaces, logs }) => {
+        const seen = [...logs].flatMap((id) => this.opts.activity.events(id));
+        for (const [id, { cursor, last }] of Object.entries(part)) {
+          if (!spaces.has(id) || this.bookmarks.has(id)) continue;
+          const pos = seen.reduce((most, e) => (e.ts <= cursor.at ? Math.max(most, e.pos) : most), 0);
+          this.bookmarks.set(id, { cursor: { pos, at: cursor.at }, ...(last && { last }) });
+        }
+        this.save();
+      },
+      drop: ({ spaces }) => {
+        for (const id of spaces) {
+          this.bookmarks.delete(id);
+          this.shown.delete(id);
+          this.written.delete(id);
+        }
+        this.save();
+      },
+    };
+  }
+
+  private save() {
     writeJsonFile(this.file, Object.fromEntries(this.bookmarks));
   }
 

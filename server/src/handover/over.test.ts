@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { HOME_SPACE_ID } from "@meatspace/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { stopServers, tmp } from "../chain/testing/server";
+import { stopServers, tmp, until } from "../chain/testing/server";
 import { link, type Meatspace, meatspace } from "../linked/testing";
 
 // Two made-up Meatspaces in one process: the old one hands over spaces on the machine "box", the new one is that machine.
@@ -50,6 +50,13 @@ async function setUp() {
   return { old, box, to, top, child, session, folder, picked };
 }
 type Made = Awaited<ReturnType<typeof setUp>>;
+
+/** What a client watching the session's chat is sent first. */
+async function chatOf(m: Meatspace, id: string) {
+  const sent: unknown[] = [];
+  (await m.s.agents.view(id)).subscribe((e) => sent.push(e))();
+  return sent;
+}
 
 /** The connection breaks at `verb`: before it gets there, or on the way back. */
 function breakAt({ box, to }: Made, verb: string, way: "asking" | "answering") {
@@ -105,10 +112,12 @@ describe("a hand-over between two Meatspaces", () => {
   it("shows what would run, takes everything, and leaves a read-only copy that removes without touching files", async () => {
     const m = await setUp();
     const { old, box, top, child, session, folder } = m;
+    old.s.notifications.store.change({ senders: [top.id] });
     const grant = await old.giving.grant(m.picked);
     const taker = box.takingSide();
     const { offer } = await taker.preflight(m.to.onB);
     expect(offer).toMatchObject({ grant: grant.id, blockers: [] });
+    expect(offer?.notes).toContain("Moved: may still send you notifications");
     expect(offer?.spaces.map((s) => s.name)).toEqual(["Moved", "Child"]);
     nothingOn(m);
     expect(state(m)).toEqual(["offered"]);
@@ -118,6 +127,7 @@ describe("a hand-over between two Meatspaces", () => {
     expect(taking).toMatchObject({ state: "done" });
     expect(state(m)).toEqual(["done"]);
     arrived(m);
+    expect(box.s.notifications.store.settings().senders).toEqual([top.id]);
     expect(await takes(m)).toBe(false);
     expect(() => old.s.spaces.change(top.id, { name: "Other" })).toThrow(/handed/);
     expect(old.s.spaces.get(top.id).settings.folder).toBeUndefined();
@@ -163,6 +173,56 @@ describe("a hand-over between two Meatspaces", () => {
       expect(state(m)).toEqual(["done"]);
       expect(restarted.status()).toMatchObject({ state: "done" });
     });
+
+  it("takes spaces whose folder or transcript is gone, their agents starting new conversations", async () => {
+    const m = await setUp();
+    const { old, box, top, session, to } = m;
+    const host = "box";
+    // Under `top`: one without its folder, one without its transcript, one without either.
+    const made = ["NoFolder", "NoChat", "Neither"].map((name) => {
+      const folder = join(box.s.dirs.projects, name);
+      const has = name === "NoChat";
+      if (has) mkdirSync(folder);
+      const space = old.s.spaces.create({
+        parentId: top.id,
+        name,
+        settings: { host, folder: { kind: "existing", path: folder } },
+      });
+      const id = randomUUID();
+      old.s.registry.add({ id, cwd: folder, title: name, createdAt: AT, spaceId: space.id, host, asleep: true });
+      old.s.activity.record(id, { type: "session_created", cwd: folder, spaceId: space.id, host });
+      old.s.activity.record(id, { type: "prompt", text: `said to ${name}` });
+      if (name === "NoFolder") writeFileSync(join(box.s.dirs.projects, "-made-up", `${id}.jsonl`), "{}\n");
+      return { name, space, id };
+    });
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const { offer } = await taker.preflight(to.onB);
+    expect(offer?.blockers).toEqual([]);
+    expect(offer?.notes).toContain("NoFolder, Neither: the old folder is gone, so a new, empty one is made");
+    expect(offer?.notes).toContain(
+      "NoFolder, NoChat, Neither: the agent starts a new conversation and won't remember the chat, which still comes along",
+    );
+    await taker.take({ link: to.onB, grant: grant.id, seen: offer?.seen as string, under: HOME_SPACE_ID });
+    expect(box.s.registry.get(session)?.lost).toBeUndefined();
+    expect(box.s.registry.get(made[1]?.id as string)?.lost).toBe(true);
+    for (const { name, space, id } of made) {
+      expect(box.s.spaces.get(space.id).settings.folder === undefined).toBe(name !== "NoChat");
+      const sent = await box.s.call(`/spaces/${space.id}/agent/prompt`, { method: "POST", body: { text: "go on" } });
+      expect(sent.status, await sent.clone().text()).toBe(202);
+      const fresh = await until(() => {
+        const agent = box.s.spaceAgents.of(space.id);
+        return agent && agent.id !== id && agent.state === "idle" ? agent : undefined;
+      }, `${name}'s new agent`);
+      // The old chat shows above the new one, also once it has slept and been loaded again.
+      const chat = async () => JSON.stringify(await chatOf(box, fresh.id));
+      expect(await chat()).toContain(`said to ${name}`);
+      expect(await chat()).toContain("go on");
+      await box.s.agents.sleepNow(fresh.id);
+      await box.s.agents.wake(fresh.id);
+      expect(await chat()).toContain(`said to ${name}`);
+    }
+  });
 
   it("goes back to the old one when it's given up before the commit, also after its restart", async () => {
     const m = await setUp();

@@ -9,6 +9,7 @@ import {
   SendMode,
 } from "@meatspace/shared";
 import { z } from "zod";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import { UNKNOWN_DEVICE } from "./device-name";
 
@@ -74,6 +75,32 @@ export class NotificationStore {
       if (appUrl) s.appUrl = appUrl;
     });
     return this.settings();
+  }
+
+  get sendMode(): SendMode {
+    return this.stored.sendMode;
+  }
+
+  /** See handover/state.ts: which of the spaces may send their own notifications. */
+  handover(): SpaceState<string[]> {
+    return {
+      schema: z.array(z.string()),
+      export: ({ spaces }) => {
+        const { sendMode, senders } = this.stored;
+        if (sendMode === "none") return [];
+        return [...spaces].filter((id) => sendMode === "all" || senders.includes(id));
+      },
+      import: (part, { spaces }) => {
+        this.save((s) => {
+          s.senders = [...new Set([...s.senders, ...part.filter((id) => spaces.has(id))])];
+        });
+      },
+      drop: ({ spaces }) => {
+        this.save((s) => {
+          s.senders = s.senders.filter((id) => !spaces.has(id));
+        });
+      },
+    };
   }
 
   get notifier(): Notifier {

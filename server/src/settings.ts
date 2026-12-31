@@ -123,7 +123,7 @@ export const Settings = z
   })
   .refine(({ runsOn, hosts }) => !Object.hasOwn(hosts, runsOn), {
     path: ["hosts"],
-    message: "this machine (`runsOn`) can't also be one of the other hosts",
+    message: "this machine (`runsOn`) can't also be one of the other machines",
   });
 export type Settings = z.infer<typeof Settings>;
 

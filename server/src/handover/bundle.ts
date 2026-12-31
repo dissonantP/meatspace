@@ -2,7 +2,7 @@ import { HandoverName, MachineLevel, SpaceId } from "@meatspace/shared";
 import { z } from "zod";
 
 /** Counts up whenever a store's part gains something one before this can't keep: an older one refuses it whole. */
-export const BUNDLE_VERSION = 1;
+export const BUNDLE_VERSION = 3;
 
 /** The most a bundle may be, chat logs and all. */
 export const MOST_BUNDLE = 256 * 1024 * 1024;

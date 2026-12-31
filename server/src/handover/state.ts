@@ -26,6 +26,10 @@ export type Arrival = Handed & {
   mode(mode: string | undefined): string;
   /** The folder, if agents here may work in it; throws otherwise. */
   folder(path: string): string;
+  /** Whether there's nothing at the path here: a space whose folder is gone arrives without one. */
+  gone(path: string): boolean;
+  /** The sessions whose conversation can't go on here: their agents start new ones, their chats staying. */
+  lost: ReadonlySet<string>;
 };
 
 export type SpaceState<T> = {

@@ -17,7 +17,7 @@ export const useHosts = () => useList("/api/hosts", parseHosts);
 
 export const getHost = async (name: string) => {
   const host = parseHosts(await (await api("/api/hosts")).json()).find((h) => h.name === name);
-  if (!host) throw new Error(`no host ${name}`);
+  if (!host) throw new Error(`no machine ${name}`);
   return host;
 };
 

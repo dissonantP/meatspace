@@ -64,7 +64,7 @@ export function AgentSessions() {
           onChange={(e) => setRole(e.target.value)}
         />
         {hosts.length > 1 && (
-          <select aria-label="Host" value={host} onChange={(e) => setHost(e.target.value)}>
+          <select aria-label="Machine" value={host} onChange={(e) => setHost(e.target.value)}>
             {hosts.map((h) => (
               <option key={h}>{h}</option>
             ))}

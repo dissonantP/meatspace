@@ -178,7 +178,7 @@ The choices are:
 - **Isolated:** its agents can't send other agents anything, not even replies.
 - **Replies only:** its agents can only answer agents that message them first.
 - **Chat only:** its agents can message any agent, and use Meatspace's API only for their own space and those under it. Other agents are told not to use it, run commands or change files for them, but that's an attempt, not a firewall.
-- **Full access:** its agents can do everything an agent on Meatspace's host can, including running commands there. If this machine is hacked, so is that one.
+- **Full access:** its agents can do everything an agent on Meatspace's machine can, including running commands there. If this machine is hacked, so is that one.
 
 At every level, a space's agent can manage its own space, and those under it on the same machine: their schedules, settings, docs and Site ([Security](SECURITY.md#an-agents-own-space)).
 
@@ -205,7 +205,7 @@ Its log is `journalctl --user -u meatspace-client` (`-u meatspace-client-agents`
 
 ### A machine that can sleep
 
-Some machines suspend while nothing is connected to them. For one of those, turn on It can sleep in its host's dialog. Meatspace then disconnects when there's no work there, and connects again when there is: a message to an agent there, a schedule, opening a terminal or its files. Lists and usage readings don't wake it. It stays connected while an agent is at work, waits for your answer or has planned to wake itself, and while it has a terminal open.
+Some machines suspend while nothing is connected to them. For one of those, turn on It can sleep in the machine's dialog. Meatspace then disconnects when there's no work there, and connects again when there is: a message to an agent there, a schedule, opening a terminal or its files. Lists and usage readings don't wake it. It stays connected while an agent is at work, waits for your answer or has planned to wake itself, and while it has a terminal open.
 
 - If connecting doesn't wake your machine (a stopped VM, say), give a wake command: it runs on Meatspace's machine before connecting. A sleep command, also optional, runs there after disconnecting. Both are run without a shell, with up to two minutes each.
 - A timer inside a suspended machine doesn't fire, and what a Site there sends to agents waits until Meatspace next connects. A Site there can only be opened if your machine wakes for that, or while Meatspace is connected.
@@ -258,7 +258,7 @@ What it lets Meatspace do there is in [Security](SECURITY.md#claude-accounts).
 
 ### Move a space there
 
-In a space's settings, choose the machine as its Host, then "Move files and chat". It works from any machine to any other. It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the files go into a new folder there: the old copy stays as it was, for you to delete. Spaces whose folders are the same or inside one another move together, and share the one copy. If a move fails, the space goes on where it was. A machine other than Meatspace's needs an up-to-date client to be moved from, and both ends an SSH key that isn't limited to the client.
+In a space's settings, choose the other one as its Machine, then "Move files and chat". It works from any machine to any other. It says first what's in the way and what will be different there. The chat goes on on the other machine by itself, and the files go into a new folder there: the old copy stays as it was, for you to delete. Spaces whose folders are the same or inside one another move together, and share the one copy. If a move fails, the space goes on where it was. A machine other than Meatspace's needs an up-to-date client to be moved from, and both ends an SSH key that isn't limited to the client.
 
 Programs, logins, MCP servers and hooks you set up outside the folder don't come along. A Codex space starts a new conversation there, with a summary of the old one.
 
@@ -277,7 +277,7 @@ Where asking can't get through, or the command isn't `ssh` (Add link › Other w
 
 The line holds where this install is. After moving it, remove the link and add it again.
 
-A machine that's already added as a host and runs a Meatspace of its own by the same account is linked to it too, through the client ([Security](SECURITY.md#linked-meatspaces)):
+A machine you've already added that runs a Meatspace of its own by the same account is linked to it too, through the client ([Security](SECURITY.md#linked-meatspaces)):
 
 - Both need this version or the one before, and the one on the machine has to be running. Adding it doesn't switch its Claude login. If its client was already on the shared account, it stays there until you turn it off under Other machines in Admin › Agent CLIs, or run `meatspace-client claude-accounts off` there.
 - The client finds it by its service's `MEATSPACE_CONFIG`, else `~/.config/meatspace`. Elsewhere, or in a container that keeps its config folder on the machine, run `~/.local/bin/meatspace-client meatspace <config folder>` there. `meatspace-client status` says whether it can be linked to.
@@ -388,13 +388,13 @@ The key then opens the client and nothing else, so what the machine allows holds
 
 ### Over SSH instead
 
-A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add a host and choose Plain SSH, with:
+A machine can also be reached over SSH, or any command that gives a shell on it. It then runs only Claude, and has no Sites. On it, install Node and Claude Code, log in to `claude`, and run `npm i -g @agentclientprotocol/claude-agent-acp`. Then add the machine and choose Plain SSH, with:
 
 - a command that starts the adapter there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost claude-agent-acp`.
 - a prefix that runs other commands there, e.g. `ssh -T -o BatchMode=yes -o ConnectTimeout=10 myhost`. It's used for the folder browser and terminals.
 - roots: the folders there sessions may work in.
 
-Use key-based SSH, since the command must never prompt. Then use the host's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
+Use key-based SSH, since the command must never prompt. Then use the machine's Check button. The same can be written by hand in `hosts` of `<config>/settings.json`; [Agents and roles](AGENTS.md) shows an example.
 
 To move such a machine to the client, open it in Admin › Ephemeral environments, pick Meatspace client under How it connects, check the command that reaches it, and choose Save. Then run the command the same dialog shows, as in step 3 above; its spaces stop working until then. To move back, pick Plain SSH, fill in its command and Save. The machine keeps its name, so its spaces and their sessions stay.
 
