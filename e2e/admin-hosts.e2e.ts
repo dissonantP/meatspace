@@ -12,6 +12,9 @@ test.skip(
 
 const unique = (label: string) => `${label}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const section = (page: Page) => page.locator(".ms-admin-section");
+/** The settings on a machine's own page, and the way back to the list. */
+const settingsOf = (page: Page) => page.getByRole("region", { name: "Settings" });
+const back = (page: Page) => section(page).getByRole("button", { name: "Ephemeral environments", exact: true }).click();
 
 async function openSection(page: Page, name: string) {
   await page.goto("/");
@@ -51,7 +54,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
 
   const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
   await row.click();
-  const dialog = page.getByRole("dialog", { name });
+  const dialog = settingsOf(page);
   await dialog.getByRole("button", { name: "Check" }).click();
   await expect(dialog.getByText("Not connected")).toBeVisible();
   await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
@@ -67,7 +70,7 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await dialog.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work\n/srv/other");
   await expect(dialog.getByRole("status")).toHaveText("Saved");
   await shot("4-saved");
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await back(page);
   await row.click();
   await expect(dialog.getByRole("textbox", { name: /^Folders/ })).toHaveValue("/srv/work\n/srv/other");
 
@@ -88,7 +91,7 @@ test("hosts: what a machine's agents can do starts at Replies only and saves as 
   await openSection(page, "Ephemeral environments");
   const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
   await row.click();
-  const dialog = page.getByRole("dialog", { name, exact: true });
+  const dialog = settingsOf(page);
   const levels = dialog.getByRole("group", { name: "What its agents can do" });
   await expect(levels.getByRole("radio", { name: "Replies only" })).toBeChecked();
   await levels.getByRole("radio", { name: "Chat only" }).check();
@@ -127,7 +130,7 @@ test("hosts: what a machine's agents can do starts at Replies only and saves as 
 test("hosts: this machine shows its roots", async ({ page }) => {
   await openSection(page, "Ephemeral environments");
   await section(page).getByRole("button", { name: "local" }).click();
-  const dialog = page.getByRole("dialog", { name: "local" });
+  const dialog = settingsOf(page);
   await expect(dialog.getByText(projectsFixture, { exact: true })).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
 });
@@ -220,7 +223,7 @@ test("hosts: the command fills in from the prefix until it's edited, and an edit
     await section(page)
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue(
       "sh -c 'exec /opt/acp'",
     );
@@ -262,7 +265,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await openSection(page, "Ephemeral environments");
     const row = section(page).getByRole("button", { name: new RegExp(`^${name}( |$)`) });
     await row.click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     const client = dialog.getByRole("radio", { name: "Meatspace client" });
     const ssh = dialog.getByRole("radio", { name: "Plain SSH" });
     const save = dialog.getByRole("button", { name: "Save" });
@@ -276,6 +279,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await client.check();
     await dialog.getByRole("textbox", { name: /^Command to reach/ }).fill(nowhere);
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    await back(page);
     expect(await saved()).toMatchObject(settings);
     expect(await saved()).not.toHaveProperty("client");
 
@@ -296,7 +300,7 @@ test("hosts: move one from plain SSH to the client and back; nothing changes unt
     await reach.fill(edited);
     await page.waitForTimeout(1200);
     expect(await saved()).toMatchObject({ prefix: ["env", expect.any(String)] });
-    await page.keyboard.press("Escape");
+    await back(page);
     await expect.poll(saved).toMatchObject({ prefix: ["env", expect.any(String), "A=1"] });
     await row.click();
     await expect(dialog.getByText(/A=1.*</).first()).toBeVisible();
@@ -333,7 +337,7 @@ test("hosts: a client's update command says what it is and where to run it", asy
     await section(page)
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     await expect(dialog.getByRole("heading", { name: "Update available" })).toBeVisible();
     await dialog.getByText("Update by hand", { exact: true }).click();
     await expect(dialog.getByText("Update command. Run it on local, the machine Meatspace runs on")).toBeVisible();
@@ -366,7 +370,7 @@ test("hosts: Update runs it from the dialog, which says how it goes", async ({ p
     await section(page)
       .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
       .click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     const update = dialog.getByRole("button", { name: "Update", exact: true });
     const command = dialog.getByText("Update command.", { exact: false });
     await expect(dialog.getByText("2 agents are working now.")).toBeVisible();

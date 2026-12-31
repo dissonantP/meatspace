@@ -56,7 +56,7 @@ test("an idle machine is let go and shows as asleep, and a message wakes it", as
 
   await page.goto("/admin/hosts");
   await page.getByRole("button", { name: host, exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: host });
+  const dialog = page.getByRole("region", { name: "Settings" });
   await expect(dialog.getByText("Asleep")).toBeVisible();
   await dialog.getByLabel(/^Sleep command on .* \(optional\)$/).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("setting.png") });

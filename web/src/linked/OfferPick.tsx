@@ -1,5 +1,5 @@
 import { type OwnItem, SHARED_TYPES } from "@meatspace/shared";
-import { TickAll } from "../ui/TickAll";
+import { CopyType } from "../admin/CopyType";
 
 type Props = { own: OwnItem[]; picked: string[]; onChange: (picked: string[]) => void };
 
@@ -9,33 +9,33 @@ export function OfferPick({ own, picked, onChange }: Props) {
   const set = (ids: string[], on: boolean) =>
     onChange(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
   return SHARED_TYPES.map(({ id: type, label }) => {
-    const ids = own.filter((i) => i.type === type).map((i) => i.id);
-    if (!ids.length) return null;
+    const items = own.filter((i) => i.type === type);
+    if (!items.length) return null;
+    const ids = items.map((i) => i.id);
     const count = ids.filter((id) => has.has(id)).length;
     return (
-      <div key={type} className="ms-linked-kind">
-        <TickAll label={`All ${label.toLowerCase()}`} ticked={count} of={ids.length} onChange={(on) => set(ids, on)} />
-        <details className="ms-linked-offer">
-          <summary>
-            {label}{" "}
-            <span className="ms-row-detail">
-              {count} of {ids.length}
-            </span>
-          </summary>
-          {own
-            .filter((i) => i.type === type)
-            .map((item) => (
-              <label key={item.id}>
-                <input
-                  type="checkbox"
-                  checked={has.has(item.id)}
-                  onChange={(e) => set([item.id], e.currentTarget.checked)}
-                />
-                <span>{item.name}</span>
-              </label>
-            ))}
-        </details>
-      </div>
+      <CopyType
+        key={type}
+        label={label}
+        ticked={count}
+        of={ids.length}
+        count={`${count} of ${ids.length} allowed`}
+        reveal
+        onTick={(on) => set(ids, on)}
+      >
+        {items.map((item) => (
+          <div key={item.id} className="ms-copy-item">
+            <label>
+              <input
+                type="checkbox"
+                checked={has.has(item.id)}
+                onChange={(e) => set([item.id], e.currentTarget.checked)}
+              />
+              <span>{item.name}</span>
+            </label>
+          </div>
+        ))}
+      </CopyType>
     );
   });
 }

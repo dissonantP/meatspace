@@ -1,6 +1,7 @@
 import { InstructionFile, type MachineInfo } from "@meatspace/shared";
 import { useState } from "react";
 import { api, postJson, putJson } from "../api";
+import { Link } from "../Link";
 import { meatspaceHost } from "../meatspaceHost";
 import { active, ownFilesOf, useOverview } from "../overview/overview";
 import { TurnOn } from "../overview/TurnOn";
@@ -25,7 +26,7 @@ function sharingOf({ connected, sharedInstructions, shared }: MachineInfo): stri
   if (shared?.error) return "couldn't send";
   const differ = shared?.kept?.length;
   const left = shared?.left?.length;
-  return [differ && `${differ} of its own kept`, left && `${left} left out`].filter(Boolean).join(", ") || "in step";
+  return [differ && `${differ} of its own kept`, left && `${left} held back`].filter(Boolean).join(", ") || "in step";
 }
 
 /** Each machine's own instructions, added to the shared ones there; shown once there's another machine. */
@@ -150,7 +151,10 @@ function Sharing({ machine, done, compare }: SharingProps) {
   if (!connected) return <p className="ms-dialog-text">It gets them when it's connected.</p>;
   if (sharedInstructions === undefined)
     return (
-      <p className="ms-dialog-text">Update its client, in Ephemeral environments, to share instructions with it.</p>
+      <p className="ms-dialog-text">
+        <Link to={{ view: "admin", section: "hosts", item: name }}>Update its client</Link> to share instructions with
+        it.
+      </p>
     );
   if (!sharedInstructions)
     return (
@@ -187,7 +191,7 @@ function Sharing({ machine, done, compare }: SharingProps) {
           )}
         </>
       )}
-      {left.length > 0 && <Paths title="Left out" items={left} />}
+      {left.length > 0 && <Paths title="Held back" items={left} />}
     </>
   );
 }

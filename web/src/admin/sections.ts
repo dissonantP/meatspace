@@ -1,6 +1,7 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { FLOWS_ABOUT } from "../flows/FlowActions";
 import { FlowsSection } from "../flows/FlowsSection";
+import { LinkRoute } from "../linked/LinkRoute";
 import { LinksSection } from "../linked/LinksSection";
 import { OverviewSection } from "../overview/OverviewSection";
 import type { Spaces } from "../spaces/spaces";
@@ -11,6 +12,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { GeneralSection } from "./GeneralSection";
 import { HostsSection } from "./HostsSection";
 import { InstructionsSection } from "./InstructionsSection";
+import { MachinePage } from "./MachinePage";
 import { NotificationsSection } from "./NotificationsSection";
 import { ReportingSection } from "./ReportingSection";
 import { RolesSection } from "./RolesSection";
@@ -26,6 +28,8 @@ export type AdminSection = {
   about: string;
   /** `item` is what the address names within the page. */
   Body: ComponentType<{ spaces: Spaces; item?: string | undefined }>;
+  /** The page of one thing in it, where the address names one. `list`: the page as it is without. */
+  Item?: ComponentType<{ spaces: Spaces; item: string; part?: string | undefined; list: ReactNode }>;
 };
 
 /** Admin's pages in the order its list shows them, grouped under a small label (Overview has none). */
@@ -79,7 +83,7 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
         label: "Sharing",
         icon: "copy",
         about:
-          "Copies your agents' instructions, skills, roles and more to your other machines, and takes what linked Meatspaces offer.",
+          "What's copied to your other machines and from linked Meatspaces is chosen on their pages. Here is what needs your OK and what isn't copied.",
         Body: SharingSection,
       },
     ],
@@ -106,6 +110,7 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
         icon: "server",
         about: "Machines made for a space, which you can delete with it. Your other machines are further down.",
         Body: HostsSection,
+        Item: MachinePage,
       },
       {
         id: "links",
@@ -114,6 +119,7 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
         about:
           "Connections to other Meatspaces, such as one on another computer. A link you add here can't message or copy anything until you allow it.",
         Body: LinksSection,
+        Item: LinkRoute,
       },
     ],
   },

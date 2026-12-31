@@ -41,7 +41,13 @@ export const NeedAction = z.discriminatedUnion("do", [
   /** Updates Meatspace itself, after saying what that interrupts. */
   z.object({ do: z.literal("update-host"), again: z.boolean(), byHand: z.boolean() }),
   /** `item`: what on that page it's about, which opens there. */
-  z.object({ do: z.literal("open"), section: z.string(), label: z.string(), item: z.string().optional() }),
+  z.object({
+    do: z.literal("open"),
+    section: z.string(),
+    label: z.string(),
+    item: z.string().optional(),
+    part: z.string().optional(),
+  }),
 ]);
 export type NeedAction = z.infer<typeof NeedAction>;
 

@@ -93,7 +93,7 @@ test("a link is added on both sides in Admin, and connects once its line is in p
   await add.getByLabel("Command that reaches it").fill(`sh ${wrapper("server")}`);
   await shot("add-dial");
   await add.getByRole("button", { name: "Add", exact: true }).click();
-  const dialled = page.getByRole("dialog", { name: "server" });
+  const dialled = page.locator(".ms-admin-section");
   await expect(dialled.getByText("This link's key")).toBeVisible();
   await shot("dial-waiting");
   const key = (await linkNamed(a, "server")).key as string;
@@ -109,7 +109,7 @@ test("a link is added on both sides in Admin, and connects once its line is in p
   await add.getByLabel("Its key").fill(key);
   await shot("add-accept");
   await add.getByRole("button", { name: "Add", exact: true }).click();
-  const accepted = page.getByRole("dialog", { name: "laptop" });
+  const accepted = page.locator(".ms-admin-section");
   await expect(accepted.getByText("Add this line to ~/.ssh/authorized_keys")).toBeVisible();
   await expect(accepted.getByText(/restrict,command=/)).toBeVisible();
   await shot("accept-line");
@@ -127,7 +127,7 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await logIn(page, b);
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
-  const dialog = page.getByRole("dialog", { name: "laptop" });
+  const dialog = page.locator(".ms-admin-section");
   // A new link shows no space until picked, at Chat only.
   await expect(dialog.getByRole("radio", { name: "Only the spaces I pick" })).toBeChecked();
   await expect(dialog.getByRole("radio", { name: /^Chat only/ })).toBeChecked();
@@ -149,7 +149,7 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await expect(asked).toBeVisible();
   await shot("confirm");
   await asked.getByRole("button", { name: "Give full access" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   // A shares "Meatspace" with B's agents the same way.
   expect(
     (await a.api.patch(`/api/linked/${onA}`, { data: { gives: { spaces: [ours], level: "chat-only" } } })).status(),
@@ -257,7 +257,7 @@ test("removing a link says what goes, and ends it on the side that did", async (
   await logIn(page, b);
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
-  await page.getByRole("dialog", { name: "laptop" }).getByRole("button", { name: "Remove" }).click();
+  await page.locator(".ms-admin-section").getByRole("button", { name: "Remove" }).click();
   const confirm = page.getByRole("dialog", { name: "Remove laptop?" });
   await expect(confirm).toContainText("Messages already in chats stay");
   await page.screenshot({ path: `test-results/shots/links-remove-${info.project.name}.png` });

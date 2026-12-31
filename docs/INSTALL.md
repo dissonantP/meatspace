@@ -288,14 +288,14 @@ A machine that's already added as a host and runs a Meatspace of its own by the 
 
 ### Take from a linked Meatspace
 
-Each side picks what the other may take, in the link's settings, under What it can take: its instructions, skills, roles, output styles, hooks and workflows, one by one, and its Claude login. The other side takes what it wants in Admin › Sharing. What it takes follows the source until it's changed there. [Security](SECURITY.md#taking-from-a-link) says what that trusts.
+Each side picks what the other may take, in the link's settings, under What it can take: its instructions, skills, roles, output styles, hooks and workflows, one by one, and its Claude login. The other side takes what it wants on its page for the link, in Admin › Links. What it takes follows the source until it's changed there. [Security](SECURITY.md#taking-from-a-link) says what that trusts.
 
 To give a machine that has the client a Meatspace of its own, beside the client:
 
 1. There, turn off what the client takes: `meatspace-client shared-instructions off` and `meatspace-client claude-accounts off`. What was already sent stays.
 2. Install Meatspace there ([above](#install-and-run)), by the same account. If its config folder isn't the usual one and it isn't the service from `install.sh`, tell the client where it is, so it keeps the old one out: `meatspace-client meatspace <config folder>`.
 3. Make a link of its own between the two, as above.
-4. On the old one, tick what the new one can take, and the login. On the new one, take them in Admin › Sharing.
+4. On the old one, tick what the new one can take, and the login. On the new one, take them on the link's page in Admin › Links.
 
 ### Shared instructions
 
@@ -305,11 +305,11 @@ A machine can have the same instructions, skills, roles and output styles as Mea
 ~/.local/bin/meatspace-client shared-instructions on
 ```
 
-Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin lists these (Overview, Instructions, Sharing), where you can see how each differs from the shared one, have an agent read that, and choose between them. So while sharing is on, Meatspace can also read the machine's own files at the shared paths. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
+Changes on Meatspace's machine then reach it within a minute, or when it next connects. A file that was changed on the machine, or was already there and differs, is kept; Admin lists these (Overview, Instructions & skills, the machine's page), where you can see how each differs from the shared one, have an agent read that, and choose between them. So while sharing is on, Meatspace can also read the machine's own files at the shared paths. `shared-instructions take` replaces all of them with the shared ones (copies go to the client's folder), `off` stops the updates, and `remove` also deletes what was written. If `~/.claude` there is a git repo, the shared files show as changes, so stop updating it with git.
 
 In Admin › Instructions each machine also has instructions of its own, added on top and never copied elsewhere.
 
-In Admin › Sharing you untick what a machine shouldn't get, and, per type, have changes wait for your review.
+On a machine's page, in Admin › Ephemeral environments, you untick what it shouldn't get. In Admin › Sharing you have changes to a type wait for your review.
 
 #### Hooks and workflows
 
@@ -319,9 +319,9 @@ These run code, so a machine takes them only after a second command there:
 ~/.local/bin/meatspace-client shared-code on
 ```
 
-`shared-code off` removes what it wrote. A new or changed hook or workflow waits in Admin › Sharing (an icon appears at the top right) until you approve it. Read [what that does and doesn't protect against](SECURITY.md#shared-instructions) first.
+`shared-code off` removes what it wrote. A new or changed hook or workflow waits on the Admin Overview (an icon appears at the top right) until you approve it. Read [what that does and doesn't protect against](SECURITY.md#shared-instructions) first.
 
-A hook in `settings.json` isn't shared: Admin › Sharing lists those under Hooks, and Share moves one into a shared folder.
+A hook in `settings.json` isn't shared: Admin › Sharing lists those under Hooks in settings.json, and Share moves one into a shared folder.
 
 Saved workflows are the scripts in `~/.claude/workflows`. A shared hook is a folder of its own, a Claude Code plugin, on Meatspace's machine:
 

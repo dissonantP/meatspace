@@ -1,14 +1,15 @@
 import type { LinkInfo } from "@meatspace/shared";
 import { useState } from "react";
 import { ListRow } from "../admin/ListRow";
+import { ToCopy } from "../admin/MachineStatus";
 import { NewButton, Panel } from "../admin/Panel";
 import { sentence } from "../admin/sentence";
+import { useTaking } from "../admin/taking";
 import { useLinkedItem } from "../admin/useLinkedItem";
-import type { Spaces } from "../spaces/spaces";
+import { navigate } from "../route";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status, type StatusKind } from "../ui/Status";
 import { AddLinkDialog } from "./AddLinkDialog";
-import { LinkDialog } from "./LinkDialog";
 import { useLinked, useLinkRequests } from "./linked";
 import { RequestDialog } from "./RequestDialog";
 
@@ -39,24 +40,37 @@ function LinkRow({ link, onOpen }: { link: LinkInfo; onOpen: () => void }) {
   );
 }
 
+/** A link's own page. */
+const openPage = (name: string) => navigate({ view: "admin", section: "links", item: name });
+
+/** The commands that stop the client here from accepting another Meatspace's settings, which would get in the way. */
+function ClientHere() {
+  const taking = useTaking(10_000).value;
+  const client = taking?.client;
+  if (!client || !taking.links.some((l) => l.items.length || l.lends || l.account || l.error)) return null;
+  const commands = [client.sharing && "shared-instructions off", client.accounts && "claude-accounts off"].flatMap(
+    (c) => (c ? [`meatspace-client ${c}`] : []),
+  );
+  return (
+    <div className="ms-link-state">
+      <ErrorState message="The client here still accepts another Meatspace's settings" />
+      <ToCopy label="Run on this machine" text={commands.join(" && ")} />
+    </div>
+  );
+}
+
 /** Admin › Links: the Meatspaces this one is linked to, and adding one. */
-export function LinksSection({ spaces, item }: { spaces: Spaces; item?: string | undefined }) {
+export function LinksSection({ item }: { item?: string | undefined }) {
   const { value: links, error, refresh } = useLinked();
-  const [open, setOpen] = useState<string>();
   const [adding, setAdding] = useState(false);
   const requests = useLinkRequests();
   const [answering, setAnswering] = useState<string>();
   const request = requests.value?.find((r) => r.id === answering);
   useLinkedItem(item, requests.value?.find((r) => r.id === item)?.id, setAnswering);
-  const opened = (link: LinkInfo) => void refresh().then(() => setOpen(link.id));
-  const shown = links?.find((l) => l.id === open);
-  const close = () => {
-    setOpen(undefined);
-    void refresh();
-  };
   if (!links) return error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />;
   return (
     <>
+      <ClientHere />
       <Panel title="Your links" action={<NewButton label="Add link" onClick={() => setAdding(true)} />}>
         {links.length === 0 && !requests.value?.length && <EmptyState label="No links yet" />}
         {requests.value?.map((r) => (
@@ -69,14 +83,14 @@ export function LinksSection({ spaces, item }: { spaces: Spaces; item?: string |
           />
         ))}
         {links.map((link) => (
-          <LinkRow key={link.id} link={link} onOpen={() => setOpen(link.id)} />
+          <LinkRow key={link.id} link={link} onOpen={() => openPage(link.name)} />
         ))}
       </Panel>
       {adding && (
         <AddLinkDialog
           onAdded={(link) => {
             setAdding(false);
-            opened(link);
+            openPage(link.name);
           }}
           onClose={() => setAdding(false)}
         />
@@ -88,7 +102,7 @@ export function LinksSection({ spaces, item }: { spaces: Spaces; item?: string |
             setAnswering(undefined);
             void requests.refresh();
             // Straight on to what it gets.
-            opened(link);
+            openPage(link.name);
           }}
           onClose={() => {
             setAnswering(undefined);
@@ -96,7 +110,6 @@ export function LinksSection({ spaces, item }: { spaces: Spaces; item?: string |
           }}
         />
       )}
-      {shown && <LinkDialog link={shown} data={spaces} onChanged={() => void refresh()} onClose={close} />}
     </>
   );
 }

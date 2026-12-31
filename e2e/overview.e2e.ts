@@ -90,10 +90,10 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     expect(readFileSync(join(there, file), "utf8")).toContain("shared");
 
     await page.goto("/admin/sharing");
-    await expect(page.getByRole("region", { name: "Machines" })).toContainText(machine);
+    await expect(page.getByRole("region", { name: "What's copied" })).toContainText(machine);
     await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
 
-    // Changed there again: kept from the dialog, it can still be looked at from Sharing, and taken back.
+    // Changed there again: kept from the dialog, it can still be looked at from the machine's page, and taken back.
     put(there, file, style("changed again"));
     put(CLAUDE, file, style("shared anew"));
     await page.goto("/admin/overview");
@@ -102,13 +102,13 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await expect(dialog).toContainText("- changed again", { timeout: 20_000 });
     await dialog.getByRole("button", { name: "Keep its own" }).click();
     await expect(own).toHaveCount(0, { timeout: 40_000 });
-    await page.goto("/admin/sharing");
-    const styles = page.getByRole("region", { name: "Output styles" });
-    if ((page.viewportSize()?.width ?? 0) <= 700)
-      await styles.getByRole("button", { name: new RegExp(`brief-${stamp}`) }).click();
-    const where =
-      (page.viewportSize()?.width ?? 0) <= 700 ? dialog : styles.getByRole("row", { name: new RegExp(stamp) });
-    await where.getByRole("button", { name: "Show differences" }).click();
+    await page.goto(`/admin/hosts/${machine}`);
+    const copied = page.getByRole("region", { name: `Copied to ${machine}` });
+    await copied.locator("summary", { hasText: "Output styles" }).click();
+    await copied
+      .locator(".ms-copy-item", { hasText: `brief-${stamp}` })
+      .getByRole("button", { name: "Show differences" })
+      .click();
     const differences = page.getByRole("dialog", { name: `How ${machine}'s version differs` });
     await expect(differences).toContainText("- changed again", { timeout: 20_000 });
     await page.screenshot({ path: info.outputPath("from-sharing.png") });
@@ -126,12 +126,12 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await own.getByRole("button", { name: "Show differences" }).click();
     await dialog.getByRole("button", { name: "Keep its own" }).click();
     await expect(own).toHaveCount(0, { timeout: 40_000 });
-    await page.goto("/admin/sharing");
-    const skills = page.getByRole("region", { name: "Skills" });
-    if ((page.viewportSize()?.width ?? 0) <= 700) await skills.getByRole("button", { name: new RegExp(skill) }).click();
-    const row =
-      (page.viewportSize()?.width ?? 0) <= 700 ? dialog : skills.getByRole("row", { name: new RegExp(skill) });
-    await row.getByRole("button", { name: "Use shared", exact: true }).click();
+    await page.goto(`/admin/hosts/${machine}`);
+    await copied.locator("summary", { hasText: "Skills" }).click();
+    await copied
+      .locator(".ms-copy-item", { hasText: skill })
+      .getByRole("button", { name: "Use shared", exact: true })
+      .click();
     await expect(differences).toContainText(`replaces all of ${machine}'s own versions of ${skill}`, {
       timeout: 20_000,
     });

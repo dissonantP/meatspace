@@ -65,7 +65,7 @@ test("a link is added on one side by its address and approved on the other", asy
   await add.getByLabel("Name").fill("debian");
   await add.getByLabel("Command that reaches it").fill(`${folder}/ssh debian`);
   await add.getByRole("button", { name: "Add", exact: true }).click();
-  const dialled = page.getByRole("dialog", { name: "debian" });
+  const dialled = page.locator(".ms-admin-section");
   await expect(dialled.getByText("approve it in Admin")).toBeVisible();
   await shot("waiting");
   expect(existsSync(keys)).toBe(false);
@@ -109,7 +109,7 @@ test("a rejected request says so, and can be made again", async ({ page }, info)
   await logIn(page, a);
   await page.goto(`${a.base}/admin/links`);
   await page.getByRole("button", { name: "again" }).click();
-  const dialog = page.getByRole("dialog", { name: "again" });
+  const dialog = page.locator(".ms-admin-section");
   await page.screenshot({ path: `test-results/shots/request-rejected-${info.project.name}.png` });
   await dialog.getByRole("button", { name: "Ask again" }).click();
   await expect(dialog.getByText("approve it in Admin")).toBeVisible();

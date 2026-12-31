@@ -92,7 +92,7 @@ function Action({ need, action, primary }: ActionProps) {
             >
               <p className="ms-dialog-text">
                 This also puts Claude on {machine} on Meatspace's account, including sessions you start yourself. To
-                keep its own login, update by hand from Admin › Ephemeral environments.
+                keep its own login, update by hand from its page in Admin › Ephemeral environments.
               </p>
             </Dialog>
           )}
@@ -138,7 +138,12 @@ function Action({ need, action, primary }: ActionProps) {
       );
     case "open":
       return button(action.label, () =>
-        navigate({ view: "admin", section: action.section, ...(action.item && { item: action.item }) }),
+        navigate({
+          view: "admin",
+          section: action.section,
+          ...(action.item && { item: action.item }),
+          ...(action.part && { part: action.part }),
+        }),
       );
     case "review":
       return (

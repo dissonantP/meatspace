@@ -62,24 +62,22 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     await expect.poll(() => existsSync(join(there, folder, "hooks/hooks.json")), { timeout: 20_000 }).toBe(true);
     expect(readFileSync(join(there, folder, "scripts/check"), "utf8")).toContain("exit 0");
 
-    // It can't run there, which the table says.
-    const hooks = page.getByRole("region", { name: "Hooks" });
-    if ((page.viewportSize()?.width ?? 0) <= 700) {
-      await expect(hooks.getByRole("button", { name: new RegExp(`${hook}.*broken`) })).toBeVisible({ timeout: 20_000 });
-      const skills = page.getByRole("region", { name: "Skills" });
-      await expect(skills.getByRole("button", { name: new RegExp(`${own}.*its own, 0 of 1`) })).toBeVisible();
-      await hooks.getByRole("button", { name: new RegExp(hook) }).click();
-      await expect(dialog).toContainText("isn't installed");
-    } else {
-      await expect(hooks.getByRole("row", { name: new RegExp(hook) })).toContainText("broken", { timeout: 20_000 });
-      await hooks.getByRole("button", { name: hook }).click();
-      await expect(dialog).toContainText("isn't installed");
-    }
-    await page.screenshot({ path: info.outputPath("broken.png") });
+    // It can't run there, which the Overview's row opens to on the machine's page.
+    await page.goto("/admin/overview");
+    await page.getByRole("button", { name: "Open hook" }).first().click({ timeout: 20_000 });
+    await expect(page).toHaveURL(new RegExp(`/admin/hosts/${machine}/hooks`));
+    const copied = page.getByRole("region", { name: `Copied to ${machine}` });
+    await expect(copied.getByRole("checkbox", { name: new RegExp(`^${hook} broken`) })).toBeVisible();
+    await expect(copied).toContainText("isn't installed");
+    await expect(copied).toContainText("1 keeps its own version");
+    await expect(copied).toContainText("can't run there");
+    await copied.locator("summary", { hasText: "Skills" }).click();
+    await expect(copied.getByRole("checkbox", { name: new RegExp(`^${own} keeps its own`) })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("broken.png"), fullPage: true });
 
     // A hook of settings.json is offered, and moved. One width only: the file is the run's, not the test's.
     if (info.project.name === "laptop") {
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await page.goto("/admin/sharing");
       const moved = `moved-${stamp}`;
       put(CLAUDE, `hooks/${moved}.sh`, "#!/bin/sh\nexit 0\n", 0o755);
       const command = `$HOME/.claude/hooks/${moved}.sh`;
@@ -88,7 +86,8 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
         hooks: { Stop: [{ hooks: [{ type: "command", command: command.replace("$HOME/.claude", CLAUDE) }] }] },
       };
       put(CLAUDE, "settings.json", JSON.stringify(settings));
-      await hooks.getByRole("button", { name: new RegExp(`^${moved}`) }).click();
+      const offered = page.getByRole("region", { name: "Hooks in settings.json" });
+      await offered.getByRole("button", { name: new RegExp(`^${moved}`) }).click();
       const name = dialog.getByRole("textbox", { name: "Name" });
       await name.fill("Bad Name");
       await expect(name).toHaveAccessibleDescription(/Use only lowercase letters, digits and dashes/);
@@ -98,13 +97,14 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
       await expect(dialog).toBeHidden();
       // Other tests write other settings there.
       expect(JSON.parse(readFileSync(join(CLAUDE, "settings.json"), "utf8")).hooks).toEqual({});
-      await expect(hooks.getByRole("row", { name: new RegExp(moved) })).toContainText("waiting");
+      await expect(waiting.getByRole("button", { name: new RegExp(moved) })).toBeVisible();
       rmSync(join(CLAUDE, "skills", moved), { recursive: true, force: true });
-      await hooks.getByRole("button", { name: hook }).click();
     }
 
     // Unticked, it goes from the machine.
-    await dialog.getByRole("switch", { name: machine }).click();
+    await page.goto(`/admin/hosts/${machine}`);
+    await copied.locator("summary", { hasText: "Hooks" }).click();
+    await copied.getByRole("checkbox", { name: new RegExp(`^${hook}`) }).click();
     await expect.poll(() => existsSync(join(there, folder)), { timeout: 20_000 }).toBe(false);
   } finally {
     await page.request.delete(`/api/hosts/${machine}`);

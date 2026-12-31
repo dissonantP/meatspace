@@ -17,6 +17,9 @@ test.skip(
 
 const unique = (label: string) => `${label}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const section = (page: Page) => page.locator(".ms-admin-section");
+/** The settings on a machine's own page, and the way back to the list. */
+const settingsOf = (page: Page) => page.getByRole("region", { name: "Settings" });
+const back = (page: Page) => section(page).getByRole("button", { name: "Ephemeral environments", exact: true }).click();
 const appWide = (info: { project: { name: string } }) => info.project.name === "laptop";
 const form = (page: Page) => page.getByRole("dialog", { name: "New space" });
 
@@ -87,12 +90,12 @@ test.describe("127 Admin › Hosts", () => {
     await expect((await hostNamed(page, name))?.connected).toBe(false);
 
     await hostRow(page, name).click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue("false");
     await dialog.getByRole("button", { name: "Check" }).click();
     await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
     await shot("1-error");
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await back(page);
     // The list shows the error too.
     await expect(hostRow(page, name).locator(".ms-row-error")).toBeVisible();
 
@@ -110,7 +113,7 @@ test.describe("127 Admin › Hosts", () => {
     await dialog.getByRole("textbox", { name: /^Folders/ }).fill("/srv/work\n/srv/other");
     await expect(dialog.getByRole("status")).toHaveText("Saved");
     await shot("2-connected");
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await back(page);
     await expect(hostRow(page, name).locator(".ms-row-error")).toHaveCount(0);
 
     await page.reload();
@@ -121,7 +124,7 @@ test.describe("127 Admin › Hosts", () => {
     // A root that isn't absolute isn't saved.
     await dialog.getByRole("textbox", { name: /^Folders/ }).fill("relative");
     await expect(dialog.getByRole("status")).toHaveText("Not saved");
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await back(page);
     expect((await hostNamed(page, name))?.roots).toEqual(["/srv/work", "/srv/other"]);
     await page.request.delete(`/api/hosts/${name}`);
   });
@@ -176,7 +179,7 @@ test.describe("127 Admin › Hosts", () => {
     await page.request.put(`/api/hosts/${name}`, { data: { command: ["sleep", "70"], roots: ["/srv"] } });
     await openSection(page, "Ephemeral environments");
     await hostRow(page, name).click();
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = settingsOf(page);
     await dialog.getByRole("button", { name: "Check" }).click();
     await expect(dialog.getByRole("button", { name: "Check" })).toBeEnabled({ timeout: 60_000 });
     await expect(dialog.getByRole("img", { name: /^(Connected|Not connected)$/ })).toBeVisible();
@@ -186,7 +189,7 @@ test.describe("127 Admin › Hosts", () => {
   test("this machine lists its roots, readable in full, and has nothing to edit", async ({ page }, info) => {
     await openSection(page, "Ephemeral environments");
     await hostRow(page, "local").click();
-    const dialog = page.getByRole("dialog", { name: "local" });
+    const dialog = settingsOf(page);
     const spacesRoot: string = (await (await page.request.get("/api/settings/spaces-root")).json()).path;
     for (const root of [projectsFixture, spacesRoot]) {
       const text = dialog.getByText(root, { exact: true });
@@ -224,7 +227,7 @@ test.describe("127 Admin › Hosts", () => {
     ).json();
     await openSection(page, "Ephemeral environments");
     await hostRow(page, name).click();
-    await page.getByRole("dialog", { name }).getByRole("button", { name: "Delete" }).click();
+    await settingsOf(page).getByRole("button", { name: "Delete" }).click();
     await page
       .getByRole("dialog", { name: `Delete ${name}?` })
       .getByRole("button", { name: "Delete" })
@@ -233,8 +236,7 @@ test.describe("127 Admin › Hosts", () => {
 
     await page.request.delete(`/api/spaces/${space.id}`);
     await page.reload();
-    await hostRow(page, name).click();
-    await page.getByRole("dialog", { name }).getByRole("button", { name: "Delete" }).click();
+    await settingsOf(page).getByRole("button", { name: "Delete" }).click();
     await page
       .getByRole("dialog", { name: `Delete ${name}?` })
       .getByRole("button", { name: "Delete" })

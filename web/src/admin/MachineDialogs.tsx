@@ -11,21 +11,26 @@ type Props = {
   open: MachineOpen;
   onOpen: (open: MachineOpen) => void;
   onClose: () => void;
+  /** After it's removed, in place of `onClose`. */
+  onRemoved?: () => void;
+  /** A machine with the client was added: in place of going on in the dialog. */
+  onAdded?: (host: HostInfo) => void;
 };
 
-export function MachineDialogs({ open, onOpen, onClose }: Props) {
+export function MachineDialogs({ open, onOpen, onClose, onRemoved, onAdded }: Props) {
   if ("edit" in open)
     return (
       <HostDialog
         host={open.edit === "new" ? undefined : open.edit}
         onDelete={(h) => onOpen({ remove: h })}
         onClose={onClose}
+        onAdded={onAdded}
       />
     );
   const host = open.remove;
   const remove = async () => {
     await deleteHost(host.name);
-    onClose();
+    (onRemoved ?? onClose)();
   };
   return host.client && host.roots.length > 0 ? (
     <DeleteMachine host={host} onDelete={remove} onClose={onClose} />

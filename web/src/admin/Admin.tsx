@@ -8,7 +8,7 @@ import { Count } from "../ui/Count";
 import { Icon, IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { Row } from "../ui/Row";
-import { ADMIN_GROUPS, ADMIN_SECTIONS } from "./sections";
+import { ADMIN_GROUPS, ADMIN_SECTIONS, type AdminSection } from "./sections";
 
 /**
  * Admin, outside the navigator and spaces: the list of sections beside the open one. On a phone the
@@ -18,12 +18,14 @@ import { ADMIN_GROUPS, ADMIN_SECTIONS } from "./sections";
 export function Admin({
   section: id,
   item,
+  part,
   spaces,
   close,
 }: {
   section?: string;
-  /** The workflow open in its editor, which takes the whole of Admin. */
+  /** What the address names within the page. The workflow open in its editor takes the whole of Admin. */
   item?: string;
+  part?: string;
   spaces: Spaces;
   close: () => void;
 }) {
@@ -39,8 +41,21 @@ export function Admin({
   useEffect(() => {
     const named = location.pathname.split("/")[2];
     if (id && named && movedPage(named) !== named)
-      navigate({ view: "admin", section: id, ...(item && { item }) }, { replace: true });
-  }, [id, item]);
+      navigate({ view: "admin", section: id, ...(item && { item }), ...(part && { part }) }, { replace: true });
+  }, [id, item, part]);
+  /** A page as a whole, not one thing's own page within it. */
+  const list = (page: AdminSection) => (
+    <>
+      <div className="ms-admin-head">
+        {phone && (
+          <IconButton name="back" label="All admin sections" className="ghost" onClick={() => goBack(toList)} />
+        )}
+        <h1 id="ms-admin-title">{page.label}</h1>
+      </div>
+      <p className="ms-admin-about">{page.about}</p>
+      <page.Body spaces={spaces} item={item} />
+    </>
+  );
   if (item && given?.id === "workflows")
     return (
       <FlowEditor
@@ -78,14 +93,11 @@ export function Admin({
       </nav>
       {shown && (
         <section className="ms-admin-section" aria-labelledby="ms-admin-title">
-          <div className="ms-admin-head">
-            {phone && (
-              <IconButton name="back" label="All admin sections" className="ghost" onClick={() => goBack(toList)} />
-            )}
-            <h1 id="ms-admin-title">{shown.label}</h1>
-          </div>
-          <p className="ms-admin-about">{shown.about}</p>
-          <shown.Body spaces={spaces} item={item} />
+          {shown.Item && item ? (
+            <shown.Item key={item} item={item} part={part} spaces={spaces} list={list(shown)} />
+          ) : (
+            list(shown)
+          )}
         </section>
       )}
     </div>

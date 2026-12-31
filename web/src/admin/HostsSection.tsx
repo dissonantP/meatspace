@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useEnvironments } from "../environments";
 import { isMeatspaceHost } from "../meatspaceHost";
 import { useMachineNeeds } from "../overview/overview";
+import { navigate } from "../route";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status } from "../ui/Status";
 import { AgentsAcrossSwitch } from "./AgentsAcrossSwitch";
@@ -14,7 +15,6 @@ import { MachineDialogs, type MachineOpen } from "./MachineDialogs";
 import { useMachines } from "./machines";
 import { NewButton, Panel } from "./Panel";
 import { sentence } from "./sentence";
-import { useLinkedItem } from "./useLinkedItem";
 
 type Props = {
   /** A heading, for where it isn't the page's other machines. */
@@ -25,27 +25,23 @@ type Props = {
   without?: readonly string[];
   /** Goes under the list, in its panel. */
   children?: ReactNode;
-  /** A machine to open, as the address names it. */
-  linked?: string | undefined;
+  /** Opens a machine's own page; without it (first run), its settings open over the list. */
+  onOpenHost?: (name: string) => void;
 };
 
+/** A machine's own page. */
+const openPage = (name: string) => navigate({ view: "admin", section: "hosts", item: name });
+
 /** Admin › Ephemeral environments: they and their types, then the other machines, apart, and the main one. */
-export function HostsSection({ item }: { item?: string | undefined }) {
+export function HostsSection() {
   const environments = useEnvironments().value?.environments;
-  // The machine the address names, unless it's an environment that isn't made, which its own panel opens. The list
-  // that shows its row opens it, so what's changed there shows.
-  const linked = environments && !environments.some((e) => e.name === item && e.state !== "ready") ? item : undefined;
   return (
     <>
-      <EnvironmentsPanels item={item} />
-      <HostsList
-        othersOnly
-        without={environments?.map((e) => e.name) ?? []}
-        linked={linked !== undefined && isMeatspaceHost(linked) ? undefined : linked}
-      >
+      <EnvironmentsPanels />
+      <HostsList othersOnly without={environments?.map((e) => e.name) ?? []} onOpenHost={openPage}>
         <AgentsAcrossSwitch />
       </HostsList>
-      <MainMachine linked={linked !== undefined && isMeatspaceHost(linked) ? linked : undefined} />
+      <MainMachine />
     </>
   );
 }
@@ -70,38 +66,20 @@ function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
 }
 
 /** The machine Meatspace runs on, which isn't one of the others. */
-function MainMachine({ linked }: { linked?: string | undefined }) {
-  const { list, refresh } = useHosts();
-  const [open, setOpen] = useState<MachineOpen>();
-  const main = list?.find((h) => isMeatspaceHost(h.name));
-  useLinkedItem(linked, linked === undefined ? undefined : main, (edit) => setOpen({ edit }));
+function MainMachine() {
+  const main = useHosts().list?.find((h) => isMeatspaceHost(h.name));
   if (!main) return null;
   return (
     <Panel title="Main machine" about="The one Meatspace runs on.">
-      <HostRow host={main} onOpen={() => setOpen({ edit: main })} />
-      {open && (
-        <MachineDialogs
-          open={open}
-          onOpen={setOpen}
-          onClose={() => {
-            setOpen(undefined);
-            refresh();
-          }}
-        />
-      )}
+      <HostRow host={main} onOpen={() => openPage(main.name)} />
     </Panel>
   );
 }
 
 /** The machines agents can run on, with Add machine. */
-export function HostsList({ title, othersOnly, without, children, linked }: Props) {
+export function HostsList({ title, othersOnly, without, children, onOpenHost }: Props) {
   const { list: hosts, error, refresh } = useHosts();
   const [open, setOpen] = useState<MachineOpen>();
-  useLinkedItem(
-    linked,
-    hosts?.find((h) => h.name === linked),
-    (edit) => setOpen({ edit }),
-  );
   const close = () => {
     setOpen(undefined);
     refresh();
@@ -120,11 +98,20 @@ export function HostsList({ title, othersOnly, without, children, linked }: Prop
         ) : (
           hosts
             .filter((h) => !(othersOnly && isMeatspaceHost(h.name)) && !without?.includes(h.name))
-            .map((h) => <HostRow key={h.name} host={h} onOpen={() => setOpen({ edit: h })} />)
+            .map((h) => (
+              <HostRow key={h.name} host={h} onOpen={() => (onOpenHost ? onOpenHost(h.name) : setOpen({ edit: h }))} />
+            ))
         )}
         {children}
       </Panel>
-      {open && <MachineDialogs open={open} onOpen={setOpen} onClose={close} />}
+      {open && (
+        <MachineDialogs
+          open={open}
+          onOpen={setOpen}
+          onClose={close}
+          {...(onOpenHost && { onAdded: (h: HostInfo) => onOpenHost(h.name) })}
+        />
+      )}
     </>
   );
 }

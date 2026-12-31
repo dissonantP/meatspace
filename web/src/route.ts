@@ -76,7 +76,8 @@ export type Route =
   /** The daily goals: today, or another day. */
   | { view: "daily"; day?: Day; nav?: NavPlace }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
-  | { view: "admin"; section?: string; item?: string }
+  /** `part`: one thing within the item's own page, such as a hook on a machine's. */
+  | { view: "admin"; section?: string; item?: string; part?: string }
   | { view: "debug" };
 
 /** Admin pages that went into others: an old link or bookmark lands where their settings are now. */
@@ -171,7 +172,12 @@ export function parse(path: string): Route {
     }
     case "admin":
       return rest[0]
-        ? { view: "admin", section: movedPage(dec(rest[0])), ...(rest[1] ? { item: dec(rest[1]) } : {}) }
+        ? {
+            view: "admin",
+            section: movedPage(dec(rest[0])),
+            ...(rest[1] ? { item: dec(rest[1]) } : {}),
+            ...(rest[1] && rest[2] ? { part: dec(rest[2]) } : {}),
+          }
         : { view: "admin" };
     case "debug":
       return { view: "debug" };
@@ -203,7 +209,9 @@ export function href(r: Route): string {
     case "daily":
       return `/daily${r.day ? `/${r.day}` : ""}${navQuery(r.nav)}`;
     case "admin":
-      return r.section ? `/admin/${enc(r.section)}${r.item ? `/${enc(r.item)}` : ""}` : "/admin";
+      return r.section
+        ? `/admin/${[r.section, r.item, r.item && r.part].flatMap((p) => (p ? [enc(p)] : [])).join("/")}`
+        : "/admin";
     case "debug":
       return "/debug";
   }

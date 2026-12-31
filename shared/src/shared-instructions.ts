@@ -74,6 +74,9 @@ export function hookFolders(paths: Iterable<string>): Set<string> {
   return found;
 }
 
+/** Why a path with a part like that isn't shared. */
+export const HIDDEN_OR_SECRET = "its name is hidden, or may be a secret's";
+
 /** Whether no part of the path is hidden or may hold a secret. */
 export const plainPath = (path: string) => path.split("/").every(goodSegment);
 
@@ -99,11 +102,10 @@ export function notShared(path: string, hooks: ReadonlySet<string> = new Set()):
     const inside = path.slice(folder.length + 1);
     if (inside !== HOOK_MANIFEST && inside !== HOOK_CONFIG && !inside.startsWith(SCRIPTS))
       return "of a hook's folder only its manifest, hooks.json and scripts are shared";
-    if (!parts.every((part) => part === ".claude-plugin" || goodSegment(part)))
-      return "its name is hidden, or may be a secret's";
+    if (!parts.every((part) => part === ".claude-plugin" || goodSegment(part))) return HIDDEN_OR_SECRET;
     return undefined;
   }
-  if (!parts.every(goodSegment)) return "its name is hidden, or may be a secret's";
+  if (!parts.every(goodSegment)) return HIDDEN_OR_SECRET;
   const [top, ...rest] = parts.map((p) => p.toLowerCase());
   const name = rest.at(-1) ?? "";
   if (["settings.json", "settings.local.json", "hooks.json", "monitors.json"].includes(name))

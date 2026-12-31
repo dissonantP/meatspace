@@ -1,0 +1,80 @@
+/* What's copied, to a machine or over a link: a row per type, opening to its items (CopyType). Only tokens. */
+
+/* The line that says it all, e.g. "Everything except 2". */
+.ms-copied-line {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* The box that ticks a whole type, beside what opens to single ones. */
+.ms-copy-type {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.ms-copy-type > label,
+main form .ms-copy-type > label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: var(--row-h);
+  min-height: var(--row-h);
+}
+
+.ms-copy-type > details {
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-copy-type summary {
+  min-height: var(--row-h);
+  align-content: center;
+  cursor: pointer;
+}
+
+.ms-copy-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-4);
+  min-height: var(--row-h);
+  padding-left: var(--sp-5);
+}
+
+.ms-copy-item > label,
+main form .ms-copy-item > label {
+  display: flex;
+  flex: 1 1 calc(10 * var(--u));
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: var(--row-h);
+  font-size: var(--fs);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.ms-copy-item input {
+  flex: none;
+  margin: 0;
+}
+
+/* Why it isn't simply there, under its name. */
+.ms-copy-item > p {
+  flex: 0 0 100%;
+  margin: 0;
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+
+.ms-copy-item[data-linked] {
+  background: var(--sunk);
+}
+
+.ms-copy-item[data-blocked] input {
+  opacity: 0.5;
+}

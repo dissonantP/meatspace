@@ -85,7 +85,7 @@ test("full access is chosen in the link's settings, after asking", async ({ page
   await logIn(page, b);
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
-  const dialog = page.getByRole("dialog", { name: "laptop" });
+  const dialog = page.locator(".ms-admin-section");
   await dialog.getByRole("radio", { name: /^Full access/ }).check();
   await shot("settings");
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -351,7 +351,7 @@ test("removing the link there says which schedules written from here stay", asyn
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
   await page
-    .getByRole("dialog", { name: "laptop" })
+    .locator(".ms-admin-section")
     .getByRole("button", { name: /Remove/ })
     .click();
   await expect(page.getByText(/Schedules made from laptop stay: “Ask”, “Heartbeat”\./)).toBeVisible();
@@ -468,17 +468,17 @@ test("its terminals are operated once switched on there, and those opened from h
   await quietly(page);
   await page.goto(`${b.base}/admin/links`);
   await page.getByRole("button", { name: "laptop" }).click();
-  const dialog = page.getByRole("dialog", { name: "laptop" });
-  const open = dialog.getByRole("switch", { name: /Let laptop open terminals here/ });
+  const open = page.getByRole("switch", { name: /Let laptop open terminals here/ });
   await expect(open).not.toBeChecked();
   await open.click();
   await shot("terminals-switch");
-  await dialog.getByRole("button", { name: "Save" }).click();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
   const asked = page.getByRole("dialog", { name: "Let laptop open terminals here?" });
   await expect(asked).toBeVisible();
   await shot("terminals-confirm");
   await asked.getByRole("button", { name: "Allow terminals" }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(save).toBeDisabled();
 
   await logIn(page, a);
   await page.goto(`${a.base}/linked/${onA}/${id}`);

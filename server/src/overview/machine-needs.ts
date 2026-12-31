@@ -185,7 +185,7 @@ function trouble({ info }: MachineFacts, facts: Facts): Need[] {
       title: `Your files couldn't be copied to ${name}`,
       detail: `${name} has what it had before.`,
       raw: shared.error,
-      actions: [{ do: "open", section: "sharing", label: "Open Sharing" }],
+      actions: [openMachine(name)],
     });
   if (!sharedCode) return needs;
   const hooks = new Set(ticked(facts.items, name).flatMap((i) => (i.type === "hooks" ? [i.name] : [])));
@@ -200,7 +200,7 @@ function trouble({ info }: MachineFacts, facts: Facts): Need[] {
         title: `The ${kind("hooks")} “${hook.name}” can't run on ${name}`,
         detail: "What it should block goes through there.",
         raw: hook.broken,
-        actions: [{ do: "open", section: "sharing", label: "Open hook", item: `hooks:${hook.name}` }],
+        actions: [{ do: "open", section: "hosts", label: "Open hook", item: name, part: `hooks:${hook.name}` }],
       });
   return needs;
 }

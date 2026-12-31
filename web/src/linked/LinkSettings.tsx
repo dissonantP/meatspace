@@ -1,18 +1,23 @@
 import { type LinkGives, type LinkInfo, LoosestMode, type MachineLevel } from "@meatspace/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
+import { Panel } from "../admin/Panel";
 import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
 import { modeName } from "../roles";
+import { guardLeave } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { useTasks } from "../tasks/tasks";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Select, Switch, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
+import { CopiedFrom } from "./CopiedFrom";
 import { approveLink, askToApprove, changeLink, removeLink, setUpByHand } from "./linked";
 import { OfferPick } from "./OfferPick";
 import { SpacePick } from "./SpacePick";
+import "../admin/copy.css";
+import "./linked.css";
 
 const MODE_ABOUTS: Record<LoosestMode, string> = {
   default: "Agents ask before they change files or run commands.",
@@ -180,105 +185,141 @@ function RemoveLink({
 /** Whether these let the other end's user open terminals here. */
 const opensTerminals = ({ level, terminals }: LinkGives) => level === "full" && terminals;
 
-type Props = { link: LinkInfo; data: Spaces; onChanged: () => void; onClose: () => void };
+type Props = { link: LinkInfo; data: Spaces; onChanged: () => Promise<unknown>; onRemoved: () => void };
 
-/** One link's settings: what the other end gets, and how to let it in. */
-export function LinkDialog({ link, data, onChanged, onClose }: Props) {
-  const [name, setName] = useState(link.name);
-  const [on, setOn] = useState(link.on);
-  const [gives, setGives] = useState<LinkGives>(link.gives);
+/** What was changed here and not saved yet. */
+type Edit = { name?: string; on?: boolean; gives?: Partial<LinkGives> };
+
+/** What of the changes was made after `sent` was, and so isn't saved yet. */
+function unsent({ gives, ...now }: Edit, sent: Edit): Edit {
+  const since = <T extends object>(a: T, b: T | undefined) =>
+    Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== b?.[k as keyof T])) as Partial<T>;
+  const { gives: given, ...rest } = sent;
+  return { ...since(now, rest), ...(gives && { gives: since(gives, given) }) };
+}
+
+/** One link: how it is, what the other end gets (saved by Save), what's copied from it, and removing it. */
+export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
+  const [edit, setEdit] = useState<Edit>({});
+  const name = edit.name ?? link.name;
+  const on = edit.on ?? link.on;
+  const gives: LinkGives = { ...link.gives, ...edit.gives };
+  const dirty = name !== link.name || on !== link.on || JSON.stringify(gives) !== JSON.stringify(link.gives);
   const [removing, setRemoving] = useState(false);
   /** What's still to be agreed to before saving, the first one asked now. */
   const [confirming, setConfirming] = useState<(keyof typeof ASKS)[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState<{ proceed: () => void }>();
   const [error, setError] = useState<string>();
   const own = useTaking(60_000).value?.own;
-  const act = (done: Promise<unknown>, after: () => void) => {
+  const release = useRef<() => void>(undefined);
+  // Unsaved changes are asked about, as they're only kept by Save.
+  useEffect(() => {
+    if (!dirty) return;
+    release.current = guardLeave((proceed) => setLeaving({ proceed }));
+    return release.current;
+  }, [dirty]);
+  const act = (done: Promise<unknown>) => {
     setError(undefined);
-    done.then(after).catch((e) => setError(errorText(e)));
+    done.then(onChanged).catch((e) => setError(errorText(e)));
   };
-  const save = () => act(changeLink(link.id, { name, on, gives }), onClose);
+  const save = async () => {
+    setError(undefined);
+    setSaving(true);
+    const sent = edit;
+    try {
+      await changeLink(link.id, { name, on, gives });
+      // Saved: a new name moves the address, which isn't leaving.
+      release.current?.();
+      await onChanged();
+      setEdit((now) => unsent(now, sent));
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setSaving(false);
+  };
   // What lets the other side get commands run here is asked about first.
   const asks: (keyof typeof ASKS)[] = [
     ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
     ...(opensTerminals(gives) && !opensTerminals(link.gives) ? (["terminals"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
-  const change = (of: Partial<LinkGives>) => setGives({ ...gives, ...of });
+  const change = (of: Partial<LinkGives>) => setEdit((e) => ({ ...e, gives: { ...e.gives, ...of } }));
   // Its user can only be let in where its Meatspace can ask this one.
   const itAsks = link.kind !== "client";
   const removable = link.kind === "dial" || link.kind === "accept";
+  const offered = own?.filter((i) => gives.items.includes(i.id)).length;
   return (
     <>
-      <Dialog
-        title={link.name}
-        primary="Save"
-        onPrimary={() => (asks.length ? setConfirming(asks) : save())}
-        onClose={onClose}
-        footer={
-          removable && (
-            <button type="button" className="ms-delete" onClick={() => setRemoving(true)}>
-              Remove
-            </button>
-          )
-        }
-      >
-        <Status link={link} onApprove={() => act(approveLink(link.id), onChanged)} />
-        <Asking
-          link={link}
-          onAsk={() => act(askToApprove(link.id), onChanged)}
-          onByHand={() => act(setUpByHand(link.id), onChanged)}
-        />
+      <div className="ms-link-state">
+        <Status link={link} onApprove={() => act(approveLink(link.id))} />
+        <Asking link={link} onAsk={() => act(askToApprove(link.id))} onByHand={() => act(setUpByHand(link.id))} />
         <Setup link={link} />
         {(link.joined || link.wroteLine) && gives.spaces.length === 0 && (
           <p className="ms-dialog-text">
             Nothing here is shared with it yet: choose below. What it shares with you is chosen there.
           </p>
         )}
-        <TextField label="Name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <Switch label="On" checked={on} onChange={setOn} />
-        <div className="ms-linked-who">
-          <SpacePick
-            label={
-              itAsks
-                ? `Which spaces show up in ${link.name}'s sidebar`
-                : `Which spaces agents on ${link.name} can reach`
-            }
-            data={data}
-            spaces={gives.spaces}
-            onChange={(spaces) => change({ spaces })}
-          />
-          <RadioOptions
-            label={`What ${link.name} can do in those spaces`}
-            options={levels(link.name, itAsks)}
-            value={gives.level}
-            onChange={(level) => change({ level: level as MachineLevel })}
-            stacked
-          />
-          {itAsks && gives.level === "full" && (
-            <Switch
-              label={`Let ${link.name} open terminals here`}
-              hint={`From ${link.name}, you can open a terminal in the spaces shared with it. What's typed there runs on this machine without asking.`}
-              checked={gives.terminals}
-              onChange={(terminals) => change({ terminals })}
+      </div>
+      {/* All that Save keeps. */}
+      <div>
+        <Panel title="Settings">
+          <div className="ms-page-settings">
+            <TextField
+              label="Name"
+              required
+              value={name}
+              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
             />
-          )}
-          {itAsks && (
-            <Select
-              label="Loosest permission mode it can reach"
-              hint={MODE_ABOUTS[gives.loosestMode]}
-              options={MODES}
-              value={gives.loosestMode}
-              onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
-            />
-          )}
-        </div>
+            <Switch label="On" checked={on} onChange={(on) => setEdit({ ...edit, on })} />
+            <div className="ms-linked-who">
+              <SpacePick
+                label={
+                  itAsks
+                    ? `Which spaces show up in ${link.name}'s sidebar`
+                    : `Which spaces agents on ${link.name} can reach`
+                }
+                data={data}
+                spaces={gives.spaces}
+                onChange={(spaces) => change({ spaces })}
+              />
+              <RadioOptions
+                label={`What ${link.name} can do in those spaces`}
+                options={levels(link.name, itAsks)}
+                value={gives.level}
+                onChange={(level) => change({ level: level as MachineLevel })}
+                stacked
+              />
+              {itAsks && gives.level === "full" && (
+                <Switch
+                  label={`Let ${link.name} open terminals here`}
+                  hint={`From ${link.name}, you can open a terminal in the spaces shared with it. What's typed there runs on this machine without asking.`}
+                  checked={gives.terminals}
+                  onChange={(terminals) => change({ terminals })}
+                />
+              )}
+              {itAsks && (
+                <Select
+                  label="Loosest permission mode it can reach"
+                  hint={MODE_ABOUTS[gives.loosestMode]}
+                  options={MODES}
+                  value={gives.loosestMode}
+                  onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
+                />
+              )}
+            </div>
+          </div>
+        </Panel>
         {itAsks && (
-          <fieldset className="ms-field ms-linked-spaces">
-            <legend>What {link.name} can copy from this Meatspace</legend>
-            <p className="ms-dialog-text ms-linked-note">
-              Tick what it may copy. Nothing is copied until it's picked on {link.name}, under Admin › Sharing. Both
-              sides can offer everything, as copies aren't offered back. What you add later isn't ticked.
-            </p>
+          <Panel
+            title={`${link.name} may copy`}
+            about={`Tick what ${link.name} is allowed to copy. It then picks what it wants under its own Admin › Links. What it got from you isn't offered back to you.`}
+          >
+            {own && (
+              <p className="ms-copied-line">
+                {offered} of {own.length} allowed; things you add later start unticked
+              </p>
+            )}
             {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
             <Switch
               label="Can use this machine's Claude login"
@@ -286,10 +327,27 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
               checked={gives.account}
               onChange={(account) => change({ account })}
             />
-          </fieldset>
+          </Panel>
         )}
-        {error && <ErrorState message={error} />}
-      </Dialog>
+        <div className="ms-link-save" data-dirty={dirty || undefined}>
+          {error && <ErrorState message={error} />}
+          {dirty && <span className="ms-row-detail">Not saved yet</span>}
+          <button
+            type="button"
+            className="primary"
+            disabled={!dirty || saving || !name.trim()}
+            onClick={() => (asks.length ? setConfirming(asks) : void save())}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+      <CopiedFrom link={link} />
+      {removable && (
+        <button type="button" className="ms-delete" onClick={() => setRemoving(true)}>
+          Remove
+        </button>
+      )}
       {confirming[0] && (
         <Dialog
           title={ASKS[confirming[0]].title(link.name)}
@@ -297,7 +355,7 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
           primary={ASKS[confirming[0]].primary}
           onPrimary={() => {
             setConfirming(confirming.slice(1));
-            if (confirming.length === 1) save();
+            if (confirming.length === 1) void save();
           }}
           onClose={() => setConfirming([])}
         >
@@ -307,7 +365,30 @@ export function LinkDialog({ link, data, onChanged, onClose }: Props) {
         </Dialog>
       )}
       {removing && (
-        <RemoveLink link={link} onRemove={() => removeLink(link.id).then(onClose)} onClose={() => setRemoving(false)} />
+        <RemoveLink
+          link={link}
+          onRemove={async () => {
+            await removeLink(link.id);
+            release.current?.();
+            onRemoved();
+          }}
+          onClose={() => setRemoving(false)}
+        />
+      )}
+      {leaving && (
+        <Dialog
+          title="Leave without saving?"
+          narrow
+          danger
+          primary="Discard changes"
+          onPrimary={() => {
+            release.current?.();
+            leaving.proceed();
+          }}
+          onClose={() => setLeaving(undefined)}
+        >
+          <p className="ms-dialog-text">What you changed for {link.name} isn't saved.</p>
+        </Dialog>
       )}
     </>
   );

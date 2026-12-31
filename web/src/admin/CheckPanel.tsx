@@ -41,16 +41,19 @@ export function CheckPanel({ host, status, beforeCheck }: Props) {
   };
   return (
     <div className="ms-host-check">
-      <Row
-        icons={status ? <StatusMark tone={status.tone} label={status.text} /> : <HostStatus host={shown} />}
-        actions={
-          <button type="button" disabled={checking} onClick={() => void check()}>
-            {checking ? "Checking…" : "Check"}
-          </button>
-        }
-      >
-        {status?.text ?? hostStatusText(shown)}
-      </Row>
+      {/* What's wrong can be long, so it wraps. */}
+      <div className="ms-whole-rows">
+        <Row
+          icons={status ? <StatusMark tone={status.tone} label={status.text} /> : <HostStatus host={shown} />}
+          actions={
+            <button type="button" disabled={checking} onClick={() => void check()}>
+              {checking ? "Checking…" : "Check"}
+            </button>
+          }
+        >
+          {status?.text ?? hostStatusText(shown)}
+        </Row>
+      </div>
       {shown.error && <ErrorState message={shown.error} />}
       {checked?.clis.map((cli) => (
         <CliRow key={cli.id} cli={cli} />

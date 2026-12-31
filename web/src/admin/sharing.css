@@ -1,71 +1,6 @@
-/* Admin › Sharing: the matrix of items against machines, and a reviewed file's lines. Only tokens. */
-/* Its tables take the page's width, so each heading stays over its rows. */
-.ms-share .ms-panel-grid.ms-panel-grid {
-  display: block;
-  border-top: 0;
-}
-.ms-share .ms-panel-head.ms-panel-head.ms-panel-head > header {
-  padding-bottom: var(--sp-4);
-  border-bottom: var(--bw) solid var(--border);
-}
-/* A row's state or reason is read whole, on a phone too. */
-.ms-share .ms-row {
-  height: auto;
-  min-height: var(--row-h);
-}
-/* Past Row's one-line height, the button's too (.ms-row .ms-row-open), or a long name is cut through. */
-.ms-share .ms-row > .ms-row-text {
-  height: auto;
-  min-height: var(--row-h);
-  padding-block: var(--row-wrap-pad);
-  line-height: var(--lh);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ms-share-matrix {
-  overflow-x: auto;
-}
-/* Every type's table has the same columns, so a machine is at the same place in each. */
-.ms-share-matrix table {
-  table-layout: fixed;
-  border-collapse: collapse;
-  width: 100%;
-  min-width: calc((16 + var(--machines) * 9) * var(--u));
-}
-.ms-share-matrix :is(th, td) {
-  height: var(--row-h);
-  padding: 0 var(--sp-4);
-  text-align: left;
-  overflow-wrap: anywhere;
-  font-weight: var(--fw);
-  border-bottom: var(--bw) solid var(--hair);
-}
-.ms-share-matrix :is(thead, tbody) tr > :first-child {
-  width: calc(16 * var(--u));
-  position: sticky;
-  left: 0;
-  background: var(--bg);
-}
-.ms-share-matrix thead th {
-  font-size: var(--fs-s);
-  color: var(--muted);
-}
-.ms-share-matrix tbody th button {
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
+/* Copying to other machines (Admin): a setup step, a settings hook, and a reviewed file's lines. Only tokens. */
 .ms-share-moves {
   overflow-wrap: anywhere;
-}
-.ms-share-matrix label {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
 }
 .ms-share-bad {
   color: var(--danger);
@@ -86,12 +21,6 @@
   align-self: stretch;
 }
 
-.ms-share-cell {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-}
 /* A review takes the width code needs. */
 .ms-dialog:has(.ms-share-file) {
   --dialog-w: calc(56 * var(--u));
@@ -126,38 +55,6 @@
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
   background: var(--sunk);
-}
-
-.ms-share-kind > .ms-share-taken:first-child {
-  width: fit-content;
-  font-weight: 600;
-}
-
-.ms-share-kind .ms-row-detail {
-  font-weight: var(--fw, normal);
-}
-
-.ms-share-kind > .ms-share-taken:not(:first-child) {
-  padding-left: calc(var(--sp-5) + var(--sp-4));
-}
-
-.ms-share-taken {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  min-height: var(--row-h);
-}
-
-.ms-share-taken label {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.ms-share-taken input {
-  flex: none;
 }
 
 .ms-share-keys {

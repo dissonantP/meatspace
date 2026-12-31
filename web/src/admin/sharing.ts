@@ -1,4 +1,12 @@
-import { SHARED_TYPES, type SharedItem, type SharedState, type SharedType, Sharing } from "@meatspace/shared";
+import {
+  HIDDEN_OR_SECRET,
+  plainPath,
+  SHARED_TYPES,
+  type SharedItem,
+  type SharedState,
+  type SharedType,
+  Sharing,
+} from "@meatspace/shared";
 import { usePolled } from "../usePolled";
 
 /** How often what waits and how the machines stand is read again on its page. */
@@ -39,23 +47,41 @@ export function pathsOf({ type, name }: SharedItem): (path: string) => boolean {
   return (path) => path === file;
 }
 
-/** How an item is on a machine, where that isn't simply "there": a word for the table, and why. */
+/** Which file of an item wasn't sent, and why. */
+function notCopied({ path, why }: { path: string; why: string }): string {
+  const parts = path.split("/");
+  if (why !== HIDDEN_OR_SECRET) return `Not copied: ${parts.at(-1)}: ${why}`;
+  const part = parts.find((p) => !plainPath(p)) ?? path;
+  return part.startsWith(".")
+    ? `Not copied: ${part} is a hidden file`
+    : `Not copied: ${part} looks like it holds a secret, going by its name`;
+}
+
+/** How an item ticked for a machine is there, where that isn't simply "copied": a few words, and why. */
 export function onMachine(
   item: SharedItem,
   machine: Machine,
-): { word: string; why?: string; bad?: boolean } | undefined {
+): { word: string; why?: string; bad?: boolean; there?: boolean } | undefined {
   if (item.off.includes(machine.name)) return undefined;
   const runs = SHARED_TYPES.some((t) => t.id === item.type && t.runsCode);
-  if (machine.sharedInstructions === false || (runs && machine.connected && machine.sharedCode !== true))
-    return { word: "off there" };
+  if (
+    machine.sharedInstructions === false ||
+    (runs && (machine.sharedCode === false || (machine.connected && machine.sharedCode !== true)))
+  )
+    return { word: "copying is off" };
   const state: SharedState | undefined = machine.state;
   const here = pathsOf(item);
   const hook = item.type === "hooks" ? state?.hooks?.find((h) => h.name === item.name) : undefined;
-  if (hook?.broken) return { word: "broken", why: hook.broken, bad: true };
   const left = state?.left?.find((l) => here(l.path));
-  if (left) return { word: "left out", why: left.why, bad: true };
-  if (item.own.includes(machine.name) || state?.kept?.some((k) => here(k.path)))
-    return { word: "its own", why: "It has its own version, kept as it is." };
+  const own = item.own.includes(machine.name) || state?.kept?.some((k) => here(k.path));
+  if (hook?.broken) {
+    // One that's broken may not have got there at all.
+    const there = !!state?.at && item.waiting !== "new" && !left && !own && !hook.broken.endsWith("isn't there");
+    const why = `${there ? "Copied, but can't run there" : "Not copied"}: ${hook.broken}`;
+    return { word: "broken", why, bad: true, there };
+  }
+  if (left) return { word: "held back", why: notCopied(left), bad: true };
+  if (own) return { word: "keeps its own", why: "It has its own version, kept as it is." };
   if (hook) return { word: hook.tested ? "tested" : "checked", why: hook.tested ? undefined : "Checked, not run." };
   return undefined;
 }

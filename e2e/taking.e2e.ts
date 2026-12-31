@@ -64,23 +64,30 @@ test.afterAll(async () => {
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/shots/taking-${name}-${test.info().project.name}.png`, fullPage: true });
-const takeFrom = (page: Page) => page.getByRole("region", { name: "Take from laptop" });
+const takeFrom = (page: Page) => page.getByRole("region", { name: "Copied from laptop" });
+/** A type's row is closed to begin with. */
+const open = async (page: Page, ...types: string[]) => {
+  for (const type of types) await takeFrom(page).locator("summary", { hasText: type }).click();
+};
 const item = (page: Page, name: string) => page.getByRole("checkbox", { name: new RegExp(`^${name}`) });
 
 test("what may be taken is picked in the link's settings, one by one", async ({ page }) => {
   await logIn(page, laptop);
   await page.goto(`${laptop.base}/admin/links`);
   await page.getByRole("button", { name: "server" }).click();
-  const dialog = page.getByRole("dialog", { name: "server" });
+  await expect(page).toHaveURL(/\/admin\/links\/server$/);
+  const dialog = page.getByRole("region", { name: "server may copy" });
   await dialog.getByRole("checkbox", { name: "All skills" }).check();
-  await shot(page, "closed");
+  // Ticking a whole type opens it, so what it took is seen.
+  await expect(dialog.getByRole("checkbox", { name: "tidy", exact: true })).toBeVisible();
+  await shot(page, "opened");
   await dialog.getByRole("checkbox", { name: "All skills" }).uncheck();
   for (const [group, name] of [
     ["Instructions", "CLAUDE.md"],
     ["Skills", "notes"],
     ["Workflows", "ship"],
   ]) {
-    await dialog.locator("summary", { hasText: group }).click();
+    if (group !== "Skills") await dialog.locator("summary", { hasText: group }).click();
     await dialog.getByRole("checkbox", { name, exact: true }).check();
   }
   const all = dialog.getByRole("checkbox", { name: "All skills" });
@@ -92,15 +99,17 @@ test("what may be taken is picked in the link's settings, one by one", async ({ 
   await all.check();
   await dialog.getByRole("switch", { name: "Can use this machine's Claude login" }).check();
   await shot(page, "offer");
-  await dialog.getByRole("button", { name: "Save" }).click();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
   await page.getByRole("button", { name: "Lend it" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(save).toBeDisabled();
 });
 
 test("the other takes what it picks, reviews code and what would replace its own", async ({ page }) => {
   await logIn(page, server);
-  await page.goto(`${server.base}/admin/sharing`);
-  await expect(item(page, "notes")).toBeVisible({ timeout: 45_000 });
+  await page.goto(`${server.base}/admin/links/laptop`);
+  await expect(takeFrom(page).locator("summary", { hasText: "Skills" })).toBeVisible({ timeout: 45_000 });
+  await open(page, "Skills");
   await shot(page, "offered");
   const skills = page.getByRole("checkbox", { name: "All skills" });
   await skills.click();
@@ -114,6 +123,7 @@ test("the other takes what it picks, reviews code and what would replace its own
   await expect(skills).toBeChecked({ indeterminate: true });
   await shot(page, "partial");
 
+  await open(page, "Instructions", "Workflows");
   await item(page, "CLAUDE.md").click();
   await item(page, "ship").click();
   const review = () => page.getByRole("button", { name: "Review", exact: true });
@@ -132,7 +142,8 @@ test("the other takes what it picks, reviews code and what would replace its own
   await expect(page.getByRole("dialog")).toContainText("- The server's own.");
   await shot(page, "overview-review");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await page.goto(`${server.base}/admin/sharing`);
+  await page.goto(`${server.base}/admin/links/laptop`);
+  await open(page, "Instructions", "Workflows");
   for (let left = 2; left; left--) {
     await review().first().click();
     const dialog = page.getByRole("dialog");
@@ -155,7 +166,7 @@ test("with the source off nothing changes, and after restarts it follows again",
   await laptop.stop();
   write(laptop, "skills/notes/SKILL.md", skill("Changed while off."));
   await logIn(page, server);
-  await page.goto(`${server.base}/admin/sharing`);
+  await page.goto(`${server.base}/admin/links/laptop`);
   await expect(takeFrom(page).getByText("Not connected")).toBeVisible({ timeout: 45_000 });
   await shot(page, "off");
   expect(read(server, "skills/notes/SKILL.md")).toContain("Write it down.");
@@ -169,8 +180,9 @@ test("with the source off nothing changes, and after restarts it follows again",
 test("changing one here makes it this one's own", async ({ page }) => {
   write(server, "skills/notes/SKILL.md", skill("The server's way."));
   await logIn(page, server);
-  await page.goto(`${server.base}/admin/sharing`);
-  await expect(page.getByText("changed here")).toBeVisible({ timeout: 45_000 });
+  await page.goto(`${server.base}/admin/links/laptop`);
+  await open(page, "Skills");
+  await expect(page.getByText("changed here", { exact: true })).toBeVisible({ timeout: 45_000 });
   await shot(page, "yours");
   await page.getByRole("switch", { name: "Use its Claude login on this machine" }).click();
   await expect.poll(() => read(server, ".credentials.json")).not.toContain("made-up-access");

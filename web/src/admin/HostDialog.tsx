@@ -1,5 +1,5 @@
 import { CLIENT_COMMAND as CLIENT, type HostInfo, type HostSettings, type MachineLevel } from "@meatspace/shared";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { isMeatspaceHost } from "../meatspaceHost";
 import type { SaveState } from "../ui/autosave";
@@ -29,32 +29,84 @@ import { MachineStatus, MaySleep, SitesAddress, ToCopy } from "./MachineStatus";
 import { useMachines } from "./machines";
 import { hostNameProblem } from "./names";
 import { OwnLevels } from "./OwnLevels";
+import { Panel } from "./Panel";
 import { quoteProblem } from "./shellWords";
 
 type Props = {
   /** The host to show, or none for Add host. */
-  host?: HostInfo;
-  onDelete: (host: HostInfo) => void;
+  host?: HostInfo | undefined;
+  /** None for one that can't be deleted by itself. */
+  onDelete?: ((host: HostInfo) => void) | undefined;
   onClose: () => void;
+  /** As the settings on the machine's own page, not a dialog. */
+  page?: boolean;
+  onAdded?: ((host: HostInfo) => void) | undefined;
 };
 
-/** A host's dialog, or Add host's: how it connects, with that way's settings and how it's doing. */
-export function HostDialog({ host, onDelete, onClose }: Props) {
+/** A host's settings, or Add host's dialog: how it connects, with that way's settings and how it's doing. */
+export function HostDialog({ host, onDelete, onClose, page, onAdded }: Props) {
   /** The host as it was last added or switched here. */
   const [saved, setSaved] = useState<HostInfo>();
   const shown = saved ?? host;
   // One reached by a command is done once added; one with a client may still need it installed.
-  if (!shown) return <AddHost onAdded={(h) => (h.client ? setSaved(h) : onClose())} onClose={onClose} />;
-  if (isMeatspaceHost(shown.name)) return <LocalHost host={shown} onClose={onClose} />;
+  if (!shown) return <AddHost onAdded={(h) => (h.client ? (onAdded ?? setSaved)(h) : onClose())} onClose={onClose} />;
+  if (isMeatspaceHost(shown.name)) return <LocalHost host={shown} page={page} onClose={onClose} />;
   // The folders it had are what its client is offered.
-  const switched = (h: HostInfo) => setSaved(h.roots.length ? h : { ...h, roots: shown.roots });
+  const switched = (h: HostInfo) => {
+    setSaved(h.roots.length ? h : { ...h, roots: shown.roots });
+    // The page shows what's copied by how it's connected.
+    if (page) onClose();
+  };
   // Loaded afresh after a switch.
-  return <EditHost key={wayOf(shown)} host={shown} onSwitched={switched} onDelete={onDelete} onClose={onClose} />;
+  return (
+    <EditHost key={wayOf(shown)} host={shown} page={page} onSwitched={switched} onDelete={onDelete} onClose={onClose} />
+  );
+}
+
+type FrameProps = {
+  page: boolean | undefined;
+  title: string;
+  onClose: () => void;
+  button?: DialogAction;
+  footer?: ReactNode;
+  /** On a page, drops what waits for `button`. */
+  onCancel?: () => void;
+  children: ReactNode;
+};
+
+/** The dialog around a host's settings, or the section of its page. */
+function Frame({ page, title, onClose, button = {}, footer, onCancel, children }: FrameProps) {
+  if (!page)
+    return (
+      <Dialog title={title} onClose={onClose} {...button} footer={footer}>
+        {children}
+      </Dialog>
+    );
+  return (
+    <Panel title="Settings">
+      <div className="ms-page-settings">
+        {children}
+        <div className="ms-page-actions">
+          {footer}
+          {button.primary && (
+            <span className="ms-page-save">
+              <button type="button" onClick={onCancel}>
+                Cancel
+              </button>
+              <button type="button" className="primary" disabled={button.primaryDisabled} onClick={button.onPrimary}>
+                {button.primary}
+              </button>
+            </span>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
 }
 
 /** The machine Meatspace runs on, which has nothing to set. */
-const LocalHost = ({ host, onClose }: { host: HostInfo; onClose: () => void }) => (
-  <Dialog title={host.name} onClose={onClose}>
+const LocalHost = ({ host, page, onClose }: { host: HostInfo; page: boolean | undefined; onClose: () => void }) => (
+  <Frame page={page} title={host.name} onClose={onClose}>
     <p className="ms-dialog-text">
       The machine Meatspace runs on. To let agents here use more folders, add them in Admin › General, under Allowed
       folders.
@@ -69,7 +121,7 @@ const LocalHost = ({ host, onClose }: { host: HostInfo; onClose: () => void }) =
       ))}
     </fieldset>
     <CheckPanel host={host} />
-  </Dialog>
+  </Frame>
 );
 
 /** Saves settings that don't save as they're typed: a new host, or a switch of how one connects. */
@@ -126,13 +178,16 @@ function AddHost({ onAdded, onClose }: { onAdded: (host: HostInfo) => void; onCl
   );
 }
 
-type EditProps = Required<Props> & { onSwitched: (host: HostInfo) => void };
+type EditProps = Pick<Props, "onDelete" | "onClose" | "page"> & {
+  host: HostInfo;
+  onSwitched: (host: HostInfo) => void;
+};
 
 /**
  * A host other than this machine. Its settings save as they're typed. The other way of connecting is a draft of its
  * own until it's saved, so picking the first way again, or closing, leaves the host as it was.
  */
-function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
+function EditHost({ host, page, onSwitched, onDelete, onClose }: EditProps) {
   const way = wayOf(host);
   const { file, draft, setDraft, loadError, state, reload, flush } = useAutosavedFile({
     load: () => getHost(host.name),
@@ -177,7 +232,11 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
   };
   // Saved first, so the list behind shows the edit.
   const close = () => void saveNow().finally(onClose);
-  const remove = () => void saveNow().finally(() => onDelete(file ?? host));
+  const remove = onDelete && (() => void saveNow().finally(() => onDelete(file ?? host)));
+  // A page is left without being closed, and without a field being left.
+  const leave = useRef(saveNow);
+  leave.current = saveNow;
+  useEffect(() => () => void leave.current(), []);
   const levelNow = level.picked ?? file?.level;
   /** Whether full access is picked but not confirmed yet. */
   const [confirming, setConfirming] = useState(false);
@@ -198,13 +257,15 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
     : {};
   return (
     <>
-      <Dialog
+      <Frame
+        page={page}
         title={host.name}
         onClose={close}
-        {...button}
+        button={button}
+        onCancel={() => setOther(undefined)}
         footer={
           <>
-            <DeleteButton onClick={remove} />
+            {remove && <DeleteButton onClick={remove} />}
             {draft && !other && <SaveStatus state={level.withState(state)} />}
           </>
         }
@@ -258,7 +319,7 @@ function EditHost({ host, onSwitched, onDelete, onClose }: EditProps) {
             )}
           </>
         )}
-      </Dialog>
+      </Frame>
       {confirming && (
         <ConfirmFullAccess
           name={host.name}
