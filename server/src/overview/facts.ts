@@ -2,6 +2,7 @@ import type {
   AgentCliStatus,
   ClaudeAccount,
   Environment,
+  HostInfo,
   LinkRequestInfo,
   MachineInfo,
   Need,
@@ -53,8 +54,8 @@ export type Facts = {
   /** Meatspace's own version, and whether there's a newer one. */
   update?: UpdateInfo | undefined;
   brokenRoles: { id: string; error: string }[];
-  /** Hosts without the client, which nothing is known of. */
-  plainHosts: string[];
+  /** Hosts without the client, of which only the connection is known. */
+  plainHosts: Pick<HostInfo, "name" | "connected" | "asleep" | "error">[];
   now: number;
 };
 

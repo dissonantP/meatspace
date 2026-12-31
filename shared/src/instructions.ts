@@ -38,7 +38,12 @@ export type SkillOverrides = z.infer<typeof SkillOverrides>;
 export const SetSkillVisibilityRequest = z.object({ visibility: SkillVisibility.nullable() });
 
 /** A skill in the list: its name and the `description` from its SKILL.md, if it has one. */
-export const SkillSummary = z.object({ name: z.string(), description: z.string().optional() });
+export const SkillSummary = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  /** A hook's folder, which is among the skills without being one. */
+  hook: z.boolean().optional(),
+});
 export type SkillSummary = z.infer<typeof SkillSummary>;
 
 /** Makes `skills/<name>/SKILL.md` with `name` and `description` frontmatter, and the body as its instructions. */

@@ -23,6 +23,7 @@ import { RadioOptions, Select, Switch, TextArea, TextField } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { scheduleWords } from "./ScheduleText";
 import { TaskRuns } from "./TaskRuns";
 import { createTask, deleteTask, getTask, runTaskHere, saveTask } from "./tasks";
 
@@ -405,6 +406,11 @@ function TaskFields({
               className="ms-mono"
               required
               error={badSchedule ? "Enter a cron schedule, like 0 9 * * *." : undefined}
+              hint={
+                badSchedule
+                  ? undefined
+                  : (scheduleWords(draft.schedule.trim()) ?? "Cron: minute, hour, day of month, month, day of week.")
+              }
               aside={<InfoCard label="Schedule">{SCHEDULE_INFO}</InfoCard>}
               value={draft.schedule}
               onChange={(e) => set({ schedule: e.target.value })}
@@ -420,7 +426,7 @@ function TaskFields({
               checked={draft.showInWhatsNew}
               onChange={(showInWhatsNew) => set({ showInWhatsNew })}
             />
-            <Switch label="Enabled" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />
+            <Switch label="On" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />
           </>
         )}
         {children}

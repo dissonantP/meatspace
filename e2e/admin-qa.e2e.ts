@@ -326,7 +326,7 @@ test.describe("125 Admin › Instructions & skills", () => {
     await create.getByRole("textbox", { name: "Name" }).fill(name);
     await create.getByRole("textbox", { name: "When to use it" }).fill("again");
     await create.getByRole("button", { name: "Create" }).click();
-    await expect(create).toContainText("exists");
+    await expect(create).toContainText("already a skill or hook");
     await create.getByRole("button", { name: "Cancel" }).click();
 
     // Edit, with other frontmatter kept.

@@ -124,6 +124,8 @@
   accent-color: var(--accent);
   width: var(--icon);
   height: var(--icon);
+  /* A label that wraps mustn't squeeze the box. */
+  flex: none;
   margin: 0;
 }
 /* A label around a checkbox or radio is a row: tall enough to tap. */

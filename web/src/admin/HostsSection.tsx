@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status } from "../ui/Status";
 import { AgentsAcrossSwitch } from "./AgentsAcrossSwitch";
 import { EnvironmentsPanels } from "./EnvironmentsPanels";
-import { machineStatus } from "./HostStatus";
+import { hostError, machineStatus } from "./HostStatus";
 import { useHosts } from "./hosts";
 import { ListRow } from "./ListRow";
 import { MachineDialogs, type MachineOpen } from "./MachineDialogs";
@@ -50,9 +50,7 @@ function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
   const { needs, short } = useMachineNeeds(host.name);
   const machine = useMachines().value?.machines.find((m) => m.name === host.name);
   const status = machineStatus(host, needs, machine && !!machine.lastSeen);
-  const said = host.error?.endsWith("client isn't connected") ? undefined : host.error;
-  // "stopped" is also the status: the line says what did.
-  const error = said === "stopped" ? "The command that starts its agent ended" : said;
+  const error = host.error?.endsWith("client isn't connected") ? undefined : hostError(host);
   return (
     <ListRow
       title={host.name}
@@ -60,7 +58,8 @@ function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
       name={host.name}
       detail={error ?? (short && sentence(short))}
       detailClass={error && "ms-row-error"}
-      status={<Status {...status} />}
+      // The main machine is in use whether or not anyone has tested it.
+      status={!(isMeatspaceHost(host.name) && status.word === "Not tested") && <Status {...status} />}
     />
   );
 }

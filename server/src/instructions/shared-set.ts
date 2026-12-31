@@ -12,6 +12,10 @@ import {
   type SharedResult,
 } from "@meatspace/shared";
 
+/** Whether a skill folder has what makes it a hook. */
+export const isHookFolder = (folder: string) =>
+  [HOOK_MANIFEST, HOOK_CONFIG].every((file) => existsSync(join(folder, file)));
+
 /**
  * What every machine is to have of the Claude folder, what's left here, and, of that, the files held for their name
  * only, which the user can have copied anyway. Of those only the one asked for comes with its content, so what's held
@@ -104,7 +108,7 @@ export function sharedFiles(claudeDir: string, allowed?: Allowed, wanted?: strin
     if (depth > SHARED_LIMITS.depth || seen.has(real)) return;
     seen.add(real);
     // Before what's in it: which rules its files go by.
-    if (/^skills\/[^/]+$/.test(path) && isHook(path)) {
+    if (/^skills\/[^/]+$/.test(path) && isHookFolder(join(root, path))) {
       hooks.add(path);
       add(`${path}/${HOOK_MANIFEST}`);
     }
@@ -123,8 +127,6 @@ export function sharedFiles(claudeDir: string, allowed?: Allowed, wanted?: strin
     }
     seen.delete(real);
   };
-
-  const isHook = (folder: string) => [HOOK_MANIFEST, HOOK_CONFIG].every((file) => existsSync(join(root, folder, file)));
 
   try {
     add("CLAUDE.md");

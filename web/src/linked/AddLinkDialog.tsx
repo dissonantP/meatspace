@@ -48,8 +48,9 @@ export function AddLinkDialog({ onAdded, onClose }: { onAdded: (link: LinkInfo) 
         setAdding(false);
       });
   };
+  const filled = name.trim() && { ssh: address, command, accept: key }[way].trim();
   return (
-    <Dialog title="Add link" primary="Add" primaryDisabled={adding} onPrimary={add} onClose={onClose}>
+    <Dialog title="Add link" primary="Add" primaryDisabled={adding || !filled} onPrimary={add} onClose={onClose}>
       <p className="ms-dialog-text">
         A link connects this Meatspace with one on another machine.
         {way === "ssh" && " Add it here, then approve it there."}

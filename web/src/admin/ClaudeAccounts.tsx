@@ -167,7 +167,7 @@ const WHY: Record<Exclude<NotShared, "no-client">, { text: string; kind: StatusK
 /** Why none of the other machines gets this one's login. */
 const NOT_GIVEN: Record<NonNullable<MachineAccounts["notGiven"]>, string> = {
   unsupported: "not shared: Meatspace runs on a Mac",
-  "logged-out": "own logins: logged out here",
+  "logged-out": "not shared: there's no Claude account here, so each uses its own",
   "ran-out": "not shared: the login here ran out",
   organization: "not shared: this login can act for an organization",
 };
@@ -247,14 +247,22 @@ function sharing({ machines, notGiven }: MachineAccounts): string {
   return `${meant.filter((m) => m.shared).length} of ${meant.length} on this account`;
 }
 
+type OtherProps = {
+  machine: MachineAccount;
+  /** This machine has no account to give. */
+  noAccount: boolean;
+  onOpen: () => void;
+};
+
 /** A machine that isn't on this one's account: why, or its own accounts if the user keeps it on those. */
-function OtherMachine({ machine, onOpen }: { machine: MachineAccount; onOpen: () => void }) {
+function OtherMachine({ machine, noAccount, onOpen }: OtherProps) {
   const { name, own, why } = machine;
   const [open, setOpen] = useState(false);
   const accounts = own && !why;
   const said = reason(machine);
-  if (!own && !said) return null;
-  const detail = said?.text ?? `Kept on its own account${(why && OWN_WHY[why]) ?? ""}`;
+  // With no account here there's none to set it up for.
+  if (!own && (!said || noAccount)) return null;
+  const detail = said?.text ?? `Kept on its own account${(!noAccount && why && OWN_WHY[why]) || ""}`;
   return (
     <>
       <TreeKeys open={accounts ? open : undefined} onToggle={setOpen}>
@@ -298,7 +306,12 @@ export function ClaudeAccounts() {
             detail={sentence(sharing(value))}
           />
           {value.machines.map((machine) => (
-            <OtherMachine key={machine.name} machine={machine} onOpen={() => setOpen(true)} />
+            <OtherMachine
+              key={machine.name}
+              machine={machine}
+              noAccount={value.notGiven === "logged-out"}
+              onOpen={() => setOpen(true)}
+            />
           ))}
           {open && <OtherMachines machines={value.machines} onChanged={refresh} onClose={() => setOpen(false)} />}
         </>

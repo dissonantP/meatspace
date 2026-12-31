@@ -6,6 +6,7 @@ import { NewButton, Panel } from "../admin/Panel";
 import { sentence } from "../admin/sentence";
 import { useTaking } from "../admin/taking";
 import { useLinkedItem } from "../admin/useLinkedItem";
+import { Link } from "../Link";
 import { navigate } from "../route";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status, type StatusKind } from "../ui/Status";
@@ -71,7 +72,16 @@ export function LinksSection({ item }: { item?: string | undefined }) {
   return (
     <>
       <ClientHere />
-      <Panel title="Your links" action={<NewButton label="Add link" onClick={() => setAdding(true)} />}>
+      <Panel
+        title="Your links"
+        action={<NewButton label="Add link" onClick={() => setAdding(true)} />}
+        about={
+          <>
+            Only want agents on another computer? Add it as a machine under{" "}
+            <Link to={{ view: "admin", section: "hosts" }}>Ephemeral environments</Link> › Other machines.
+          </>
+        }
+      >
         {links.length === 0 && !requests.value?.length && <EmptyState label="No links yet" />}
         {requests.value?.map((r) => (
           <ListRow

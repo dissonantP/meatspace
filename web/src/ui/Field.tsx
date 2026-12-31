@@ -195,11 +195,17 @@ export function findOption(options: readonly Option[], from: number, typed: stri
  */
 export function SelectControl({
   id,
+  label,
   options,
   value,
   onChange,
   describedBy,
-}: Omit<ChoiceProps, "label"> & { id: string; describedBy?: string | undefined }) {
+}: Omit<ChoiceProps, "label"> & {
+  id: string;
+  /** Its name, where no Field's label gives it one. */
+  label?: string;
+  describedBy?: string | undefined;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(value);
@@ -303,6 +309,7 @@ export function SelectControl({
         id={id}
         className="ms-select"
         role="combobox"
+        aria-label={label}
         aria-describedby={describedBy}
         aria-haspopup={isTree ? "tree" : "listbox"}
         aria-expanded={open}

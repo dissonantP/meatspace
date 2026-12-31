@@ -447,7 +447,7 @@ test("a disabled task doesn't run on its schedule (an enabled one beside it does
   await page.goto(`/s/${space.id}/tasks`);
   await taskRow(page, off.name).click();
   const dialog = page.getByRole("dialog", { name: off.name });
-  await dialog.getByRole("switch", { name: "Enabled" }).click();
+  await dialog.getByRole("switch", { name: "On", exact: true }).click();
   await expect(dialog.getByText("Saved")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(taskRow(page, off.name)).toContainText("off");
@@ -462,7 +462,9 @@ test("a disabled task doesn't run on its schedule (an enabled one beside it does
   await page.reload();
   await taskRow(page, off.name).click();
   await expect(page.getByRole("dialog", { name: off.name }).getByText("No runs yet")).toBeVisible();
-  await expect(page.getByRole("dialog", { name: off.name }).getByRole("switch", { name: "Enabled" })).not.toBeChecked();
+  await expect(
+    page.getByRole("dialog", { name: off.name }).getByRole("switch", { name: "On", exact: true }),
+  ).not.toBeChecked();
 });
 
 test("past runs: each run listed newest first with its own output; edits persist over a reload", async ({ page }) => {

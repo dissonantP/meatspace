@@ -214,7 +214,7 @@ function Heartbeat({
             value={draft.prompt}
             onChange={(e) => set({ prompt: e.target.value })}
           />
-          {editing && <Switch label="Enabled" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />}
+          {editing && <Switch label="On" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />}
         </>
       )}
       {children}

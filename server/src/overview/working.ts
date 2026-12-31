@@ -2,20 +2,33 @@ import { isReady, type Need, type Working } from "@meatspace/shared";
 import type { Facts } from "./facts";
 import { listed, plural } from "./words";
 
-/** How the machines are: a tick only when each is connected or asleep. */
+/** "a and b", or how many once that's too long to read. */
+const which = (names: string[]) => (names.length > 3 ? plural(names.length, "machine") : listed(names));
+
+/** How the machines are: a tick only when each is connected or asleep. Each one that isn't connected is named. */
 function machineLine({ machines, plainHosts }: Facts): Working | undefined {
-  if (!machines.length && !plainHosts.length) return undefined;
-  const connected = machines.filter((m) => m.info.connected);
-  const asleep = machines.filter((m) => m.info.asleep && !m.info.connected);
-  const away = machines.filter((m) => !m.info.connected && !m.info.asleep);
+  const all = [
+    ...machines.map((m) => ({ ...m.info, client: true })),
+    ...plainHosts.map((h) => ({ ...h, client: false })),
+  ];
+  if (!all.length) return undefined;
+  const rest = all.filter((m) => !m.connected && !m.asleep);
+  const named = (of: typeof all) => of.map((m) => m.name);
+  const asleep = named(all.filter((m) => m.asleep && !m.connected));
+  const offline = named(rest.filter((m) => m.client));
+  // A plain SSH machine is only reached when something uses it or checks it.
+  const stopped = named(rest.filter((m) => !m.client && m.error === "stopped"));
+  const failed = named(rest.filter((m) => !m.client && m.error && m.error !== "stopped"));
+  const untested = named(rest.filter((m) => !m.client && !m.error));
   const detail = [
-    machines.length && `${connected.length} of ${machines.length} connected`,
-    asleep.length && `${listed(asleep.map((m) => m.info.name))} asleep`,
-    away.length && `${listed(away.map((m) => m.info.name))} offline`,
-    plainHosts.length &&
-      `${plainHosts.length > 3 ? plural(plainHosts.length, "machine") : listed(plainHosts)} not checked`,
+    `${all.filter((m) => m.connected).length} of ${all.length} connected`,
+    asleep.length && `${which(asleep)} asleep`,
+    offline.length && `${which(offline)} offline`,
+    stopped.length && `${which(stopped)} stopped`,
+    failed.length && `${which(failed)} failed to connect`,
+    untested.length && `${which(untested)} not tested`,
   ].filter(Boolean);
-  return { label: "Machines", detail: detail.join(" · "), ok: !away.length && !plainHosts.length };
+  return { label: "Machines", detail: detail.join(" · "), ok: !rest.length };
 }
 
 /** What was looked at and works; nothing is said of what the list above already has. */

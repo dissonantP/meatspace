@@ -206,7 +206,7 @@ test("the task dialog: a new prompt task, edits saved as you type, a command's r
 
   // Disabled, it can't be run.
   await row.click();
-  await edit.getByRole("switch", { name: "Enabled" }).click();
+  await edit.getByRole("switch", { name: "On", exact: true }).click();
   await expect(edit.getByText("Saved")).toBeVisible();
   await edit.getByRole("button", { name: "Close" }).click();
   await expect(row).toContainText("off");

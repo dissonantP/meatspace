@@ -23,14 +23,17 @@ export const amount = (has: number, of: number) =>
 /** How many of these the machine has, and why some that are ticked for it aren't simply there. */
 export function tally(items: readonly SharedItem[], machine: Machine) {
   const ticked = items.filter((i) => !i.off.includes(machine.name));
-  const words = ticked.map((i) => onMachine(i, machine)?.word);
-  const count = (word: string) => words.filter((w) => w === word).length;
+  const states = ticked.map((i) => onMachine(i, machine));
+  const count = (word: string) => states.filter((s) => s?.word === word).length;
+  // A broken one that's there counts as had, so it isn't one of what's missing.
+  const there = states.filter((s) => s?.word === "broken" && s.there).length;
   const waiting = ticked.filter((i) => i.waiting).length;
   const others = (
     [
       [count("held back"), "held back", "held back"],
       [count("keeps its own"), "keeps its own version", "keep their own version"],
-      [count("broken"), "can't run there", "can't run there"],
+      [there, "is copied but can't run there", "are copied but can't run there"],
+      [count("broken") - there, "can't run there", "can't run there"],
     ] as const
   ).flatMap(([n, one, many]) => (n ? [`${n} ${n === 1 ? one : many}`] : []));
   const notes = [...(waiting ? [forYourOk(waiting)] : []), ...others];

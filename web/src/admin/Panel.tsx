@@ -22,7 +22,7 @@ export function Panel({
   /** The heading's button, e.g. New role. */
   action?: ReactNode;
   /** What its settings are for, under the heading. */
-  about?: string;
+  about?: ReactNode;
   /** Its heading stays over its rows, which take the page's width, e.g. a table. */
   wide?: boolean;
   children: ReactNode;

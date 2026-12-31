@@ -32,7 +32,7 @@ const levels = (name: string, itAsks: boolean): { value: MachineLevel; label: st
   {
     value: "isolated",
     label: "Isolated",
-    about: itAsks ? `${name} can see them, but can't send anything.` : `Agents on ${name} can't send anything.`,
+    about: itAsks ? `${name} can read their chats, but can't send anything.` : `Agents on ${name} can't send anything.`,
   },
   {
     value: "replies-only",

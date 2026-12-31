@@ -56,8 +56,8 @@ test("hosts: add one with a command and a root, check it, edit its roots, delete
   await row.click();
   const dialog = settingsOf(page);
   await dialog.getByRole("button", { name: "Check" }).click();
-  await expect(dialog.getByText("Not connected")).toBeVisible();
-  await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
+  await expect(dialog.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("img", { name: "Stopped" })).toBeVisible();
   await shot("3-error");
 
   // A command that works (the fake host's, with a quoted script for sh -c): connected.

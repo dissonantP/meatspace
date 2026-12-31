@@ -58,7 +58,7 @@ export function FixedTaskDialog({
         <h3>Schedule</h3>
         <ScheduleText task={task} />
       </section>
-      {task.enabled ? <Switch label="Enabled" checked onChange={turnOff} /> : <p className="ms-dialog-text">Off</p>}
+      {task.enabled ? <Switch label="On" checked onChange={turnOff} /> : <p className="ms-dialog-text">Off</p>}
       {error && <ErrorState message={error} />}
       <TaskRuns
         id={task.id}

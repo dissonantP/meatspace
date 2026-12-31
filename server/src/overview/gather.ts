@@ -98,7 +98,7 @@ export async function gather(sources: Sources): Promise<Facts> {
     update: await sources.updates?.info(),
     environments: sources.environments?.list().environments ?? [],
     brokenRoles: sources.roles.list().flatMap((r) => ("error" in r ? [{ id: r.id, error: r.error }] : [])),
-    plainHosts: agents.hostInfo().flatMap((h) => (!h.client && !isMeatspaceHost(h.name) ? [h.name] : [])),
+    plainHosts: agents.hostInfo().filter((h) => !h.client && !isMeatspaceHost(h.name)),
     now: Date.now(),
   };
 }

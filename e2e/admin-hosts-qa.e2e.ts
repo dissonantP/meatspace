@@ -93,7 +93,7 @@ test.describe("127 Admin › Hosts", () => {
     const dialog = settingsOf(page);
     await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue("false");
     await dialog.getByRole("button", { name: "Check" }).click();
-    await expect(dialog.getByRole("img", { name: "Not connected" })).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "Stopped" })).toBeVisible();
     await shot("1-error");
     await back(page);
     // The list shows the error too.
@@ -182,7 +182,7 @@ test.describe("127 Admin › Hosts", () => {
     const dialog = settingsOf(page);
     await dialog.getByRole("button", { name: "Check" }).click();
     await expect(dialog.getByRole("button", { name: "Check" })).toBeEnabled({ timeout: 60_000 });
-    await expect(dialog.getByRole("img", { name: /^(Connected|Not connected)$/ })).toBeVisible();
+    await expect(dialog.getByRole("img", { name: /^(Connected|Not connected|Stopped)$/ })).toBeVisible();
     await page.request.delete(`/api/hosts/${name}`);
   });
 

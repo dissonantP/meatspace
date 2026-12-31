@@ -68,6 +68,7 @@ function Skills({ folder }: { folder?: string }) {
     descriptionHint: "Agents read this to decide whether to load the skill.",
     descriptionRequired: true,
   };
+  const hooks = list?.filter((s) => s.hook) ?? [];
   return (
     <>
       <Panel
@@ -79,10 +80,10 @@ function Skills({ folder }: { folder?: string }) {
             description. You only: nothing, until you type /name. Off: hidden. Default: as the skill says.
           </InfoCard>
         }
-        about="Instructions an agent loads only when a task needs them."
+        about="Instructions an agent loads only when a task needs them. Each menu sets how much agents see of that skill."
         action={<NewButton label="New skill" onClick={() => setOpen({ edit: "new" })} />}
       >
-        <Listed list={list} error={error} refresh={refresh} empty="No skills">
+        <Listed list={list?.filter((s) => !s.hook)} error={error} refresh={refresh} empty="No skills">
           {(s) => (
             <ListRow
               key={s.name}
@@ -94,6 +95,7 @@ function Skills({ folder }: { folder?: string }) {
                 <span className={overrides.list?.[s.name] ? "ms-skill-vis" : "ms-skill-vis default"}>
                   <SelectControl
                     id={`skill-visibility-${s.name}`}
+                    label={`What agents are told of ${s.name}`}
                     options={VISIBILITY}
                     value={overrides.list?.[s.name] ?? ""}
                     onChange={(v) => setVisibility(s.name, v)}
@@ -105,6 +107,23 @@ function Skills({ folder }: { folder?: string }) {
         </Listed>
         {(overrideError ?? overrides.error) && <ErrorState message={overrideError ?? overrides.error ?? ""} />}
       </Panel>
+      {hooks.length > 0 && (
+        <Panel
+          title="Hooks"
+          path={folder && `${folder}/skills/`}
+          about="Commands Claude runs by itself, such as before it uses a tool."
+        >
+          {hooks.map((h) => (
+            <ListRow
+              key={h.name}
+              title={h.description ? `${h.name}: ${h.description}` : h.name}
+              name={h.name}
+              detail={h.description}
+              menu={[{ label: "Delete", icon: "trash", danger: true, onSelect: () => setOpen({ remove: h }) }]}
+            />
+          ))}
+        </Panel>
+      )}
       {open && "edit" in open && open.edit === "new" && (
         <NewDescribed
           title="New skill"

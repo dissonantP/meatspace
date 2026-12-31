@@ -5,7 +5,7 @@ import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
 import { StatusMark } from "../ui/StatusMark";
 import { CliRow } from "./CliRow";
-import { HostStatus, hostStatusText } from "./HostStatus";
+import { HostStatus, hostError, hostStatusText, hostStopped } from "./HostStatus";
 import { checkHost } from "./hosts";
 
 export type Status = { text: string; tone: "ok" | "bad" | "unknown" };
@@ -39,11 +39,13 @@ export function CheckPanel({ host, status, beforeCheck }: Props) {
       setChecking(false);
     }
   };
+  const stopped = hostStopped(shown);
   return (
     <div className="ms-host-check">
       {/* What's wrong can be long, so it wraps. */}
       <div className="ms-whole-rows">
         <Row
+          muted={stopped}
           icons={status ? <StatusMark tone={status.tone} label={status.text} /> : <HostStatus host={shown} />}
           actions={
             <button type="button" disabled={checking} onClick={() => void check()}>
@@ -54,7 +56,11 @@ export function CheckPanel({ host, status, beforeCheck }: Props) {
           {status?.text ?? hostStatusText(shown)}
         </Row>
       </div>
-      {shown.error && <ErrorState message={shown.error} />}
+      {stopped ? (
+        <p className="ms-row-detail">{hostError(shown)}</p>
+      ) : (
+        shown.error && <ErrorState message={hostError(shown) ?? ""} />
+      )}
       {checked?.clis.map((cli) => (
         <CliRow key={cli.id} cli={cli} />
       ))}

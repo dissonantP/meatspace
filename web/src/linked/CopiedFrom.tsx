@@ -71,7 +71,10 @@ export function CopiedFrom({ link: { id, name, kind } }: { link: LinkInfo }) {
   // One made to a machine has nothing of its own to give, as a rule.
   if (kind === "client" && !items.length && !link?.lends && !link?.account) return null;
   return (
-    <Panel title={title} about="Tick what to copy here. A copy follows theirs until you change it here.">
+    <Panel
+      title={title}
+      about="Tick what to copy here; a tick takes effect at once. A copy follows theirs until you change it here."
+    >
       {(failed ?? error) && <ErrorState message={failed ?? error ?? ""} />}
       {items.length ? (
         <p className="ms-copied-line">{[copied(items), ...(waiting ? [forYourOk(waiting)] : [])].join(" · ")}</p>

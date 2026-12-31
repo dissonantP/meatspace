@@ -385,7 +385,7 @@ const WAYS = [
   {
     value: "client",
     label: "Meatspace client",
-    about: "A Meatspace program you install on that machine. Choose this if unsure.",
+    about: "A Meatspace program on that machine. You're given the command that installs it. Choose this if unsure.",
   },
   {
     value: "command",

@@ -17,6 +17,7 @@ import {
   ABSENT_VERSION,
   type CreateOutputStyleRequest,
   type DescribedFile,
+  HOOK_MANIFEST,
   type InstructionFile,
   OutputStyleId,
   type OutputStyleList,
@@ -29,6 +30,7 @@ import {
 import { Document } from "yaml";
 import { FrontmatterError, parseFrontmatter } from "../frontmatter";
 import { versionOf } from "../version";
+import { isHookFolder } from "./shared-set";
 
 /** A path that isn't allowed: a bad segment (`..`, hidden, a secret) or, once resolved, outside its root. */
 export class BadPathError extends Error {}
@@ -84,7 +86,10 @@ export class InstructionsStore {
     return save(this.claudeDir, CLAUDE_MD, version, body);
   }
 
-  /** Every skill folder (real folders only, not hidden), with its SKILL.md description. */
+  /**
+   * Every skill folder (real folders only, not hidden), with its SKILL.md description, or a hook's with its
+   * manifest's.
+   */
   skills(): SkillSummary[] {
     return dirents(this.skillsDir)
       .filter((e) => e.isDirectory() && goodName(e.name))
@@ -99,7 +104,8 @@ export class InstructionsStore {
     try {
       mkdirSync(folder);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new ExistsError(`a skill named ${name} exists`);
+      if ((e as NodeJS.ErrnoException).code === "EEXIST")
+        throw new ExistsError(`There's already a skill or hook named ${name}`);
       throw e;
     }
     const doc = new Document({ name, description });
@@ -401,14 +407,28 @@ function textFile(root: string, rel: string) {
 }
 
 /** The description in a skill's SKILL.md, read with the same checks as any of its files. */
-function describe(folder: string): { description?: string } {
+function describe(folder: string): { description?: string; hook?: boolean } {
   try {
     const text = resolveFile(folder, SKILL_MD)?.text;
-    if (text === undefined) return {};
+    if (text === undefined) return describeHook(folder);
     const { description } = parseFrontmatter(text).data;
     return typeof description === "string" ? { description } : {};
   } catch {
     return {};
+  }
+}
+
+/** What a folder without a SKILL.md is, if it's a hook. */
+function describeHook(folder: string): { description?: string; hook?: boolean } {
+  if (!isHookFolder(folder)) return {};
+  try {
+    const manifest = realpathSync(join(folder, HOOK_MANIFEST));
+    // Never through a link out of the folder, nor anything that could block the read.
+    if (!manifest.startsWith(realpathSync(folder) + sep) || !statSync(manifest).isFile()) return { hook: true };
+    const { description } = JSON.parse(readFileSync(manifest, "utf8"));
+    return { hook: true, ...(typeof description === "string" && { description }) };
+  } catch {
+    return { hook: true };
   }
 }
 

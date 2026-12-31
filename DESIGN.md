@@ -92,7 +92,7 @@ One glyph and word, the same words on every page, never the machine's own name a
 
 ### Overview
 
-A "Needs you" row is a one-line title, one muted line, and its actions in a column at the right (under the text on a phone). Broken comes first, then waiting for your OK, then setup. The page has one filled button: the first of the first row that fixes something. Raw output is behind "Details". A button that opens another page opens the thing itself where the need names one. "Status" is a row per thing with its status in the status column. On a phone the page list comes first, its Overview row carrying the count.
+A "Needs you" row is a one-line title, one muted line, and its actions in a column at the right (under the text on a phone). Broken comes first, then waiting for your OK, then setup. The page has one filled button: New space while "Get started" shows, else the first of the first row that fixes something. Raw output is behind "Details". A button that opens another page opens the thing itself where the need names one. "Status" is a row per thing with its status in the status column. While there's no space but Home, "Get started" above all this offers New space. On a phone the page list comes first, its Overview row carrying the count.
 
 ### Explanations and words
 

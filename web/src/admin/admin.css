@@ -217,6 +217,9 @@
 }
 /* On a phone the status goes under the name, in line with it. */
 @media (max-width: 700px) {
+  .ms-row-open > .ms-item-detail {
+    -webkit-line-clamp: 4;
+  }
   .ms-row:has(> .ms-row-text > .ms-item-name) {
     flex-wrap: wrap;
   }
@@ -439,7 +442,8 @@
     grid-template-columns: 1fr;
   }
 }
-.ms-tools label {
+/* Over a field's own small muted label, which "All tools" would else be. */
+fieldset.ms-tools label {
   flex-direction: row;
   font-size: var(--fs);
   color: var(--fg);

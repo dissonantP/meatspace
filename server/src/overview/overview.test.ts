@@ -80,10 +80,24 @@ test("a client too old for what it's to get says what can't be done", async () =
 
 test("asleep, offline and hosts without the client are never ticked as checked", async () => {
   const machines = [machine({ connected: false, asleep: true }), machine({ name: "far", connected: false })];
-  const [line] = (await overview(facts({ machines, plainHosts: ["old"] })).list()).working;
+  const [line] = (await overview(facts({ machines, plainHosts: [{ name: "old", connected: false }] })).list()).working;
   expect(line).toEqual({
     label: "Machines",
-    detail: "0 of 2 connected · box asleep · far offline · old not checked",
+    detail: "0 of 3 connected · box asleep · far offline · old not tested",
+    ok: false,
+  });
+});
+
+test("a plain SSH machine that stopped or failed is named as such, and isn't ticked", async () => {
+  const plainHosts = [
+    { name: "up", connected: true },
+    { name: "done", connected: false, error: "stopped" },
+    { name: "bad", connected: false, error: "no route to host" },
+  ];
+  const [line] = (await overview(facts({ plainHosts })).list()).working;
+  expect(line).toEqual({
+    label: "Machines",
+    detail: "1 of 3 connected · done stopped · bad failed to connect",
     ok: false,
   });
 });

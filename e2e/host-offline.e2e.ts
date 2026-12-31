@@ -47,7 +47,7 @@ test("a space whose host is offline shows it in its header, chat, navigator row 
   await page.goto("/");
   await page.goto(`/s/${id}`);
 
-  const header = page.getByRole("region", { name, exact: true }).getByRole("heading", { name });
+  const header = page.getByRole("region", { name, exact: true }).locator(".ms-space-heading");
   const chip = header.locator(".ms-offline-chip");
   await expect(chip).toHaveText(`${host}offline`);
   await expect(chip).toHaveAttribute("title", `${host} offline`);

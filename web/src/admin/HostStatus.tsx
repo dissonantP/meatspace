@@ -3,23 +3,38 @@ import { useMachineNeeds } from "../overview/overview";
 import type { StatusKind } from "../ui/Status";
 import { StatusMark } from "../ui/StatusMark";
 
-/** A host's status in words: connected, not connected (with why, if it failed), or not checked yet. */
+/** A plain SSH machine whose agent's command ended, which is no failure. */
+export const hostStopped = ({ client, connected, asleep, error }: HostInfo) =>
+  !client && !connected && !asleep && error === "stopped";
+
+/** A host's status in words: connected, not connected (with why, if it failed), stopped, or not checked yet. */
 export const hostStatusText = (host: HostInfo) =>
   host.asleep
     ? "Asleep"
     : host.connected
       ? "Connected"
-      : host.error
-        ? "Not connected"
-        : host.client
-          ? "Connecting…"
-          : "Not checked";
+      : hostStopped(host)
+        ? "Stopped"
+        : host.error
+          ? "Not connected"
+          : host.client
+            ? "Connecting…"
+            : "Not checked";
+
+/** Why it isn't connected: what it said, or in words what "stopped" means. */
+export const hostError = ({ error }: HostInfo) =>
+  error === "stopped" ? "The command that starts its agent ended" : error;
 
 /** A host's status in a row's leading slot. */
 export function HostStatus({ host }: { host: HostInfo }) {
   const { short } = useMachineNeeds(host.name);
   const label = short ? `${hostStatusText(host)}: ${short}` : hostStatusText(host);
-  return <StatusMark tone={short || host.error ? "bad" : host.connected ? "ok" : "unknown"} label={label} />;
+  return (
+    <StatusMark
+      tone={short || (host.error && !hostStopped(host)) ? "bad" : host.connected ? "ok" : "unknown"}
+      label={label}
+    />
+  );
 }
 
 type Said = { kind: StatusKind; word: string };

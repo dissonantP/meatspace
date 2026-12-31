@@ -146,7 +146,9 @@ export function FileDiff({ path, now, approved, executable, about, sided }: File
           : diffRuns(lines).map((run) =>
               run.folded ? (
                 <details key={run.from}>
-                  <summary>{run.lines.length} unchanged lines</summary>
+                  <summary>
+                    {run.lines.length === 1 ? "1 unchanged line" : `${run.lines.length} unchanged lines`}
+                  </summary>
                   {run.lines.map((line, i) => (
                     <Line key={i.toString()} {...line} />
                   ))}

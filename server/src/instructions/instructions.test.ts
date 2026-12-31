@@ -244,6 +244,23 @@ test("a skill's description comes only from a SKILL.md file inside it", async ()
   expect(await (await call("/instructions/skills")).json()).toEqual([{ name: "fifo" }, { name: "linked" }]);
 });
 
+test("a hook's folder is listed as one, with its manifest's description, read only from inside it", async () => {
+  const { call, skills } = makeServer();
+  const manifest = JSON.stringify({ description: "Stops a force push" });
+  writeSkill(skills, "guard", { ".claude-plugin/plugin.json": manifest, "hooks/hooks.json": "{}" });
+  const outside = join(skills, "..", "outside.json");
+  writeFileSync(outside, manifest);
+  writeSkill(skills, "linked", { "hooks/hooks.json": "{}" });
+  mkdirSync(join(skills, "linked", ".claude-plugin"));
+  symlinkSync(outside, join(skills, "linked", ".claude-plugin", "plugin.json"));
+  expect(await (await call("/instructions/skills")).json()).toEqual([
+    { name: "guard", hook: true, description: "Stops a force push" },
+    { name: "linked", hook: true },
+  ]);
+  const taken = await call("/instructions/skills", { method: "POST", body: { name: "guard", description: "x" } });
+  expect(await taken.text()).toContain("There's already a skill or hook named guard");
+});
+
 test("a skill named like a secret word can be made", async () => {
   const { call, skills } = makeServer();
   const res = await call("/instructions/skills", { method: "POST", body: { name: "api-keys", description: "x" } });
