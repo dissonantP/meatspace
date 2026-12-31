@@ -28,3 +28,8 @@
   color: color-mix(in srgb, var(--fg) 70%, var(--muted));
   overflow-wrap: anywhere;
 }
+/* Its words start where its row's do. */
+.ms-chat-turn > .ms-run-msg {
+  grid-column: 1 / -1;
+  margin-left: calc(var(--icon) + var(--sp-2));
+}

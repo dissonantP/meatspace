@@ -87,7 +87,9 @@ test("another agent's turns are one row each, and what's for you stays out", asy
   await expect(rows).toHaveCount(3);
   const open = async () => {
     await rows.first().getByRole("button").first().click();
-    await expect(rows.first().locator(".ms-agent-msg")).toContainText("aside");
+    // The message itself, with no second row to open.
+    await expect(rows.first()).toContainText("aside");
+    await expect(rows.first().locator(".ms-agent-msg")).toHaveCount(0);
   };
   await shots("on-open", open);
   await open();

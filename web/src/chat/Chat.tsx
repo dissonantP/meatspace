@@ -229,8 +229,8 @@ function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
                     {...(inRun && { preview: previewOf(kind, opener.text) })}
                   >
                     {parts.map((p) =>
-                      // In a run the row says who it's from, so the message needs no header of its own.
-                      inRun && p.run?.rows?.[0]?.item === opener ? (
+                      // The row says who it's from, so the message needs no header of its own.
+                      p.run?.rows?.[0]?.item === opener ? (
                         <InboxText key={p.at} kind={kind} text={opener.text} />
                       ) : (
                         renderPart(p)
