@@ -6,6 +6,7 @@ import {
   LinkContact,
   LinkedSpace,
   LinkGives,
+  LinkHappened,
   LinkOutgoing,
   LinkSentState,
   MachineLevel,
@@ -89,6 +90,10 @@ const Kept = z.object({
   /** Another one that has turned up in its place, until the user approves it. */
   changed: z.string().optional(),
   gives: LinkGives,
+  /** Whether what happens in its spaces alerts the user here; only they turn it on. */
+  notify: z.boolean().default(false),
+  /** What it last said has happened in each of its spaces, so each is alerted once; none from a release before. */
+  heard: z.record(z.string(), LinkHappened).optional(),
   /** Whether it lets the user here operate its spaces. */
   operate: z.boolean().default(false),
   /** Whether it takes what the user here writes there. */
@@ -116,6 +121,8 @@ export type LinkRecord = z.infer<typeof Kept>;
 
 /** All a link keeps of the Meatspace at its other end, as it is before there's anything: another one starts so. */
 export const nothingYet = () => ({
+  notify: false,
+  heard: undefined,
   operate: false,
   writes: true,
   spaces: [],
@@ -147,6 +154,8 @@ const State = z.object({
   requests: z.array(LinkRequest).default([]),
   /** When each space's agent last finished a reply. */
   repliedAt: z.record(z.string(), z.string()),
+  /** When each space here last had each event that alerts, for the links that show it. */
+  happened: z.record(z.string(), LinkHappened).default({}),
 });
 export type State = z.infer<typeof State>;
 
@@ -215,7 +224,8 @@ function fromBefore(dataDir: string): State {
     const contacts = spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
     links.push(newRecord({ name: machine, way: { kind: "client", machine }, peer, gives, spaces, contacts, ...kept }));
   }
-  return { self: served?.id ?? randomUUID(), links, requests: [], repliedAt: served?.repliedAt ?? {} };
+  const repliedAt = served?.repliedAt ?? {};
+  return { self: served?.id ?? randomUUID(), links, requests: [], repliedAt, happened: {} };
 }
 
 /** `<data>/links.json`, read once and written at every change. */

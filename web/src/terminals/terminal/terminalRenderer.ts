@@ -1514,7 +1514,9 @@ export class GhosttyRenderer implements TerminalRenderer {
     this.#imeFocusCleanup = installTerminalImeFocusRedirect({
       container,
       textarea,
-      hasAlternateTapFocus: () => this.#tapFocusHandler !== null,
+      // A finger's tap is the handler's to place. A mouse has no keyboard to pop up, and Ghostty leaves a click's focus
+      // on its host, where text that comes with no key press (an emoji picker, dictation) is lost.
+      hasAlternateTapFocus: () => this.#tapFocusHandler !== null && !window.matchMedia("(pointer: fine)").matches,
       focusTextarea: () => this.focusTextInput(),
     });
   }

@@ -2,6 +2,7 @@ import {
   type ActivityEvent,
   ActivityPage,
   type CreateTaskRequest,
+  linkedId,
   linkMayRun,
   TaskView,
   TaskViewList,
@@ -9,7 +10,7 @@ import {
 } from "@meatspace/shared";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, errorText, postJson, putJson } from "../api";
-import { apiFor, linkedId, linkedParts, ownId } from "../linked/address";
+import { apiFor, linkedParts, ownId } from "../linked/address";
 import type { Spaces } from "../spaces/spaces";
 
 /** Whether a linked Meatspace's schedule may be written and run from here (see linkMayRun). */

@@ -1,4 +1,5 @@
 import type { LinkChatItem } from "@meatspace/shared";
+import { linkedId } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { loadDraftFiles, loadDraftText, saveDraftText } from "../chat/drafts";
@@ -14,7 +15,6 @@ import { Markdown } from "../ui/Markdown";
 import { usePhone } from "../ui/phone";
 import { StateIndicator } from "../ui/State";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
-import { linkedId } from "./address";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
 import { type Pending, PendingSent } from "./PendingSent";
 import { Said } from "./Said";

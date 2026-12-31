@@ -162,6 +162,10 @@ A link from before there was one level has the stricter of what its people and i
 - A turn begun by another link's words is left out of what's shown, its waiting messages can't be touched, and only messages sent from that link can be edited. An answer to a question counts as that Meatspace's user's words.
 - The asking side checks every answer against the shared schemas, sets the content type itself, strips control characters and follows only web links in the text. An agent there is refused these routes.
 
+### Notifications over a link
+
+A link's notifications are off until this Meatspace's user turns them on in its settings (`/api/linked`, so never an agent's token, `app_api` or the other side). The side that owns the spaces says, of each space it shows the link and at any level, only when it was last blocked, crashed or had new updates (not while someone there is looking at it); no words of a question or reply go with it. What it keeps is from before too: a link shown a space later can learn when it last was blocked, crashed or had new updates (times only). A reply to a message the user sent over the link alerts as new updates, which the asking side tells from that message being answered. The asking side writes the alert itself, from the link's name and the space's (cleaned and capped like any of the other side's words), opens only its own page for that space, holds one link to 30 in 10 minutes, and obeys the switches of Admin › Notifications (`linked/heard.ts`, `notify/alerts.ts`).
+
 ### Taking from a link
 
 The taker picks from what the other side offers it (`linked/taking.ts`, `/api/taking`, the user's only). The other side is taken to be hacked:

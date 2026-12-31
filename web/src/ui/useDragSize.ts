@@ -85,6 +85,9 @@ export function useDragSize<T extends HTMLElement>(
     grab: {
       "aria-orientation": edge === "bottom" ? ("horizontal" as const) : ("vertical" as const),
       "data-dragging": dragged !== undefined || undefined,
+      // A finger's aim is nudged to the nearest thing that takes a tap, which the scroller beside an edge is and an
+      // element with only React's (delegated) handlers isn't; being focusable makes the edge one.
+      tabIndex: -1,
       onPointerDown: start,
       onPointerMove: (e: PointerEvent<HTMLHRElement>) => {
         if (dragged === undefined) return;

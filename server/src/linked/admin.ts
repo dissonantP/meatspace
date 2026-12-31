@@ -77,6 +77,7 @@ export class LinkAdmin {
       joined: link.peer !== undefined,
       ...(error && { error }),
       changed: changed !== undefined,
+      notify: link.notify,
       ...(way.kind === "dial" && { key: way.key, command: way.command, canAsk: canAsk(way.command) }),
       ...(way.kind === "dial" &&
         way.ask &&
@@ -118,6 +119,9 @@ export class LinkAdmin {
 
   async change(id: string, change: LinkChange) {
     const { links, others } = this.opts;
+    const link = links.must(id);
+    // What happened while it couldn't be asked is from before they were on: it isn't alerted when it's back.
+    if (change.notify && !link.notify && !others.reachable(link)) link.heard = undefined;
     links.change(id, change);
     // What's collected from is told by being asked, so it knows before this returns.
     if (change.gives && links.get(id)?.way.kind === "client") await others.fresh(id);

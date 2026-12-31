@@ -23,6 +23,7 @@ import { AnswerError, type AnswerLimits, DisconnectedError, type LinkRequest } f
 import type { Machines } from "../machines/machines";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
+import { heardNews, type LinkNews } from "./heard";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { callInit } from "./operate";
 import { freeName } from "./served";
@@ -59,6 +60,8 @@ export type OthersOptions = {
   inbox: InboxStore;
   descriptions: SpaceDescriptions;
   everyMs?: number;
+  /** Told what's new in the spaces of a link whose alerts are on. */
+  news?: (news: LinkNews) => void;
   /** Started on hold, as a copy of this Meatspace may be: it asks nothing, or it would take what's this one's. */
   onHold?: boolean;
 };
@@ -278,15 +281,19 @@ export class Others {
       synced.spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
     // Only of the spaces there are, whatever ids have been said.
     link.seen = Object.fromEntries(synced.spaces.map((s) => [s.id, link.seen[s.id] ?? s.repliedAt ?? ""]));
+    const answered = new Set<string>();
     for (const sent of link.sent) {
       const state = synced.states[sent.id];
       if (!state || sent.state === "answered") continue;
       sent.state = state;
+      if (state === "answered" && sent.by.kind === "user" && sent.space !== undefined) answered.add(sent.space);
       if (state !== "failed") continue;
       sent.error = "it was removed there before the agent got it";
       await this.tellFailed(link, sent);
     }
+    const news = heardNews(link, synced, answered);
     if (JSON.stringify(link) !== before) this.opts.links.save();
+    for (const one of news) this.opts.news?.(one);
     for (const message of synced.outbox) await this.collect(link, message);
     for (const sent of link.sent) {
       if (sent.state !== "waiting" || !this.due(sent.id)) continue;
@@ -439,10 +446,12 @@ export class Others {
   }
 
   /** What the App is shown of the link's other end. */
-  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate" | "writes"> {
+  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate" | "writes" | "cannotNotify"> {
     const waiting = link.sent.filter((s) => s.state === "waiting").length + link.outbox.length;
     const spaces = link.spaces.map((s) => ({ ...s, unread: (s.repliedAt ?? "") > (link.seen[s.id] ?? "") }));
-    return { waiting, spaces, operate: link.operate, writes: link.writes };
+    // Known only once it has answered.
+    const cannotNotify = this.reachable(link) && link.heard === undefined;
+    return { waiting, spaces, operate: link.operate, writes: link.writes, ...(cannotNotify && { cannotNotify }) };
   }
 
   /** The chat of a space there, which the user now has seen, with what was sent that isn't in it yet. */
@@ -571,7 +580,8 @@ export class Others {
     const pushing = this.post(channel, "/messages", LinkTaken, message)
       .then(
         ({ state }) => {
-          sent.state = state;
+          // Answered before this side heard it got there: the next sync says so again, which is what alerts.
+          sent.state = state === "answered" && by.kind === "user" ? "delivered" : state;
         },
         (e) => {
           // It said no; anything else, "not so fast" among it, is that it couldn't be taken just now.

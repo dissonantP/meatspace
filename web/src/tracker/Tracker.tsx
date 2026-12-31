@@ -1,8 +1,9 @@
 import type { TrackerCard } from "@meatspace/shared";
+import { linkedId } from "@meatspace/shared";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, postJson } from "../api";
 import { Link } from "../Link";
-import { linkedId, linkedParts, ownId } from "../linked/address";
+import { linkedParts, ownId } from "../linked/address";
 import { usePaneZoom } from "../paneZoom";
 import type { Route } from "../route";
 import type { Spaces } from "../spaces/spaces";

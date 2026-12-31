@@ -1,5 +1,6 @@
 import type { TrackerBoard, TrackerCard } from "@meatspace/shared";
-import { apiFor, atOther, linkedId, linkedParts, ownId } from "../linked/address";
+import { linkedId } from "@meatspace/shared";
+import { apiFor, atOther, linkedParts, ownId } from "../linked/address";
 
 // The tracker of a linked Meatspace's space, operated from here: its cards and their spaces are known by both ids as
 // that space is, so what's done to one goes there.

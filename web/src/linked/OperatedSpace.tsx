@@ -1,4 +1,5 @@
 import type { ChatItem, SpaceInboxEntry, TaskView } from "@meatspace/shared";
+import { linkedId } from "@meatspace/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
@@ -22,7 +23,7 @@ import { StateIndicator } from "../ui/State";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useStoredFlag } from "../ui/storedFlag";
 import { Tabs, tabId } from "../ui/Tabs";
-import { linkedId, linkedParts } from "./address";
+import { linkedParts } from "./address";
 import { LinkedSpaceView } from "./LinkedSpaceView";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
 import { useOperatedSpaces } from "./operatedSpaces";

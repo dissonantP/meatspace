@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ActivityPage,
+  type AlertEvent,
   type HearAboutSubspaces,
   HOME_SPACE_ID,
   InboxEntryList,
@@ -112,7 +113,10 @@ export function makeServer(
     heldSince,
     linking,
     linkRefuses,
+    happened,
   }: {
+    /** What main.ts passes on to links. */
+    happened?: (space: string, event: AlertEvent) => void;
     linkRefuses?: TrackerOptions["linkRefuses"] & TasksOptions["linkRefuses"];
     describeIdle?: boolean;
     judge?: Summarizer;
@@ -264,7 +268,7 @@ export function makeServer(
       alerts.push({ via: "pushover", to: keys.userKey, alert });
     },
   });
-  sendAlerts({ agents, spaces, updates, ...notifications });
+  sendAlerts({ agents, spaces, updates, ...notifications, ...(happened && { happened }) });
   const app = createApp({
     auth,
     agentTokens,

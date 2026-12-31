@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { type LinkChange, type MachineLevel, opensSpaces } from "@meatspace/shared";
+import { type AlertEvent, type LinkChange, type LinkHappened, type MachineLevel, opensSpaces } from "@meatspace/shared";
 import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
@@ -67,6 +67,16 @@ export class Links extends EventEmitter<{
     return this.store.value.repliedAt;
   }
 
+  /** A space here had an event that alerts, which the links that show it pass on. */
+  happened(space: string, event: AlertEvent) {
+    this.store.value.happened[space] = { ...this.happenedIn(space), [event]: new Date().toISOString() };
+    this.store.save();
+  }
+
+  happenedIn(space: string): LinkHappened {
+    return this.store.value.happened[space] ?? {};
+  }
+
   all(): LinkRecord[] {
     return this.store.value.links;
   }
@@ -111,12 +121,15 @@ export class Links extends EventEmitter<{
       throw new LinkedError(`there's a link called ${name} already`, 409);
   }
 
-  change(id: string, { name, on, gives }: LinkChange) {
+  change(id: string, { name, on, notify, gives }: LinkChange) {
     const link = this.must(id);
     if (name !== undefined) this.freeName(name, id);
     Object.assign(link, {
       ...(name !== undefined && { name }),
       ...(on !== undefined && { off: !on }),
+      // Turned off, what happens meanwhile isn't alerted later.
+      ...(on === false && { heard: undefined }),
+      ...(notify !== undefined && { notify }),
       ...(gives && { gives }),
     });
     this.changed(id);

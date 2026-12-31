@@ -188,7 +188,7 @@ const opensTerminals = ({ level, terminals }: LinkGives) => level === "full" && 
 type Props = { link: LinkInfo; data: Spaces; onChanged: () => Promise<unknown>; onRemoved: () => void };
 
 /** What was changed here and not saved yet. */
-type Edit = { name?: string; on?: boolean; gives?: Partial<LinkGives> };
+type Edit = { name?: string; on?: boolean; notify?: boolean; gives?: Partial<LinkGives> };
 
 /** What of the changes was made after `sent` was, and so isn't saved yet. */
 function unsent({ gives, ...now }: Edit, sent: Edit): Edit {
@@ -203,8 +203,13 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
   const [edit, setEdit] = useState<Edit>({});
   const name = edit.name ?? link.name;
   const on = edit.on ?? link.on;
+  const notify = edit.notify ?? link.notify;
   const gives: LinkGives = { ...link.gives, ...edit.gives };
-  const dirty = name !== link.name || on !== link.on || JSON.stringify(gives) !== JSON.stringify(link.gives);
+  const dirty =
+    name !== link.name ||
+    on !== link.on ||
+    notify !== link.notify ||
+    JSON.stringify(gives) !== JSON.stringify(link.gives);
   const [removing, setRemoving] = useState(false);
   /** What's still to be agreed to before saving, the first one asked now. */
   const [confirming, setConfirming] = useState<(keyof typeof ASKS)[]>([]);
@@ -228,7 +233,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     setSaving(true);
     const sent = edit;
     try {
-      await changeLink(link.id, { name, on, gives });
+      await changeLink(link.id, { name, on, notify, gives });
       // Saved: a new name moves the address, which isn't leaving.
       release.current?.();
       await onChanged();
@@ -272,6 +277,19 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
               onChange={(e) => setEdit({ ...edit, name: e.target.value })}
             />
             <Switch label="On" checked={on} onChange={(on) => setEdit({ ...edit, on })} />
+            {/* Where this side can't ask (`asked`), none of its spaces show here. */}
+            {link.kind !== "asked" && (
+              <Switch
+                label={`Notify me about ${link.name}'s spaces`}
+                hint={
+                  link.cannotNotify
+                    ? `${link.name} needs a Meatspace update before it can notify you.`
+                    : `When a space it shares with you is blocked, crashes or has new updates, as chosen in Admin › Notifications.`
+                }
+                checked={notify}
+                onChange={(notify) => setEdit({ ...edit, notify })}
+              />
+            )}
             <div className="ms-linked-who">
               <SpacePick
                 label={

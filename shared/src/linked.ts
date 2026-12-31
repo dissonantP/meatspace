@@ -16,6 +16,9 @@ import { SpaceId } from "./spaces";
  */
 export const LINK_PATH = "/v1";
 
+/** A space of a linked Meatspace as this one and its App know it, by both ids: `<link>~<space>`. */
+export const linkedId = (link: string, space: string) => `${link}~${space}`;
+
 export const LINK_LIMITS = {
   name: 200,
   description: 1000,
@@ -113,6 +116,14 @@ export const LinkSync = z.object({
 });
 export type LinkSync = z.input<typeof LinkSync>;
 
+const heardAt = z.iso.datetime().optional().catch(undefined);
+/**
+ * When a space last had each event that alerts: its agent became blocked, crashed, or finished a turn of the user's
+ * with news (the events of notifications.ts; one of a newer kind is skipped).
+ */
+export const LinkHappened = z.object({ blocked: heardAt, crashed: heardAt, updates: heardAt });
+export type LinkHappened = z.infer<typeof LinkHappened>;
+
 export const LinkSynced = z.object({
   /** Which Meatspace answered, always the same one. */
   id: LinkId,
@@ -131,6 +142,8 @@ export const LinkSynced = z.object({
   operate: z.boolean().optional().catch(undefined),
   /** Whether what the asker's user writes is taken; a release from before doesn't say, and takes it if it lists spaces. */
   writes: z.boolean().optional().catch(undefined),
+  /** Of each of `spaces`, what has happened there; a release from before doesn't say, so nothing of it alerts. */
+  alerts: z.record(z.string(), LinkHappened.catch({})).optional().catch(undefined),
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -265,6 +278,10 @@ export const LinkInfo = z.object({
   operate: z.boolean(),
   /** Whether it takes what this one's user writes in them. */
   writes: z.boolean(),
+  /** Whether what happens in its spaces alerts the user here; off until they turn it on. */
+  notify: z.boolean(),
+  /** Its release doesn't say what happens there, so nothing of it can alert. */
+  cannotNotify: z.boolean().optional(),
   /** How many messages wait to go there. */
   waiting: z.number().int(),
   /** Its spaces that the user here sees. */
@@ -319,6 +336,6 @@ export type NewLink = z.infer<typeof NewLink>;
 
 // Strict, so a tab from a build before, whose settings meant other things, is refused rather than half read.
 export const LinkChange = z
-  .object({ name: LinkName, on: z.boolean(), gives: z.strictObject(LinkGives.shape) })
+  .object({ name: LinkName, on: z.boolean(), notify: z.boolean(), gives: z.strictObject(LinkGives.shape) })
   .partial();
 export type LinkChange = z.infer<typeof LinkChange>;

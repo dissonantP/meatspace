@@ -85,7 +85,7 @@ import { linkRoutes, listenLinkSocket } from "./net/link-socket";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
-import { sendAlerts } from "./notify/alerts";
+import { linkedAlerts, sendAlerts } from "./notify/alerts";
 import { RepliesSetting } from "./replies";
 import { importOldTracker, stoppedAt } from "./requests/import";
 import { TaskStarter } from "./requests/starter";
@@ -393,7 +393,9 @@ const peers: Peers = new Peers({
   },
   onHold,
 });
+const notifications = notificationsFor(config.configDir);
 const others = new Others({
+  news: linkedAlerts(notifications),
   links,
   machines,
   peers: (link) => peers.channel(link),
@@ -437,8 +439,7 @@ others.start();
 taking.start();
 peers.start(peerSocketPath(config.configDir));
 linkRequests.start();
-const notifications = notificationsFor(config.configDir);
-sendAlerts({ agents, spaces, updates, ...notifications });
+sendAlerts({ agents, spaces, updates, ...notifications, happened: (space, event) => links.happened(space, event) });
 const moves = new MachineMoves({
   spaces,
   folders: spaceFolders,

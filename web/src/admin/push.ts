@@ -68,7 +68,7 @@ export function followAlertTaps() {
     const url = new URL(e.data.url);
     if (url.origin !== location.origin) return;
     // Only the App's own views are routes; anything else is a page the server serves.
-    if (/^\/(s|admin|debug)(\/|$)/.test(url.pathname) || url.pathname === "/")
+    if (/^\/(s|linked|admin|debug)(\/|$)/.test(url.pathname) || url.pathname === "/")
       navigate(parse(url.pathname + url.search));
     else location.assign(url.href);
   });

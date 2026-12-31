@@ -1,6 +1,6 @@
 import "./shell.css";
 import "./activity-toasts.css";
-import { HOME_SPACE_ID } from "@meatspace/shared";
+import { HOME_SPACE_ID, linkedId } from "@meatspace/shared";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { Admin } from "../admin/Admin";
 import { Daily } from "../daily/Daily";
@@ -46,7 +46,10 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
   const open = route.view === "space" ? route.space : undefined;
   const looking = useLookingAt(polled.space(open), !nav.coversSpace);
   const reviewing = useReview(looking, polled.refresh);
-  useWatching(looking?.id);
+  // A linked space in view is watched by both its ids, so it doesn't alert either.
+  const linkedOpen = route.view === "linked" ? linkedId(route.link, route.space) : undefined;
+  const lookingLinked = useLookingAt(linkedOpen, !nav.coversSpace);
+  useWatching(looking?.id ?? lookingLinked);
   const activity = useActivity(polled.spaces, looking?.id);
   const spaces = useMemo(() => withSeen(polled, reviewing), [polled, reviewing]);
   const tab = route.view === "space" ? route.tab : undefined;

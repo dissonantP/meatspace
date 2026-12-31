@@ -7,6 +7,7 @@ import { claudePaths } from "../claude-accounts/paths";
 import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
 import { askedRoutes, linkRoutes } from "../net/link-socket";
+import { linkedAlerts } from "../notify/alerts";
 import { Linking } from "./linking";
 import { Links } from "./links";
 import { Offering } from "./offering";
@@ -41,6 +42,7 @@ export async function meatspace(made: { others: Others }[]) {
     describeIdle: false,
     linking: () => linking,
     linkRefuses: (task) => refusedRun(links, s.levels, task),
+    happened: (space, event) => links.happened(space, event),
   });
   const dataDir = tmp();
   const links = new Links(dataDir);
@@ -82,6 +84,7 @@ export async function meatspace(made: { others: Others }[]) {
     inbox: s.inbox,
     descriptions: s.descriptions,
     everyMs: 100_000,
+    news: linkedAlerts(s.notifications),
   });
   linking = new Linking({ links, others, served, inbox: s.inbox, levels: s.levels });
   const taking: Taking = new Taking({

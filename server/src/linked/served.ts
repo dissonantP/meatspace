@@ -201,13 +201,14 @@ export class Served {
     link.outbox = outbox;
     link.contacts = contacts;
     if (changed) this.opts.links.save();
+    const shown = this.opts.spaces
+      .list()
+      .filter((s) => this.opts.links.shows(link, s.id))
+      .slice(0, LINK_LIMITS.spaces);
     return {
       id: this.opts.links.self,
-      spaces: this.opts.spaces
-        .list()
-        .filter((s) => this.opts.links.shows(link, s.id))
-        .slice(0, LINK_LIMITS.spaces)
-        .map((s) => this.shown(s)),
+      spaces: shown.map((s) => this.shown(s)),
+      alerts: Object.fromEntries(shown.map((s) => [s.id, this.opts.links.happenedIn(s.id)])),
       contacts: this.contactsFor(link),
       // A release from before looks here for whether to operate.
       operate: this.levelOf(link.id) === "full",

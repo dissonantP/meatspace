@@ -1,7 +1,7 @@
-import { SpaceTree } from "@meatspace/shared";
+import { linkedId, SpaceTree } from "@meatspace/shared";
 import { type Space, type Spaces, spacesFrom, viewOf } from "../spaces/spaces";
 import { usePolled } from "../usePolled";
-import { atOther, linkedId } from "./address";
+import { atOther } from "./address";
 
 // The spaces of a linked Meatspace that lets this one's user operate them, as this App knows them.
 

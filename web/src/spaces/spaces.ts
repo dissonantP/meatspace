@@ -273,7 +273,7 @@ function usePageShowing() {
 }
 
 /** The open space while you're looking at it: `shown` is whether it's on screen (on a phone the navigator can cover it). */
-export function useLookingAt(open: Space | undefined, shown: boolean): Space | undefined {
+export function useLookingAt<T>(open: T | undefined, shown: boolean): T | undefined {
   return usePageShowing() && shown ? open : undefined;
 }
 
