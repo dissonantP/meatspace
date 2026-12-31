@@ -120,6 +120,8 @@ There is no Sharing page. A machine and a link each have their own page (`/admin
 
 `web/src/admin/AskAgent.tsx` is the one way Admin does it. In the color scheme editor (its own later slice) a box to describe the look comes first; an agent's colors preview across the App, the user asks for changes or edits single ones (the full list collapsed under "All colors"), then Save or Discard. Nothing is kept until Save, low text contrast is said, and the answer is only ever read as validated colors. Elsewhere it would help, not built: writing a new role, skill or output style from a description; explaining a failed schedule or a broken file and suggesting the fix; reviewing what waits for your OK; setting up an environment type from your provider's name.
 
+The workflow editor is a third party's canvas in a sandboxed frame, given the App's tokens and typeface (`server/src/flows/editor-look.css`): square, hairline steps of one width with no color per kind, sentence case, and gaps between steps. A frame narrower than 600px lists the steps instead, each opening its properties, with "Add step" and the diagram beside them.
+
 ## Old App and Debug
 
 The UI is a debug interface for now, so the style is a plain base meant to be replaced: dark, very compact and blocky, like a dense tool rather than a site. All tokens are CSS custom properties at the top of `web/src/styles.css`; rules use them rather than raw values, so a new view picks the style up by using plain elements and the existing classes.

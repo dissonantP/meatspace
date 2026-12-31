@@ -25,3 +25,12 @@ const kept = (to: string) => (STEP.test(to.split("?")[0] as string) ? "/api/link
 
 /** `path` of the linked Meatspace's own API (after its `/api/`), for what isn't under a space's path. */
 export const atOther = (link: string, path: string) => kept(`/api/linked/${encodeURIComponent(link)}/api/${path}`);
+
+/** A space's or task's id as the Meatspace that has it takes it. */
+export const ownId = (id: string) => linkedParts(id)?.space ?? id;
+
+/** Where `rest` of the API (after `/api/`) is asked for what goes by `id`: here, or at the linked Meatspace. */
+export const apiFor = (id: string | undefined, rest: string) => {
+  const linked = id === undefined ? undefined : linkedParts(id);
+  return linked ? atOther(linked.link, rest) : `/api/${rest}`;
+};

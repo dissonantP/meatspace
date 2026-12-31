@@ -41,6 +41,7 @@ export function TaskDetails({
     if (!chat) return;
     onClose();
     navigate(keepingNav(chat));
+    places.followed(chat);
   };
   return (
     <Dialog
@@ -131,7 +132,12 @@ function Subtasks({ cards, places, asked, tree }: SubtasksProps & { tree: Return
               {tree.branches.size > 0 && <TreeCaret name={name} open={open} onToggle={setOpen} />}
               <StatusMark status={card.status} end={card.end} />
               {to ? (
-                <Link to={to} keepNav className="ms-subtask-title">
+                <Link
+                  to={to}
+                  keepNav
+                  className="ms-subtask-title"
+                  onClick={(e) => isPlainClick(e) && places.followed(to)}
+                >
                   {name}
                 </Link>
               ) : (

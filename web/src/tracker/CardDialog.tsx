@@ -2,16 +2,18 @@ import type { TaskView, TrackerCard } from "@meatspace/shared";
 import { useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { api, errorText, patchJson } from "../api";
+import { linkedParts, ownId } from "../linked/address";
 import type { Spaces } from "../spaces/spaces";
+import { FixedTaskDialog } from "../tasks/FixedTaskDialog";
 import { TaskDialog } from "../tasks/TaskDialog";
-import { deleteTask } from "../tasks/tasks";
+import { deleteTask, mayRunHere } from "../tasks/tasks";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { TextArea } from "../ui/Field";
 import { RenameDialog } from "../ui/RenameDialog";
 import { ErrorState } from "../ui/StatePatterns";
-import { requestUrl } from "./cardMenu";
 import { feedbackOn, nameOf } from "./cardText";
+import { requestUrl } from "./where";
 
 /** What the user is doing to a card in a dialog; a schedule's is edited with what's stored of it. */
 export type Changing = { card: TrackerCard; what: "edit" | "remove" | "feedback"; schedule?: TaskView };
@@ -22,9 +24,10 @@ export function CardDialog({
   what,
   schedule,
   spaces,
+  there,
   onDone,
   onClose,
-}: Changing & { spaces: Spaces; onDone: () => Promise<unknown>; onClose: () => void }) {
+}: Changing & { spaces: Spaces; there?: string | undefined; onDone: () => Promise<unknown>; onClose: () => void }) {
   const { id, message } = card;
   const name = nameOf(card);
   const agent = spaceAgentApi(card.space.id);
@@ -35,7 +38,8 @@ export function CardDialog({
         label={name}
         action="Send"
         onSave={async (text) => {
-          await agent.prompt(feedbackOn(card, text));
+          // The task is named as its own Meatspace knows it.
+          await agent.prompt(feedbackOn(id ? { ...card, id: ownId(id) } : card, text));
           await onDone();
         }}
         onClose={onClose}
@@ -56,17 +60,17 @@ export function CardDialog({
         onClose={onClose}
       />
     );
-  if (schedule)
-    return (
-      <TaskDialog
-        spaces={spaces}
-        task={schedule}
-        onClose={() => {
-          onClose();
-          void onDone();
-        }}
-      />
-    );
+  if (schedule) {
+    const close = () => {
+      onClose();
+      void onDone();
+    };
+    const linked = !!linkedParts(card.space.id);
+    // Some are only shown over a link.
+    if (linked && !mayRunHere(schedule, spaces))
+      return <FixedTaskDialog task={schedule} there={there ?? "the other Meatspace"} onClose={close} />;
+    return <TaskDialog spaces={spaces} task={schedule} linked={linked} onClose={close} />;
+  }
   if (message)
     return (
       <TextDialog

@@ -186,6 +186,29 @@ test.describe("124 Admin › Roles", () => {
     expect(text).toContain("New.");
   });
 
+  test("a partly on tool group says what it has, and clicks go round back to it", async ({ page }) => {
+    const id = idOf(unique("qa tools"));
+    const file = join(claude, "agents", `${id}.md`);
+    mkdirSync(join(claude, "agents"), { recursive: true });
+    writeFileSync(file, `---\nname: ${id}\ndescription: Some\ntools: Read, Grep, Bash\n---\n\nDo.\n`);
+    await page.goto("/admin/roles");
+    await page.getByRole("button", { name: named(id) }).click();
+    const edit = page.getByRole("dialog", { name: id });
+    await expect(edit.getByRole("checkbox", { name: "Run commands" })).toBeChecked();
+    const read = edit.getByRole("checkbox", { name: "Read and search" });
+    await expect(read).toBeChecked({ indeterminate: true });
+    await expect(read).toHaveAccessibleDescription("Only Read and Grep");
+    await read.click();
+    await expect(read).toBeChecked();
+    await read.click();
+    await expect(read).not.toBeChecked();
+    await read.click();
+    await expect(read).toBeChecked({ indeterminate: true });
+    await expect(edit.getByRole("status")).toHaveText("Saved");
+    expect(readFileSync(file, "utf8")).not.toContain("Glob");
+    expect(readFileSync(file, "utf8")).toContain("Grep");
+  });
+
   test("a file that doesn't parse is marked, says why, and can be deleted", async ({ page }) => {
     const id = idOf(unique("qa broken"));
     const file = join(claude, "agents", `${id}.md`);

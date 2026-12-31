@@ -21,12 +21,12 @@ const STANDS: Partial<Record<TakenItem["state"], string>> = {
 const ownOf = (items: TakenItem[]) => items.filter((i) => !i.from);
 const isTaken = (i: TakenItem) => i.state !== "offered";
 
-/** Takes what's only offered of a type, or leaves all that's taken of it. */
-async function takeType(link: string, items: TakenItem[], on: boolean) {
-  const changed = items.filter((i) => isTaken(i) !== on).map((i) => i.id);
-  if (on) {
-    if (changed.length) await takeItems(link, changed);
-  } else for (const id of changed) await leaveItem(id);
+/** Takes what of a type is picked and only offered, and leaves what's taken and no longer picked. */
+async function takeType(link: string, items: TakenItem[], picked: string[]) {
+  const changed = items.filter((i) => isTaken(i) !== picked.includes(i.id));
+  const take = changed.filter((i) => !isTaken(i)).map((i) => i.id);
+  if (take.length) await takeItems(link, take);
+  for (const { id } of changed.filter(isTaken)) await leaveItem(id);
 }
 
 /** What of a type needs looking at, as it's closed to begin with. */
@@ -92,17 +92,16 @@ export function CopiedFrom({ link: { id, name, kind } }: { link: LinkInfo }) {
         const of = items.filter((i) => i.type === type);
         if (!of.length) return null;
         const mine = ownOf(of);
-        const ticked = mine.filter(isTaken).length;
         return (
           <CopyType
             key={type}
             label={label}
-            ticked={ticked}
-            of={mine.length}
+            all={mine.map((i) => i.id)}
+            picked={mine.filter(isTaken).map((i) => i.id)}
             count={[copied(of), ...notes(of)].join(" · ")}
             reveal
             disabled={busy || !mine.length}
-            onTick={(on) => act(takeType(id, mine, on))}
+            onPick={(picked) => act(takeType(id, mine, picked))}
           >
             {of.map((item) => (
               <ItemRow

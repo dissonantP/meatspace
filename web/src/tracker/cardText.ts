@@ -80,6 +80,8 @@ function askOf({ kind, text: said }: Ask, whole: boolean): string {
       return text ? `Left unfinished: ${text}` : "Its agent left it unfinished";
     case "stopped":
       return "Stopped: tell its agent to go on";
+    case "lapsed":
+      return text || "Not started";
     case "not_started":
       return "Not started: tell its agent to begin";
   }

@@ -38,12 +38,14 @@ export function CopiedTo({ name, part }: Props) {
   const failure = sendFailure(machine);
   const notes = [...standing(machine).filter((n) => n !== failure), ...all.notes];
   // One at a time: each is saved, and sent, on its own.
-  const tick = async (ticked: readonly SharedItem[], on: boolean) => {
+  const tick = async (of: readonly SharedItem[], picked: readonly string[]) => {
     setFailed(undefined);
     setBusy(true);
     try {
-      for (const { id } of ticked.filter((i) => i.off.includes(name) === on))
-        await putJson("/api/sharing/ticks", { id, machine: name, on });
+      for (const { id, off } of of) {
+        const on = picked.includes(id);
+        if (off.includes(name) === on) await putJson("/api/sharing/ticks", { id, machine: name, on });
+      }
     } catch (e) {
       setFailed(errorText(e));
     }
@@ -73,11 +75,11 @@ export function CopiedTo({ name, part }: Props) {
             <CopyType
               key={type}
               label={label}
-              ticked={of.filter((i) => !i.off.includes(name)).length}
-              of={of.length}
+              all={of.map((i) => i.id)}
+              picked={of.filter((i) => !i.off.includes(name)).map((i) => i.id)}
               count={[copiedCount(of, machine), ...tally(of, machine).notes].join(" · ")}
               disabled={busy}
-              onTick={(on) => void tick(of, on)}
+              onPick={(picked) => void tick(of, picked)}
               open={of.some((i) => i.id === part)}
             >
               {type === "hooks" && (
@@ -90,7 +92,7 @@ export function CopiedTo({ name, part }: Props) {
                   machine={machine}
                   linked={item.id === part}
                   disabled={busy}
-                  onTick={(on) => void tick([item], on)}
+                  onTick={(on) => void tick([item], on ? [item.id] : [])}
                   onReview={() => setReviewing(item)}
                   compare={() => setComparing(item.id)}
                   done={() => void refresh()}

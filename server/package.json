@@ -11,6 +11,7 @@
     "@agentclientprotocol/sdk": "2.9.1",
     "@cc-wf-studio/cli": "0.2.2",
     "@cc-wf-studio/core": "0.4.0",
+    "@fontsource-variable/archivo": "^5.3.0",
     "@hono/node-server": "^2.1.11",
     "@meatspace/shared": "*",
     "@modelcontextprotocol/server": "^2.4.0",

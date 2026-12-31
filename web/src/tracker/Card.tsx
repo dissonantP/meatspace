@@ -1,6 +1,6 @@
 import type { TrackerCard } from "@meatspace/shared";
 import { Link } from "../Link";
-import type { Route } from "../route";
+import { isPlainClick, type Route } from "../route";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { countOf, lineOf, nameOf, subtasksOf } from "./cardText";
 import { StatusMark } from "./StatusMark";
@@ -10,6 +10,8 @@ export type Places = {
   chatOf: (card: TrackerCard) => Route | undefined;
   chatIn: (space: string) => Route | undefined;
   tasksOf: (card: TrackerCard) => Route | undefined;
+  /** Told of one that's gone to: a linked space's chat is at its address, which switches no tab there. */
+  followed: (to: Route) => void;
 };
 
 type CardProps = {
@@ -97,25 +99,30 @@ function Count({ card }: { card: TrackerCard }) {
 
 /** The spaces doing it, when its own isn't the only one; each name opens that one's chat. */
 export function DoneBy({ card: { by }, places }: { card: TrackerCard; places: Places }) {
-  return by?.map((space) => (
-    <span key={space.id} className="ms-card-by">
-      in <SpaceTag space={space} to={places.chatIn(space.id)} />
-    </span>
-  ));
+  return by?.map((space) => {
+    const to = places.chatIn(space.id);
+    return (
+      <span key={space.id} className="ms-card-by">
+        in <SpaceTag space={space} to={to} onFollow={places.followed} />
+      </span>
+    );
+  });
 }
 
 /** A space's name on its color; it opens `to`, if there's anything to open. */
 export function SpaceTag({
   space,
   to,
+  onFollow,
 }: {
   space: Pick<TrackerCard["space"], "name" | "color">;
   to: Route | undefined;
+  onFollow?: (to: Route) => void;
 }) {
   const { name, color } = space;
   const tag = { className: color ? "ms-tag colored" : "ms-tag", style: spaceColorStyle(color), title: name };
   return to ? (
-    <Link to={to} keepNav {...tag}>
+    <Link to={to} keepNav {...tag} onClick={(e) => isPlainClick(e) && onFollow?.(to)}>
       {name}
     </Link>
   ) : (

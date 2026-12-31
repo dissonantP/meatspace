@@ -26,6 +26,7 @@ test("a card says how it stands: what's needed, what runs, what starts it, or wh
   expect(lineOf(card({ ask: { kind: "asked", text: "Pick a name" } }))).toBe("Pick a name");
   expect(lineOf(card({ ask: { kind: "asked" } }))).toBe("Needs you, but didn't say what for");
   expect(lineOf(card({ ask: { kind: "marked" } }))).toBe("You marked it");
+  expect(lineOf(card({ ask: { kind: "lapsed", text: "Not started: lowered" } }))).toBe("Not started: lowered");
   expect(lineOf(card({ ask: { kind: "asked", text: "**Use `a_b`**\n or [this](/x)?" } }))).toBe("Use a_b or this?");
   expect(lineOf(card({ ask: { kind: "permission", text: "Run tests" } }))).toBe("Needs permission: Run tests");
   expect(lineOf(card({ status: "running", since: at }), now)).toBe("Running for 5 minutes");

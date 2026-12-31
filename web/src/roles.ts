@@ -77,13 +77,20 @@ export const optionsWith = (choices: Record<string, string>, value: string): Opt
     value === BYPASS ? { label: modeName(BYPASS) } : undefined,
   );
 
+type ToolGroup = {
+  label: string;
+  tools: string[];
+  /** Any one of these alone ticks the group: the rest only go with it, or it's another name for it. */
+  enough?: string[];
+};
 /** Claude Code's tools in groups a person can pick from. */
-export const TOOL_GROUPS: { label: string; tools: string[] }[] = [
+export const TOOL_GROUPS: ToolGroup[] = [
   { label: "Read and search", tools: ["Read", "Grep", "Glob"] },
   { label: "Edit files", tools: ["Edit", "Write", "NotebookEdit"] },
-  { label: "Run commands", tools: ["Bash", "BashOutput", "KillShell"] },
+  { label: "Run commands", tools: ["Bash", "BashOutput", "KillShell"], enough: ["Bash"] },
   { label: "Web fetch", tools: ["WebFetch", "WebSearch"] },
-  { label: "Start sub-agents", tools: ["Task", "Agent"] },
+  // Claude Code renamed Task to Agent and takes either.
+  { label: "Start sub-agents", tools: ["Task", "Agent"], enough: ["Task", "Agent"] },
   {
     label: "Message other agents",
     tools: ["whoami", "list_roles", "start_worker", "message_agent", "report", "inspect_space", "branch_summary"].map(
@@ -91,6 +98,15 @@ export const TOOL_GROUPS: { label: string; tools: string[] }[] = [
     ),
   },
 ];
+const list = new Intl.ListFormat("en");
+/** A group as a role with `tools` has it: what it has of it, and in words when that's only a part. */
+export function groupState({ tools: group, enough }: ToolGroup, tools: string[]) {
+  const picked = group.filter((t) => tools.includes(t));
+  const whole = picked.length === group.length || !!enough?.some((t) => picked.includes(t));
+  const names = picked.map((t) => t.replace("mcp__meatspace__", ""));
+  return { picked, whole, partly: !whole && picked.length ? `Only ${list.format(names)}` : undefined };
+}
+
 /**
  * Tools a limited role keeps whatever groups are picked: without them an agent can't leave plan
  * mode, keep its to-do list or use skills.

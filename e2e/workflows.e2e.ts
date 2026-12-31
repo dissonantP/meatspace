@@ -9,10 +9,15 @@ async function editor(page: Page) {
   return frame;
 }
 
-/** Opens the palette, which starts folded away in a narrow frame. */
+/**
+ * Opens the palette, which starts folded away in a narrow frame; one as narrow as a phone's opens it
+ * from its list of steps.
+ */
 async function unfoldPalette(frame: FrameLocator) {
+  const add = frame.getByRole("button", { name: "Add step" });
   const unfold = frame.locator("button:has(svg.lucide-panel-left-open)");
-  if (await unfold.isVisible()) await unfold.click();
+  if (await add.isVisible()) await add.click();
+  else if (await unfold.isVisible()) await unfold.click();
 }
 
 /** A shot of the whole page, for a person to look at. */
@@ -49,11 +54,14 @@ test("a workflow is created, drawn, saved and found again after a reload", async
   await expect(frame.locator('[aria-label="Generate a workflow tour"]')).toBeHidden();
   await expect(frame.locator('[data-tour="export-button"]')).toBeHidden();
 
-  // On a phone the palette starts folded away.
-  const unfold = frame.locator("button:has(svg.lucide-panel-left-open)");
-  const fold = frame.locator("button:has(svg.lucide-panel-left-close)");
+  // On a phone the steps are a list, the palette opens from it and folds once a step is picked.
   const phone = info.project.name === "phone";
-  if (phone) await unfold.click();
+  const steps = frame.getByRole("region", { name: "Steps" });
+  if (phone) {
+    await expect(steps.getByRole("button")).toHaveText(["Start", "End"]);
+    await shot(page, info, "steps");
+  }
+  await unfoldPalette(frame);
   await frame.locator('[data-tour="add-prompt-button"]').click();
   await expect(nodes()).toHaveCount(3);
   // The new step's text is typed in its properties, with no dead "Edit in VS Code" beside it.
@@ -64,6 +72,7 @@ test("a workflow is created, drawn, saved and found again after a reload", async
   await frame.getByRole("button", { name: "Close", exact: true }).click();
 
   // One of the user's roles as a step.
+  if (phone) await unfoldPalette(frame);
   await frame.locator('[data-tour="add-subagent-button"]').click();
   await frame.getByRole("button", { name: /^User \(/ }).click();
   await shot(page, info, "roles");
@@ -76,7 +85,16 @@ test("a workflow is created, drawn, saved and found again after a reload", async
     .click();
   await expect(nodes()).toHaveCount(4);
   await frame.getByRole("button", { name: "Close", exact: true }).click();
-  if (phone) await fold.click();
+  if (phone) {
+    // Each step has its line, which opens its properties.
+    await expect(steps.getByRole("button")).toHaveCount(4);
+    await shot(page, info, "steps-drawn");
+    await steps.getByRole("button", { name: /^Prompt/ }).click();
+    await expect(frame.locator("#prompt-textarea")).toBeEditable();
+    await shot(page, info, "steps-properties");
+    await frame.getByRole("button", { name: "Close", exact: true }).click();
+    await frame.getByRole("button", { name: "Diagram" }).click();
+  }
   await frame.locator(".react-flow__controls-fitview").click();
   await shot(page, info, "drawn");
 
@@ -251,10 +269,8 @@ for (const width of [700, 480]) {
     await expect(page.getByRole("textbox", { name: /Message/ })).toBeVisible();
     await expect(frame.locator('[data-tour="save-button"]')).toBeInViewport();
     await shot(page, info, `beside-${width}`);
-    // The palette starts folded away when there's little room.
-    const unfold = frame.locator("button:has(svg.lucide-panel-left-open)");
-    if (await unfold.isVisible()) await unfold.click();
     await page.waitForTimeout(1500);
+    await unfoldPalette(frame);
     await frame.locator('[data-tour="add-prompt-button"]').click();
     await expect(nodes).toHaveCount(3);
     await shot(page, info, `beside-${width}-properties`);
@@ -299,9 +315,8 @@ test("with two editors unsaved, one discarded and one kept loses nothing unasked
     const frame = scope.locator('iframe[title="Workflow editor"]').filter({ visible: true }).contentFrame();
     const nodes = frame.locator(".react-flow__node");
     await expect(nodes).toHaveCount(2, { timeout: 30_000 });
-    const unfold = frame.locator("button:has(svg.lucide-panel-left-open)");
     await page.waitForTimeout(1500);
-    if (await unfold.isVisible()) await unfold.click();
+    await unfoldPalette(frame);
     await frame.locator('[data-tour="add-prompt-button"]').click();
     await expect(nodes).toHaveCount(3);
     await page.waitForTimeout(1000);

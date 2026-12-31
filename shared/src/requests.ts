@@ -14,10 +14,22 @@ export type RequestEnd = z.infer<typeof RequestEnd>;
 /**
  * What waits on the user: something a space's agent said, their own mark, or a request, login or restart in Meatspace
  * itself. Or a request nothing goes on with by itself: its agent `left` it unfinished though it was started again, the
- * user `stopped` it, or its space has no agent yet (`not_started`).
+ * user `stopped` it, or its space has no agent yet (`not_started`). Or what a linked Meatspace's user wrote is no longer
+ * acted on (`lapsed`).
  */
 export const TrackerAsk = z.object({
-  kind: z.enum(["asked", "marked", "permission", "question", "login", "crash", "left", "stopped", "not_started"]),
+  kind: z.enum([
+    "asked",
+    "marked",
+    "permission",
+    "question",
+    "login",
+    "crash",
+    "left",
+    "stopped",
+    "not_started",
+    "lapsed",
+  ]),
   /** What they have to do or decide, if that's known. For one left unfinished: what its agent said last. */
   text: z.string().optional(),
 });

@@ -34,6 +34,7 @@ function board(o: {
     tracker: {
       requests,
       landing: (_: string, about?: string) => about,
+      lapsed: () => undefined,
       blockedIn: (space: string) =>
         requests.flatMap((r) => (!r.doneAt && r.blocked?.space === space ? [{ id: r.id, ...r.blocked }] : [])),
       upFrom: (id?: string): StoredRequest[] => {

@@ -4,6 +4,7 @@ import { saidElsewhere } from "../chain/origin";
 import type { MachineLevels } from "../machines/levels";
 import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
+import type { Tracker } from "./tracker";
 
 /** A task's title, for an agent that isn't given it. */
 export const WITHHELD = "(written on another machine; the user can see it)";
@@ -13,11 +14,14 @@ export const WITHHELD = "(written on another machine; the user can see it)";
  * or one on its own that may do less than it. `host` is who reads, as originOf names it, and so is the request's.
  */
 export const titleFor = (
+  tracker: Pick<Tracker, "lapsed">,
   levels: MachineLevels,
   host: string | undefined,
-  r: Pick<StoredRequest, "byUser" | "host" | "title">,
+  r: StoredRequest,
+  reader?: string,
 ) =>
-  r.byUser || levels.sameSide(host, r.host) || (levels.trustedFrom(host) && levels.trustedFrom(r.host))
+  !tracker.lapsed(r, reader) &&
+  (r.byUser || levels.sameSide(host, r.host) || (levels.trustedFrom(host) && levels.trustedFrom(r.host)))
     ? r.title
     : undefined;
 
@@ -34,7 +38,7 @@ export function toldBoard(
 ): TrackerBoard {
   const host = originOf(caller);
   const heard = (space: string) => levels.heard(agents.ofSpace(space));
-  const titles = new Map(tracker.requests.map((r) => [r.id, titleFor(levels, host, r)]));
+  const titles = new Map(tracker.requests.map((r) => [r.id, titleFor(tracker, levels, host, r, caller?.spaceId)]));
   const given = new Set(titles.values());
   // What a schedule or a waiting message of a machine that isn't heard says, e.g. in its own space's queue.
   const unheard = (from?: string) => unheardElsewhere(levels, host, from);

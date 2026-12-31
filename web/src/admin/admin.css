@@ -431,6 +431,7 @@
 .ms-tool-groups {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  column-gap: var(--sp-4);
 }
 @media (max-width: 700px) {
   .ms-tool-groups {

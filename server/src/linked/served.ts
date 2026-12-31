@@ -28,6 +28,7 @@ import type { InboxStore } from "../chain/inbox";
 import { originOfEntry, saidElsewhere } from "../chain/origin";
 import type { SpaceDescriptions } from "../chain/space-descriptions";
 import type { MachineLevels } from "../machines/levels";
+import type { Tracker } from "../requests/tracker";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
@@ -62,6 +63,8 @@ export type ServedOptions = {
   api?: (request: Request, link: string) => Response | Promise<Response>;
   /** See `OperatedOptions`. */
   folderOf?: (space: string) => string | undefined;
+  /** The tracker, for those links. */
+  tracker?: Pick<Tracker, "requests">;
   terminals?: OperatedOptions["terminals"];
 };
 
@@ -88,6 +91,7 @@ export class Served {
         inbox,
         api,
         folderOf: (space) => opts.folderOf?.(space),
+        requests: () => opts.tracker?.requests ?? [],
         ...(opts.terminals && { terminals: opts.terminals }),
         full: (link) => this.levelOf(link) === "full",
         agentOf: (space) => opts.spaceAgents.of(space)?.id,

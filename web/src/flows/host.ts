@@ -1,6 +1,7 @@
 import { type Flow, type Role, RoleList } from "@meatspace/shared";
 import { api, errorText } from "../api";
 import { getFlow, saveFlow } from "./api";
+import { spread } from "./layout";
 
 /** A message to or from the editor: the protocol CC Workflow Studio's UI speaks with VS Code. */
 export type EditorMessage = { type: string; requestId?: string; payload?: unknown };
@@ -47,6 +48,8 @@ const asCommand = ({ id, description, model, prompt }: Role) => {
  */
 export function editorHost(id: string, app: HostApi = appApi) {
   let flow: Flow | undefined;
+  /** What the editor was given to draw, which may differ from the file in where steps are. */
+  let layout: ReturnType<typeof spread> | undefined;
 
   /** Answers a "describe a new agent" (or edit) step: the step holds it, so no agent file is written. */
   const createAgent = async (payload: { commandFilePath?: string; agentDefinition?: string }) => {
@@ -65,10 +68,12 @@ export function editorHost(id: string, app: HostApi = appApi) {
         return ["INITIAL_STATE", INITIAL_STATE];
       case "EDITOR_MOUNTED":
         flow = await app.getFlow(id);
-        return ["LOAD_WORKFLOW", { workflow: flow.definition }];
+        layout = spread(flow.definition);
+        return ["LOAD_WORKFLOW", { workflow: layout.shown }];
       case "SAVE_WORKFLOW": {
-        if (!flow) throw new Error("the workflow hasn't loaded");
-        flow = await app.saveFlow(id, flow.version, (payload as { workflow: unknown }).workflow);
+        if (!flow || !layout) throw new Error("the workflow hasn't loaded");
+        const { workflow } = payload as { workflow: unknown };
+        flow = await app.saveFlow(id, flow.version, layout.restore(workflow));
         return ["SAVE_SUCCESS", { filePath: flow.definition.name, timestamp: new Date().toISOString() }];
       }
       case "BROWSE_COMMANDS":

@@ -66,7 +66,7 @@ import { LinkTerminals } from "./linked/operated-terminals";
 import { Others } from "./linked/others";
 import { Peers, peerSocketPath } from "./linked/peers";
 import { LinkRequests } from "./linked/requests";
-import { refusedRun } from "./linked/scheduled";
+import { refusedRun, refusedStart } from "./linked/scheduled";
 import { Served } from "./linked/served";
 import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
@@ -309,6 +309,7 @@ const {
   supportSpaceId: settings.supportSpaceId,
   replies,
   linking: () => linking,
+  linkRefuses: (task) => refusedStart(links, levels, task),
   spaces: { store: spaces, folders: spaceFolders },
   api: { fetch: (req) => app.fetch(req), tokenOf: (id) => agentTokens.of(id) },
 });
@@ -369,6 +370,7 @@ const served = new Served({
   levels,
   offering,
   api: (request, link) => app.fetch(request, { linkUser: link }),
+  tracker,
   terminals: linkTerminals,
   folderOf: (id) => (spaceFolders.onAnotherHost(id) ? undefined : spaceFolders.pathOf(id)),
   lend: async () => {

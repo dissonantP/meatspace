@@ -345,6 +345,63 @@ test("what can't be saved there is said here, and a change made there is kept", 
   expect((await a.api.delete(`/api/linked/${onA}/api/tasks/${id}`)).ok()).toBe(true);
 });
 
+test("its tasks are added, reworded, finished and removed from here", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/operate-${name}-${info.project.name}.png` });
+  type Card = { id?: string; title?: string; status: string };
+  const there = async () => {
+    const board = await json<Record<string, Card[]>>(await b.api.get(`/api/requests?space=${support}`));
+    return ["blocked", "running", "queued", "sleeping", "done"].flatMap((list) => board[list] as Card[]);
+  };
+  const titled = async (title: string) => (await there()).find((c) => c.title === title);
+  expect((await b.api.post("/api/requests", { data: { space: support, title: "Made there" } })).ok()).toBe(true);
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await expect(page.getByRole("button", { name: "Made there" })).toBeVisible();
+  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("dialog", { name: "Add task" }).getByRole("textbox", { name: "Name" }).fill("Made from here");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Made from here" })).toBeVisible();
+  await expect.poll(async () => !!(await titled("Made from here"))).toBe(true);
+  await shot("tasks");
+
+  await page.getByRole("button", { name: "Made from here" }).click();
+  const details = page.getByRole("dialog", { name: "Made from here" });
+  await expect(details.getByRole("button", { name: "Open chat" })).toBeVisible();
+  await shot("task");
+  await details.getByRole("button", { name: "Open chat" }).click();
+  await expect(page.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await page.getByRole("button", { name: "Made from here" }).click();
+  await details.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("dialog", { name: "Edit card" }).getByRole("textbox", { name: "Name" }).fill("Reworded here");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => !!(await titled("Reworded here"))).toBe(true);
+  // The open card keeps up with it.
+  const reworded = page.getByRole("dialog", { name: "Reworded here" });
+  await reworded.getByRole("button", { name: "Finish" }).click();
+  await expect.poll(async () => (await titled("Reworded here"))?.status).toBe("done");
+  await reworded.getByRole("button", { name: "Remove" }).click();
+  await page
+    .getByRole("dialog", { name: /Remove/ })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect.poll(async () => !!(await titled("Reworded here"))).toBe(false);
+
+  // Nothing of a space the link doesn't show.
+  const data = { name: `Private ${info.project.name}`, settings: {} };
+  const hidden = (await json<{ id: string }>(await b.api.post("/api/spaces", { data }))).id;
+  await give({ level: "full", spaces: [support] });
+  const board = (space: string) => a.api.get(`/api/linked/${onA}/api/requests?space=${space}`);
+  await expect.poll(async () => (await board(support)).status()).toBe(200);
+  expect((await board(hidden)).status()).toBe(403);
+  await give({ level: "full" });
+  const made = await titled("Made there");
+  expect((await a.api.delete(`/api/linked/${onA}/api/requests/${made?.id}`)).ok()).toBe(true);
+});
+
 test("removing the link there says which schedules written from here stay", async ({ page }, info) => {
   await logIn(page, b);
   await quietly(page);

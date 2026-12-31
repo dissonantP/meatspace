@@ -10,7 +10,7 @@ import { JobFile } from "../job-file";
 import type { Linking } from "../linked/linking";
 import { chatOnly, type MachineLevels } from "../machines/levels";
 import type { RepliesSetting } from "../replies";
-import { Tracker } from "../requests/tracker";
+import { Tracker, type TrackerOptions } from "../requests/tracker";
 import type { Scheduler } from "../schedule/scheduler";
 import { AcrossMachines } from "../spaces/across-machines";
 import { FirstMessage, RestartAsked, SpaceAgents } from "../spaces/agent";
@@ -72,6 +72,8 @@ export function agentsWithChain(
     replies?: RepliesSetting;
     /** The links to other Meatspaces, made once the machines there are; left out by tests that don't use them. */
     linking?: () => Linking | undefined;
+    /** See `TrackerOptions`. */
+    linkRefuses?: TrackerOptions["linkRefuses"];
   },
 ): {
   agents: AgentManager;
@@ -111,6 +113,7 @@ export function agentsWithChain(
     heldSince,
     replies,
     linking,
+    linkRefuses,
     ...rest
   } = opts;
   const record = activity.record;
@@ -255,7 +258,15 @@ export function agentsWithChain(
     },
     (sessionId) => inbox.waiting(sessionId).some(sentByUser),
   );
-  const tracker = new Tracker({ dataDir, spaces: spaces.store, agents, inbox, needsYou, levels });
+  const tracker = new Tracker({
+    dataDir,
+    spaces: spaces.store,
+    agents,
+    inbox,
+    needsYou,
+    levels,
+    linkRefuses,
+  });
   const context = sessionContext({
     agents,
     roles: opts.roles,

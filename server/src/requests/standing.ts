@@ -241,6 +241,8 @@ export function standingsNow(o: StandingOptions) {
     const wasStarted = r.startedAt && ((r.workedAt ?? "") >= r.startedAt || !isWithin(r.startedAt, SETTLE_MS));
     if (!home || wasStarted) return forUser({ kind: "left", ...said }, r.workedAt ?? r.startedAt ?? r.createdAt);
     if (r.startedAt) return { starts: { on: "agent_free" }, ready: false };
+    const lapsed = tracker.lapsed(r);
+    if (lapsed) return forUser({ kind: "lapsed", text: lapsed }, r.createdAt);
     if (!home.state.agentId && !r.wanted && !isWithin(r.createdAt, SETTLE_MS))
       return forUser({ kind: "not_started" }, r.createdAt);
     return startOf(r, home);

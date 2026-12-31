@@ -13,6 +13,7 @@ import { MachineChip } from "../spaces/MachineMark";
 import { type Space, type Spaces, spacesFrom, viewOf } from "../spaces/spaces";
 import { ScheduledNotice } from "../tasks/ScheduledNotice";
 import { TasksTable } from "../tasks/TasksTable";
+import { Board } from "../tracker/Tracker";
 import { ForeignText } from "../ui/Markdown";
 import { StateIndicator } from "../ui/State";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
@@ -26,8 +27,9 @@ import "../space/space.css";
 import "../spaces/machine.css";
 
 /** What of a space there can be opened from here. */
-const PARTS: { value: "chat" | "files" | "terminals" | "scheduled"; label: string }[] = [
+const PARTS: { value: "chat" | "tracker" | "files" | "terminals" | "scheduled"; label: string }[] = [
   { value: "chat", label: "Chat" },
+  { value: "tracker", label: "Tasks" },
   { value: "files", label: "Files" },
   { value: "terminals", label: "Terminals" },
   { value: "scheduled", label: "Scheduled" },
@@ -172,6 +174,19 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
               ) : (
                 <Chat space={space} onChange={changed} spaceOf={spaceOf} routeTo={routeTo} tail={unsent.shown} />
               ))}
+            {tab === "tracker" && (
+              <>
+                {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}
+                <Board
+                  key={space.id}
+                  spaces={all}
+                  space={space.id}
+                  there={on}
+                  onOwnChat={() => setTab("chat")}
+                  unreachable={gone}
+                />
+              </>
+            )}
             {tab === "scheduled" && (
               <>
                 {gone && <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />}

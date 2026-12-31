@@ -34,6 +34,7 @@ import { notificationsFor } from "../../notify";
 import { sendAlerts } from "../../notify/alerts";
 import { PushoverError } from "../../notify/pushover";
 import { importOldTracker } from "../../requests/import";
+import type { TrackerOptions } from "../../requests/tracker";
 import { RoleStore } from "../../roles/store";
 import { type Clock, Scheduler } from "../../schedule/scheduler";
 import { AgentsAcrossSetting } from "../../spaces/across-machines";
@@ -112,7 +113,7 @@ export function makeServer(
     linking,
     linkRefuses,
   }: {
-    linkRefuses?: TasksOptions["linkRefuses"];
+    linkRefuses?: TrackerOptions["linkRefuses"] & TasksOptions["linkRefuses"];
     describeIdle?: boolean;
     judge?: Summarizer;
     summaryWaitMs?: number;
@@ -175,6 +176,7 @@ export function makeServer(
     across,
   } = agentsWithChain({
     ...(linking && { linking }),
+    linkRefuses,
     agentsAcross: () => agentsAcross.get(),
     levels,
     dayEnd: new DayEndSetting(dirs.config),

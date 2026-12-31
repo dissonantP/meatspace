@@ -1,7 +1,8 @@
 import { TrackerBoard, type TrackerCard } from "@meatspace/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePolled } from "../usePolled";
 import { COLUMNS } from "./columns";
+import { boardUrl, knownBoard } from "./where";
 
 const KEY = "meatspace.boards";
 /** How many boards are kept: those shown last. */
@@ -54,11 +55,17 @@ export function cardIn(board: TrackerBoard, key: string): TrackerCard | undefine
  * showed last, with `isLast`. `older`: with every finished task, which isn't kept.
  */
 export function useBoard(space: string | undefined, older: boolean, everyMs: number) {
-  const query = new URLSearchParams({ ...(space && { space }), ...(older && { older: "1" }) });
-  const { value, error, refresh } = usePolled(`/api/requests?${query}`, parse, everyMs);
+  const { value, error, refresh } = usePolled(boardUrl(space, older), parse, everyMs);
   const [last] = useState(() => lastBoard(space));
   useEffect(() => {
     if (value && !older) keepBoard(space, value);
   }, [value, older, space]);
-  return { board: value ?? last, isLast: !value, error, refresh };
+  // Kept as it was read: a linked space's is known by both ids only here.
+  const read = value ?? last;
+  const board = useMemo(() => read && knownBoard(space, read), [read, space]);
+  const again = async () => {
+    const now = await refresh();
+    return now && knownBoard(space, now);
+  };
+  return { board, isLast: !value, error, refresh: again };
 }

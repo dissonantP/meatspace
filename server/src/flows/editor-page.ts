@@ -14,7 +14,15 @@ const cli = () => {
   return { webview: join(dist, "webview"), licence: join(dist, "..", "LICENSE") };
 };
 /** By the package's name, so it's found from the source and from the bundled server alike. */
-const bridgeFile = () => join(dirname(require.resolve("@meatspace/server/package.json")), "src/flows/editor-bridge.js");
+const ours = (name: string) =>
+  readFile(join(dirname(require.resolve("@meatspace/server/package.json")), "src/flows", name), "utf8");
+
+/** The App's typeface, carried in the page: the frame can't ask for it. */
+async function font() {
+  const file = require.resolve("@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2");
+  const data = (await readFile(file)).toString("base64");
+  return `@font-face{font-family:"Archivo Variable";font-weight:100 900;src:url(data:font/woff2;base64,${data}) format("woff2")}`;
+}
 
 /** Vite's lazy chunks name what to preload; in one file there is nothing to, and asking would be refused. */
 const withoutPreloads: Plugin = {
@@ -52,9 +60,11 @@ export async function buildEditorPage() {
     logLevel: "silent",
     plugins: [withoutPreloads],
   });
-  const bridge = inlined(`${await readFile(bridgeFile(), "utf8")}\n${HOLDS_TEXT_SCRIPT}`);
+  const [own, steps, look] = await Promise.all(["editor-bridge.js", "editor-steps.js", "editor-look.css"].map(ours));
+  const bridge = inlined(`${own}\n${steps}\n${HOLDS_TEXT_SCRIPT}`);
   const editor = inlined(bundle.outputFiles[0]?.text ?? "");
-  const style = inlined(await readFile(join(webview, "assets/main.css"), "utf8"));
+  const theirs = await readFile(join(webview, "assets/main.css"), "utf8");
+  const style = inlined(`${theirs}\n${await font()}\n${look}`);
   // The bridge first: a classic script runs where it stands, the module once the page is parsed.
   const html = [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',

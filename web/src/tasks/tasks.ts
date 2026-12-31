@@ -2,13 +2,22 @@ import {
   type ActivityEvent,
   ActivityPage,
   type CreateTaskRequest,
+  linkMayRun,
   TaskView,
   TaskViewList,
   taskLog,
 } from "@meatspace/shared";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, errorText, postJson, putJson } from "../api";
-import { atOther, linkedId, linkedParts } from "../linked/address";
+import { apiFor, linkedId, linkedParts, ownId } from "../linked/address";
+import type { Spaces } from "../spaces/spaces";
+
+/** Whether a linked Meatspace's schedule may be written and run from here (see linkMayRun). */
+export const mayRunHere = (task: TaskView, spaces: Spaces) =>
+  linkMayRun(task, (id) => {
+    const space = spaces.space(id);
+    return !!space && !space.nameOnly;
+  });
 
 /** How often a tasks list is read again, so last runs and running ones stay current. */
 const POLL_MS = 3000;
@@ -16,13 +25,9 @@ const POLL_MS = 3000;
 // A schedule of a linked Meatspace's space, operated from here, is known by both ids as its space is, so what's read
 // and done of it goes there.
 
-/** Where `rest` of this Meatspace's API is asked for what goes by `id`: of this one, or of the linked one. */
-const at = (id: string | undefined, rest: (own: string) => string) => {
-  const linked = id === undefined ? undefined : linkedParts(id);
-  return linked
-    ? atOther(linked.link, rest(encodeURIComponent(linked.space)))
-    : `/api/${rest(encodeURIComponent(id ?? ""))}`;
-};
+/** As `apiFor`, with `id`'s own in the path. */
+const at = (id: string | undefined, rest: (own: string) => string) =>
+  apiFor(id, rest(encodeURIComponent(ownId(id ?? ""))));
 
 const path = (id: string, action = "") => at(id, (own) => `tasks/${own}${action}`);
 
@@ -41,9 +46,8 @@ const known = (id: string | undefined, task: TaskView): TaskView => {
 
 /** The fields as the Meatspace that has the space takes them. */
 const sent = (req: CreateTaskRequest): CreateTaskRequest => {
-  const own = (id: string) => linkedParts(id)?.space ?? id;
   const { spaceId, output } = req;
-  return { ...req, spaceId: own(spaceId), ...(output && { output: { spaceId: own(output.spaceId) } }) };
+  return { ...req, spaceId: ownId(spaceId), ...(output && { output: { spaceId: ownId(output.spaceId) } }) };
 };
 
 const readTask = async (id: string, res: Response) => known(id, TaskView.parse(await res.json()));

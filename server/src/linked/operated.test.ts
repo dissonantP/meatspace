@@ -31,6 +31,7 @@ function operated(gives: Partial<LinkGives> = {}, events: SessionEvent[] = [], r
       return new Response(new Response(sse).body);
     },
     agentOf: () => "agent",
+    requests: () => [],
     folderOf: () => root,
     full: () => link.gives.level === "full",
     another: (_, e) => e.id.startsWith("linked.other."),
@@ -174,4 +175,14 @@ test("where a file really is counts: a link into settings, a folder that is one"
   await expect(write("text/fine.md", root)).resolves.toBeDefined();
   await expect(write("text/settings.json", "/home/x/.claude")).rejects.toThrow();
   rmSync(root, { recursive: true, force: true });
+});
+
+test("the tracker is asked only of a shown space, and a task of one that isn't is never changed", async () => {
+  const { ops, asked } = operated({ spaces: ["s2" as never] });
+  await expect(ops.call("l1", { method: "GET", path: "requests" })).rejects.toThrow("isn't open");
+  await expect(ops.call("l1", { method: "GET", path: "requests?space=s1" })).rejects.toThrow("isn't open");
+  const add = { method: "POST", path: "requests", body: '{"space":"s1","title":"x"}' } as const;
+  await expect(ops.call("l1", add)).rejects.toThrow("isn't open");
+  await expect(ops.call("l1", { method: "DELETE", path: "requests/r1" })).rejects.toThrow("no longer there");
+  expect(asked).toEqual([]);
 });

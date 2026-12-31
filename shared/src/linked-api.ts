@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ActivityPage } from "./activity";
 import { AgentSession, SessionEvent } from "./agents";
 import { DocFile, DocFolderContents, DocTree, FileEntry } from "./docs";
+import { TrackerBoard } from "./requests";
 import { SpaceTree } from "./space-state";
 import { Attachment } from "./spaces";
 import { TaskView, TaskViewList } from "./tasks";
@@ -20,9 +21,9 @@ export type LinkAnswer = z.ZodType | "events" | "terminal" | "nothing" | "bytes"
 /**
  * What the side asked checks or keeps back on a route, beyond the link letting its user operate: the mode or the answer
  * against the loosest mode given, a queued message that's another link's (`entry`) or that this link didn't send
- * (`own`), and what a turn with another link shows (`tree`, `work`). Schedules and terminals aren't under their space's
- * path, so which space each is of is looked up (see server/src/linked/operated-schedules.ts and operated-terminals.ts).
- * `typed`, what goes into a terminal, is of one the link has open.
+ * (`own`), and what a turn with another link shows (`tree`, `work`). Schedules, terminals and the tracker aren't under
+ * their space's path, so which space each is of is looked up (see server/src/linked/operated-schedules.ts,
+ * operated-terminals.ts and operated-tracker.ts). `typed`, what goes into a terminal, is of one the link has open.
  */
 export type LinkGuard =
   | "mode"
@@ -35,7 +36,8 @@ export type LinkGuard =
   | "runs"
   | "write"
   | TerminalGuard
-  | ScheduleGuard;
+  | ScheduleGuard
+  | TrackerGuard;
 
 export const TERMINAL_GUARDS = ["terminals", "new-terminal", "terminal", "typed"] as const;
 export type TerminalGuard = (typeof TERMINAL_GUARDS)[number];
@@ -49,6 +51,9 @@ export const SCHEDULE_GUARDS = [
   "schedule-log",
 ] as const;
 export type ScheduleGuard = (typeof SCHEDULE_GUARDS)[number];
+
+export const TRACKER_GUARDS = ["board", "add-task", "change-task", "remove-task", "aside"] as const;
+export type TrackerGuard = (typeof TRACKER_GUARDS)[number];
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -92,6 +97,11 @@ const ROUTES: Route[] = [
   ["HEAD", "spaces/:space/file/*name", "bytes", undefined, ["download"]],
   ["GET", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
   ["HEAD", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
+  ["GET", "requests", TrackerBoard, "board", ["space", "older"]],
+  ["POST", "requests", z.object({ id: z.string() }), "add-task"],
+  ["POST", "requests/aside", "nothing", "aside"],
+  ["PATCH", "requests/:request", "nothing", "change-task"],
+  ["DELETE", "requests/:request", "nothing", "remove-task"],
   ["GET", "tasks", TaskViewList, "schedules", ["space"]],
   ["POST", "tasks", TaskView, "new-schedule"],
   ["GET", "tasks/:task", TaskView, "schedule"],

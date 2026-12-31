@@ -71,12 +71,20 @@ export class TaskStarter {
     tracker.started(request.id);
     try {
       const { host } = this.planOf(request.home);
-      const title = titleFor(this.opts.levels, originOf({ host, spaceId: request.home }), request);
+      const title = titleFor(
+        tracker,
+        this.opts.levels,
+        originOf({ host, spaceId: request.home }),
+        request,
+        request.home,
+      );
       await spaceAgents.post(request.home, {
         from: null,
         kind: "tracker",
         text: promptFor(request.id, title),
         request: request.id,
+        // Another link isn't shown what one's user wrote, nor the turn it starts.
+        ...(request.link !== undefined && { link: request.link }),
       });
     } catch (e) {
       console.error(`starting an agent on task ${request.id}:`, e);

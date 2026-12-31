@@ -21,16 +21,20 @@ import {
   Terminal,
   TerminalList,
   TerminalOutput,
+  TrackerBoard,
+  type TrackerCard,
   type WaitingRequest,
 } from "@meatspace/shared";
 import { allowsAnswer, allowsMode } from "../agents/cli/loosest";
 import { RateLimit } from "../agents/off-machine";
 import type { InboxStore } from "../chain/inbox";
 import { notSettings } from "../client/work";
+import type { StoredRequest } from "../requests/store";
 import { followed } from "../spaces/docs";
 import { LinkedError, type Links } from "./links";
 import { guardSchedule, isScheduleGuard, shownSchedules, told } from "./operated-schedules";
 import { type LinkTerminals, linkSeesTerminal, NAME_TAKEN, newTerminal, toldTerminal } from "./operated-terminals";
+import { guardTracker, isTrackerGuard, type LinkTracker, shownBoard } from "./operated-tracker";
 import { changedEvents, type Event } from "./sse";
 import type { LinkRecord } from "./store";
 
@@ -42,6 +46,8 @@ export type OperatedOptions = {
   /** This Meatspace's own API, asked as its user: the one at the other end of `link`. */
   api: (request: Request, link: string) => Response | Promise<Response>;
   agentOf: (space: string) => string | undefined;
+  /** The tracker's tasks. */
+  requests: () => readonly StoredRequest[];
   /** The space's folder if it's on this machine; one elsewhere is guarded by that machine's client. */
   folderOf: (space: string) => string | undefined;
   /** Whether the entry holds what came over a link other than `link`, which isn't passed on to it. */
@@ -211,6 +217,8 @@ export class Operated {
     // What's checked is what's passed on, written anew, so the route can't read it another way.
     const said = body === undefined ? undefined : read(body);
     this.guard(link, route, said);
+    if (isTrackerGuard(route.guard))
+      guardTracker(route.guard, this.trackerOf(link), route.params, searchParams.get("space"), said);
     const passed = isScheduleGuard(route.guard)
       ? ((await guardSchedule(route.guard, this.schedulesOf(link), route.params, said)) ?? said)
       : ((await this.guardTerminal(link, route, said)) ?? said);
@@ -312,6 +320,40 @@ export class Operated {
     };
   }
 
+  /** What a link's user is judged by for the tracker. */
+  private trackerOf(link: LinkRecord): LinkTracker {
+    return {
+      shows: (space) => this.opts.links.shows(link, space),
+      requests: this.opts.requests(),
+      anothers: (other) => other !== undefined && other !== link.id && !!this.opts.links.get(other),
+    };
+  }
+
+  private async keptBoard(link: LinkRecord, board: TrackerBoard): Promise<TrackerBoard> {
+    const of = this.trackerOf(link);
+    const all = [board.blocked, board.running, board.queued, board.sleeping, board.done].flat();
+    const scheduled = all.some((c: TrackerCard) => c.schedule !== undefined);
+    const tasks = scheduled
+      ? TaskViewList.parse(await (await this.opts.api(new Request("http://link/api/tasks"), link.id)).json())
+      : [];
+    // Telling reads the space's log: once for each space, however many cards are of it.
+    const turns = new Map<string, boolean>();
+    const anotherTurn = (space: string) => {
+      const known = turns.get(space) ?? this.opts.anotherTurn(link.id, space);
+      turns.set(space, known);
+      return known;
+    };
+    return shownBoard(board, {
+      ...of,
+      anotherTurn,
+      anotherMessage: (id) => {
+        const entry = this.opts.inbox.get(id);
+        return !!entry && this.opts.another(link.id, entry);
+      },
+      anotherSchedule: (id) => of.anothers(tasks.find((t) => t.id === id)?.link),
+    });
+  }
+
   private guard(link: LinkRecord, { guard, params }: Route, body: unknown) {
     const cap = link.gives.loosestMode;
     const loose = () => new LinkedError(`the link there doesn't allow a permission mode looser than ${cap}`, 403);
@@ -356,6 +398,7 @@ export class Operated {
       const all = TaskViewList.parse(await answer.json());
       return Response.json(shownSchedules(all, this.schedulesOf(link)).map(told));
     }
+    if (guard === "board") return Response.json(await this.keptBoard(link, TrackerBoard.parse(await answer.json())));
     if (guard === "tree") {
       const tree = passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden);
       return Response.json(shownTree(tree, (space) => this.opts.links.shows(link, space)));

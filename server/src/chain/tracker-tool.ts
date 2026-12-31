@@ -37,10 +37,11 @@ function told(
   levels: MachineLevels,
   { current, others, blocked, userEdited }: ReturnType<Tracker["tell"]>,
   session: Caller,
+  tracker: Tracker,
 ) {
   const host = originOf(session);
   const line = (r: StoredRequest) => {
-    const title = titleFor(levels, host, r);
+    const title = titleFor(tracker, levels, host, r, session.spaceId);
     return `${title === undefined ? WITHHELD : quoted(title)}${r.byUser ? " (the user's words)" : ""}, id ${r.id}`;
   };
   return [
@@ -74,7 +75,7 @@ export function trackerNews(
   if (!tracker || !session?.spaceId) return undefined;
   const news = tracker.tell(session.spaceId, levels.trusted(session) ? undefined : originOf(session), once);
   const any = news.current || news.others.length || news.blocked.length || news.userEdited;
-  return any ? told(levels, news, session) : undefined;
+  return any ? told(levels, news, session, tracker) : undefined;
 }
 
 /**
@@ -121,7 +122,7 @@ export function trackerTools(
           .filter(mayUse)
           .map((r) => ({
             id: r.id,
-            title: titleFor(levels, host, r) ?? WITHHELD,
+            title: titleFor(tracker, levels, host, r, spaceId) ?? WITHHELD,
             finished: !!r.doneAt,
             ...(r.parent && { parent: r.parent }),
             ...(r.waits && { waitsFor: r.waits }),

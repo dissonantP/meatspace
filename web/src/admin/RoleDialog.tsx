@@ -1,10 +1,11 @@
 import type { BadRole, Role } from "@meatspace/shared";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { errorText } from "../api";
 import {
   createRole,
   emptyRole,
   getRole,
+  groupState,
   idFrom,
   MODELS,
   MODES,
@@ -171,14 +172,13 @@ function RoleFields({
 
 /**
  * The tools a role may use: all of them, or only the groups ticked. A group the file names only
- * some tools of shows part-ticked; ticking it adds the rest. Tools outside the groups are kept.
+ * some tools of shows part-ticked and says which; ticking it adds the rest. Tools outside the
+ * groups are kept.
  */
 function ToolsField({ tools, onChange }: { tools: string[] | null; onChange: (t: string[] | null) => void }) {
-  const count = (group: string[]) => group.filter((t) => tools?.includes(t)).length;
-  const toggle = (group: string[], on: boolean) => {
-    const rest = (tools ?? []).filter((t) => !group.includes(t));
-    onChange(on ? [...rest, ...group] : rest);
-  };
+  const id = useId();
+  const pick = (group: string[], picked: string[]) =>
+    onChange([...(tools ?? []).filter((t) => !group.includes(t)), ...picked]);
   return (
     <fieldset className="ms-field ms-tools">
       <legend>Tools</legend>
@@ -188,17 +188,27 @@ function ToolsField({ tools, onChange }: { tools: string[] | null; onChange: (t:
       </label>
       {tools && (
         <div className="ms-tool-groups">
-          {TOOL_GROUPS.map((g) => {
-            const n = count(g.tools);
+          {TOOL_GROUPS.map((g, i) => {
+            const { picked, whole, partly } = groupState(g, tools);
+            const said = partly ? `${id}-${i}` : undefined;
             return (
               <TickAll
                 key={g.label}
                 label={g.label}
-                ticked={n}
-                of={g.tools.length}
-                onChange={(on) => toggle(g.tools, on)}
+                all={g.tools}
+                picked={picked}
+                whole={whole}
+                describedBy={said}
+                onChange={(next) => pick(g.tools, next)}
               >
-                {g.label}
+                <span>
+                  {g.label}{" "}
+                  {partly && (
+                    <span id={said} className="ms-row-detail">
+                      {partly}
+                    </span>
+                  )}
+                </span>
               </TickAll>
             );
           })}

@@ -48,6 +48,8 @@
       if (props && Array.isArray(props.nodes) && Array.isArray(props.edges)) return props;
     }
   };
+  // For the list of steps (./editor-steps.js).
+  window.meatspaceDrawn = drawn;
   const snapshot = () => {
     const canvas = drawn();
     if (!canvas) return undefined;

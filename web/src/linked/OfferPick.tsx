@@ -6,22 +6,22 @@ type Props = { own: OwnItem[]; picked: string[]; onChange: (picked: string[]) =>
 /** Which of this Meatspace's own items the other end may take. */
 export function OfferPick({ own, picked, onChange }: Props) {
   const has = new Set(picked);
-  const set = (ids: string[], on: boolean) =>
-    onChange(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
+  /** Of `ids`, allows `next` only. */
+  const set = (ids: string[], next: string[]) => onChange([...picked.filter((id) => !ids.includes(id)), ...next]);
   return SHARED_TYPES.map(({ id: type, label }) => {
     const items = own.filter((i) => i.type === type);
     if (!items.length) return null;
     const ids = items.map((i) => i.id);
-    const count = ids.filter((id) => has.has(id)).length;
+    const allowed = ids.filter((id) => has.has(id));
     return (
       <CopyType
         key={type}
         label={label}
-        ticked={count}
-        of={ids.length}
-        count={`${count} of ${ids.length} allowed`}
+        all={ids}
+        picked={allowed}
+        count={`${allowed.length} of ${ids.length} allowed`}
         reveal
-        onTick={(on) => set(ids, on)}
+        onPick={(next) => set(ids, next)}
       >
         {items.map((item) => (
           <div key={item.id} className="ms-copy-item">
@@ -29,7 +29,7 @@ export function OfferPick({ own, picked, onChange }: Props) {
               <input
                 type="checkbox"
                 checked={has.has(item.id)}
-                onChange={(e) => set([item.id], e.currentTarget.checked)}
+                onChange={(e) => set([item.id], e.currentTarget.checked ? [item.id] : [])}
               />
               <span>{item.name}</span>
             </label>

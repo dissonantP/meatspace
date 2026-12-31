@@ -2,6 +2,7 @@ import type { TrackerCard } from "@meatspace/shared";
 import { useLayoutEffect, useRef, useState } from "react";
 import { errorText, postJson } from "../api";
 import { Link } from "../Link";
+import { linkedId, linkedParts, ownId } from "../linked/address";
 import { usePaneZoom } from "../paneZoom";
 import type { Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
@@ -18,6 +19,7 @@ import { cardMenu } from "./cardMenu";
 import { COLUMNS } from "./columns";
 import { cardIn, useBoard } from "./lastBoard";
 import { TaskDetails } from "./TaskDetails";
+import { requestsUrl } from "./where";
 import "./tracker.css";
 
 const POLL_MS = 5_000;
@@ -79,6 +81,9 @@ export function Board({
   space,
   compact,
   chatShown,
+  there,
+  onOwnChat,
+  unreachable,
 }: {
   spaces: Spaces;
   space: string | undefined;
@@ -86,6 +91,12 @@ export function Board({
   compact?: boolean;
   /** The space's own chat is open under it, so nothing leads there. */
   chatShown?: boolean;
+  /** The linked Meatspace's name, if the space is one of its. */
+  there?: string;
+  /** Opens the space's own chat where no address leads to it: a linked one's tabs aren't in the URL. */
+  onOwnChat?: () => void;
+  /** The linked Meatspace can't be reached, which what's around the board says. */
+  unreachable?: boolean;
 }) {
   const [older, setOlder] = useState(false);
   const { board, isLast, error, refresh } = useBoard(space, older, POLL_MS);
@@ -132,6 +143,9 @@ export function Board({
     });
   /** A crashed agent takes no messages until it's restarted, in its chat. */
   const canTell = ({ space, ask }: TrackerCard) => !space.gone && ask?.kind !== "crash";
+  /** Where the user is needed, else whoever's doing it, else its own space. */
+  const doingOf = ({ status, opens, by, space }: TrackerCard) =>
+    (status === "blocked" || status === "sleeping" ? opens : (by?.[0]?.id ?? opens)) ?? space.id;
   const actionsOf = (card: TrackerCard): MenuItem[] => [
     ...(canTell(card)
       ? [{ label: "Feedback", icon: "chat" as const, onSelect: () => setChanging({ card, what: "feedback" }) }]
@@ -143,17 +157,25 @@ export function Board({
     }) ?? []),
   ];
   const places: Places = {
-    // Where the user is needed, else whoever's doing it, else its own space.
-    chatOf: ({ status, opens, by, space }) => {
-      const asks = status === "blocked" || status === "sleeping";
-      return places.chatIn((asks ? opens : (by?.[0]?.id ?? opens)) ?? space.id);
+    chatOf: (card) => places.chatIn(doingOf(card)),
+    chatIn: (to) => {
+      if (!spaces.space(to) || (chatShown && to === space)) return undefined;
+      const linked = linkedParts(to);
+      return linked ? { view: "linked", ...linked } : { view: "space", space: to, tab: "chat" };
     },
-    chatIn: (to) =>
-      spaces.space(to) && !(chatShown && to === space) ? { view: "space", space: to, tab: "chat" } : undefined,
-    tasksOf: ({ space: { id, gone } }) => (gone ? undefined : { view: "tracker", space: id }),
+    // A linked Meatspace's space has its tasks on its own tab, at no address.
+    tasksOf: ({ space: { id, gone } }) => (gone || linkedParts(id) ? undefined : { view: "tracker", space: id }),
+    followed: (to) => {
+      if (to.view === "linked" && linkedId(to.link, to.space) === space) onOwnChat?.();
+    },
   };
 
-  if (!board) return error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <LoadingState />;
+  // Said once.
+  const readError = unreachable ? undefined : error;
+  if (!board) {
+    if (readError) return <ErrorState message={readError} onRetry={() => void refresh()} />;
+    return unreachable ? null : <LoadingState />;
+  }
   const details = opened ? cardIn(board, opened) : undefined;
   // One that left the board doesn't open again by itself if it comes back.
   if (opened && !details) setOpened(undefined);
@@ -179,7 +201,7 @@ export function Board({
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
-      {isLast && error && <ErrorState message={error} onRetry={() => void refresh()} />}
+      {isLast && readError && <ErrorState message={readError} onRetry={() => void refresh()} />}
       {failed && !details && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
       {compact ? (
         <CompactBoard
@@ -222,7 +244,7 @@ export function Board({
           name=""
           action="Add"
           onRename={async (title) => {
-            await postJson("/api/requests", { space, title });
+            await postJson(requestsUrl(space), { space: ownId(space), title });
             await refresh();
           }}
           onClose={() => setAdding(false)}
@@ -238,7 +260,15 @@ export function Board({
           onClose={close}
         />
       )}
-      {changing && <CardDialog {...changing} spaces={spaces} onDone={refresh} onClose={() => setChanging(undefined)} />}
+      {changing && (
+        <CardDialog
+          {...changing}
+          spaces={spaces}
+          there={there}
+          onDone={refresh}
+          onClose={() => setChanging(undefined)}
+        />
+      )}
     </div>
   );
 }

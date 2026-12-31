@@ -20,7 +20,10 @@ const RECENT_MS = 2 * 24 * 3600_000;
 /** How much is kept of what was said last about a request. */
 const SAID = 600;
 
-type TrackerOptions = {
+/** What a link's user wrote for a space, and the space of an agent that would be given it, if that's another. */
+type LinkWritten = { link: string; spaceId: string; output?: { spaceId: string } | undefined };
+
+export type TrackerOptions = {
   dataDir: string;
   spaces: SpaceStore;
   agents: AgentManager;
@@ -28,6 +31,8 @@ type TrackerOptions = {
   /** What a marked space asked the user. */
   needsYou: Pick<NeedsYou, "askOf" | "isJudging">;
   levels: Pick<MachineLevels, "sameSide">;
+  /** Why a link's user's words are no longer acted on, if they aren't (see linked/scheduled.ts). */
+  linkRefuses?: ((task: LinkWritten) => string | undefined) | undefined;
 };
 
 /** How a space stands: the request its agent is on, its last turn, and what it needs the user for, if it's marked. */
@@ -55,6 +60,7 @@ export type WorkOf = {
 
 /** Known by its space, kind and time, so what a space asks next is something new. */
 export const askKey = (space: string, kind: string, at = "") => `${space}|${kind}|${at}`;
+export const spaceOfAsk = (key: string) => key.split("|")[0] as string;
 
 const isId = (text: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(text);
 
@@ -93,6 +99,16 @@ export class Tracker {
 
   get requests(): readonly StoredRequest[] {
     return this.store.data.requests;
+  }
+
+  /**
+   * Why a request a link's user added or reworded isn't acted on for them just now: then no agent is started on it and
+   * none is given its title, until that's undone or it's reworded here. `reader`: the space of an agent that would be
+   * given it, which the link has to show too.
+   */
+  lapsed({ link, home }: Pick<StoredRequest, "link" | "home">, reader?: string): string | undefined {
+    if (link === undefined) return undefined;
+    return this.opts.linkRefuses?.({ link, spaceId: home, ...(reader && { output: { spaceId: reader } }) });
   }
 
   /** The request itself and those it's a part of, from itself up. */
@@ -225,10 +241,11 @@ export class Tracker {
     return request;
   }
 
-  /** A new request of the user's, for the space's agent to get to. */
-  addByUser(spaceId: string, title: string) {
-    const request = this.store.add(this.homeOf(spaceId), title, { byUser: true, wanted: true });
-    this.edited(request);
+  /** A new request of the user's, or of a linked one's (`link`), for the space's agent to get to. */
+  addByUser(spaceId: string, title: string, link?: string) {
+    if (link !== undefined) this.roomOverLink(spaceId);
+    const request = this.store.add(this.homeOf(spaceId), title, { byUser: true, wanted: true, link });
+    this.edited(request, link);
     this.store.save();
     return request;
   }
@@ -338,34 +355,38 @@ export class Tracker {
     this.store.save();
   }
 
-  /** The user changes it. */
-  change(id: string, { title, done }: ChangeRequest) {
+  /** The user changes it, or a linked one's (`link`). */
+  change(id: string, { title, done }: ChangeRequest, link?: string) {
     const request = this.must(id);
+    // Else finishing and reopening would get past what can be added.
+    if (link !== undefined && done === false && request.doneAt && request.link !== undefined)
+      this.roomOverLink(request.home);
     if (title !== undefined) {
       request.title = oneLine(title);
       request.byUser = true;
+      request.link = link;
     }
-    this.edited(request);
-    if (done === true) this.finish(id);
+    this.edited(request, link);
+    if (done === true) this.finish(id, undefined, link);
     // Its card may be from before it was reopened: that doesn't start it once more.
     if (done === false && request.doneAt) this.store.reopen(request);
     this.store.save();
   }
 
-  /** All of it is done. `by`: the space whose agent says so, if not the user. */
-  finish(id: string, by?: string) {
+  /** All of it is done. `by`: the space whose agent says so, if not the user; `link`: the linked user's. */
+  finish(id: string, by?: string, link?: string) {
     const request = this.must(id);
     if (request.doneAt) return;
-    this.settle(id, by);
+    this.settle(id, by, link);
     this.store.close(request, new Date().toISOString());
     this.store.save();
   }
 
   /** `by`: as for `finish`. */
-  remove(id: string, by?: string) {
+  remove(id: string, by?: string, link?: string) {
     const request = this.must(id);
-    this.settle(id, by);
-    if (!by) this.edited(request);
+    this.settle(id, by, link);
+    if (!by) this.edited(request, link);
     this.store.remove(id);
     this.store.save();
   }
@@ -373,12 +394,13 @@ export class Tracker {
   /**
    * Nothing is needed of the user any more for a request that's over: takes the marker off spaces that have it for that.
    * An agent's word only does so for its own space, and where it blocked that very request: the marker may be about something else.
+   * A linked user's only for spaces their link is shown.
    */
-  private settle(id: string, by?: string) {
+  private settle(id: string, by?: string, link?: string) {
     const { spaces } = this.opts;
     for (const { id: space } of spaces.list()) {
       const over = by ? space === by && this.store.request(id)?.blocked?.space === by : true;
-      if (!over || this.workOf(space).needs?.request !== id) continue;
+      if (!over || !this.reaches(link, space) || this.workOf(space).needs?.request !== id) continue;
       spaces.change(space, { settings: { needsYou: false } }, TASK_OVER);
     }
   }
@@ -405,6 +427,19 @@ export class Tracker {
     };
   }
 
+  /** Whether what's done over a link (`link`, if it is) may touch the space: only one the link is shown. */
+  private reaches(link: string | undefined, spaceId: string): boolean {
+    return link === undefined || !this.opts.linkRefuses?.({ link, spaceId });
+  }
+
+  private roomOverLink(spaceId: string) {
+    const added = this.requests.filter((r) => r.home === spaceId && !r.doneAt && r.link !== undefined);
+    if (added.length >= MAX_OPEN)
+      throw new RequestRefusedError(
+        "That space has too many open tasks added over a link. Finish or remove some of them first.",
+      );
+  }
+
   private must(id: string): StoredRequest {
     const request = this.store.request(id);
     if (!request) throw new RequestNotFoundError("that task is no longer there");
@@ -427,9 +462,9 @@ export class Tracker {
   }
 
   /** The user changed the request: its space's agent is told, and any that's on it. */
-  private edited(request: StoredRequest) {
+  private edited(request: StoredRequest, link?: string) {
     for (const { id } of this.opts.spaces.list())
-      if (id === request.home || this.store.data.spaces[id]?.request === request.id)
+      if (this.reaches(link, id) && (id === request.home || this.store.data.spaces[id]?.request === request.id))
         this.store.space(id).userEdits = (this.store.space(id).userEdits ?? 0) + 1;
   }
 

@@ -17,6 +17,8 @@ export const StoredRequest = z.object({
   host: z.string().optional(),
   /** The user wrote or reworded it. */
   byUser: z.boolean().optional(),
+  /** The link whose user did, operating this Meatspace (see `Tracker.lapsed`). */
+  link: z.string().optional(),
   /** Its space's agent may be started on it though that space never had one: the user added it, or it was to wait its turn. */
   wanted: z.boolean().optional(),
   /** The space it belongs to, with its name and color as they last were: a finished request outlives it. */
@@ -114,7 +116,7 @@ export class RequestStore {
   add(
     home: { id: string; name: string; color?: SpaceColor | undefined },
     title: string,
-    more: Pick<StoredRequest, "parent" | "host" | "byUser" | "wanted">,
+    more: Pick<StoredRequest, "parent" | "host" | "byUser" | "link" | "wanted">,
   ) {
     const request: StoredRequest = {
       id: randomUUID(),

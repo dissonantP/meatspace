@@ -69,7 +69,7 @@ test("the editor works behind a login proxy, asking for nothing after its page",
     await page.goto(`${proxy.url}/admin/workflows/${name}`);
     await expect(nodes).toHaveCount(2, { timeout: 30_000 });
     await expect(page.getByRole("status")).toBeHidden();
-    if (info.project.name === "phone") await frame.locator("button:has(svg.lucide-panel-left-open)").click();
+    if (info.project.name === "phone") await frame.getByRole("button", { name: "Add step" }).click();
     await frame.locator('[data-tour="add-prompt-button"]').click();
     await expect(nodes).toHaveCount(3);
     await frame.getByRole("button", { name: "Close", exact: true }).click();

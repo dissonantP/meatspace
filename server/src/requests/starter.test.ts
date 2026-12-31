@@ -16,8 +16,8 @@ const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-function setup() {
-  const s = makeServer();
+function setup(more: Parameters<typeof makeServer>[4] = {}) {
+  const s = makeServer(undefined, undefined, undefined, undefined, more);
   const state = { mayStart: true, usage: {} as Usage };
   const starter = new TaskStarter({
     ...s,
@@ -303,4 +303,71 @@ test("reopening a task that's open already, from an old board, doesn't have it s
   s.tracker.change(id, { done: true });
   s.tracker.change(id, { done: false });
   expect(find(id).startedAt).toBeUndefined();
+}, 30_000);
+
+test("a task written over a link isn't started on, or told its agent, once the link may not write it", async () => {
+  let why: string | undefined = "not run: written over a link that was lowered";
+  const { s, tick, started, board, done } = setup({ linkRefuses: () => why });
+  const made = await s.createSpace("Garden");
+  const space = made.id;
+  const id = s.tracker.addByUser(space, "Dig the beds", "l1").id;
+  await tick(2 * MIN);
+  expect(started()).toEqual([]);
+  expect((await board()).blocked).toMatchObject([{ id, ask: { kind: "lapsed", text: why } }]);
+  const agent = await s.startSpace(made);
+  expect((await s.result(agent, "tracker", { action: "list" }))[0].title).not.toContain("Dig");
+  // Reworded here, it's this user's words.
+  s.tracker.change(id, { title: "Dig two beds" });
+  await tick();
+  expect(started()).toEqual(["Dig two beds"]);
+  await done(agent);
+  expect((await s.inboxOf(agent)).at(-1)?.link).toBeUndefined();
+
+  // One that may still write it: its turn is marked with it, so another link isn't shown it.
+  why = undefined;
+  s.tracker.finish(id);
+  s.tracker.addByUser(space, "Water them", "l1");
+  await tick();
+  await done(agent);
+  expect((await s.inboxOf(agent)).at(-1)).toMatchObject({ kind: "tracker", link: "l1" });
+}, 30_000);
+
+test("what's done over a link reaches no space the link isn't shown, and only so much is added over one", async () => {
+  let hidden = "";
+  const { s, board } = setup({
+    linkRefuses: ({ spaceId, output }) => ([spaceId, output?.spaceId].includes(hidden) ? "not shown" : undefined),
+  });
+  const garden = await s.createSpace("Garden");
+  const other = await s.createSpace("Other");
+  hidden = other.id;
+  const agent = await s.startSpace(other);
+  const id = s.tracker.addByUser(garden.id, "Dig the beds", "l1").id;
+  // The other space's agent goes on with it, so it's told about it: but not the link's words.
+  s.tracker.resume(other.id, id);
+  const said = async () => JSON.stringify(await s.result(agent, "tracker", { action: "list" }));
+  expect(await said()).not.toContain("Dig the beds");
+  expect(s.tracker.tell(other.id).userEdited).toBe(false);
+  s.tracker.change(id, { title: "Dig two beds" }, "l1");
+  expect(s.tracker.tell(other.id)).toMatchObject({ userEdited: false });
+  expect(await said()).not.toContain("Dig two beds");
+
+  // It's marked as needing the user there, which finishing over the link leaves as it is, unlike finishing here.
+  const mark = () => {
+    s.tracker.block(other.id, id, "which bed", agent);
+    s.spaces.markNeedsYou(other.id, true);
+  };
+  mark();
+  s.tracker.change(id, { done: true }, "l1");
+  expect(s.spaces.get(other.id).settings.needsYou).toBe(true);
+  expect((await board()).done).toMatchObject([{ id }]);
+  s.tracker.change(id, { done: false }, "l1");
+  mark();
+  s.tracker.finish(id);
+  expect(s.spaces.get(other.id).settings.needsYou).toBeFalsy();
+
+  for (let i = 0; i < 30; i++) s.tracker.addByUser(garden.id, `Task ${i}`, "l1");
+  expect(() => s.tracker.addByUser(garden.id, "One more", "l1")).toThrow("too many open tasks");
+  expect(() => s.tracker.change(id, { done: false }, "l1")).toThrow("too many open tasks");
+  // The user's own aren't counted or held back.
+  expect(() => s.tracker.addByUser(garden.id, "Mine")).not.toThrow();
 }, 30_000);

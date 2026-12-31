@@ -1,4 +1,4 @@
-import { type FlowSummary, linkMayRun, type TaskView } from "@meatspace/shared";
+import type { FlowSummary, TaskView } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { NewButton, Panel } from "../admin/Panel";
 import { errorText, isUnreachable } from "../api";
@@ -19,7 +19,7 @@ import { HeartbeatDialog, isHeartbeat } from "./HeartbeatDialog";
 import { ScheduleText } from "./ScheduleText";
 import { TaskDialog } from "./TaskDialog";
 import { RunMark } from "./TaskRuns";
-import { deleteTask, runTask, saveTask, stopTask, useTasks } from "./tasks";
+import { deleteTask, mayRunHere, runTask, saveTask, stopTask, useTasks } from "./tasks";
 import "./tasks.css";
 
 /**
@@ -74,11 +74,7 @@ export function TasksTable({
   const ownFlows = useFlows();
   // This Meatspace's workflows say nothing of another's.
   const flows = there === undefined ? ownFlows.list : undefined;
-  const shows = (id: string) => {
-    const space = spaces.space(id);
-    return !!space && !space.nameOnly;
-  };
-  const fixed = (t: TaskView) => there !== undefined && !linkMayRun(t, shows);
+  const fixed = (t: TaskView) => there !== undefined && !mayRunHere(t, spaces);
 
   /** Does something to a task from its row, saying if it fails. */
   const act = async (what: () => Promise<unknown>) => {
