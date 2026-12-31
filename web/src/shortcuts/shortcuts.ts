@@ -18,6 +18,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "overlay", label: "Keyboard shortcuts", keys: ["?", "Mod+?"] },
   { id: "pinLeft", label: "Move pin left", keys: ["Alt+Shift+ArrowLeft"] },
   { id: "pinRight", label: "Move pin right", keys: ["Alt+Shift+ArrowRight"] },
+  { id: "spaceUp", label: "Move space up", keys: ["Alt+Shift+ArrowUp"] },
+  { id: "spaceDown", label: "Move space down", keys: ["Alt+Shift+ArrowDown"] },
   { label: "Close dialog or menu", keys: ["Escape"] },
   {
     label: "Text size (last clicked area)",

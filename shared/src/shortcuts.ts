@@ -12,6 +12,8 @@ export const ShortcutId = z.enum([
   "overlay",
   "pinLeft",
   "pinRight",
+  "spaceUp",
+  "spaceDown",
 ]);
 export type ShortcutId = z.infer<typeof ShortcutId>;
 

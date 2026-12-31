@@ -135,9 +135,9 @@ export async function deletionOf(id: string) {
   return SpaceDeletion.parse(await (await api(`/api/spaces/${encodeURIComponent(id)}/deletion`)).json());
 }
 
-/** Moves a space, with its subspaces, under `parentId`, last among its children. */
-export async function moveSpace(id: string, parentId: string | null) {
-  await postJson(`/api/spaces/${encodeURIComponent(id)}/move`, { parentId } satisfies MoveSpaceRequest);
+/** Moves a space, with its subspaces, under `parentId`, at `index` among its children (default last). */
+export async function moveSpace(id: string, parentId: string | null, index?: number) {
+  await postJson(`/api/spaces/${encodeURIComponent(id)}/move`, { parentId, index } satisfies MoveSpaceRequest);
 }
 
 /** Deletes a space and its subspaces; with `files`, the folders Meatspace made for them too. Answers which folders stayed, if any. */

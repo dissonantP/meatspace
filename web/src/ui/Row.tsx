@@ -49,6 +49,8 @@ export type RowProps = {
     onDragLeave?: DragEventHandler;
     onDrop?: DragEventHandler;
     dropping?: boolean;
+    /** A line at its top or bottom, where a dragged row would land between rows. */
+    line?: "before" | "after";
     /** This row is the one being dragged. */
     dragging?: boolean;
     /** Identifies the row as a drop target for touch drags. */
@@ -101,9 +103,13 @@ export function Row({
     // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut to the ⋯ button, which is the accessible way in
     <div
       className={classes.filter(Boolean).join(" ")}
-      style={{ ...(depth !== undefined && ({ "--depth": depth } as CSSProperties)), ...spaceColorStyle(color) }}
+      style={{
+        ...(depth !== undefined && ({ "--depth": depth } as CSSProperties)),
+        ...spaceColorStyle(color),
+      }}
       onContextMenu={menu ? openMenu : undefined}
       data-drop-id={dnd?.dropId}
+      data-line={dnd?.line}
       onDragOver={dnd?.onDragOver}
       onDragLeave={dnd?.onDragLeave}
       onDrop={dnd?.onDrop}

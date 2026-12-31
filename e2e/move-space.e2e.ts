@@ -141,7 +141,7 @@ test("dragging a row into a space leaves that space closed or open as it was", a
   await row(n.moved).hover();
   await page.mouse.down();
   await row(n.aunt).hover();
-  await row(n.aunt).hover({ position: { x: 20, y: 5 } });
+  await row(n.aunt).hover({ position: { x: 20, y: 12 } });
   await expect(row(n.aunt).getByRole("button", { name: `Collapse ${n.aunt}` })).toBeVisible();
   await page.mouse.up();
   await expect.poll(async () => (await spaceOf(page, ids.moved)).parent).toBe(ids.aunt);

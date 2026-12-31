@@ -2,6 +2,7 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type DragEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import type { NotMoved } from "../linked/LinkedList";
+import { matches } from "../shortcuts/shortcuts";
 import { OfflineMark } from "../spaces/HostOffline";
 import { machineOf } from "../spaces/machine";
 import { moveSpace, type Space, type Spaces } from "../spaces/spaces";
@@ -13,6 +14,7 @@ import type { Expansion } from "./expansion";
 import { isFiltering, type NavFilter, shownBy } from "./filter";
 import { MachineHeader, PartMark } from "./MachineHeader";
 import { closedKey, machinesOf, sameMachine } from "./machines";
+import { edgeAt, placeBeside, stepped } from "./reorder";
 import { type Line, SpaceRow } from "./SpaceRow";
 
 /** The drag data type of a space row dragged to move it. */
@@ -118,6 +120,9 @@ export function FolderTree({
 }) {
   const [dragged, setDragged] = useState<Space>();
   const [over, setOver] = useState<string>();
+  // Where the drag would land between rows, when that's where it points.
+  const [gap, setGap] = useState<ReturnType<typeof placeBeside>>();
+  const list = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
   // The spaces the current drag's hovering expanded.
@@ -146,6 +151,7 @@ export function FolderTree({
     hoverOpened.current.clear();
     setDragged(undefined);
     setOver(undefined);
+    setGap(undefined);
   };
   // Hovering a drop target: outlines it, and expands a collapsed one after a moment.
   const hoverOver = (s: Space, hasChildren: boolean, opened: boolean) => {
@@ -163,8 +169,8 @@ export function FolderTree({
     setOver((o) => (o === id ? undefined : o));
     if (hover.current?.id === id) clearHover();
   };
-  const move = (moving: Space, parent: string | null) =>
-    moveSpace(moving.id, parent)
+  const move = (moving: Space, parent: string | null, index?: number) =>
+    moveSpace(moving.id, parent, index)
       .then(() => data.refresh())
       .catch((err) => setError(errorText(err)));
   const dropOnMachine = (moving: Space, host: string) => {
@@ -182,6 +188,24 @@ export function FolderTree({
     endDrag();
     void move(moving, to.id);
   };
+  // Where a drag at height `y` over the row of `id` lands between rows, if it points at a gap it can go in.
+  const gapAt = (moving: Space, id: string | undefined, y: number) => {
+    const r = rows.find((x) => x.space.id === id);
+    const row = r && list.current?.querySelector(`[data-drop-id="${id}"]`);
+    const edge = row && edgeAt(row.getBoundingClientRect(), y);
+    if (!r || !edge) return;
+    const first = isOpen(r) ? rows[rows.indexOf(r) + 1]?.space : undefined;
+    return placeBeside(data, moving, r.space, edge, first);
+  };
+  const hoverGap = (to: ReturnType<typeof placeBeside>) => {
+    clearHover();
+    setOver(undefined);
+    setGap(to ?? undefined);
+  };
+  const dropInGap = (moving: Space, to: NonNullable<ReturnType<typeof placeBeside>>) => {
+    endDrag();
+    void move(moving, to.parent, to.index);
+  };
   const dndFor = (s: Space, hasChildren: boolean, opened: boolean) => ({
     dropId: s.id,
     dragging: dragged?.id === s.id,
@@ -193,14 +217,20 @@ export function FolderTree({
               setError(undefined);
               setDragged(s);
             },
-            onOver: (id: string | undefined) => {
+            onOver: (id: string | undefined, { y }: { y: number }) => {
               const r = rows.find((x) => x.space.id === id);
               if (over && over !== id) leave(over);
+              const to = gapAt(s, id, y);
+              if (to !== undefined) return hoverGap(to);
+              setGap(undefined);
               if (id?.startsWith(MACHINE_DROP) && canDropOnMachine(id.slice(MACHINE_DROP.length))) setOver(id);
               if (r && !sameMachine(s, r.space)) setOver(`${MACHINE_DROP}${machineOf(r.space)}`);
               else if (r && canDrop(r.space)) hoverOver(r.space, r.hasChildren, isOpen(r));
             },
-            onDrop: (id: string | undefined) => {
+            onDrop: (id: string | undefined, { y }: { y: number }) => {
+              const beside = gapAt(s, id, y);
+              if (beside === null) return endDrag();
+              if (beside) return dropInGap(s, beside);
               const to = data.space(id);
               const host = id?.startsWith(MACHINE_DROP) ? id.slice(MACHINE_DROP.length) : undefined;
               if (to && canDrop(to)) dropOn(s, to);
@@ -224,9 +254,14 @@ export function FolderTree({
         : undefined,
     onDragEnd: endDrag,
     onDragOver: (e: DragEvent) => {
-      if (!canDrop(s)) return;
+      const to = dragged && gapAt(dragged, s.id, e.clientY);
+      // A gap that takes nothing: no drop, and no nesting in the row either.
+      if (to === null) return hoverGap(to);
+      if (!to) setGap(undefined);
+      if (!to && !canDrop(s)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
+      if (to) return hoverGap(to);
       // Onto another machine it's the machine it goes to, not under the space: its header says so.
       if (dragged && !sameMachine(dragged, s)) setOver(`${MACHINE_DROP}${machineOf(s)}`);
       else hoverOver(s, hasChildren, opened);
@@ -234,13 +269,21 @@ export function FolderTree({
     onDragLeave: (e: DragEvent) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
       leave(s.id);
+      setGap(undefined);
     },
     onDrop: (e: DragEvent) => {
+      const to = dragged && gapAt(dragged, s.id, e.clientY);
+      if (to === null) return;
+      if (dragged && to) {
+        e.preventDefault();
+        return dropInGap(dragged, to);
+      }
       if (!dragged || !canDrop(s)) return;
       e.preventDefault();
       dropOn(dragged, s);
     },
     dropping: over === s.id && canDrop(s) && !!dragged && sameMachine(dragged, s),
+    line: gap?.beside.id === s.id ? gap.edge : undefined,
   });
 
   const headerDnd = (host: string) => ({
@@ -249,6 +292,7 @@ export function FolderTree({
       if (!canDropOnMachine(host)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
+      setGap(undefined);
       setOver(`${MACHINE_DROP}${host}`);
     },
     onDragLeave: (e: DragEvent) => {
@@ -322,6 +366,13 @@ export function FolderTree({
     if (at < 0) return;
     const id = (e.target as Element).closest("[data-drop-id]")?.getAttribute("data-drop-id");
     const r = rows.find((x) => x.space.id === id);
+    const step = matches(e.nativeEvent, "spaceUp") ? -1 : matches(e.nativeEvent, "spaceDown") ? 1 : 0;
+    if (r && step) {
+      e.preventDefault();
+      const to = stepped(data, r.space, step, (id) => shownIds.has(id));
+      if (to) void move(r.space, to.parent, to.index);
+      return;
+    }
     // A machine's header and a linked space's row open and close by their own caret.
     if (!r && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       const closed = e.key === "ArrowRight";
@@ -380,7 +431,7 @@ export function FolderTree({
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys move focus between the rows' own buttons.
-    <div className="ms-nav-list ms-nav-tree" onKeyDown={onKeyDown}>
+    <div className="ms-nav-list ms-nav-tree" onKeyDown={onKeyDown} ref={list}>
       {error && (
         // In view wherever in the list the drag ended.
         <div className="ms-nav-error">
