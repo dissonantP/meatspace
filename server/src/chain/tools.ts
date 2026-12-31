@@ -509,7 +509,7 @@ export function siteOf({ id, settings: { siteFolder, folder } }: Space, host: st
 const BRANCH_SUMMARY_WAIT_MS = 25_000;
 
 /** What every agent's instructions say about who reads its replies. */
-export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents. Any reply you write is for them, never an answer to the other agent (that's message_agent or report): word it to them, recap what the other agent's message said, expecting they haven't read it, and put in what they must read or do, including what another agent says is for them. What you end a turn with is always shown to them; what you write between tool calls may be folded away, so put what's for them at the end. Start a reply with ${QUIET_TOKEN} if it has nothing new for them: it's still shown, this only keeps your space from being marked new.`;
+export const READER_INSTRUCTIONS = `The user doesn't follow talk between agents. Any reply you write is for them, never an answer to the other agent (that's message_agent or report): word it to them, expecting they haven't read the other agent's message: say briefly what of it matters to them and what they must read or do, including what that agent says is for them. What you end a turn with is always shown to them; what you write between tool calls may be folded away, so put what's for them at the end. Start a reply with ${QUIET_TOKEN} if it has nothing new for them: it's still shown, this only keeps your space from being marked new.`;
 
 /** What the sender is told with a message to an agent on `host` that can't send anything back. */
 export const unanswered = (levels: MachineLevels, to: { host?: string | undefined; spaceId?: string | undefined }) => {

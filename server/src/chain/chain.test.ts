@@ -84,6 +84,8 @@ test("from the second message the user hasn't answered, the agent is told its re
 
   expect(await told("one")).toBe(false);
   expect(await told("two")).toBe(true);
+  // The reply that's there can stay: not every report is worth writing again for.
+  expect(s.agents.lastMessage(manager)).toContain("and your end marker, and the reply they have stays");
   expect(await told("three")).toBe(true);
   await s.agents.prompt(manager, "thanks", { fromUser: true });
   await s.idle(manager);
