@@ -17,6 +17,8 @@ const put = (root: string, path: string, text: string, mode = 0o644) => {
 };
 
 test("a new hook waits for approval, and reaches the machine once it has it", async ({ page }, info) => {
+  // The files are looked at again only every half minute.
+  test.setTimeout(150_000);
   const stamp = `${info.project.name}-${Date.now().toString(36).slice(-4)}`;
   const [machine, hook] = [`box-${stamp}`, `guard-${stamp}`];
   const box = fakeBox();
@@ -70,8 +72,31 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     await page.goto("/admin/instructions");
     const not = page.getByRole("region", { name: "Not copied" });
     await not.locator("summary").click();
-    await expect(not).toContainText(`skills/${held}/api-token.txt · Its name is hidden`);
+    const token = `skills/${held}/api-token.txt`;
+    await expect(not).toContainText("Held back: its name suggests it holds a secret");
     await page.screenshot({ path: info.outputPath("not-copied.png"), fullPage: true });
+
+    // Copied anyway by the user's click, after looking: the dialog says who gets it, and shows it only when asked.
+    await expect.poll(() => existsSync(join(there, `skills/${held}/SKILL.md`)), { timeout: 40_000 }).toBe(true);
+    await not.getByRole("button", { name: `Copy ${token} anyway` }).click();
+    await expect(dialog).toContainText(`It's copied to`);
+    await expect(dialog).toContainText(machine);
+    await expect(dialog).not.toContainText("not a real one");
+    const sendIt = dialog.getByRole("button", { name: "Copy anyway" });
+    await expect(sendIt).toBeDisabled();
+    await page.screenshot({ path: info.outputPath("send-ask.png") });
+    await dialog.getByRole("button", { name: "Show file" }).click();
+    await expect(dialog).toContainText("not a real one");
+    await page.screenshot({ path: info.outputPath("send-anyway.png") });
+    await sendIt.click();
+    await expect.poll(() => existsSync(join(there, token)), { timeout: 20_000 }).toBe(true);
+    const sent = page.getByRole("region", { name: "Copied anyway" });
+    await expect(sent).toContainText(token);
+
+    // Changed, it's held back again: the machine keeps the version it has.
+    put(CLAUDE, token, "another");
+    await expect(not).toContainText("Changed since you copied it", { timeout: 20_000 });
+    expect(readFileSync(join(there, token), "utf8")).toBe("not a real one");
 
     // What needs an OK: only what stops asking is asked about.
     const setting = page.getByRole("combobox", { name: "What needs your OK" });

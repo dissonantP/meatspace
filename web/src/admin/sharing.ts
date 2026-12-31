@@ -1,6 +1,7 @@
 import {
-  HIDDEN_OR_SECRET,
-  plainPath,
+  HIDDEN_NAME,
+  SECRET_NAME,
+  SECRET_NAMED,
   SHARED_TYPES,
   type SharedItem,
   type SharedState,
@@ -62,11 +63,11 @@ export function pathsOf({ type, name }: SharedItem): (path: string) => boolean {
 /** Which file of an item wasn't sent, and why. */
 function notCopied({ path, why }: { path: string; why: string }): string {
   const parts = path.split("/");
-  if (why !== HIDDEN_OR_SECRET) return `Not copied: ${parts.at(-1)}: ${why}`;
-  const part = parts.find((p) => !plainPath(p)) ?? path;
-  return part.startsWith(".")
-    ? `Not copied: ${part} is a hidden file`
-    : `Not copied: ${part} looks like it holds a secret, going by its name`;
+  const hidden = why === HIDDEN_NAME && parts.find((p) => p.startsWith("."));
+  if (hidden) return `Not copied: ${hidden} is a hidden file`;
+  if (why !== SECRET_NAMED) return `Not copied: ${parts.at(-1)}: ${why}`;
+  const part = parts.find((p) => SECRET_NAME.test(p)) ?? path;
+  return `Not copied: ${part}: its name suggests it holds a secret`;
 }
 
 /** How an item ticked for a machine is there, where that isn't simply "copied": a few words, and why. */

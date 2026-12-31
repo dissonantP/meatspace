@@ -4,8 +4,8 @@ import { errorText, postJson } from "../api";
 import { Dialog } from "../ui/Dialog";
 import { TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { ListRow } from "./ListRow";
 import { DASHED_PATTERN, dashedNameProblem } from "./names";
 
 type Props = { hooks: SettingsHook[]; onMoved: () => void };
@@ -16,9 +16,14 @@ export function SettingsHooks({ hooks, onMoved }: Props) {
   return (
     <>
       {hooks.map((hook) => (
-        <Row key={hook.id} icons={<Icon name="code" />} title={hook.command} onOpen={() => setOpen(hook)}>
-          {hook.name || hook.command} <span className="ms-row-detail">· {hook.events.join(", ")}</span>
-        </Row>
+        <ListRow
+          key={hook.id}
+          icons={<Icon name="code" />}
+          title={hook.command}
+          onOpen={() => setOpen(hook)}
+          name={hook.name || hook.command}
+          detail={hook.events.join(", ")}
+        />
       ))}
       {open && <MoveDialog hook={open} onMoved={onMoved} onClose={() => setOpen(undefined)} />}
     </>

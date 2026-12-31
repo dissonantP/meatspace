@@ -1,4 +1,4 @@
-import { HIDDEN_OR_SECRET, type SharedItem, type TakenItem } from "@meatspace/shared";
+import { HIDDEN_NAME, SECRET_NAMED, type SharedItem, type TakenItem } from "@meatspace/shared";
 import { describe, expect, it } from "vitest";
 import { amount, copiedCount, hasItem, headline, standing, takenTally, tally } from "./copied";
 import { type Machine, okChoice, onMachine } from "./sharing";
@@ -72,12 +72,10 @@ describe("what a machine has", () => {
   });
 
   it("names the file that's held back, and why", () => {
-    const why = (path: string) =>
-      onMachine(item("a"), machine({ state: { left: [{ path, why: HIDDEN_OR_SECRET }] } }))?.why;
-    expect(why("skills/a/api-token.md")).toBe(
-      "Not copied: api-token.md looks like it holds a secret, going by its name",
-    );
-    expect(why("skills/a/.env")).toBe("Not copied: .env is a hidden file");
+    const why = (path: string, reason = SECRET_NAMED) =>
+      onMachine(item("a"), machine({ state: { left: [{ path, why: reason }] } }))?.why;
+    expect(why("skills/a/api-token.md")).toBe("Not copied: api-token.md: its name suggests it holds a secret");
+    expect(why("skills/a/.env", HIDDEN_NAME)).toBe("Not copied: .env is a hidden file");
   });
 
   it("says a broken hook is there only when it is", () => {

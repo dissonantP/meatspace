@@ -55,6 +55,14 @@ const withoutHooks = (name: string, value: unknown) => {
   return { ...rest, properties: others };
 };
 
+/** Without the files copied despite their names, which the server only puts in a set for a release that takes them. */
+const withoutSecretNamed = (name: string, value: unknown) => {
+  if (name !== "shared instructions" || value === undefined) return value;
+  const { properties, ...rest } = value as { properties: Record<string, unknown> };
+  const { secretNamed: _, ...others } = properties;
+  return { ...rest, properties: others };
+};
+
 /** What passes only between the server and a client that it's the ACP client of. */
 const before = { "agent started": z.toJSONSchema(Started), "agent state": z.toJSONSchema(AgentState) };
 
@@ -95,8 +103,8 @@ test("the clients out there take what this server sends, with nothing lost that 
     const passes = methods ? { ...now, ...plain(before) } : now;
     for (const name of new Set([...Object.keys(passes), ...Object.keys(exchanged)]))
       if (exchanged[name] !== undefined || !DISPENSABLE.includes(name))
-        expect(withoutHooks(name, asBefore(passes[name])), advice(name)).toEqual(
-          withoutHooks(name, asBefore(exchanged[name])),
+        expect(withoutSecretNamed(name, withoutHooks(name, asBefore(passes[name]))), advice(name)).toEqual(
+          withoutSecretNamed(name, withoutHooks(name, asBefore(exchanged[name]))),
         );
     for (const [cli, schema] of Object.entries(sessions))
       for (const params of sent()[cli as keyof typeof sessions]) {

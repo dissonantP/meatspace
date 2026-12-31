@@ -25,13 +25,14 @@ export const SECRET_NAME =
 /** Characters that don't show and some file systems ignore, so a name with them can be another one. */
 export const IGNORED_IN_NAMES = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
 
-const goodSegment = (s: string) =>
-  s !== "" &&
-  !s.startsWith(".") &&
-  !/[\\\0]/.test(s) &&
-  s.search(IGNORED_IN_NAMES) < 0 &&
-  !SECRET_NAME.test(s) &&
-  s !== "node_modules";
+/** A part of a path that's there to be seen, and can't be taken for another. */
+const openSegment = (s: string) =>
+  s !== "" && !s.startsWith(".") && !/[\\\0]/.test(s) && s.search(IGNORED_IN_NAMES) < 0 && s !== "node_modules";
+
+const goodSegment = (s: string) => openSegment(s) && !SECRET_NAME.test(s);
+
+/** Whether a name on the path may be a secret's. */
+export const secretNamed = (path: string) => path.split("/").some((part) => SECRET_NAME.test(part));
 
 /**
  * A file or folder a program writes for itself (Python's compiled files, an editor's backup, a file manager's notes):
@@ -75,7 +76,12 @@ export function hookFolders(paths: Iterable<string>): Set<string> {
 }
 
 /** Why a path with a part like that isn't shared. */
-export const HIDDEN_OR_SECRET = "its name is hidden, or may be a secret's";
+export const HIDDEN_NAME = "its name is hidden, or isn't a plain one";
+/** The one reason the user can override, file by file; see `notShared`. */
+export const SECRET_NAMED = "its name suggests it holds a secret";
+
+/** The first client release that takes a secret-named file the user had copied anyway. */
+export const SECRET_NAMED_SINCE = 25;
 
 /** Whether no part of the path is hidden or may hold a secret. */
 export const plainPath = (path: string) => path.split("/").every(goodSegment);
@@ -91,8 +97,16 @@ export function itemOf(path: string, hooks: ReadonlySet<string>): { id: string; 
   return item("instructions", path);
 }
 
-/** Why the file at `path` in the Claude folder isn't one that's shared; nothing if it is. */
-export function notShared(path: string, hooks: ReadonlySet<string> = new Set()): string | undefined {
+/**
+ * Why the file at `path` in the Claude folder isn't one that's shared; nothing if it is. With `anyway`, a name that may
+ * be a secret's is no reason: only for a file the user had copied anyway. Every other reason comes first, and stays.
+ */
+export function notShared(path: string, hooks: ReadonlySet<string> = new Set(), anyway = false): string | undefined {
+  return otherwiseNotShared(path, hooks) ?? (!anyway && secretNamed(path) ? SECRET_NAMED : undefined);
+}
+
+/** `notShared`, but for names that may be a secret's. */
+function otherwiseNotShared(path: string, hooks: ReadonlySet<string>): string | undefined {
   if (path === "CLAUDE.md") return undefined;
   if (path.length > SHARED_LIMITS.path) return "its path is too long";
   const parts = path.split("/");
@@ -102,10 +116,10 @@ export function notShared(path: string, hooks: ReadonlySet<string> = new Set()):
     const inside = path.slice(folder.length + 1);
     if (inside !== HOOK_MANIFEST && inside !== HOOK_CONFIG && !inside.startsWith(SCRIPTS))
       return "of a hook's folder only its manifest, hooks.json and scripts are shared";
-    if (!parts.every((part) => part === ".claude-plugin" || goodSegment(part))) return HIDDEN_OR_SECRET;
+    if (!parts.every((part) => part === ".claude-plugin" || openSegment(part))) return HIDDEN_NAME;
     return undefined;
   }
-  if (!parts.every(goodSegment)) return HIDDEN_OR_SECRET;
+  if (!parts.every(openSegment)) return HIDDEN_NAME;
   const [top, ...rest] = parts.map((p) => p.toLowerCase());
   const name = rest.at(-1) ?? "";
   if (["settings.json", "settings.local.json", "hooks.json", "monitors.json"].includes(name))
@@ -138,6 +152,11 @@ export const SharedSet = z.strictObject({
   machine: z.string().max(SHARED_LIMITS.file),
   /** Files the machine kept its own version of, to be replaced all the same, as far as the client lets the server. */
   take: z.array(z.string().max(SHARED_LIMITS.path)).max(SHARED_LIMITS.files).optional(),
+  /**
+   * The files whose name may be a secret's that the user had copied anyway, by path: a client takes no other such file. Only
+   * in a set that has one, as a client older than `SECRET_NAMED_SINCE` refuses a set with it.
+   */
+  secretNamed: z.array(z.string().max(SHARED_LIMITS.path)).max(SHARED_LIMITS.files).optional(),
   /** Files and folders that are there but weren't sent: what the machine has of them stays. */
   held: z
     .array(z.string().max(SHARED_LIMITS.path + 100))
@@ -338,8 +357,15 @@ export const Sharing = z.object({
       state: SharedState.optional(),
     }),
   ),
-  /** Files here that aren't shared, and why. */
-  left: z.array(z.object({ path: z.string(), why: z.string() })),
+  /**
+   * Files here that aren't shared, and why. `sendable`: held for its name only, so the user can have it copied anyway;
+   * `changed`: it was, and isn't as it was then.
+   */
+  left: z.array(
+    z.object({ path: z.string(), why: z.string(), sendable: z.boolean().optional(), changed: z.boolean().optional() }),
+  ),
+  /** The files that are shared although their name may be a secret's, as the user had it. */
+  sentAnyway: z.array(z.string()),
   settingsHooks: z.array(SettingsHook),
 });
 export type Sharing = z.infer<typeof Sharing>;
@@ -365,6 +391,23 @@ export const SharedItemContent = z.object({
   why: z.string().optional(),
 });
 export type SharedItemContent = z.infer<typeof SharedItemContent>;
+
+/**
+ * A held-back file, for the user to look at before sending it anyway: /api/sharing/held. `hash` is of what's there,
+ * which sending names; no `text` for what isn't text.
+ */
+export const HeldFile = z.object({ path: z.string(), hash: z.string(), text: z.string().optional() });
+export type HeldFile = z.infer<typeof HeldFile>;
+
+/**
+ * Where a held-back file would go: the machines that get it, those that do once their client is updated, and whether
+ * it first waits for the user's OK. /api/sharing/held/to, which gives nothing of what's in it.
+ */
+export const HeldTo = z.object({ to: z.array(z.string()), outdated: z.array(z.string()), waits: z.boolean() });
+export type HeldTo = z.infer<typeof HeldTo>;
+
+export const SendHeldRequest = z.strictObject({ path: z.string(), hash: z.string() });
+export const HoldBackRequest = z.strictObject({ path: z.string() });
 
 export const ApproveSharedRequest = z.strictObject({ id: z.string(), hash: z.string() });
 export const TickSharedRequest = z.strictObject({ id: z.string(), machine: z.string(), on: z.boolean() });

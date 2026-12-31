@@ -369,6 +369,7 @@ function wanted(set: SharedSet, code: boolean, fault: (path: string) => string |
   const left: SharedResult["left"] = [];
   const hooks = hookFolders(set.files.map((f) => f.path));
   const seen = new Set<string>();
+  const anyway = new Set(set.secretNamed);
   let total = 0;
   const add = (path: string, raw: Buffer, executable: boolean) => {
     total += raw.length;
@@ -393,7 +394,7 @@ function wanted(set: SharedSet, code: boolean, fault: (path: string) => string |
       // One that differs from a hook's folder in case only lands in it, on some disks.
       const folder = path.split("/").slice(0, 2).join("/");
       if (hookNames.has(folder.toLowerCase()) && !hooks.has(folder)) throw new Refused("a hook has this name");
-      const why = notShared(path, hooks) ?? fault(path);
+      const why = notShared(path, hooks, anyway.has(path)) ?? fault(path);
       if (why) throw new Refused(why);
       if (!code && isCode(path, hooks)) throw new Refused("this machine doesn't take hooks and workflows");
       add(path, Buffer.from(data, "base64"), !!executable);

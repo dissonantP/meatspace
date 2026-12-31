@@ -6,21 +6,37 @@ import {
   HOOK_MANIFEST,
   MACHINE_RULE,
   notShared,
+  SECRET_NAMED,
   SHARED_LIMITS,
   type SharedFile,
   type SharedResult,
 } from "@meatspace/shared";
 
-/** What every machine is to have of the Claude folder, and what's left here. */
-export type SharedFiles = { files: SharedFile[]; left: SharedResult["left"] };
+/**
+ * What every machine is to have of the Claude folder, what's left here, and, of that, the files held for their name
+ * only, which the user can have copied anyway. Of those only the one asked for comes with its content, so what's held
+ * takes no room.
+ */
+export type SharedFiles = { files: SharedFile[]; left: SharedResult["left"]; held: Held[] };
+
+/** A file held for its name. */
+export type Held = { path: string; file?: SharedFile };
+
+/** Whether the user has a file whose name may be a secret's copied anyway, as it is in `data`. */
+export type Allowed = (path: string, data: Buffer) => boolean;
+
+/** A link is one too many names for one file: what's at the other may be anything. */
+const LINKED = "it's a link, and its name may be a secret's";
 
 /**
  * CLAUDE.md, the rules, the skills and hooks, the roles, the output styles and the workflows, as they are now in a
  * folder laid out as Claude's. A link is followed only as far as it stays in that
- * folder, so nothing from elsewhere goes to another machine.
+ * folder, so nothing from elsewhere goes to another machine. A file whose name may be a secret's is left unless
+ * `allowed` says otherwise, and never through a link. `wanted`: the held file to give the content of.
  */
-export function sharedFiles(claudeDir: string): SharedFiles {
+export function sharedFiles(claudeDir: string, allowed?: Allowed, wanted?: string): SharedFiles {
   const files: SharedFile[] = [];
+  const held: Held[] = [];
   const left: SharedFiles["left"] = [];
   let total = 0;
   let root: string;
@@ -29,7 +45,7 @@ export function sharedFiles(claudeDir: string): SharedFiles {
   } catch (e) {
     // One that can't be read isn't an empty one, which would take every file off the machines.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    return { files, left };
+    return { files, left, held };
   }
 
   /** The real path of `path`, if it's in the Claude folder and what it leads to could be shared under its own name. */
@@ -45,12 +61,14 @@ export function sharedFiles(claudeDir: string): SharedFiles {
 
   const add = (path: string) => {
     const why = notShared(path, hooks);
+    const secret = why === SECRET_NAMED;
     // Its own file and Codex's are simply not of the set; the rest is said.
-    if (why) {
+    if (why && !secret) {
       if (path !== MACHINE_RULE && !path.startsWith("skills/synced/")) left.push({ path, why });
       return;
     }
     const found = inside(path);
+    if (secret && (found?.to !== path || statSync(found.real).nlink > 1)) return void left.push({ path, why: LINKED });
     if (!found || (found.to !== path && notShared(found.to, hooks)))
       return void left.push({ path, why: "it links to somewhere that isn't shared" });
     const stat = statSync(found.real);
@@ -61,12 +79,15 @@ export function sharedFiles(claudeDir: string): SharedFiles {
       files.length >= SHARED_LIMITS.files
     )
       return void left.push({ path, why: "it's too big, or there's too much" });
+    // Read once: what's judged by its content is what's sent.
+    const data = readFileSync(found.real);
+    const file = { path, data: data.toString("base64"), ...(stat.mode & 0o100 && { executable: true }) };
+    if (secret && !allowed?.(path, data)) {
+      held.push({ path, ...(path === wanted && { file }) });
+      return void left.push({ path, why: SECRET_NAMED });
+    }
     total += stat.size;
-    files.push({
-      path,
-      data: readFileSync(found.real).toString("base64"),
-      ...(stat.mode & 0o100 && { executable: true }),
-    });
+    files.push(file);
   };
 
   /** Everything under `path`, a folder; `seen` are the real folders above, so a link can't go round. */
@@ -115,5 +136,5 @@ export function sharedFiles(claudeDir: string): SharedFiles {
   walk("agents", new Set(), 1);
   walk("output-styles", new Set(), 1);
   walk("workflows", new Set(), 1);
-  return { files, left };
+  return { files, left, held };
 }

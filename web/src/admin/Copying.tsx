@@ -1,11 +1,10 @@
 import { SHARED_TYPES, type SharedType, type Sharing } from "@meatspace/shared";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { errorText, putJson } from "../api";
 import { Dialog } from "../ui/Dialog";
 import { Select } from "../ui/Field";
-import { Icon } from "../ui/Icon";
-import { Row } from "../ui/Row";
 import { ErrorState } from "../ui/StatePatterns";
+import { NotCopied, SentAnyway } from "./NotCopied";
 import { Panel } from "./Panel";
 import { SettingsHooks } from "./SettingsHooks";
 import { sentence } from "./sentence";
@@ -48,7 +47,10 @@ export function Copying({ part }: { part?: string | undefined }) {
           <SettingsHooks hooks={value.settingsHooks} onMoved={sharing.refresh} />
         </Panel>
       )}
-      {value.left.length > 0 && <NotCopied left={value.left} open={part === NOT_COPIED} />}
+      {value.left.length > 0 && <NotCopied left={value.left} open={part === NOT_COPIED} onSent={sharing.refresh} />}
+      {value.sentAnyway.length > 0 && (
+        <SentAnyway paths={value.sentAnyway} left={value.left} onHeld={sharing.refresh} />
+      )}
     </>
   );
 }
@@ -173,27 +175,5 @@ function StopAsking({ stops, machines, linked, onStop, onClose }: StopProps) {
         {linked && ", except where it would replace something of yours"}.
       </p>
     </Dialog>
-  );
-}
-
-/** Each file here that isn't copied, and why: closed to a count, unless the address names it. */
-function NotCopied({ left, open }: { left: Sharing["left"]; open: boolean }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (!open || !details.current) return;
-    details.current.open = true;
-    details.current.scrollIntoView({ block: "center" });
-  }, [open]);
-  return (
-    <Panel title="Not copied">
-      <details ref={details} className="ms-not-copied ms-whole-rows">
-        <summary>{left.length === 1 ? "1 file" : `${left.length} files`}</summary>
-        {left.map(({ path, why }) => (
-          <Row key={path} icons={<Icon name="slash" />}>
-            {path} <span className="ms-row-detail">· {sentence(why)}</span>
-          </Row>
-        ))}
-      </details>
-    </Panel>
   );
 }

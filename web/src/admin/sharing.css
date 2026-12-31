@@ -77,6 +77,10 @@
   background: var(--sunk);
 }
 
+.ms-share-show {
+  align-self: flex-start;
+}
+
 .ms-share-keys {
   display: flex;
   flex-wrap: wrap;

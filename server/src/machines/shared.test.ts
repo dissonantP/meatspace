@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -13,12 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ABSENT_VERSION, MACHINE_RULE, type SharedSet } from "@meatspace/shared";
+import { ABSENT_VERSION, MACHINE_RULE, SECRET_NAMED, SECRET_NAMED_SINCE, type SharedSet } from "@meatspace/shared";
 import { Hono } from "hono";
 import { afterEach, expect, test, vi } from "vitest";
 import { clientApp, SHARED_BODY_BYTES } from "../client/app";
 import { saveClientConfig } from "../client/config";
 import { checkHooks } from "../client/hook-check";
+import { RELEASE } from "../client/release";
 import { run } from "../client/run";
 import { applyShared, askToRemove, askToTake, ownFiles, removed, removeShared } from "../client/shared-instructions";
 import { listen } from "../client/socket";
@@ -793,4 +795,229 @@ test("a machine that can't answer is said so, with why", async () => {
   });
   expect(res.status).toBe(502);
   expect(await res.json()).toHaveProperty("error");
+});
+
+test("a file held for its name goes only as the user saw it, by its path, to a client that takes it", () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const token = "skills/a/api-token.md";
+  put(claudeDir, "skills/a/SKILL.md", "skill");
+  put(claudeDir, token, "one");
+  const paths = (release = RELEASE) => sharing.setFor("m", true, release).set.files.map((f) => f.path);
+  const listed = () => sharing.list().left;
+
+  expect(paths()).toEqual(["skills/a/SKILL.md"]);
+  expect(listed()).toEqual([{ path: token, why: SECRET_NAMED, sendable: true }]);
+  // Nothing of it is shown until asked for by name.
+  expect(JSON.stringify([sharing.list(), sharing.content("skills:a")])).not.toContain("b25l");
+  const seen = sharing.held(token);
+  expect(seen.text).toBe("one");
+  put(claudeDir, token, "swapped");
+  expect(() => sharing.sendAnyway(token, seen.hash)).toThrow("changed since");
+  put(claudeDir, token, "one");
+  sharing.sendAnyway(token, seen.hash);
+  expect(sharing.setFor("m", true, RELEASE).set.secretNamed).toEqual([token]);
+  expect(paths()).toEqual([token, "skills/a/SKILL.md"]);
+  expect(sharing.list().sentAnyway).toEqual([token]);
+
+  // An older client gets a set it can read, and leaves what it has.
+  for (const release of [SECRET_NAMED_SINCE - 1, undefined]) {
+    const { set, left } = sharing.setFor("m", true, release);
+    expect(set.files.map((f) => f.path)).toEqual(["skills/a/SKILL.md"]);
+    expect(set.held).toEqual([token]);
+    expect(set).not.toHaveProperty("secretNamed");
+    expect(left[0]?.why).toContain("needs an update");
+  }
+
+  put(claudeDir, token, "two");
+  expect(paths()).toEqual(["skills/a/SKILL.md"]);
+  expect(listed()).toEqual([{ path: token, why: SECRET_NAMED, sendable: true, changed: true }]);
+  // Renamed, it's another file, with no exception of its own.
+  put(claudeDir, "skills/a/token-2.md", "one");
+  expect(paths()).toEqual(["skills/a/SKILL.md"]);
+
+  put(claudeDir, token, "one");
+  sharing.holdBack(token);
+  expect(paths()).toEqual(["skills/a/SKILL.md"]);
+});
+
+test("only a name can be overridden, and never through a link", () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const never = ["skills/a/.env", "skills/a/agents/token.md", "skills/a/token.yaml", "skills/a/secrets/settings.json"];
+  for (const path of never) put(claudeDir, path, "x");
+  put(claudeDir, "skills/a/notes-to-self", "x");
+  symlinkSync("notes-to-self", join(claudeDir, "skills/a/token-link"));
+  put(claudeDir, "skills/a/api-key.md", "x");
+  symlinkSync("api-key.md", join(claudeDir, "skills/a/plain.md"));
+  put(claudeDir, "skills/a/hard", "x");
+  linkSync(join(claudeDir, "skills/a/hard"), join(claudeDir, "skills/a/password"));
+
+  expect(
+    sharing
+      .list()
+      .left.filter((l) => l.sendable)
+      .map((l) => l.path),
+  ).toEqual(["skills/a/api-key.md"]);
+  for (const path of [...never, "skills/a/token-link", "skills/a/password"])
+    expect(() => sharing.held(path)).toThrow("isn't held back for its name");
+  // Its link stays out after the file is sent.
+  sharing.sendAnyway("skills/a/api-key.md", sharing.held("skills/a/api-key.md").hash);
+  expect(sharing.setFor("m", true, RELEASE).set.files.map((f) => f.path)).not.toContain("skills/a/plain.md");
+  // A linked Meatspace is offered none of it.
+  expect(sharedFiles(claudeDir).files.map((f) => f.path)).not.toContain("skills/a/api-key.md");
+});
+
+test("a hook with a sent script waits for approval, and a held one's approved copy goes", () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const script = "skills/guard/scripts/token";
+  for (const f of hook()) put(claudeDir, f.path, Buffer.from(f.data, "base64").toString());
+  const sent = () => sharing.setFor("m", true, RELEASE).set.files;
+  sharing.approve("hooks:guard", sharing.content("hooks:guard").hash);
+  put(claudeDir, script, "echo one");
+  sharing.sendAnyway(script, sharing.held(script).hash);
+  expect(sharing.list().items).toMatchObject([{ type: "hooks", waiting: "changed" }]);
+  expect(sent().map((f) => f.path)).not.toContain(script);
+  sharing.approve("hooks:guard", sharing.content("hooks:guard").hash);
+  expect(sent().map((f) => f.path)).toContain(script);
+
+  sharing.holdBack(script);
+  put(claudeDir, script, "echo two");
+  sharing.sendAnyway(script, sharing.held(script).hash);
+  expect(sent().map((f) => f.path)).not.toContain(script);
+});
+
+test("the client takes a secret-named file only when the set marks it, and never reads it back", () => {
+  const b = box();
+  const token = "skills/a/api-token.md";
+  expect(b.apply([file(token, "one")]).left).toEqual([{ path: token, why: SECRET_NAMED }]);
+  const marked = [token, "skills/a/.env", "skills/a/hooks.json"];
+  const result = b.apply(
+    marked.map((p) => file(p, "one")),
+    { secretNamed: marked },
+  );
+  expect(result.left.map((l) => l.path)).toEqual(marked.slice(1));
+  expect(b.at(token)).toBe("one");
+  // Marking one doesn't let another through.
+  expect(b.apply([file("skills/a/key.md", "x")], { secretNamed: [token] }).left).toHaveLength(1);
+
+  put(b.claudeDir, token, "the machine's");
+  expect(b.apply([file(token, "two")], { secretNamed: [token] }).kept).toEqual([{ path: token, take: true }]);
+  expect(ownFiles([token], b).files).toEqual([]);
+});
+
+test("held files are the user's alone, and a sent one's version on a machine isn't read back", async () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const token = "skills/a/api-token.md";
+  put(claudeDir, token, "one");
+  const app = new Hono()
+    .use(async (c, next) => {
+      c.set("agentSession", "s");
+      await next();
+    })
+    .route("/", sharingRoutes({ sharing } as never, { list: () => [] } as never));
+  const json = { "content-type": "application/json" };
+  for (const [method, path, body] of [
+    ["GET", `/held?path=${token}`],
+    ["GET", `/held/to?path=${token}`],
+    ["POST", "/held", { path: token, hash: sharing.held(token).hash }],
+    ["DELETE", "/held", { path: token }],
+  ] as const)
+    expect((await app.request(path, { method, headers: json, body: body && JSON.stringify(body) })).status).toBe(403);
+
+  sharing.sendAnyway(token, sharing.held(token).hash);
+  sharing.record("m", { kept: [{ path: token, take: true }] });
+  const asked: string[] = [];
+  const ask = async (...[, , , init]: unknown[]) => {
+    asked.push((init as { body: string }).body);
+    return { files: [{ path: token, data: "eA==" }] };
+  };
+  const found = await differences(sharing, { ask } as never, "m", [token]);
+  expect(asked).toEqual([JSON.stringify({ paths: [] })]);
+  expect(found.files).toEqual([{ path: token, why: expect.stringContaining("can't be shown") }]);
+});
+
+/** A hook with a script whose name suggests a secret, copied anyway and, being code, approved. */
+function secretHook() {
+  const [claudeDir, configDir] = [temp(), temp()];
+  const sharing = new Sharing(claudeDir, configDir);
+  const script = "skills/guard/scripts/token";
+  for (const f of hook()) put(claudeDir, f.path, Buffer.from(f.data, "base64").toString());
+  put(claudeDir, script, "echo one");
+  const copy = () => sharing.sendAnyway(script, sharing.held(script).hash);
+  const approve = () => sharing.approve("hooks:guard", sharing.content("hooks:guard").hash);
+  copy();
+  approve();
+  const set = (release = RELEASE) => sharing.setFor("m", true, release);
+  const paths = (release?: number) => set(release).set.files.map((f) => f.path);
+  return { claudeDir, sharing, script, copy, approve, set, paths };
+}
+
+test("an older client gets no part of a hook with a copied script", () => {
+  const { set, paths, script } = secretHook();
+  expect(paths()).toContain(script);
+  const old = set(SECRET_NAMED_SINCE - 1);
+  expect(old.set.files).toEqual([]);
+  expect(old.set.held).toContain("skills/guard");
+  expect(old.left).toEqual([{ path: script, why: "its client needs an update to take it" }]);
+});
+
+test("a copied script that changed holds its hook, can't be approved away, and old content stays out", () => {
+  const { claudeDir, sharing, script, copy, approve, set, paths } = secretHook();
+  put(claudeDir, script, "echo two");
+  expect(paths()).toEqual([]);
+  expect(set().set.held).toContain("skills/guard");
+  expect(sharing.list().sentAnyway).toEqual([script]);
+  expect(sharing.content("hooks:guard").why).toContain("copy it again first");
+  expect(approve).toThrow("copy it again first");
+  // Back as it was: the exception ended when the change was seen.
+  put(claudeDir, script, "echo one");
+  expect(sharing.list().left).toEqual([{ path: script, why: SECRET_NAMED, sendable: true, changed: true }]);
+  expect(paths()).toEqual([]);
+  copy();
+  expect(paths()).toContain(script);
+});
+
+test("an exception ends with its file, also when the same one is put back", () => {
+  const { claudeDir, sharing, script, paths } = secretHook();
+  rmSync(join(claudeDir, script));
+  expect(sharing.list().sentAnyway).toEqual([]);
+  // The approved hook had it, so the rest waits to be approved, and is held until then.
+  expect(sharing.list().items).toMatchObject([{ waiting: "changed" }]);
+  expect(paths()).toEqual([]);
+  put(claudeDir, script, "echo one");
+  expect(sharing.list().left).toEqual([{ path: script, why: SECRET_NAMED, sendable: true }]);
+  expect(paths()).toEqual([]);
+});
+
+test("stopping one file of an approved hook holds the hook, which waits", () => {
+  const { claudeDir, sharing, script, approve, set, paths } = secretHook();
+  sharing.holdBack(script);
+  expect(sharing.list().items).toMatchObject([{ waiting: "changed" }]);
+  expect(paths()).toEqual([]);
+  expect(set().set.held).toContain("skills/guard");
+  expect(approve).toThrow("copy it again first");
+  // Taken away here, the hook without it can be approved.
+  rmSync(join(claudeDir, script));
+  approve();
+  expect(paths()).toContain("skills/guard/hooks/hooks.json");
+});
+
+test("only the machines that would be sent it are named", async () => {
+  const [claudeDir, configDir] = [temp(), temp()];
+  put(claudeDir, "skills/a/api-token.md", "one");
+  const list = [
+    { name: "on", sharedInstructions: true },
+    { name: "old", sharedInstructions: true },
+    { name: "off", sharedInstructions: false },
+    { name: "never" },
+  ];
+  const app = sharingRoutes(
+    { sharing: new Sharing(claudeDir, configDir) } as never,
+    { list: () => list, releaseOf: (name: string) => (name === "old" ? 24 : RELEASE) } as never,
+  );
+  const res = await app.request("/held/to?path=skills/a/api-token.md");
+  expect(await res.json()).toEqual({ to: ["on"], outdated: ["old"], waits: false });
 });

@@ -43,6 +43,7 @@ const sendJson = (method: string) => (path: string, body: unknown, headers?: Rec
 export const postJson = sendJson("POST");
 export const putJson = sendJson("PUT");
 export const patchJson = sendJson("PATCH");
+export const deleteJson = sendJson("DELETE");
 
 /** What went wrong, in one line, for showing any caught error: a reply that isn't what the UI expects names the first field that's off. */
 export function errorText(e: unknown): string {

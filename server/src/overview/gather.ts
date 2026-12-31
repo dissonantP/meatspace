@@ -53,10 +53,12 @@ function machineFacts(sources: Sources, info: MachineInfo): MachineFacts {
   const { name, needs, connected, updateAvailable, sharedCode, shared: state } = info;
   const sharing = sources.shared?.sharing;
   // Only what it kept needs telling apart from what it's sent, which takes reading the files.
-  const sent = state?.kept?.length || state?.left?.length ? sharing?.setFor(name, !!sharedCode).set.files : undefined;
+  const release = sources.machines?.releaseOf(name);
+  const differs = state?.kept?.length || state?.left?.length;
+  const sent = differs ? sharing?.setFor(name, !!sharedCode, release).set.files : undefined;
   return {
     info,
-    release: sources.machines?.releaseOf(name),
+    release,
     updatable: !!sources.machines?.prefixOf(name) && (needs === "update" || (connected && !!updateAvailable)),
     ownAccount: sources.ownAccount(name),
     sent: new Set(sent?.map((f) => f.path)),

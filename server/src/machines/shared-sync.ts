@@ -74,7 +74,8 @@ export class SharedSync {
 
   private async put(name: string, sent: Sent, take?: string[]) {
     try {
-      const { set: shared, left } = this.sharing.setFor(name, this.machines.sharesCode(name));
+      const release = this.machines.releaseOf(name);
+      const { set: shared, left } = this.sharing.setFor(name, this.machines.sharesCode(name), release);
       const set: SharedSet = { ...shared, machine: this.own.get(name).body };
       const hash = createHash("sha256")
         .update(JSON.stringify([set, left]))

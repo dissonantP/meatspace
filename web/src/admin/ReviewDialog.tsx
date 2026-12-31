@@ -16,7 +16,8 @@ const ANSWERS = ["PreToolUse", "PermissionRequest"];
 
 /** Characters that don't show, or turn the line around: written out, so nothing is approved unseen. */
 const UNSEEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-const written = (c: string) => `<U+${c.charCodeAt(0).toString(16).toUpperCase()}>`;
+const code = (c: string) => `<U+${c.charCodeAt(0).toString(16).toUpperCase()}>`;
+export const written = (text: string) => text.replace(UNSEEN, code);
 
 type Props = { item: SharedItem; machines: string[]; onClose: () => void };
 
@@ -160,7 +161,5 @@ export function FileDiff({ path, now, approved, executable, about, sided }: File
 }
 
 const Line = ({ mark, text }: DiffLine) => (
-  <span
-    className={mark === "+" ? "ins" : mark === "-" ? "del" : undefined}
-  >{`${mark} ${text.replace(UNSEEN, written)}\n`}</span>
+  <span className={mark === "+" ? "ins" : mark === "-" ? "del" : undefined}>{`${mark} ${written(text)}\n`}</span>
 );

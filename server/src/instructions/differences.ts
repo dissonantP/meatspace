@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Differences, OwnFiles, type OwnFilesRequest, type SharedFile } from "@meatspace/shared";
+import { type Differences, OwnFiles, type OwnFilesRequest, type SharedFile, secretNamed } from "@meatspace/shared";
 import { printable } from "../background/machine";
 import type { Summarizer } from "../chain/summarizer";
 import type { Machines } from "../machines/machines";
@@ -20,7 +20,13 @@ export async function differences(
   machine: string,
   paths: string[],
 ): Promise<Differences> {
-  const shared = sharing.given(paths);
+  const given = sharing.given(paths);
+  // The machine's own of a file named like a secret is never read back.
+  const shared = given.filter((s) => !secretNamed(s.path));
+  const kept = new Set(sharing.state(machine)?.kept?.map((k) => k.path));
+  const unread: Differences["files"] = given
+    .filter((s) => secretNamed(s.path) && kept.has(s.path))
+    .map(({ path }) => ({ path, why: "it can't be shown, as its name suggests it holds a secret" }));
   const answer = await machines.ask(
     machine,
     "/instructions/own",
@@ -51,7 +57,7 @@ export async function differences(
       },
     ];
   });
-  return { files };
+  return { files: [...files, ...unread] };
 }
 
 const cut = (body: string, most: number) =>

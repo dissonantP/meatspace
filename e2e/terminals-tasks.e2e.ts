@@ -181,7 +181,7 @@ test("the task dialog: a new prompt task, edits saved as you type, a command's r
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
   const row = table(page).getByRole("row", { name: `Edit ${name}` });
-  await expect(row).toContainText("0 7 1 * *");
+  await expect(row).toContainText("Monthly on the 1st at 7:00");
 
   // A command, with its result to the other space, saved as it's edited.
   await row.click();

@@ -183,7 +183,8 @@ test.describe("terminals", () => {
           data: { name },
         },
       );
-      await expect(strip(page).getByRole("tab", { name, selected: true })).toBeVisible();
+      // Renamed behind the page's back: it shows at the next poll of the list, up to 5s later.
+      await expect(strip(page).getByRole("tab", { name, selected: true })).toBeVisible({ timeout: 10_000 });
     }
     const [one, two] = await terminalsOf(page, remote.id);
     if (!one || !two) throw new Error("terminals missing");

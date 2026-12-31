@@ -42,9 +42,14 @@ test("a space on another machine is under it in the sidebar, and dragging it els
 
   // Dropped on another machine, a space is asked about before it moves.
   if (!phone) {
-    await nav
-      .getByRole("button", { name: there, exact: true })
-      .dragTo(nav.getByRole("button", { name: "local", exact: true }));
+    // The drag's events sent to both rows, not dragTo: in a long sidebar that scrolls mid-drag and picks up another row.
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    const source = nav.getByRole("button", { name: there, exact: true });
+    const target = nav.getByRole("button", { name: "local", exact: true });
+    await source.dispatchEvent("dragstart", { dataTransfer });
+    await target.dispatchEvent("dragover", { dataTransfer });
+    await target.dispatchEvent("drop", { dataTransfer });
+    await source.dispatchEvent("dragend", { dataTransfer });
     const dialog = page.getByRole("dialog", { name: `Move ${there} to local` });
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: info.outputPath("move.png") });

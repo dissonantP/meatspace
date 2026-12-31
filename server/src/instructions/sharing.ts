@@ -3,11 +3,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import {
   generated,
+  type HeldFile,
   HOOK_CONFIG,
   hookConfig,
   hookFolders,
   itemOf,
   runsCode,
+  SECRET_NAMED_SINCE,
   SHARED_LIMITS,
   SHARED_TYPES,
   type SharedFile,
@@ -18,6 +20,7 @@ import {
   type SharedType,
   SharedTypeId,
   type Sharing as SharingInfo,
+  secretNamed,
 } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
@@ -34,6 +37,11 @@ const Settings = z.object({
   off: z.record(z.string(), z.array(z.string())).default({}),
   /** By item, the machines that keep their own version of it. */
   own: z.record(z.string(), z.array(z.string())).default({}),
+  /**
+   * The files whose name suggests a secret that the user has copied anyway: by path, a hash of what was in it then.
+   * Null once it's found changed, which allows nothing: only that it was copied is kept.
+   */
+  anyway: z.record(z.string(), z.string().nullable()).default({}),
   /** By machine, how sharing with it went last. */
   machines: z.record(z.string(), SharedState).default({}),
 });
@@ -61,6 +69,8 @@ export const hashOf = (item: Item | undefined) =>
         .digest("hex")
     : "";
 
+const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
 const textOf = (file: SharedFile | undefined) => file && Buffer.from(file.data, "base64").toString("utf8");
 
 /**
@@ -84,22 +94,55 @@ export class Sharing {
     return settings.review[type] ?? runsCode(type);
   }
 
-  /** The set's files for a machine, and what of them it's to leave as it has it. */
-  setFor(machine: string, code: boolean): { set: Pick<SharedSet, "files" | "held">; left: SharedFiles["left"] } {
-    const settings = this.settings();
-    const { live, approved, left } = this.look();
+  /**
+   * The set's files for a machine, and what of them it's to leave as it has it. `release` is of its client: an older
+   * one is sent no file whose name suggests a secret.
+   */
+  setFor(
+    machine: string,
+    code: boolean,
+    release?: number,
+  ): { set: Pick<SharedSet, "files" | "held" | "secretNamed">; left: SharedFiles["left"] } {
+    const { live, approved, left: here, settings } = this.look();
+    const takes = release !== undefined && release >= SECRET_NAMED_SINCE;
     const files: SharedFile[] = [];
-    const held = left.map((l) => l.path);
+    const marked: string[] = [];
+    const left = [...here];
+    const held: string[] = [];
+    const leave = (path: string, why: string) => {
+      if (!left.some((l) => l.path === path)) left.push({ path, why });
+    };
     for (const item of this.chosen(settings, live, approved)) {
       if ((runsCode(item.type) && !code) || settings.off[item.id]?.includes(machine)) continue;
+      const folder = item.type === "skills" || item.type === "hooks" ? `skills/${item.name}` : undefined;
       // Held rather than left out, which would take away what was written there.
-      if (settings.own[item.id]?.includes(machine))
-        held.push(
-          item.type === "skills" || item.type === "hooks" ? `skills/${item.name}` : (item.files[0]?.path ?? ""),
-        );
-      else files.push(...item.files);
+      if (settings.own[item.id]?.includes(machine)) {
+        held.push(folder ?? item.files[0]?.path ?? "");
+        continue;
+      }
+      // Of what was approved, only what the user still has copied goes, and only to a client that takes it.
+      const refused = new Map<string, string>();
+      for (const file of item.files.filter((f) => secretNamed(f.path)))
+        if (settings.anyway[file.path] !== sha(Buffer.from(file.data, "base64")))
+          refused.set(file.path, "it isn't copied any more");
+        else if (!takes) refused.set(file.path, "its client needs an update to take it");
+      for (const [path, why] of refused) leave(path, why);
+      // Half a hook may guard nothing, so it's held whole.
+      const changed = Object.entries(settings.anyway).some(
+        ([path, hash]) => hash === null && path.startsWith(`${folder}/`),
+      );
+      if (item.type === "hooks" && folder && (refused.size || changed)) {
+        held.push(folder);
+        continue;
+      }
+      for (const file of item.files) {
+        if (refused.has(file.path)) continue;
+        files.push(file);
+        if (secretNamed(file.path)) marked.push(file.path);
+      }
     }
-    return { set: { files, held: held.filter(Boolean) }, left };
+    const kept = [...left.map((l) => l.path), ...held].filter(Boolean);
+    return { set: { files, held: kept, ...(marked.length && { secretNamed: marked }) }, left };
   }
 
   /** The items the machines are sent: as approved for a type that's reviewed, one to a folder. */
@@ -125,8 +168,7 @@ export class Sharing {
    * that isn't shared isn't given. `modified` is when it changed here, where what's given is what's here now.
    */
   given(paths: readonly string[]): { path: string; file: SharedFile; modified?: string }[] {
-    const settings = this.settings();
-    const { live, approved } = this.look();
+    const { live, approved, settings } = this.look();
     const wanted = new Set(paths);
     const now = new Map([...live.values()].flatMap((item) => item.files.map((f) => [f.path, f.data])));
     const sent = [...this.chosen(settings, live, approved)].flatMap((item) => item.files);
@@ -142,9 +184,9 @@ export class Sharing {
   }
 
   /** Every item, there now or only approved, and whether it waits. */
-  list(): Pick<SharingInfo, "items" | "reviewed" | "left"> {
-    const settings = this.settings();
-    const { live, approved, left } = this.look();
+  list(): Pick<SharingInfo, "items" | "reviewed" | "left" | "sentAnyway"> {
+    const { live, approved, left, held, settings } = this.look();
+    const sendable = new Set(held.map((f) => f.path));
     const all = new Map([...approved, ...live]);
     return {
       reviewed: Object.fromEntries(
@@ -158,8 +200,48 @@ export class Sharing {
           return { id, type, name, off, own, ...(waiting && { waiting, hash }) };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-      left,
+      left: left.map((l) =>
+        sendable.has(l.path) ? { ...l, sendable: true, ...(settings.anyway[l.path] === null && { changed: true }) } : l,
+      ),
+      // Every one the user had copied, changed since or not, so each can be taken back.
+      sentAnyway: Object.keys(settings.anyway).sort(),
     };
+  }
+
+  /** A file held for its name only, as it is now, for the user to look at. */
+  held(path: string): HeldFile {
+    const { file, data } = this.heldFile(path);
+    return { path, hash: sha(data), ...(isText(file) && { text: data.toString("utf8") }) };
+  }
+
+  /** The item such a file would be of. */
+  heldItem(path: string) {
+    const { live, held } = this.look(path);
+    if (!held.some((f) => f.path === path)) throw notHeld();
+    const all = [...[...live.values()].flatMap((i) => i.files), ...held];
+    return itemOf(path, hookFolders(all.map((f) => f.path)));
+  }
+
+  /** Has a held file copied, as the user saw it, by its `hash`; refused if it has changed since. */
+  sendAnyway(path: string, hash: string) {
+    if (sha(this.heldFile(path).data) !== hash)
+      throw new ChangedItemError("it has changed since you looked: look again");
+    const settings = this.settings();
+    settings.anyway[path] = hash;
+    this.save(settings);
+  }
+
+  /** Stops copying a file; the machines that have it keep it. */
+  holdBack(path: string) {
+    const settings = this.settings();
+    delete settings.anyway[path];
+    this.save(settings);
+  }
+
+  private heldFile(path: string) {
+    const file = this.look(path).held.find((f) => f.path === path)?.file;
+    if (!file) throw notHeld();
+    return { file, data: Buffer.from(file.data, "base64") };
   }
 
   /** The hooks of settings.json; none of one that can't be read, which mustn't take the rest down. */
@@ -177,7 +259,7 @@ export class Sharing {
 
   /** An item's files, now and as approved, for the user to judge. */
   content(id: string): SharedItemContent {
-    const { live, approved } = this.look();
+    const { live, approved, held } = this.look();
     const now = live.get(id);
     const before = approved.get(id);
     if (!now && !before) throw new ChangedItemError(`no item ${id}`);
@@ -187,7 +269,16 @@ export class Sharing {
     const hook = config === undefined ? undefined : hookConfig(config);
     // What runs has to be readable to be judged.
     const binary = now && runsCode(now.type) && now.files.some((f) => !isText(f));
-    const why = binary ? "a file of it isn't text" : hook && "why" in hook ? hook.why : undefined;
+    // Approving a hook without a file it had, which is still here, would be of a mix no one saw.
+    const gone =
+      before?.type === "hooks" ? before.files.find((f) => held.some((h) => h.path === f.path))?.path : undefined;
+    const why = gone
+      ? `${gone} is held back: copy it again first`
+      : binary
+        ? "a file of it isn't text"
+        : hook && "why" in hook
+          ? hook.why
+          : undefined;
     return {
       id,
       hash: hashOf(now),
@@ -243,9 +334,8 @@ export class Sharing {
 
   /** Has a type wait for approval, or not. What's there when review starts counts as approved. */
   review(type: SharedType, on: boolean) {
-    const settings = this.settings();
+    const { live, approved, settings } = this.look();
     if (this.reviewed(type, settings) === on) return;
-    const { live, approved } = this.look();
     for (const item of new Set([...live.keys(), ...approved.keys()])) {
       const [now, before] = [live.get(item), approved.get(item)];
       if ((now ?? before)?.type === type) this.keepApproved(on ? now : undefined, before);
@@ -273,9 +363,34 @@ export class Sharing {
     this.save(settings);
   }
 
-  private look() {
-    const here = sharedFiles(this.claudeDir);
-    return { live: items(here.files), approved: items(sharedFiles(this.approvedDir).files), left: here.left };
+  /**
+   * What's here and what was approved, with the settings as they are after. Only this looks with the user's
+   * exceptions (see offering.ts), and ends those of files that changed or are gone, so old content isn't let through
+   * again.
+   */
+  private look(wanted?: string) {
+    const settings = this.settings();
+    const { anyway } = settings;
+    const here = sharedFiles(
+      this.claudeDir,
+      (path, data) => Object.hasOwn(anyway, path) && anyway[path] === sha(data),
+      wanted,
+    );
+    let ended = false;
+    for (const [path, hash] of Object.entries(anyway)) {
+      const file = here.files.find((f) => f.path === path);
+      if (file && sha(Buffer.from(file.data, "base64")) === hash) continue;
+      // Still here in some form, or it may be: that it was copied stays said.
+      if (file || here.left.some((l) => path === l.path || path.startsWith(`${l.path}/`))) {
+        if (hash === null) continue;
+        anyway[path] = null;
+      } else delete anyway[path];
+      ended = true;
+    }
+    if (ended) this.save(settings);
+    // Only approving puts anything there; what of it may still be copied is for `setFor`.
+    const approved = sharedFiles(this.approvedDir, () => true);
+    return { live: items(here.files), approved: items(approved.files), left: here.left, held: here.held, settings };
   }
 
   /** Makes `now` what's approved in place of `before`. */
@@ -300,6 +415,8 @@ export class Sharing {
     writeJsonFile(this.file, settings);
   }
 }
+
+const notHeld = () => new ChangedItemError("it isn't held back for its name any more");
 
 export const isText = (file: SharedFile) => {
   const bytes = Buffer.from(file.data, "base64");

@@ -197,7 +197,7 @@ A machine's owner can have Meatspace keep its Claude folder's instructions, skil
 
 While it's on, the client (`client/shared-instructions.ts`), which doesn't trust the server:
 
-- writes only `CLAUDE.md`, `rules/**.md`, `agents/<name>.md`, `output-styles/<name>.md`, the files in `skills/<name>/`, with [shared code](#hooks-workflows-and-the-review) `workflows/<name>.js` and hooks' folders, and the machine's own `rules/meatspace-machine.md`; no hidden or secret names, no `settings.json` or `hooks.json`, no `agents/` folder or YAML inside a skill (Codex acts on those), never through a link, and within limits on size, count and depth;
+- writes only `CLAUDE.md`, `rules/**.md`, `agents/<name>.md`, `output-styles/<name>.md`, the files in `skills/<name>/`, with [shared code](#hooks-workflows-and-the-review) `workflows/<name>.js` and hooks' folders, and the machine's own `rules/meatspace-machine.md`; no hidden names, no secret-like names but for [files the user had copied anyway](#a-file-held-for-its-name-copied-anyway), no `settings.json` or `hooks.json`, no `agents/` folder or YAML inside a skill (Codex acts on those), never through a link, and within limits on size, count and depth;
 - writes the frontmatter of every skill and agent anew from a list of allowed keys (so no `allowed-tools`, `shell`, `mcpServers` or `memory`; `permissionMode` only `default` or `plan`), and leaves out a file with `hooks`, a skill with `!` commands, and any file that has `@` before an absolute, `~`, hidden or `..` path. An output style's is written anew likewise, from `name`, `description` and `keep-coding-instructions` only (so no `force-for-plugin`), and one under a built-in style's name is left out;
 - never gives a file a mode above 0755;
 - keeps a file that was changed there, though the server can replace a Markdown one, with a copy kept on the machine. A file that isn't Markdown and was there before, or belongs to a skill the machine's `settings*.json` names, is replaced only on the machine; no script or other non-Markdown file is added to or changed in a skill folder holding files of the machine's own (`shared-instructions take`), as a hook or allow rule may run it unasked.
@@ -207,6 +207,19 @@ What that leaves: the text itself is instructions, and a skill can bring a scrip
 To show how a machine's own file differs from the shared one, the client also sends it back (`POST /instructions/own`), while sharing is on: only a file it left as the machine's own when it was last sent the set, or one the set held back that it did not write itself, of a hook or workflow only with shared code on, never through a link, and within the size limits. A hacked server can make any file at a shared path one of those, by sending something else for it, so **with sharing on it can read the machine's files at the paths listed above**; it could already have a session there read them. Nothing else there is read this way: not the machine's own instructions, settings, hidden or secret names. A linked Meatspace can't ask for it, and it's the user's alone, not an agent's. What comes back is shown as text.
 
 "Quick review by an agent" gives both versions to the agent CLI that does the [background work](ARCHITECTURE.md#background-work), on the machine picked for that, with no tools, MCP servers, skills or settings. The files are another machine's text and are marked as data, which is an attempt, not a wall: a file can talk the reading into saying what it likes. It decides nothing; its text is only shown.
+
+### A file held for its name, copied anyway
+
+A file whose name may be a secret's (`SECRET_NAME`) isn't copied. The user can have one copied anyway, from Admin › Instructions & skills, with the user's login only, never an agent's token (`/api/sharing/held`).
+
+- The exception is one exact path and a hash of the content (`anyway` in `<config>/sharing.json`), taken of the same bytes that are sent. The exception ends as soon as the file is found changed or gone, so old content isn't let through again; a renamed or moved file is another path. Stopping copying one ends it too. Machines that have it keep it.
+- A hook is never sent in part for this: it's held whole for a client that's too old, while a file of it that was copied has changed, and while its approved copy has a file that isn't copied any more. Approving such a hook is refused while that file is still here.
+- Only the name is overridden. Every other reason comes first (`notShared`): hidden names, `settings.json` and `hooks.json`, Codex's `agents/` and YAML, size and depth; and a symlink, its target through it, or a file with a second hard link is never excepted.
+- Nothing of the file goes to the browser until the user clicks Show file, and then as text; one that isn't text is copied unseen. A hook or workflow with such a file still waits for review.
+- A client takes a secret-named file only where the set marks that path (`secretNamed`); older clients are sent none and keep what they have. Reading a machine's own version back stays strict, so it can't be shown.
+- Linked Meatspaces are offered none of it (`linked/offering.ts`), and the Admin editor doesn't open these files.
+
+An agent that runs as the server's user can write `sharing.json` itself, as it can the rest of `<config>` ([below](#hooks-workflows-and-the-review)).
 
 ### Turn on and the client's other commands
 

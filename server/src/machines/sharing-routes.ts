@@ -1,9 +1,13 @@
 import {
   ApproveSharedRequest,
   DifferencesRequest,
+  HoldBackRequest,
   KeepOwnRequest,
   MoveHookRequest,
   ReviewSharedRequest,
+  runsCode,
+  SECRET_NAMED_SINCE,
+  SendHeldRequest,
   type Sharing,
   TickSharedRequest,
 } from "@meatspace/shared";
@@ -27,6 +31,20 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines, write?: Su
   const { sharing } = shared;
   /** A change goes out at once, to those connected. */
   const send = () => void Promise.all(machines.list().map((m) => shared.send(m.name)));
+  /** The machines a held file would be sent to. */
+  const heldTo = (path: string) => {
+    const item = sharing.heldItem(path);
+    const code = runsCode(item.type);
+    const picked = sharing.list().items.find((i) => i.id === item.id);
+    // As `Machines.shares` and `sharesCode` have it, for those away too.
+    const all = machines
+      .list()
+      .filter((m) => m.sharedInstructions === true && (!code || m.sharedCode === true))
+      .map((m) => m.name)
+      .filter((name) => !picked?.off.includes(name) && !picked?.own.includes(name));
+    const takes = (name: string) => (machines.releaseOf(name) ?? 0) >= SECRET_NAMED_SINCE;
+    return { to: all.filter(takes), outdated: all.filter((m) => !takes(m)), waits: sharing.reviewed(item.type) };
+  };
   const look = ({ machine, of }: DifferencesRequest) =>
     differences(sharing, machines, machine, "paths" in of ? of.paths : sharing.paths(of.item));
   return new Hono()
@@ -39,7 +57,7 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines, write?: Su
     .get("/", (c) =>
       c.json({
         // With nowhere to send anything, there's nothing to show, and nothing is read.
-        ...(machines.list().length ? sharing.list() : { reviewed: {}, items: [], left: [] }),
+        ...(machines.list().length ? sharing.list() : { reviewed: {}, items: [], left: [], sentAnyway: [] }),
         settingsHooks: machines.list().length ? sharing.settingsHooks() : [],
         machines: machines.list().map((m) => {
           const state = shared.state(m.name);
@@ -61,6 +79,18 @@ export const sharingRoutes = (shared: SharedSync, machines: Machines, write?: Su
       const found = await look(c.var.body);
       if (!found.files.length) return c.json({ error: "there's nothing to compare" }, 409);
       return c.json({ text: await review(write, c.var.body.machine, found) });
+    })
+    .get("/held", withQuery(z.object({ path: z.string() })), (c) => c.json(sharing.held(c.var.query.path)))
+    .get("/held/to", withQuery(z.object({ path: z.string() })), (c) => c.json(heldTo(c.var.query.path)))
+    .post("/held", withBody(SendHeldRequest), (c) => {
+      sharing.sendAnyway(c.var.body.path, c.var.body.hash);
+      send();
+      return c.body(null, 204);
+    })
+    .delete("/held", withBody(HoldBackRequest), (c) => {
+      sharing.holdBack(c.var.body.path);
+      send();
+      return c.body(null, 204);
     })
     .post("/approve", withBody(ApproveSharedRequest), (c) => {
       sharing.approve(c.var.body.id, c.var.body.hash);

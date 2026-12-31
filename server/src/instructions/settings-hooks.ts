@@ -142,7 +142,7 @@ export function moveHook(claudeDir: string, id: string, name: string) {
   const refused = notShared(`skills/${name}/${HOOK_MANIFEST}`, new Set([`skills/${name}`]));
   if (refused) throw new BadSettingsError(`it can't be named ${name}: ${refused}`);
   const folder = join(claudeDir, "skills", name);
-  if (existsSync(folder)) throw new ExistsError(`there's a skill or hook named ${name} already`);
+  if (existsSync(folder)) throw new ExistsError(`There's already a skill or hook named ${name}`);
 
   const config: Record<string, unknown[]> = {};
   for (const { event, matcher, handler } of hook.registered) {
