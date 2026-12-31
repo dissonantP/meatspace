@@ -85,7 +85,7 @@ function IsolatedSite({ space, hidden, page, onLeftPage }: SiteProps) {
 }
 
 /** The address row over the site: part of the frame, so its text is the frame's size. */
-const SiteBar = ({ children }: { children: ReactNode }) => (
+export const SiteBar = ({ children }: { children: ReactNode }) => (
   <div className="ms-site-bar ms-pane" {...usePaneZoom("frame")}>
     {children}
   </div>

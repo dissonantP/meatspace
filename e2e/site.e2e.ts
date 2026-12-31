@@ -35,20 +35,20 @@ test("Create site makes the site folder, and the site shows inline under its per
   expect(existsSync(join(path, "site/index.html"))).toBe(true);
 });
 
-test("an existing site folder isn't overwritten: Create site asks for another until it's free", async ({ page }) => {
-  const { id, path } = await space(page, { "site/index.html": "<p>mine</p>" });
+test("an existing site folder is used as it is; one with an index.html is the site without asking", async ({
+  page,
+}) => {
+  const { id, path } = await space(page, { "site/notes.txt": "mine" });
   await page.goto(`/s/${id}/site`);
   await page.getByRole("button", { name: "Create site" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create site" });
-  await expect(dialog.getByText("A folder named site already exists")).toBeVisible();
-  const create = dialog.getByRole("button", { name: "Create site" });
-  await expect(create).toBeDisabled();
-  await dialog.getByRole("textbox", { name: "Site folder" }).fill("web");
-  await expect(create).toBeEnabled();
-  await create.click();
   await expect(page.getByRole("link", { name: `/site/${id}/` })).toBeVisible();
-  expect(readFileSync(join(path, "site/index.html"), "utf8")).toBe("<p>mine</p>");
-  expect(existsSync(join(path, "web/index.html"))).toBe(true);
+  expect(readFileSync(join(path, "site/notes.txt"), "utf8")).toBe("mine");
+  expect(existsSync(join(path, "site/index.html"))).toBe(true);
+
+  const made = await space(page, { "site/index.html": "<h1>mine</h1>" });
+  await page.goto(`/s/${made.id}/site`);
+  await expect(frame(page).getByRole("heading", { name: "mine" })).toBeVisible();
+  expect(readFileSync(join(made.path, "site/index.html"), "utf8")).toBe("<h1>mine</h1>");
 });
 
 test("sub-pages and handlers work in the site; reload shows the agent's changes", async ({ page }) => {

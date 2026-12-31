@@ -9,7 +9,8 @@ import type { SpaceFiles } from "../spaces/space-files";
 import { ended, started } from "./processes";
 
 /** The file in a site folder that lists its commands. */
-const LIST = "commands.json";
+export const COMMANDS_FILE = "commands.json";
+const LIST = COMMANDS_FILE;
 
 /** The commands a site's pages can have run on the machine its space is on, by name. */
 const CommandList = z.record(
@@ -33,6 +34,15 @@ const CommandList = z.record(
   }),
 );
 type Command = z.infer<typeof CommandList>[string];
+
+/** The programs and arguments a Site's commands.json names: none if it isn't one that can be used. */
+export function namedByCommands(text: string): string[] {
+  try {
+    return Object.values(CommandList.parse(JSON.parse(text))).flatMap((command) => command.run);
+  } catch {
+    return [];
+  }
+}
 
 /** One line of a run's output, as it's sent to the page. Its last line is an `End`. */
 type Line = { stdout: string } | { stderr: string } | End;

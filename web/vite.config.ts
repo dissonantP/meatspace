@@ -8,7 +8,7 @@ export default defineConfig({
   build: { cssTarget: ["chrome123", "firefox120", "safari17.5"] },
   server: {
     proxy: Object.fromEntries(
-      ["/api", "^/site/", "^/flow-editor/"].map((path) => [
+      ["/api", "^/site/", "^/linked-site/", "^/flow-editor/"].map((path) => [
         path,
         `http://${process.env.MEATSPACE_ADDR ?? process.env.MEATSTICK_ADDR ?? "127.0.0.1:8095"}`,
       ]),

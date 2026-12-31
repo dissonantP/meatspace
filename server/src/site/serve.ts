@@ -71,6 +71,8 @@ export type Serving = {
   isolated?: boolean;
   /** Gives the space's agent a handler's message. */
   send: (text: string) => Promise<unknown>;
+  /** The refusal, if the address has stopped working since the request began: asked once its body is in. */
+  still?: () => Response | undefined;
 };
 
 /**
@@ -93,6 +95,8 @@ export async function serveSite(c: Context, { files, site, runner }: ServedSite,
       return isolated ? isolatedHandler(c, runner, name, serving) : runner.handler(name, c.req.raw, send);
     if (c.req.method !== "POST" && c.req.method !== "GET") return c.text("POST runs a command, GET follows it", 405);
     const input = c.req.method === "POST" && new Uint8Array(await c.req.arrayBuffer());
+    const refused = serving.still?.();
+    if (refused) return refused;
     const output = await (input ? runner.command(name, input) : runner.latestRun(name));
     return c.body(output, 200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
   }
@@ -101,7 +105,7 @@ export async function serveSite(c: Context, { files, site, runner }: ServedSite,
 }
 
 /** Runs the handler on the request as if it were made at the site's permalink: its address is a key, which a handler has no use for. */
-async function isolatedHandler(c: Context, runner: SiteRunner, name: string, { id, base, send }: Serving) {
+async function isolatedHandler(c: Context, runner: SiteRunner, name: string, { id, base, send, still }: Serving) {
   const { raw } = c.req;
   const request = new Request(new URL(sitePath(id) + under(c, base), c.req.url), {
     method: raw.method,
@@ -109,6 +113,8 @@ async function isolatedHandler(c: Context, runner: SiteRunner, name: string, { i
     signal: AbortSignal.any([raw.signal, AbortSignal.timeout(HANDLER_MS)]),
     ...(!["GET", "HEAD"].includes(raw.method) && { body: await raw.arrayBuffer() }),
   });
+  const refused = still?.();
+  if (refused) return refused;
   let sent = 0;
   const { status, headers, body } = await runner.handler(name, request, async (text) => {
     if (++sent > MOST_MESSAGES) throw new Error(`a handler can send ${MOST_MESSAGES} messages at most`);

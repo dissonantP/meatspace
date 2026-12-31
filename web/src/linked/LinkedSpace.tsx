@@ -29,6 +29,7 @@ export function LinkedSpace({ link, info, space, tasks, loading, linkedChanged }
       name={info.name}
       linkedChanged={linkedChanged}
       tasks={tasks}
+      off={!info.on || info.changed}
       space={space}
       // A release from before doesn't say a space's "needs you" mark, nor take it from here.
       marks={info.spaces.find((s) => s.id === space)?.needsYou !== undefined}

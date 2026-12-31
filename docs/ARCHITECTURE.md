@@ -40,6 +40,7 @@ A link joins two Meatspaces (`linked/`). What each side may do is in [[docs/SECU
 - Agents use `message_agent` with an address `list_spaces` gives them (`linked/linking.ts`). A message arrives in an inbox as any other does, with the address to answer it at.
 - **Taking** (`linked/taking.ts`): each side offers its own items (`linked/offering.ts`) and the other asks what's offered every half minute. What's followed is kept in `<config>/taking.json` and `<config>/taking/`, and written by the client's applier with a manifest there; review uses the choices of `instructions/sharing.ts`.
 - Who said what is an entry's `origin` (`chain/origin.ts`): the user, an agent or Meatspace, and here or which link.
+- **Sites** are the one thing that doesn't cross the link: the link gives the path of a keyed address (`linked/sites.ts`), and the user's browser gets the Site straight from its own Meatspace at the https address typed in the link's settings. Its pages are served as a machine's Sites are, by `site/keyed.ts`, which the client shares.
 
 ## Scheduled commands
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ActivityPage } from "./activity";
 import { AgentSession, SessionEvent } from "./agents";
 import { DocFile, DocFolderContents, DocTree, FileEntry } from "./docs";
+import { LinkSite } from "./linked";
 import { TrackerBoard } from "./requests";
 import { SpaceTree } from "./space-state";
 import { Attachment } from "./spaces";
@@ -36,6 +37,7 @@ export type LinkGuard =
   | "runs"
   | "write"
   | "needs-you"
+  | "site"
   | TerminalGuard
   | ScheduleGuard
   | TrackerGuard;
@@ -84,6 +86,8 @@ const ROUTES: Route[] = [
   ["POST", `${AGENT}/permissions/:request`, "nothing", "permission"],
   ["POST", `${AGENT}/questions/:request`, "nothing"],
   ["POST", "spaces/:space/attachments", Attachment],
+  // Where the space's Site is served for this link: its pages never go over it (see server/src/linked/sites.ts).
+  ["GET", "spaces/:space/site", LinkSite, "site"],
   ["GET", "spaces/:space/doc-tree", DocTree],
   ["GET", "spaces/:space/docs/*name", DocFile],
   ["PUT", "spaces/:space/docs/*name", DocFile, "write"],

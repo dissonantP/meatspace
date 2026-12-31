@@ -27,7 +27,7 @@ import { heardNews, type LinkNews } from "./heard";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { callInit } from "./operate";
 import { freeName } from "./served";
-import { type LinkRecord, NOTHING, nothingYet, type Sender, type Sent } from "./store";
+import { type LinkRecord, NOTHING, type Sender, type Sent } from "./store";
 
 /** How often a link is asked what's new, and one that didn't answer is tried again. */
 const EVERY_MS = 3000;
@@ -137,6 +137,11 @@ export class Others {
         if (asked) asked.reachable = false;
       } else if (!asked || Date.now() >= asked.next) void this.sync(link.id);
     }
+  }
+
+  /** Where the link's Sites are, as its user typed it. */
+  sitesAddress(linkId: string): string | undefined {
+    return this.opts.links.must(linkId).sitesAddress;
   }
 
   /**
@@ -268,7 +273,7 @@ export class Others {
       // A link of its own waits for the user instead.
       if (link.way.kind !== "client") return void this.opts.links.pin(id, synced.id);
       this.forgetChats(id);
-      Object.assign(link, { gives: NOTHING, ...nothingYet() });
+      this.opts.links.replaced(id, synced.id, NOTHING);
     }
     link.peer = synced.id;
     link.ack = link.ack.filter((m) => !body.ack.includes(m));

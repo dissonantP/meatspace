@@ -153,37 +153,16 @@ test.describe("151 Site tab", () => {
     await expect(frame(page).getByRole("heading", { name })).toBeVisible();
   });
 
-  test("an existing site/: the dialog marks it existing; Create stays disabled for any folder that's there", async ({
-    page,
-  }, info) => {
-    const { id, path } = await space(page, { "site/index.html": "<p>mine</p>", "docs/a.md": "# a", web: "a file" });
+  test("an existing site/ with a page is the site as it is, and the API doesn't overwrite it", async ({ page }) => {
+    const { id, path } = await space(page, { "site/index.html": "<h1>mine</h1>", web: "a file" });
     await page.goto(`/s/${id}/site`);
-    await page.getByRole("button", { name: "Create site" }).click();
-    const dialog = page.getByRole("dialog", { name: "Create site" });
-    const field = dialog.getByRole("textbox", { name: "Site folder" });
-    const create = dialog.getByRole("button", { name: "Create site" });
-    await expect(field).toHaveValue("site");
-    await expect(dialog.getByText("A folder named site already exists")).toBeVisible();
-    await page.screenshot({ path: info.outputPath("existing.png") });
-    for (const taken of ["docs", "web", "site"]) {
-      await field.fill(taken);
-      await expect(create).toBeDisabled();
-    }
-    for (const bad of ["../out", "/abs", ""]) {
-      await field.fill(bad);
-      await expect(create).toBeDisabled();
-    }
-    await field.fill("docs/site");
-    await expect(create).toBeEnabled();
-    await create.click();
+    await expect(frame(page).getByRole("heading", { name: "mine" })).toBeVisible();
     await expect(page.getByRole("link", { name: `/site/${id}/` })).toBeVisible();
-    expect(readFileSync(join(path, "site/index.html"), "utf8")).toBe("<p>mine</p>");
-    expect(readFileSync(join(path, "docs/a.md"), "utf8")).toBe("# a");
-    expect(readFileSync(join(path, "docs/site/index.html"), "utf8")).toContain("<h1>");
-    // The API refuses an existing folder too.
+    const taken = await page.request.post(`/api/spaces/${id}/site`, { data: { folder: "web" } });
+    expect(taken.status()).toBe(409);
     const again = await page.request.post(`/api/spaces/${id}/site`, { data: { folder: "site" } });
-    expect(again.status()).toBe(409);
-    expect(readFileSync(join(path, "site/index.html"), "utf8")).toBe("<p>mine</p>");
+    expect(again.status()).toBe(201);
+    expect(readFileSync(join(path, "site/index.html"), "utf8")).toBe("<h1>mine</h1>");
   });
 
   test("full screen opens the page the site is on; Reload shows a change; the bar fits", async ({ page }, info) => {

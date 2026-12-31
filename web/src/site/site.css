@@ -8,6 +8,7 @@
 .ms-site[hidden] {
   display: none;
 }
+.ms-site > .ms-state,
 .ms-site-none {
   padding: var(--sp-4);
 }

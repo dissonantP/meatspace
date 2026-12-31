@@ -247,7 +247,7 @@ test("nor when whoever asked for it has already gone", async () => {
 
 test("the side asking has no route of its own for the stream's calls", async () => {
   const call = vi.fn();
-  const routes = operateRoutes({ call, withdrawn: vi.fn(), fresh: vi.fn() });
+  const routes = operateRoutes({ call, withdrawn: vi.fn(), fresh: vi.fn(), sitesAddress: vi.fn() });
   for (const [method, path] of [
     ["GET", "output"],
     ["POST", "input"],

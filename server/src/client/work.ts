@@ -232,7 +232,7 @@ async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
 const FileQuery = z.object({ root: z.string(), path: z.string(), follow: z.literal("true").optional() });
 
 /** `path` with its links followed, as far as it's there. */
-function realOf(path: string): string {
+export function realOf(path: string): string {
   try {
     return realpathSync(path);
   } catch {

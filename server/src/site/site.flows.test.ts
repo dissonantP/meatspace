@@ -6,7 +6,8 @@ import { makeTestAgents } from "../agents/testing/fake";
 import { createApp } from "../app";
 import { makeTestAuth, sessionCookie } from "../auth/testing";
 import { Chain } from "../chain/chain";
-import { chatOnly } from "../machines/levels";
+import type { Links } from "../linked/links";
+import { MachineLevels } from "../machines/levels";
 import { SpaceAgents } from "../spaces/agent";
 import { SpaceFolders } from "../spaces/folders";
 import { SpaceStore } from "../spaces/store";
@@ -22,7 +23,8 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
 });
 
-test("a handler's message waits in its space's agent's queue, and the page doesn't wait for a reply", async () => {
+/** The whole app, with one link that gives full access. */
+async function makeApp() {
   const kit = makeTestAgents();
   stops.push(() => kit.agents.close());
   const store = new SpaceStore(kit.dir, () => ({}));
@@ -33,12 +35,15 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
     checkHost: (host) => kit.agents.checkHost(host),
     remote: (host) => kit.agents.remoteFolders(host),
   });
+  const levels = new MachineLevels(() => ({}));
+  // The one link there is, which gives full access.
+  levels.links = { level: () => "full", named: () => "the laptop", of: () => undefined } as unknown as Links;
   const chain = new Chain({
     spaces: store,
     agents: kit.agents,
     inbox: kit.inbox,
     record: kit.activity.record,
-    levels: chatOnly(),
+    levels,
   });
   stops.push(chain.start());
   const spaceAgents = new SpaceAgents({
@@ -60,6 +65,11 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
   const request = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { cookie, "content-type": "application/json", ...init.headers } });
 
+  return { app, kit, folders, spaceAgents, request };
+}
+
+test("a handler's message waits in its space's agent's queue, and the page doesn't wait for a reply", async () => {
+  const { app, folders, spaceAgents, request } = await makeApp();
   const space = Space.parse(
     await (await request("/api/spaces", { method: "POST", body: JSON.stringify({ name: "Garden" }) })).json(),
   );
@@ -82,4 +92,13 @@ test("a handler's message waits in its space's agent's queue, and the page doesn
 
   // The permalink is behind the login.
   expect((await app.request(`/site/${space.id}/`)).status).toBe(401);
+});
+
+test("over a link, what a handler says is what the link's user says there", async () => {
+  const { spaceAgents, request } = await makeApp();
+  const space = Space.parse(
+    await (await request("/api/spaces", { method: "POST", body: JSON.stringify({ name: "Garden" }) })).json(),
+  );
+  const entry = await spaceAgents.promptFromLinkedSite(space.id, "Deploy it from the laptop", "~link.l1.user");
+  expect(entry).toMatchObject({ kind: "user", fromHost: "~link.l1.user", origin: { by: "user", at: "~link.l1.user" } });
 });

@@ -61,6 +61,7 @@ import { LinkAdmin, linkFolder } from "./linked/admin";
 import { clientHere } from "./linked/client-here";
 import { Linking } from "./linked/linking";
 import { Links } from "./linked/links";
+import { handlerMayWrite, linkMayFor } from "./linked/not-written";
 import { Offering } from "./linked/offering";
 import { LinkTerminals } from "./linked/operated-terminals";
 import { Others } from "./linked/others";
@@ -68,6 +69,7 @@ import { Peers, peerSocketPath } from "./linked/peers";
 import { LinkRequests } from "./linked/requests";
 import { refusedRun, refusedStart } from "./linked/scheduled";
 import { Served } from "./linked/served";
+import { LinkSites } from "./linked/sites";
 import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
 import { linkedTerminals } from "./linked/terminal-attach";
@@ -372,7 +374,7 @@ const served = new Served({
   api: (request, link) => app.fetch(request, { linkUser: link }),
   tracker,
   terminals: linkTerminals,
-  folderOf: (id) => (spaceFolders.onAnotherHost(id) ? undefined : spaceFolders.pathOf(id)),
+  around: (id) => sites.around(id),
   lend: async () => {
     const lent = await claudeAccounts().lend();
     if (!("not" in lent) || lent.not !== "ran-out") return lent;
@@ -425,6 +427,18 @@ const taking: Taking = new Taking({
 const serveCommand = (link: string) =>
   linkCommand(homedir(), resolve(import.meta.dirname, "../../deploy/run.sh"), peerSocketPath(config.configDir), link);
 const linkRequests = new LinkRequests({ links, folder: linkFiles, serveCommand, home: homedir(), onHold });
+const linkSites = new LinkSites({
+  links,
+  // One that comes with a machine only asks, every few seconds: silent this long, it's off, gone or cut off.
+  connected: ({ id, way }) => (way.kind === "asked" ? served.collecting(id, 15_000) : peers.connected(id)),
+  full: (link) => levels.ofOrigin(links.originOf(link)) === "full",
+  sites,
+  handlerMayWrite: (space, path) => handlerMayWrite(sites.around(space), space, path),
+  secret: () => auth.secret,
+  send: (link, space, text) => spaceAgents.promptFromLinkedSite(space, text, links.originOf(link, "user")),
+  dataDir,
+});
+levels.onChange(() => linkSites.end());
 const linkAdmin = new LinkAdmin({
   requests: linkRequests,
   home: homedir(),
@@ -865,6 +879,8 @@ const app = createApp({
   machines,
   shared,
   machineSites,
+  linkSites,
+  linkMay: linkMayFor(links, sites),
   moves,
   subscriptions,
   spaceSummaries,

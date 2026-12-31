@@ -2,6 +2,7 @@ import { CreateSiteRequest, SpaceId, type SpaceWithState, sitePath } from "@meat
 import { type ErrorHandler, Hono } from "hono";
 import { ConflictError } from "../agents/manager";
 import { idParam, withBody } from "../http";
+import type { LinkSites } from "../linked/sites";
 import type { SpaceAgents } from "../spaces/agent";
 import { errorResponses } from "../spaces/routes";
 import { SpaceNotFoundError } from "../spaces/store";
@@ -12,9 +13,15 @@ import type { Sites } from "./sites";
  * A space's site under /api/spaces/:id: Create site, in a new folder (answering with the space and
  * its state from `stateOf`, as the spaces API does), adopting a default folder that's already a site.
  */
-export const siteApiRoutes = (sites: Sites, stateOf: SpaceAgents["stateOf"]) =>
+export const siteApiRoutes = (sites: Sites, stateOf: SpaceAgents["stateOf"], linkSites?: Pick<LinkSites, "address">) =>
   new Hono()
     .onError(errorResponses)
+    // For a linked Meatspace's user alone, whom only Meatspace itself can name: nobody else is given such a key.
+    .get("/:id/site", (c) => {
+      const link = c.get("linkUser");
+      if (link === undefined || !linkSites) return c.json({ error: "not found" }, 404);
+      return c.json(linkSites.address(link, idParam(c, SpaceId, "space")));
+    })
     .post("/:id/site", withBody(CreateSiteRequest), async (c) => {
       const space = await sites.create(idParam(c, SpaceId, "space"), c.var.body.folder);
       return c.json({ ...space, ...stateOf(space.id) } satisfies SpaceWithState, 201);

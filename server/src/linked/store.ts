@@ -94,6 +94,10 @@ const Kept = z.object({
   notify: z.boolean().default(false),
   /** What it last said has happened in each of its spaces, so each is alerted once; none from a release before. */
   heard: z.record(z.string(), LinkHappened).optional(),
+  /** Where the other side's Sites are, as the user here typed it. */
+  sitesAddress: z.string().optional(),
+  /** Counts up when what this link lets reach here gets narrower: addresses of Sites given before then end. */
+  sitesEpoch: z.number().int().default(0),
   /** Whether it lets the user here operate its spaces. */
   operate: z.boolean().default(false),
   /** Whether it takes what the user here writes there. */
@@ -122,6 +126,7 @@ export type LinkRecord = z.infer<typeof Kept>;
 /** All a link keeps of the Meatspace at its other end, as it is before there's anything: another one starts so. */
 export const nothingYet = () => ({
   notify: false,
+  sitesAddress: undefined,
   heard: undefined,
   operate: false,
   writes: true,

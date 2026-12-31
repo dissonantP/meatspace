@@ -34,7 +34,7 @@ import type { SpaceStore } from "../spaces/store";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
 import { Operated, type OperatedOptions } from "./operated";
-import { type LinkRecord, nothingYet, type Waiting } from "./store";
+import type { LinkRecord, Waiting } from "./store";
 
 /** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
 const MOST_WAITING = LINK_LIMITS.waiting;
@@ -62,7 +62,7 @@ export type ServedOptions = {
   /** This one's API, asked as its user by a link that may operate it (see operated.ts). */
   api?: (request: Request, link: string) => Response | Promise<Response>;
   /** See `OperatedOptions`. */
-  folderOf?: (space: string) => string | undefined;
+  around: OperatedOptions["around"];
   /** The tracker, for those links. */
   tracker?: Pick<Tracker, "requests">;
   terminals?: OperatedOptions["terminals"];
@@ -90,7 +90,7 @@ export class Served {
         links,
         inbox,
         api,
-        folderOf: (space) => opts.folderOf?.(space),
+        around: opts.around,
         requests: () => opts.tracker?.requests ?? [],
         ...(opts.terminals && { terminals: opts.terminals }),
         full: (link) => this.levelOf(link) === "full",
@@ -123,8 +123,8 @@ export class Served {
   }
 
   /** Whether the other end of a link that can't be asked has asked for what waits lately. */
-  collecting(link: string): boolean {
-    return Date.now() - (this.askedAt.get(link) ?? 0) < SILENT_MS;
+  collecting(link: string, within = SILENT_MS): boolean {
+    return Date.now() - (this.askedAt.get(link) ?? 0) < within;
   }
 
   /** The link of the Meatspace that added this one's machine, made when it first asks; one at a time. */
@@ -139,8 +139,7 @@ export class Served {
     if (link.peer !== undefined && link.peer !== asker) {
       if (this.collecting(link.id)) throw new LinkedError("another Meatspace is linked to this one", 409);
       // Another one than before: what was shared by that one, and written for it, isn't this one's.
-      Object.assign(link, nothingYet());
-      link.peer = undefined;
+      links.replaced(link.id, asker);
     }
     if (link.peer === undefined) {
       link.peer = asker;

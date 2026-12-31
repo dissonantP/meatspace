@@ -51,6 +51,7 @@ import type { LinkAdmin } from "./linked/admin";
 import type { Others } from "./linked/others";
 import type { LinkRequests } from "./linked/requests";
 import { linkedRoutes } from "./linked/routes";
+import { LINK_SITE_PATH, type LinkSites } from "./linked/sites";
 import type { Taking } from "./linked/taking";
 import { takingRoutes } from "./linked/taking-routes";
 import type { AccountShare } from "./machines/account-share";
@@ -82,6 +83,7 @@ import type { SpaceAgents } from "./spaces/agent";
 import { spaceAgentRoutes } from "./spaces/agent-routes";
 import type { AllowedFolders } from "./spaces/allowed-folders";
 import type { SpaceDefaultsSetting } from "./spaces/defaults";
+import type { LinkMay } from "./spaces/doc-routes";
 import type { SpaceFolders } from "./spaces/folders";
 import type { MachineMoves } from "./spaces/machine-move";
 import { machineMoveRoutes } from "./spaces/machine-move-routes";
@@ -147,6 +149,8 @@ export function createApp({
   shared,
   machineSites,
   moves,
+  linkSites,
+  linkMay,
   activity,
   instructions,
   terminals,
@@ -226,6 +230,10 @@ export function createApp({
   machineSites?: Pick<MachineSites, "address">;
   /** Left out by tests that don't use it. */
   moves?: MachineMoves;
+  /** This one's Sites as linked Meatspaces open them; left out by tests that don't use them. */
+  linkSites?: LinkSites;
+  /** Which docs a linked one's move may rewrite wiki links in; without it, none. */
+  linkMay?: LinkMay;
   activity: ActivityLog;
   /** Left out by tests that don't use it. */
   instructions?: InstructionsStore;
@@ -322,7 +330,11 @@ export function createApp({
             void shared?.send(machine);
           },
         );
-  const app = new Hono()
+  const app = new Hono();
+  // Before all else: no login, as its key is what lets (see linked/sites.ts), and framed by the other Meatspace's App,
+  // so without the policy on who may frame this one. Every answer there is sandboxed instead.
+  if (linkSites) app.route(LINK_SITE_PATH, linkSites.app());
+  app
     .use(framedOnlyBy(() => mayEmbed?.now() ?? { origins: [], anyone: false }))
     // SameSite=Strict still lets same-site pages (other ports on this host) post forms; check their origin.
     .use("/api/*", fromBrowser(csrf()))
@@ -391,6 +403,7 @@ export function createApp({
             },
             descriptions,
             prewarmDocs,
+            linkMay,
           )
         : new Hono(),
     )
@@ -411,7 +424,10 @@ export function createApp({
           )
         : new Hono(),
     )
-    .route("/api/spaces", sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id)) : new Hono())
+    .route(
+      "/api/spaces",
+      sites && spaceAgents ? siteApiRoutes(sites, (id) => spaceAgents.stateOf(id), linkSites) : new Hono(),
+    )
     .route("/api/spaces", spaceSummaries ? spaceSummaryRoutes(spaceSummaries) : new Hono())
     .route("/api/spaces", spaceUsage ? spaceUsageRoutes(spaceUsage) : new Hono())
     .route("/api/reporting", reporting ? reportingRoutes(reporting) : new Hono())

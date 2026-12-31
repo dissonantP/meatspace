@@ -24,7 +24,10 @@ type RewriteOptions = {
   namingSpaces?: boolean;
   localOnly?: boolean;
   within?: ((space: string) => boolean) | undefined;
+  may?: DocMay | undefined;
 };
+/** Whether a doc's links may be rewritten, asked of one that has some to rewrite. */
+export type DocMay = (space: string, doc: string) => boolean | Promise<boolean>;
 
 /** A wiki link in a doc's Markdown: where its target is written (`start` to `end`), and the target. */
 type Link = { start: number; end: number; target: string };
@@ -104,11 +107,13 @@ export class Wiki {
     localOnly = false,
     /** Which spaces' docs are rewritten, for an agent that administers only some. */
     within?: (space: string) => boolean,
+    /** Which docs are, for a change made over a link. */
+    may?: DocMay,
   ): Promise<T> {
     const before = await this.snapshot();
     const result = await change();
     const names = this.layout();
-    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved), { localOnly, within });
+    await this.rewriteLinks(before, moved, () => afterMove(before.index, names, moved), { localOnly, within, may });
     return result;
   }
 
@@ -175,7 +180,7 @@ export class Wiki {
      * docs the others are skipped unresolved. `localOnly`: docs on other machines are left as they are. `within`: and
      * those of the spaces it says no to.
      */
-    { namingSpaces = false, localOnly = false, within }: RewriteOptions = {},
+    { namingSpaces = false, localOnly = false, within, may }: RewriteOptions = {},
   ): Promise<void> {
     const { index, docs } = await before;
     const after = indexAfter();
@@ -192,7 +197,8 @@ export class Wiki {
         if (same(resolveLink(l.target, d.space, after), want)) return [];
         return [[l.target, linkText(want.space, want.doc, d.space, after)] as const];
       });
-      if (edits.length) await rewrite(d.files, moved(d.space, d.doc) ?? d.doc, new Map(edits));
+      const doc = moved(d.space, d.doc) ?? d.doc;
+      if (edits.length && (!may || (await may(d.space, doc)))) await rewrite(d.files, doc, new Map(edits));
     }
   }
 

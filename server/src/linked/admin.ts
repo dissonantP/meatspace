@@ -78,6 +78,7 @@ export class LinkAdmin {
       ...(error && { error }),
       changed: changed !== undefined,
       notify: link.notify,
+      ...(link.sitesAddress && { sitesAddress: link.sitesAddress }),
       ...(way.kind === "dial" && { key: way.key, command: way.command, canAsk: canAsk(way.command) }),
       ...(way.kind === "dial" &&
         way.ask &&

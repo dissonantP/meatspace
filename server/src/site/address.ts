@@ -17,6 +17,12 @@ const hmac = (key: string, what: string[]) => createHmac("sha256", key).update(J
  */
 export const sitesKey = (secret: string, host: string) => hmac(secret, ["site addresses", host]);
 
+/**
+ * What signs the addresses of this Meatspace's own Sites over one link, which only this one ever has. `of` says which
+ * link, who is at its other end and since when (see linked/sites.ts). Kept apart from every machine's key.
+ */
+export const linkSitesKey = (secret: string, of: string[]) => hmac(secret, ["link site addresses", ...of]);
+
 /** Lets its holder use the space's Site, for a week or until `key` changes. */
 export function siteToken(key: string, spaceId: string): string {
   const until = String(Date.now() + LASTS_MS);

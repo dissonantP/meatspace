@@ -7,7 +7,10 @@ import { fileHeaders } from "./files";
 
 import type { SpaceFolders } from "./folders";
 import { readVersioned, writeVersioned } from "./space-files";
-import type { Wiki } from "./wiki";
+import type { DocMay, Wiki } from "./wiki";
+
+/** Which docs the user of the link `link` may have wiki links rewritten in. */
+export type LinkMay = (link: string) => DocMay;
 
 /**
  * A space's docs under /api/spaces/:id: the docs tree, each doc (with its version as ETag; a save
@@ -18,7 +21,12 @@ import type { Wiki } from "./wiki";
  * folder yet finds nothing; writing makes its folder first. Moving docs keeps links to them working,
  * in every space (see Wiki).
  */
-export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
+export const docRoutes = (folders: SpaceFolders, wiki: Wiki, linkMay?: LinkMay) => {
+  /** For a move over a link, the docs whose links it may rewrite: none, with nothing to say which. */
+  const overLink = (c: Context): DocMay | undefined => {
+    const link = c.get("linkUser");
+    return link === undefined ? undefined : (linkMay?.(link) ?? (() => false));
+  };
   const space = (c: Context) => idParam(c, SpaceId, "space");
   /** The space's files, with its machine up: opening them is one of the things that wakes it. */
   const awake = async (c: Context) => {
@@ -71,6 +79,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
           (s, doc) => (s === id && doc === from ? to : undefined),
           !!c.get("agentSession") && !c.get("ownOnly"),
           c.get("ownOnly")?.has,
+          overLink(c),
         );
         return done(c);
       })
@@ -93,6 +102,7 @@ export const docRoutes = (folders: SpaceFolders, wiki: Wiki) => {
           (s, doc) => (s === id && doc.startsWith(`${from}/`) ? to + doc.slice(from.length) : undefined),
           !!c.get("agentSession") && !c.get("ownOnly"),
           c.get("ownOnly")?.has,
+          overLink(c),
         );
         return done(c);
       })

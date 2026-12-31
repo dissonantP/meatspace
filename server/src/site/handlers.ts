@@ -31,6 +31,10 @@ export const SITE_HOWTO =
   "the page closes; a GET gives the latest run's output, its last 1 MB. What it leaves in the background is ended with it. While it runs another POST gets a 409, unless it has " +
   '"overlap": true.';
 
+/** Added for a site on Meatspace's machine that a linked Meatspace's user can open (see ../linked/sites.ts). */
+export const LINKED_SITE_HOWTO =
+  " It's also opened over a link, so use relative paths: over a link a Site has no Meatspace API, chat embed or cookies.";
+
 /** What's different for a site on another machine, whose pages have an origin of their own (see address.ts). */
 export const ISOLATED_SITE_HOWTO =
   " This machine isn't Meatspace's own, so the site's pages are kept apart: localStorage and sessionStorage work (that machine keeps them, shared by every " +

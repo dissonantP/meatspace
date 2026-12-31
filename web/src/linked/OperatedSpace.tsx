@@ -24,6 +24,8 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { useStoredFlag } from "../ui/storedFlag";
 import { Tabs, tabId } from "../ui/Tabs";
 import { linkedParts } from "./address";
+import { LinkedSite } from "./LinkedSite";
+import "../site/site.css";
 import { LinkedSpaceView } from "./LinkedSpaceView";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
 import { useOperatedSpaces } from "./operatedSpaces";
@@ -33,10 +35,11 @@ import "../space/space.css";
 import "../spaces/machine.css";
 
 /** What of a space there can be opened from here. */
-const PARTS: { value: "chat" | "tracker" | "files" | "terminals" | "scheduled"; label: string }[] = [
+const PARTS: { value: "chat" | "tracker" | "files" | "site" | "terminals" | "scheduled"; label: string }[] = [
   { value: "chat", label: "Chat" },
   { value: "tracker", label: "Tasks" },
   { value: "files", label: "Files" },
+  { value: "site", label: "Site" },
   { value: "terminals", label: "Terminals" },
   { value: "scheduled", label: "Scheduled" },
 ];
@@ -106,8 +109,10 @@ export function OperatedSpace(props: {
   linkedChanged: () => void;
   /** Opened for its tasks, not its chat. */
   tasks: boolean;
+  /** The link is off or waits for the user's approval: nothing is got from there, its Site included. */
+  off: boolean;
 }) {
-  const { link, name: on, space: id, marks, linkedChanged, tasks } = props;
+  const { link, name: on, space: id, marks, linkedChanged, tasks, off } = props;
   const { spaces, view, error, refresh, changed } = useOperatedSpaces(link);
   const space = spaces?.find((s) => s.id === linkedId(link, id));
   const unsent = useUnsent(link, id);
@@ -133,6 +138,9 @@ export function OperatedSpace(props: {
   // Once opened, Files stays behind the chat: what's being written there isn't lost.
   const [filesOpened, setFilesOpened] = useState(false);
   if (tab === "files" && !filesOpened) setFilesOpened(true);
+  // So does the site, with what's typed in it.
+  const [siteOpened, setSiteOpened] = useState(false);
+  if (tab === "site" && !siteOpened) setSiteOpened(true);
   // With a space already shown, the tabs stay, and Files with them: what's being written there isn't lost.
   const gone = unsent.reachable === false;
   if ((gone && !space) || (!spaces && error)) return <LinkedSpaceView link={link} name={on} space={id} />;
@@ -149,8 +157,11 @@ export function OperatedSpace(props: {
   // Named by either id, as what's said there names its own.
   const spaceOf = (named: string) => spaces?.find((s) => s.id === named || linkedParts(s.id)?.space === named);
   const routeTo = (named: string): Route => ({ view: "linked", link, space: linkedParts(named)?.space ?? named });
+  if (tab === "site" && !space.siteFolder) setTab("chat");
   const all = view as Spaces;
   const dropped = boardOpen && tab !== "tracker";
+  // A linked space's site is made on its own Meatspace.
+  const parts = space.siteFolder ? PARTS : PARTS.filter((p) => p.value !== "site");
   return (
     <section className="ms-space" aria-label={space.name}>
       <header className="ms-space-head ms-linked-head">
@@ -173,7 +184,7 @@ export function OperatedSpace(props: {
       <div className="ms-space-tabrow">
         <Tabs
           label="Space"
-          tabs={PARTS}
+          tabs={parts}
           value={tab}
           onChange={show}
           panel={panel}
@@ -232,6 +243,18 @@ export function OperatedSpace(props: {
                 <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />
               ) : (
                 <Terminals space={space} open={terminal} onOpen={setTerminal} />
+              ))}
+            {space.siteFolder &&
+              siteOpened &&
+              // Its frame would go on working by itself: it's taken down with the link.
+              (off ? (
+                tab === "site" && (
+                  <div className="ms-site">
+                    <ErrorState message={`${on} can't be reached`} onRetry={() => void refresh()} />
+                  </div>
+                )
+              ) : (
+                <LinkedSite link={link} name={on} space={space} hidden={tab !== "site"} />
               ))}
             {(tab === "files" || filesOpened) && (
               <div style={{ display: tab === "files" ? "contents" : "none" }}>

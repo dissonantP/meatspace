@@ -6,8 +6,9 @@ import { HOLDS_TEXT_SCRIPT } from "../site/holds-text";
 import { PAGE_SCRIPT } from "./page-storage";
 import { readKept } from "./site-messages";
 
-// What the pages of the Sites here keep with localStorage and sessionStorage (page-storage.ts): localStorage in
-// `<client's folder>/site-storage/<space id>.json`, sessionStorage in memory only.
+// What the pages of Sites served at a keyed address keep with localStorage and sessionStorage (page-storage.ts):
+// localStorage in a file per space, `<space id>.json`, sessionStorage in memory only. For a machine's Sites the files are
+// in `<client's folder>/site-storage`; for Meatspace's own over a link, in `<config>/data/link-site-storage/<link>`.
 
 /** The path under a Site's address that's the client's own, not the Site's. */
 export const OWN = ".meatspace";

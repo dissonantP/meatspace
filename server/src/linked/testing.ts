@@ -8,6 +8,7 @@ import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
 import { askedRoutes, linkRoutes } from "../net/link-socket";
 import { linkedAlerts } from "../notify/alerts";
+import { Sites } from "../site/sites";
 import { Linking } from "./linking";
 import { Links } from "./links";
 import { Offering } from "./offering";
@@ -63,6 +64,7 @@ export async function meatspace(made: { others: Others }[]) {
     activity: s.activity,
     descriptions: s.descriptions,
     levels: s.levels,
+    around: (id) => new Sites(s.spaces, s.folders).around(id),
   });
   /** What answers over each link to another Meatspace, while it's connected. */
   const channels = new Map<string, () => App | undefined>();

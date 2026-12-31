@@ -31,6 +31,14 @@ export class Linking {
 
   constructor(private readonly opts: LinkingOptions) {}
 
+  /** Whether some linked Meatspace's user can open the space's Site over the link. */
+  opensSite(space: string): boolean {
+    const { links, levels } = this.opts;
+    return links
+      .all()
+      .some((l) => links.live(l) && links.shows(l, space) && levels.ofOrigin(links.originOf(l.id)) === "full");
+  }
+
   /** For list_spaces: the spaces of other Meatspaces that `caller` can message, apart from this one's own. */
   list(caller: AgentSession) {
     const level = this.opts.levels.of(caller);

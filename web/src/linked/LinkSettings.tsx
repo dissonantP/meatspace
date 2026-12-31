@@ -1,4 +1,4 @@
-import { type LinkGives, type LinkInfo, LoosestMode, type MachineLevel } from "@meatspace/shared";
+import { type LinkGives, type LinkInfo, LinkSitesAddress, LoosestMode, type MachineLevel } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
 import { Panel } from "../admin/Panel";
@@ -48,7 +48,7 @@ const levels = (name: string, itAsks: boolean): { value: MachineLevel; label: st
     value: "full",
     label: "Full access",
     about: itAsks
-      ? `${name} can write as you in them, answer what agents ask, and stop agents or change their settings. If ${name} gets hacked, this machine is too.`
+      ? `${name} can write as you in them, answer what agents ask, stop agents or change their settings, and open their Sites. If ${name} gets hacked, this machine is too.`
       : `Agents here act on their messages as if from each other. If ${name} gets hacked, this machine is too.`,
   },
 ];
@@ -60,7 +60,7 @@ const ASKS = {
     primary: "Give full access",
     text: (name: string, itAsks: boolean, terminals: boolean) =>
       itAsks
-        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, and stop agents or change their settings. So it can run commands on this machine.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`} If ${name} gets hacked, this machine is too.`
+        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, stop agents or change their settings, and open their Sites, running the commands a Site lists. So it can run commands on this machine. It can't change a Site's files itself, but agents here still do when it asks them, and so can a terminal it opens here while terminals are switched on.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`} If ${name} gets hacked, this machine is too.`
         : `Agents here will act on messages from agents on ${name} as if from each other, so those can get commands run on this machine.`,
   },
   terminals: {
@@ -188,7 +188,7 @@ const opensTerminals = ({ level, terminals }: LinkGives) => level === "full" && 
 type Props = { link: LinkInfo; data: Spaces; onChanged: () => Promise<unknown>; onRemoved: () => void };
 
 /** What was changed here and not saved yet. */
-type Edit = { name?: string; on?: boolean; notify?: boolean; gives?: Partial<LinkGives> };
+type Edit = { name?: string; on?: boolean; notify?: boolean; sitesAddress?: string; gives?: Partial<LinkGives> };
 
 /** What of the changes was made after `sent` was, and so isn't saved yet. */
 function unsent({ gives, ...now }: Edit, sent: Edit): Edit {
@@ -205,10 +205,13 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
   const on = edit.on ?? link.on;
   const notify = edit.notify ?? link.notify;
   const gives: LinkGives = { ...link.gives, ...edit.gives };
+  const sitesAddress = edit.sitesAddress ?? link.sitesAddress ?? "";
+  const badAddress = !LinkSitesAddress.safeParse(sitesAddress.trim()).success;
   const dirty =
     name !== link.name ||
     on !== link.on ||
     notify !== link.notify ||
+    sitesAddress !== (link.sitesAddress ?? "") ||
     JSON.stringify(gives) !== JSON.stringify(link.gives);
   const [removing, setRemoving] = useState(false);
   /** What's still to be agreed to before saving, the first one asked now. */
@@ -233,7 +236,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     setSaving(true);
     const sent = edit;
     try {
-      await changeLink(link.id, { name, on, notify, gives });
+      await changeLink(link.id, { name, on, notify, sitesAddress: sitesAddress.trim(), gives });
       // Saved: a new name moves the address, which isn't leaving.
       release.current?.();
       await onChanged();
@@ -288,6 +291,21 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                 }
                 checked={notify}
                 onChange={(notify) => setEdit({ ...edit, notify })}
+              />
+            )}
+            {/* Its spaces don't show here over an `asked` link, so neither do its Sites. */}
+            {link.kind !== "asked" && (
+              <TextField
+                label={`Address for ${link.name}'s Sites`}
+                type="url"
+                inputMode="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="https://meatspace.example.com"
+                value={sitesAddress}
+                error={badAddress ? "Enter an https address without a path." : undefined}
+                onChange={(e) => setEdit({ ...edit, sitesAddress: e.target.value })}
+                hint={`To open Sites of ${link.name}'s spaces here: the https address its Meatspace is reached at, without a path.`}
               />
             )}
             <div className="ms-linked-who">
@@ -353,7 +371,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           <button
             type="button"
             className="primary"
-            disabled={!dirty || saving || !name.trim()}
+            disabled={!dirty || saving || !name.trim() || badAddress}
             onClick={() => (asks.length ? setConfirming(asks) : void save())}
           >
             Save

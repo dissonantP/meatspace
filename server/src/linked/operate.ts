@@ -4,6 +4,7 @@ import {
   LINK_PATH,
   type LinkAnswer,
   type LinkApiCall,
+  LinkSite,
   linkApiRoute,
   readLinkEvent,
   type TrackerBoard,
@@ -102,7 +103,7 @@ async function bytes(answer: Response, { path, download, head }: Asked): Promise
 }
 
 /** The API of a linked Meatspace for this one's user, under /api/linked/:id/api: the listed routes and no others. */
-export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh">) =>
+export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh" | "sitesAddress">) =>
   new Hono().all("/:id/api/*", bodyLimit({ maxSize: LINK_API_BODY }), async (c) => {
     const id = c.req.param("id") as string;
     const url = new URL(c.req.url);
@@ -124,7 +125,16 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh
     // The mark is in the list of its spaces, which is read now and then: read again, so it shows at once.
     if (route.guard === "needs-you" && answer.ok) await others.fresh(id);
     const download = url.searchParams.has("download");
-    return checked(answer, route.answer, name, { path, download, head: method === "HEAD", boards });
+    const given = await checked(answer, route.answer, name, { path, download, head: method === "HEAD", boards });
+    if (route.guard !== "site" || !given.ok) return given;
+    // Asked even without the user's address: one that can't be opened at all says so, not to type an address.
+    const address = others.sitesAddress(id);
+    if (!address) return c.json({});
+    // The other side says the path alone, checked to be one; where it is, the user here said.
+    const { path: there } = LinkSite.parse(await given.json());
+    if (there.split("/")[3] !== decodeURIComponent(route.params.space ?? ""))
+      throw new LinkedError(`${name} answered for another space`, 409);
+    return c.json({ url: `${address}${there}` }, 200, { "cache-control": "no-store" });
   });
 
 export const callInit = (call: LinkApiCall, signal?: AbortSignal) => ({

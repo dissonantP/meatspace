@@ -32,7 +32,7 @@ import { toldStatus } from "../machines/told";
 import type { SpaceAgents } from "./agent";
 import type { AllowedFolders } from "./allowed-folders";
 import type { SpaceDefaultsSetting } from "./defaults";
-import { docRoutes } from "./doc-routes";
+import { docRoutes, type LinkMay } from "./doc-routes";
 import { DocExistsError, DocNotFoundError, StaleDocError } from "./docs";
 import { NotTextError } from "./files";
 import type { SpaceFolders } from "./folders";
@@ -59,6 +59,8 @@ export const spaceRoutes = (
   descriptions?: Pick<SpaceDescriptions, "autoOf">,
   /** Reads every space's docs and links in the background, so the first doc opened needn't wait on it. */
   prewarmDocs = false,
+  /** Which docs a link's move may rewrite wiki links in. */
+  linkMay?: LinkMay,
 ) => {
   const wiki = new Wiki(spaces, folders);
   // After startup, not during it.
@@ -171,7 +173,7 @@ export const spaceRoutes = (
         const { kept } = await folders.tidy(made);
         return kept.length === 0 ? c.body(null, 204) : c.json({ kept } satisfies SpaceDeleted);
       })
-      .route("/", docRoutes(folders, wiki))
+      .route("/", docRoutes(folders, wiki, linkMay))
   );
 };
 

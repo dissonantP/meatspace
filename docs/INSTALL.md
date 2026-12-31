@@ -286,6 +286,15 @@ A machine that's already added as a host and runs a Meatspace of its own by the 
 - One Meatspace is linked to it this way at a time. A second is refused until the first hasn't asked for two minutes.
 - `meatspace-client meatspace-link off` on the machine stops it.
 
+#### Open its Sites
+
+The Sites of a linked Meatspace's spaces (those on its own machine) open in your App once it gives yours Full access. They're served by that Meatspace, so your browser has to reach it over https.
+
+1. In Admin › Links, on the link to it, enter that address under "Address for … Sites": https and the host, no path, such as `https://meatspace.example.com`.
+2. A login proxy in front of that Meatspace has to let the paths starting `/linked-site/` through without its sign-in, and leave their `Content-Security-Policy` header as it is. Such a page is kept apart from everything else, so your browser sends no login with what it asks for. **The key in the address is then the protection**, as for [a Site on a machine](#sites-on-the-machine): a proxy's access log shows it.
+
+As there, pick an address outside the domain of any login cookie you use in front of your own Meatspace.
+
 ### Take from a linked Meatspace
 
 Each side picks what the other may take, in the link's settings, under What it can take: its instructions, skills, roles, output styles, hooks and workflows, one by one, and its Claude login. The other side takes what it wants on its page for the link, in Admin › Links. What it takes follows the source until it's changed there. [Security](SECURITY.md#taking-from-a-link) says what that trusts.

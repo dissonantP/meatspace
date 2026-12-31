@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MachineLevel } from "./agents";
 import { LoosestMode } from "./machines";
+import { HttpsOrigin } from "./origin";
 import { SHARED_LIMITS, SharedFile, SharedTypeId } from "./shared-instructions";
 import { SpaceState } from "./space-state";
 import { SpaceId } from "./spaces";
@@ -58,6 +59,19 @@ const known = <T extends z.ZodType>(item: T, max: number) =>
 
 /** The ids of messages between linked Meatspaces. */
 export const LinkId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+
+/**
+ * Where the other side serves a space's Site over this link: the path alone, which holds the key, and nothing that
+ * could lead elsewhere once it's put after the address the user here typed.
+ */
+export const LinkSite = z.object({
+  path: z.string().regex(/^\/linked-site\/[a-z0-9]{1,32}\/[A-Za-z0-9_-]{1,64}\/\d{1,16}-[0-9a-f]{64}\/$/),
+});
+export type LinkSite = z.infer<typeof LinkSite>;
+
+/** Where this Meatspace's App opens a linked space's Site; without `url`, the user hasn't said where its Sites are. */
+export const LinkedSite = z.object({ url: z.string().optional() });
+export type LinkedSite = z.infer<typeof LinkedSite>;
 
 /** A space of the other Meatspace. */
 export const LinkedSpace = z.object({
@@ -280,6 +294,8 @@ export const LinkInfo = z.object({
   writes: z.boolean(),
   /** Whether what happens in its spaces alerts the user here; off until they turn it on. */
   notify: z.boolean(),
+  /** The https address the user typed for the other side's Sites. */
+  sitesAddress: z.string().optional(),
   /** Its release doesn't say what happens there, so nothing of it can alert. */
   cannotNotify: z.boolean().optional(),
   /** How many messages wait to go there. */
@@ -334,8 +350,18 @@ export const NewLink = z.discriminatedUnion("kind", [
 ]);
 export type NewLink = z.infer<typeof NewLink>;
 
+/** Typed by the user, never taken from what the other side says; empty takes it away. */
+// An origin has nothing that case changes: `HTTPS://Host` is taken as it's meant.
+export const LinkSitesAddress = z.union([z.literal(""), z.string().trim().toLowerCase().pipe(HttpsOrigin)]);
+
 // Strict, so a tab from a build before, whose settings meant other things, is refused rather than half read.
 export const LinkChange = z
-  .object({ name: LinkName, on: z.boolean(), notify: z.boolean(), gives: z.strictObject(LinkGives.shape) })
+  .object({
+    name: LinkName,
+    on: z.boolean(),
+    notify: z.boolean(),
+    sitesAddress: LinkSitesAddress,
+    gives: z.strictObject(LinkGives.shape),
+  })
   .partial();
 export type LinkChange = z.infer<typeof LinkChange>;

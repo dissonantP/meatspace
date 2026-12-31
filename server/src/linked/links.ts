@@ -1,5 +1,12 @@
 import { EventEmitter } from "node:events";
-import { type AlertEvent, type LinkChange, type LinkHappened, type MachineLevel, opensSpaces } from "@meatspace/shared";
+import {
+  type AlertEvent,
+  type LinkChange,
+  type LinkGives,
+  type LinkHappened,
+  type MachineLevel,
+  opensSpaces,
+} from "@meatspace/shared";
 import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
@@ -23,6 +30,23 @@ const atMostChatOnly = (level: MachineLevel) => (RANK.indexOf(level) > 2 ? "chat
 /** In `changed`, in place of another Meatspace's id. */
 export const HOST_KEY = "host-key";
 
+/** Whether a space it showed it doesn't any more. */
+function hides(was: LinkGives, now: LinkGives): boolean {
+  if (now.spaces === "all") return false;
+  return was.spaces === "all" || was.spaces.some((id) => !(now.spaces as string[]).includes(id));
+}
+
+/** The link with that id, if it lets the user at its other end operate the space just now. */
+export function operates(
+  links: Pick<Links, "get" | "live" | "shows">,
+  full: (link: string) => boolean,
+  id: string,
+  space: string,
+): LinkRecord | undefined {
+  const link = links.get(id);
+  return link && links.live(link) && full(id) && links.shows(link, space) ? link : undefined;
+}
+
 /** Why the link waits for the user's approval, if it does. */
 export function unapproved({ changed }: LinkRecord): string | undefined {
   if (changed === undefined) return undefined;
@@ -37,6 +61,7 @@ export class Links extends EventEmitter<{
   change: [id: string];
   removed: [link: LinkRecord];
   approved: [link: LinkRecord];
+  replaced: [link: LinkRecord];
 }> {
   private readonly store: LinkStore;
 
@@ -121,10 +146,12 @@ export class Links extends EventEmitter<{
       throw new LinkedError(`there's a link called ${name} already`, 409);
   }
 
-  change(id: string, { name, on, notify, gives }: LinkChange) {
+  change(id: string, { name, on, notify, gives, sitesAddress }: LinkChange) {
     const link = this.must(id);
     if (name !== undefined) this.freeName(name, id);
+    if (gives && hides(link.gives, gives)) this.endSites(id);
     Object.assign(link, {
+      ...(sitesAddress !== undefined && { sitesAddress: sitesAddress || undefined }),
       ...(name !== undefined && { name }),
       ...(on !== undefined && { off: !on }),
       // Turned off, what happens meanwhile isn't alerted later.
@@ -133,6 +160,12 @@ export class Links extends EventEmitter<{
       ...(gives && { gives }),
     });
     this.changed(id);
+  }
+
+  /** Addresses of Sites given to the other end so far stop working for good (see sites.ts). */
+  endSites(id: string) {
+    this.must(id).sitesEpoch += 1;
+    this.store.save();
   }
 
   /** The host of a link dialled over SSH shows another key than the one kept: nothing goes until the user approves. */
@@ -170,6 +203,18 @@ export class Links extends EventEmitter<{
     this.store.save();
     this.emit("removed", link);
     this.emit("change", id);
+  }
+
+  /**
+   * Another Meatspace than before is at the other end, on a link nothing has to be approved for: nothing of the one
+   * before is its, and with `gives`, it isn't given what that one was.
+   */
+  replaced(id: string, peer: string, gives?: LinkGives) {
+    const link = this.must(id);
+    Object.assign(link, { ...(gives && { gives }), ...nothingYet(), peer });
+    link.sitesEpoch += 1;
+    this.emit("replaced", link);
+    this.changed(id);
   }
 
   /** Keeps which Meatspace is at the other end; false if it's another than before, which the user then has to approve. */

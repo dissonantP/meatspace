@@ -292,6 +292,15 @@ export class SpaceAgents {
   }
 
   /**
+   * What a handler of a Site here tells its space's agent when a linked Meatspace's user has it open: what they click is
+   * what they say, kept as from there (`at`), as what they write in the chat is.
+   */
+  async promptFromLinkedSite(spaceId: string, text: string, at: string) {
+    const entry = { from: null, kind: "user", text, wrote: text, fromHost: at, origin: { by: "user", at } } as const;
+    return this.post(spaceId, entry, (agent) => mustBeOn(meatspaceHost(), agent));
+  }
+
+  /**
    * What a handler of a Site on `host` tells its space's agent. It's that machine's word, not the user's, so it goes in
    * the inbox, reaches only an agent there, and only so often. One that came before isn't delivered again; one for a
    * space that isn't there any more is dropped.

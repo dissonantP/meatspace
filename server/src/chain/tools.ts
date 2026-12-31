@@ -27,7 +27,7 @@ import { toldStatus } from "../machines/told";
 import type { RepliesSetting } from "../replies";
 import type { Tracker } from "../requests/tracker";
 import type { RoleStore } from "../roles/store";
-import { ISOLATED_SITE_HOWTO, SITE_HOWTO } from "../site/handlers";
+import { ISOLATED_SITE_HOWTO, LINKED_SITE_HOWTO, SITE_HOWTO } from "../site/handlers";
 import type { AcrossMachines } from "../spaces/across-machines";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceFolders } from "../spaces/folders";
@@ -282,7 +282,7 @@ export function makeTools(
         const own = session.spaceId && spaces.has(session.spaceId) ? spaces.get(session.spaceId) : undefined;
         return {
           session: agent(session),
-          space: own ? { id: own.id, name: own.name, ...siteOf(own, host) } : null,
+          space: own ? { id: own.id, name: own.name, ...siteOf(own, host, linking?.opensSite(own.id)) } : null,
           manager: manager ? agent(agents.get(manager) as AgentSession) : null,
         };
       },
@@ -498,8 +498,8 @@ async function described(server: McpServer): Promise<string> {
 }
 
 /** The space's site, for its agent on `host` to build. */
-export function siteOf({ id, settings: { siteFolder, folder } }: Space, host: string) {
-  const howItWorks = isRemote({ host }) ? SITE_HOWTO + ISOLATED_SITE_HOWTO : SITE_HOWTO;
+export function siteOf({ id, settings: { siteFolder, folder } }: Space, host: string, overLink?: boolean) {
+  const howItWorks = SITE_HOWTO + (isRemote({ host }) ? ISOLATED_SITE_HOWTO : overLink ? LINKED_SITE_HOWTO : "");
   return siteFolder && folder?.path
     ? { site: { folder: join(folder.path, siteFolder), permalink: sitePath(id), howItWorks } }
     : {};
