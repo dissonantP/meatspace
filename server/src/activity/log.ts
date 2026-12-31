@@ -1,7 +1,18 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { ACTIVITY_VERSION, ActivityEvent, type ActivityPage, type ActivityPayload } from "@meatspace/shared";
+import { z } from "zod";
 import { originOf } from "../agents/off-machine";
+import type { Arrival, SpaceState } from "../handover/state";
 
 /** What the agent runtime records: an event, or a streamed chunk of an agent message or thought. */
 export type ActivityInput =
@@ -24,7 +35,9 @@ export function summarize(value: unknown): string {
 }
 
 /** Session ids become file names, so only plain ones (Claude's are UUIDs). */
-const SESSION_ID = /^[A-Za-z0-9_-]+$/;
+/** In the log's folder: the position reached when logs were last dropped. */
+const POS = "pos";
+export const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const EXT = ".jsonl";
 
 /** At most `limit` of the events, from the start or (`latest`) the end. */
@@ -63,6 +76,8 @@ export class ActivityLog {
     this.dir = join(dataDir, "log");
     // Owner-only, like sessions.json: it holds the chats.
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const high = join(this.dir, POS);
+    if (existsSync(high)) this.pos = Number(readFileSync(high, "utf8")) || 0;
     for (const id of this.sessions()) {
       const events = this.events(id);
       this.seqs.set(id, events.at(-1)?.seq ?? 0);
@@ -242,6 +257,61 @@ export class ActivityLog {
     if (!SESSION_ID.test(sessionId)) throw new Error(`bad session id: ${sessionId}`);
     return join(this.dir, `${sessionId}${EXT}`);
   }
+
+  /**
+   * See handover/state.ts: the logs, whole. A position counts across one Meatspace's whole log, so what arrives is
+   * numbered again, after what's here, in the order it was written.
+   */
+  handover(): SpaceState<Record<string, ActivityEvent[]>> {
+    return {
+      schema: z.record(z.string(), z.array(ActivityEvent)),
+      export: ({ logs }) =>
+        Object.fromEntries(
+          [...logs].flatMap((id) => (SESSION_ID.test(id) && this.has(id) ? [[id, this.events(id)]] : [])),
+        ),
+      import: (part, { spaces, logs, origin }) => {
+        const arriving = Object.entries(part)
+          .filter(([id]) => logs.has(id) && !this.has(id))
+          .flatMap(([id, events]) => events.map((e) => ({ ...arrived(e, spaces, origin), sessionId: id })))
+          .sort((a, b) => a.pos - b.pos)
+          .map((e, i) => ({ ...e, pos: this.pos + i + 1 }));
+        for (const id of new Set(arriving.map((e) => e.sessionId))) {
+          const events = arriving.filter((e) => e.sessionId === id);
+          const file = this.file(id);
+          writeFileSync(`${file}.tmp`, events.map((e) => `${JSON.stringify(e)}\n`).join(""), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+          this.seqs.set(id, events.at(-1)?.seq ?? 0);
+          this.lastPos.set(id, events.at(-1)?.pos ?? 0);
+          const first = events[0]?.ts;
+          if (first && first < (this.start ?? "~")) this.start = first;
+        }
+        this.pos += arriving.length;
+      },
+      drop: ({ logs }) => {
+        // Positions never go back, though the files that had the highest go: cursors are kept at them.
+        writeFileSync(join(this.dir, POS), String(this.pos), { mode: 0o600 });
+        for (const id of logs) {
+          if (!SESSION_ID.test(id)) continue;
+          rmSync(this.file(id), { force: true });
+          this.seqs.delete(id);
+          this.lastPos.delete(id);
+          this.open.delete(id);
+        }
+      },
+    };
+  }
+}
+
+/** An event of a handed space's log as it's kept here: its agent is on this machine now, and others' words are theirs. */
+function arrived(e: ActivityEvent, spaces: ReadonlySet<string>, origin: Arrival["origin"]): ActivityEvent {
+  if (e.type === "session_created" || e.type === "session_ended") {
+    const { host: _, spaceId, ...rest } = e;
+    return spaceId && spaces.has(spaceId) ? { ...rest, spaceId } : rest;
+  }
+  if (e.type === "task_run_ended" && e.fromHost) return { ...e, fromHost: origin(e.fromHost, undefined) };
+  if (e.type === "steer_sent" && e.about?.fromHost)
+    return { ...e, about: { ...e.about, fromHost: origin(e.about.fromHost, undefined) } };
+  return e;
 }
 
 function parsed(line: string): ActivityEvent[] {

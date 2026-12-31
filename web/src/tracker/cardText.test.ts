@@ -122,3 +122,10 @@ test("what's asked loses its marks, and whole it keeps its lines", () => {
   expect(lineOf(asked)).toBe("Which one? this that");
   expect(lineOf(asked, now, true)).toBe("Which one?\n\nthis\nthat");
 });
+
+test("a card with no start or question isn't called running unless it is", () => {
+  expect(lineOf(card({ status: "queued" }))).toBe("Waiting to start");
+  expect(lineOf(card({ status: "sleeping" }))).toBe("Sleeping");
+  expect(lineOf(card({ status: "blocked" }))).toBe("Waiting for you");
+  expect(lineOf(card({ status: "running" }))).toBe("Running");
+});

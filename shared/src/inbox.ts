@@ -55,6 +55,10 @@ export const InboxEntry = z.object({
   person: z.boolean().optional(),
   /** A linked message that answers one of this Meatspace's. */
   answers: z.boolean().optional(),
+  /** A linked one that's the brief of a worker the other side had made here. */
+  brief: z.boolean().optional(),
+  /** A linked one: what the other Meatspace gave as the reason something didn't happen, in its own words. */
+  theirs: z.boolean().optional(),
   /** For an automatic report, the session it's about. */
   about: z.string().optional(),
   /** For a briefing, the subscription it's for. */

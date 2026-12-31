@@ -17,6 +17,10 @@ const LOOSENESS: Record<string, number> = {
 };
 export const looseness = (mode: string) => (Object.hasOwn(LOOSENESS, mode) ? (LOOSENESS[mode] as number) : 4);
 
+/** Whether an agent arriving from elsewhere may keep `mode` under `cap`: only one whose looseness is known. */
+export const keepsMode = (cap: string, mode: string) =>
+  mode === cap || (Object.hasOwn(LOOSENESS, mode) && looseness(mode) <= looseness(cap));
+
 export const allowsMode = (loosest: LoosestMode, mode: string) =>
   loosest === "bypassPermissions" || looseness(mode) <= looseness(loosest);
 

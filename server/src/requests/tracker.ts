@@ -1,4 +1,10 @@
-import { type ChangeRequest, RequestTitle, type TrackerAsk, withoutMarkers } from "@meatspace/shared";
+import {
+  type ChangeRequest,
+  type RequestStatus,
+  RequestTitle,
+  type TrackerAsk,
+  withoutMarkers,
+} from "@meatspace/shared";
 import type { Once } from "../agents/holder/current-call";
 import type { AgentEvent, AgentManager } from "../agents/manager";
 import { originOf } from "../agents/off-machine";
@@ -232,10 +238,10 @@ export class Tracker {
   add(
     spaceId: string,
     title: string,
-    { host, parent }: { host?: string | undefined; parent?: string | undefined } = {},
+    { host, parent, link }: { host?: string | undefined; parent?: string | undefined; link?: string | undefined } = {},
   ) {
     if (parent) this.must(parent);
-    const request = this.store.add(this.homeOf(spaceId), title, { host, parent });
+    const request = this.store.add(this.homeOf(spaceId), title, { host, parent, link });
     putOn(this.store.space(spaceId), request.id);
     this.store.save();
     return request;
@@ -278,6 +284,47 @@ export class Tracker {
       this.store.save();
       return made.id;
     };
+  }
+
+  /**
+   * A part of the task agent `from` is on, or of nothing if it's on none and names one (`task`), that's handed to the
+   * Meatspace at the other end of `link`. It's kept in `from`'s space; undefined with no task to speak of.
+   */
+  handToLink(from: string, link: string, task?: string): { id: string; title: string } | undefined {
+    const session = this.opts.agents.get(from);
+    if (!session?.spaceId) return undefined;
+    const current = this.store.upFrom(this.requestOf(from)).find((r) => !r.doneAt);
+    const named = task === undefined ? undefined : this.store.request(task);
+    if (task !== undefined && (named ? !this.mayUse(session.spaceId, named.id) : isId(task)))
+      throw new RequestRefusedError("no such task of yours: the tracker tool lists them");
+    const title = named?.title ?? task ?? current?.title;
+    if (title === undefined) return undefined;
+    if (!RequestTitle.safeParse(title).success) throw new RequestRefusedError("a task's title is 1 to 500 characters");
+    const parent = named?.id ?? current?.id;
+    const made = this.store.add(this.homeOf(session.spaceId), title, {
+      parent,
+      host: originOf(session),
+      handed: { link },
+    });
+    this.store.save();
+    return { id: made.id, title: made.title };
+  }
+
+  /** How a handed part stands where it was handed, as heard from there: finished there is finished here. */
+  heardOfPart(id: string, status: RequestStatus | "gone" | "never") {
+    const request = this.store.request(id);
+    if (!request?.handed || request.doneAt) return;
+    // It never started there, so there's no part.
+    if (status === "never") return this.remove(id, request.home);
+    // Deleted there with the part unfinished: closed as one whose space is deleted here.
+    if (status === "gone") {
+      this.store.close(request, new Date().toISOString(), "space_deleted");
+      return this.store.save();
+    }
+    if (status === "done") return this.finish(id, request.home);
+    if (request.handed.status === status) return;
+    request.handed.status = status;
+    this.store.save();
   }
 
   /** The space's agent goes on with a request, finished or not. */
@@ -559,6 +606,11 @@ export class Tracker {
       delete this.store.data.spaces[id];
     }
     this.store.save();
+  }
+
+  /** See handover/state.ts. */
+  handover() {
+    return this.store.handover();
   }
 }
 

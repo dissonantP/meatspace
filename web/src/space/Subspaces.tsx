@@ -23,23 +23,27 @@ type Props = {
   routeTo: (id: string) => Route;
   /** Opens the new-space form with this parent. */
   onNewSpace: (parent: string) => void;
+  /** Handed to another Meatspace: nothing is added here. */
+  readOnly?: boolean;
 };
 
 /**
  * The Subspaces tab as a branch rail: the space, New subspace, a line down from its dot into each child (its
  * state, name and how many subspaces it has; clicking one opens it), or No subspaces.
  */
-export function Subspaces({ space, subspaces, routeTo, onNewSpace }: Props) {
+export function Subspaces({ space, subspaces, routeTo, onNewSpace, readOnly }: Props) {
   return (
     <div className="ms-subspaces">
       <div className="ms-rail-parent">
         <Row icons={dot(space)}>{space.name}</Row>
       </div>
-      <div className="ms-rail-indent">
-        <Row icons={<Icon name="plus" />} muted onOpen={() => onNewSpace(space.id)}>
-          New subspace
-        </Row>
-      </div>
+      {!readOnly && (
+        <div className="ms-rail-indent">
+          <Row icons={<Icon name="plus" />} muted onOpen={() => onNewSpace(space.id)}>
+            New subspace
+          </Row>
+        </div>
+      )}
       {subspaces.length ? (
         <ul className="ms-rail" aria-label="Subspaces">
           {subspaces.map((s) => (

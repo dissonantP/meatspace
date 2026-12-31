@@ -325,11 +325,11 @@
 .ms-tag-on {
   flex-wrap: wrap;
 }
-.ms-tag-on > .ms-machine-chip {
+:is(.ms-tag-on, .ms-card-by) > .ms-machine-chip {
   max-width: 100%;
   white-space: normal;
 }
-.ms-tag-on .ms-machine-name {
+:is(.ms-tag-on, .ms-card-by) .ms-machine-name {
   overflow: visible;
   overflow-wrap: anywhere;
 }

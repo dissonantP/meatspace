@@ -13,6 +13,7 @@ export * from "./daily";
 export * from "./docs";
 export * from "./environments";
 export * from "./flows";
+export * from "./handover";
 export * from "./health";
 export * from "./heartbeat";
 export * from "./inbox";

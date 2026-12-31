@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { ZodError, z } from "zod";
 import type { ScriptToken } from "../auth/script-token";
+import { ChainError } from "../chain/chain";
 import { lifecycle } from "../health/lifecycle";
 import type { RestartWait } from "../health/restart-wait";
 import { withBody } from "../http";
@@ -39,6 +40,8 @@ export const scriptRoutes = (token: ScriptToken, spaceAgents: SpaceAgents, resta
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
       if (e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
       if (e instanceof SpaceAgentError) return c.json({ error: e.message }, 400);
+      // The space takes nothing now, as one that's handed over doesn't.
+      if (e instanceof ChainError) return c.json({ error: e.message }, 409);
       throw e;
     })
     .use(

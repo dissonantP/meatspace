@@ -1,6 +1,7 @@
 import { CreateSiteRequest, SpaceId, type SpaceWithState, sitePath } from "@meatspace/shared";
 import { type ErrorHandler, Hono } from "hono";
 import { ConflictError } from "../agents/manager";
+import { OWN, withStorage } from "../client/site-storage";
 import { idParam, withBody } from "../http";
 import type { LinkSites } from "../linked/sites";
 import type { SpaceAgents } from "../spaces/agent";
@@ -51,6 +52,8 @@ export const siteRoutes = (
   sites: Sites,
   addressThere: AddressThere,
   send: (spaceId: string, text: string) => unknown,
+  /** The script that brings what a handed-over Site's pages had stored into this browser, if the space is one. */
+  handedData?: (spaceId: string) => string | undefined,
 ) =>
   new Hono().onError(errors).all("/:id/*", async (c) => {
     const id = c.req.param("id");
@@ -62,7 +65,14 @@ export const siteRoutes = (
     if (site.runner) {
       // Only from the site's own pages (or typed in): another app on this site can't run them, even with a GET.
       const own = ["same-origin", "none", undefined].includes(c.req.header("sec-fetch-site"));
-      return serveSite(c, { ...site, runner: site.runner }, { id, base, own, send: async (text) => send(id, text) });
+      const served = { ...site, runner: site.runner };
+      const serve = () => serveSite(c, served, { id, base, own, send: async (text) => send(id, text) });
+      const seed = handedData?.(id);
+      if (seed === undefined) return serve();
+      const path = under(c, base);
+      if (path.split("?")[0] === `${OWN}/storage.js`)
+        return c.body(seed, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
+      return withStorage(await serve(), path, c.req.header("sec-fetch-dest"));
     }
     if (!["GET", "HEAD"].includes(c.req.method)) return c.text("this site has its own address", 405);
     // Opened, not fetched: the pages of this machine's own sites, on the App's origin, could read the address.

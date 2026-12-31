@@ -177,6 +177,7 @@ export function agentsWithChain(
     record,
     levels,
     requestOf: (id) => tracker.requestOf(id),
+    linked: () => linking?.(),
     history: (id) => activity.events(id),
     onHold,
     heldSince,

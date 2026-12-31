@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FAKE_HOST, projectsFixture } from "../playwright.config";
-import { pin, unpinAll } from "./pins";
+import { unpinAll } from "./pins";
 
 // QA for tasks 180 (layout on very wide screens) and 183 (Rename and Settings only in the space's ⋯).
 // Runs on the laptop project at 1440x900, 2560x1080 and 3440x1440, and on the phone project at 390x844.
@@ -139,14 +139,18 @@ for (const project of Object.keys(SIZES))
         // Left-anchored under the tabs, the composer in line with the messages.
         expect(Math.abs(column.x - tabs.x)).toBeLessThan(40);
         expect(Math.abs(composer.x - column.x)).toBeLessThan(40);
-        // About a reading column: well short of a wide window.
-        expect(column.width).toBeLessThan(1000);
+        // The text keeps a reading width, well short of a wide window, however wide the column is.
+        const reply = await box(chat.locator(".ms-chat-agent").last());
+        expect(reply.width).toBeLessThan(1000);
         await noSidewaysScroll(page);
         await page.screenshot({ path: info.outputPath("chat.png") });
       });
 
       test("New space follows the pins; navigator mode labels fit", async ({ page }, info) => {
-        await pin(page, "home");
+        // The pins are the server's, and other files running alongside remove all of them: this page gets its own.
+        await page.route("**/api/settings/pins", (r) =>
+          r.fulfill({ json: { pins: [{ space: "home", tab: "chat" }] } }),
+        );
         await page.goto("/s/home");
         const pins = page.locator(".ms-pins");
         await expect(pins.getByRole("button", { name: "local, Chat", exact: true })).toBeVisible();

@@ -43,6 +43,10 @@ import { flowBodyLimit, flowRoutes } from "./flows/routes";
 import { runnableWorkflow, spaceSession, spaceWorkflowRoutes } from "./flows/run";
 import { sessionReader, spaceReader } from "./flows/session";
 import type { FlowStore } from "./flows/store";
+import type { Giving } from "./handover/giving";
+import { heldWrites } from "./handover/held-writes";
+import { handoverRoutes } from "./handover/routes";
+import type { HandoverTaker } from "./handover/taking";
 import { healthRoutes } from "./health/routes";
 import type { SkillOverridesSetting } from "./instructions/overrides";
 import { instructionRoutes, skillOverrideRoutes } from "./instructions/routes";
@@ -175,6 +179,7 @@ export function createApp({
   speech,
   speechTimings,
   linked,
+  handover,
   webDist,
   prewarmDocs,
   configDir,
@@ -276,6 +281,8 @@ export function createApp({
   speechTimings?: TimingLog;
   /** The Meatspaces this one is linked to; left out by tests that don't use them. */
   linked?: { admin: LinkAdmin; others: Others; taking?: Taking; requests?: LinkRequests };
+  /** Handing spaces between linked Meatspaces; left out by tests that don't use it. */
+  handover?: { giving: Giving; taker: HandoverTaker };
   webDist?: string;
   /** Reads every space's docs in the background once started, so the first doc opened needn't wait on it. */
   prewarmDocs?: boolean;
@@ -360,6 +367,23 @@ export function createApp({
       }),
     )
     .route("/api", authApi.session)
+    // A space that's being or was handed over stays as it is: its chat, settings and docs can be read, no more.
+    .use("/api/spaces/:id/*", held(spaces?.store))
+    .use("/api/spaces/:id", held(spaces?.store))
+    .use(
+      "/api/*",
+      heldWrites(spaces?.store, (name) => {
+        const task = tasks?.list().find((t) => t.id === name);
+        const subscription = subscriptions?.list().find((s) => s.id === name);
+        return [
+          agents.get(name)?.spaceId,
+          task?.spaceId,
+          task?.output?.spaceId,
+          tracker?.requests.find((r) => r.id === name)?.home,
+          subscription && agents.get(subscription.watcher)?.spaceId,
+        ];
+      }),
+    )
     // What agents can use: every route behind a session, but the user's own.
     .get("/api/routes", (c): Response => {
       const own = !!c.get("ownOnly");
@@ -457,6 +481,7 @@ export function createApp({
           })
         : new Hono(),
     )
+    .route("/api/handover", handover ? handoverRoutes(handover) : new Hono())
     .route("/api/linked", linked ? linkedRoutes(linked.admin, linked.others) : new Hono())
     .route("/api/taking", linked?.taking ? takingRoutes(linked.taking) : new Hono())
     .route("/api/overview", overview ? overviewRoutes(overview) : new Hono())
@@ -483,7 +508,16 @@ export function createApp({
       "/api/requests",
       tracker && spaces && spaceAgents
         ? requestRoutes(
-            { tracker, spaces: spaces.store, spaceAgents, agents, inbox, schedules: tasks, limitedUntil },
+            {
+              tracker,
+              spaces: spaces.store,
+              spaceAgents,
+              agents,
+              inbox,
+              schedules: tasks,
+              limitedUntil,
+              linkName: (id) => linked?.others.linkName(id),
+            },
             levels,
           )
         : new Hono(),
@@ -532,6 +566,10 @@ export function createApp({
     // Spaces' sites, behind the same login; logged out, a page shows the login page at its own address.
     .use("/site/*", fromBrowser(csrf()))
     .use("/site/*", requireSession(auth, { refuse: (c) => loginPage(c, webDist) }))
+    .use("/site/:id/*", async (c, next) => {
+      const why = spaces?.store.held(c.req.param("id"));
+      return why ? c.text(why, 409) : next();
+    })
     .route(
       "/site",
       sites && spaceAgents
@@ -539,6 +577,7 @@ export function createApp({
             sites,
             async (id, host) => machineSites?.address(id, host),
             (id, text) => spaceAgents.promptFromSite(id, text),
+            (id) => handover?.taker.siteData(id),
           )
         : new Hono(),
     );
@@ -556,6 +595,17 @@ export function createApp({
   return app;
 }
 
+/** Refuses a change to a held space, and its files and Site as they're no longer this one's to read. */
+const held =
+  (spaces?: SpaceStore): MiddlewareHandler =>
+  async (c, next) => {
+    const why = spaces?.held(c.req.param("id") as string);
+    const reads = c.req.method === "GET" || c.req.method === "HEAD";
+    return why && !(reads && !/^\/api\/spaces\/[^/]+\/(files|site|git|commands)\b/.test(c.req.path))
+      ? c.json({ error: why }, 409)
+      : next();
+  };
+
 /** The UI's index.html, which shows the login page, as a 401; without the UI, just the 401. */
 function loginPage(c: Context, webDist?: string) {
   const index = webDist && join(webDist, "index.html");
@@ -568,7 +618,7 @@ function loginPage(c: Context, webDist?: string) {
  * Ends the terminals of spaces that were deleted, so no terminal is left without a space. If
  * herdr-core can't be reached they're left there, and the spaces are deleted all the same.
  */
-async function endTerminals(terminals: TerminalBackend, spaceIds: Set<string>) {
+export async function endTerminals(terminals: TerminalBackend, spaceIds: Set<string>) {
   try {
     const gone = (await terminals.list()).filter((t) => spaceIds.has(t.spaceId));
     await Promise.all(gone.map((t) => terminals.kill(t.id)));

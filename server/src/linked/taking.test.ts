@@ -38,6 +38,7 @@ async function two() {
         account: false,
         loosestMode: "auto",
         terminals: false,
+        workers: false,
         items,
         ...more,
       },

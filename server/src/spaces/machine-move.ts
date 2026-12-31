@@ -179,6 +179,9 @@ export class MachineMoves {
     const from = hostOf(spaces.get(spaceId).settings);
     // Without waiting, so that nothing starts before they're held: another machine's links are followed in the move.
     const members = this.members(spaceId, req, this.asSeenHere(from));
+    // One being handed to another Meatspace would take the move's hold with it.
+    const held = members.flatMap((m) => spaces.held(m.space.id) ?? [])[0];
+    if (held) throw new BadSpaceChangeError(held);
     if (from === req.host) throw new BadSpaceChangeError(`the space is on ${req.host} already`);
     const stop = new AbortController();
     // `move` ends this itself, always after its first wait.

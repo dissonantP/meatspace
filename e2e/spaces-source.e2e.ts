@@ -22,8 +22,9 @@ test("the App's tree is the spaces under Home, from /api/spaces only", async ({ 
       await expect(page.getByRole("heading", { name: "local" })).toBeVisible();
       await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
     }
+    // Home heads the tree, under the navigator's Tracker and Daily goals rows.
     await expect(
-      navigator.locator(".ms-row").first().getByRole("button", { name: "local", exact: true }),
+      navigator.locator(".ms-nav-tree .ms-row").first().getByRole("button", { name: "local", exact: true }),
     ).toBeVisible();
     await expect(navigator.getByRole("button", { name, exact: true })).toBeVisible();
   }

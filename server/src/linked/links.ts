@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { realpathSync } from "node:fs";
+import { relative, sep } from "node:path";
 import {
   type AlertEvent,
   type LinkChange,
@@ -64,6 +66,12 @@ export class Links extends EventEmitter<{
   replaced: [link: LinkRecord];
 }> {
   private readonly store: LinkStore;
+  private readonly keeping: ((id: string) => string | undefined)[] = [];
+
+  /** `why` says why a link can't be removed just now, if it can't. */
+  keepWhile(why: (id: string) => string | undefined) {
+    this.keeping.push(why);
+  }
 
   constructor(dataDir: string) {
     super();
@@ -199,6 +207,10 @@ export class Links extends EventEmitter<{
 
   remove(id: string) {
     const link = this.must(id);
+    for (const keeps of this.keeping) {
+      const why = keeps(id);
+      if (why) throw new LinkedError(why, 409);
+    }
     this.store.value.links = this.all().filter((l) => l.id !== id);
     this.store.save();
     this.emit("removed", link);
@@ -245,8 +257,45 @@ export class Links extends EventEmitter<{
   }
 
   /** Whether the space shows at the other end. */
-  shows({ gives }: LinkRecord, space: string): boolean {
-    return gives.spaces === "all" || (gives.spaces as string[]).includes(space);
+  /**
+   * Also a space its agents had made under one it's shown, while it's shown that one, and while a folder it borrowed is
+   * still of one it's shown.
+   */
+  shows(link: LinkRecord, space: string): boolean {
+    const { gives, made } = link;
+    if (gives.spaces === "all" || (gives.spaces as string[]).includes(space)) return true;
+    return made.some(
+      (m) =>
+        m.space === space &&
+        m.under !== space &&
+        this.shows(link, m.under) &&
+        (m.within === undefined || this.within(link, m.within)),
+    );
+  }
+
+  /** A space's folder on this machine; set by what has the spaces (see LinkedWorkers). */
+  folderOf: (space: string) => string | undefined = () => undefined;
+
+  spaceIds: () => string[] = () => [];
+
+  /** The folders the link is shown in their own right: not by way of one a worker of its borrowed. */
+  folders(link: LinkRecord): string[] {
+    const { gives, made } = link;
+    const own = made.flatMap((m) => (m.space && m.within === undefined && this.shows(link, m.space) ? [m.space] : []));
+    const picked = gives.spaces === "all" ? this.spaceIds() : (gives.spaces as string[]);
+    return [...picked, ...own].flatMap((id) => this.folderOf(id) ?? []);
+  }
+
+  /** Whether the folder `real` (its real path) is in one of those. */
+  within(link: LinkRecord, real: string): boolean {
+    return this.folders(link).some((folder) => {
+      try {
+        const to = relative(realpathSync(folder), real);
+        return to !== ".." && !to.startsWith(`..${sep}`) && !to.startsWith(sep);
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** Whether the other end may start messaging the space. */
@@ -285,5 +334,24 @@ export class Links extends EventEmitter<{
   /** The origin under which what comes over the link is kept. */
   originOf(id: string, kind?: "user" | "limited"): string {
     return linkOrigin(id, kind);
+  }
+
+  /** Takes spaces that were handed over out of what every link is given and keeps of workers. */
+  forgetSpaces(ids: ReadonlySet<string>) {
+    for (const link of this.all()) {
+      const { spaces } = link.gives;
+      if (spaces !== "all") link.gives = { ...link.gives, spaces: spaces.filter((id) => !ids.has(id)) };
+      link.made = link.made.filter((m) => !(m.space && ids.has(m.space)));
+      link.workers = link.workers.filter((w) => !ids.has(w.by));
+    }
+    this.save();
+  }
+
+  /** Also shows these spaces over the link, at the level: the level is the link's, for all it shows. */
+  show(id: string, spaces: string[], level: MachineLevel) {
+    const { gives } = this.must(id);
+    const shown =
+      gives.spaces === "all" ? gives.spaces : ([...new Set([...gives.spaces, ...spaces])] as typeof gives.spaces);
+    this.change(id, { gives: { ...gives, spaces: shown, level } });
   }
 }

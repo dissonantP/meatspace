@@ -338,7 +338,7 @@ export class SpaceAgents {
     this.opts.spaces.get(spaceId);
     const { id, from, text, request } = entry;
     // Before an agent is started for it.
-    const no = this.opts.chain.notSend(entry, { id: this.of(spaceId)?.id, spaceId });
+    const no = this.opts.spaces.held(spaceId) || this.opts.chain.notSend(entry, { id: this.of(spaceId)?.id, spaceId });
     if (no) throw new ChainError(no);
     const { firstMessages } = this.opts;
     const preamble = this.takePreamble(spaceId, (preamble) => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentSession, HOME_SPACE_ID } from "@meatspace/shared";
 import { z } from "zod";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 
 /** A closing that a briefing says: a line of fact, at a time. */
@@ -120,6 +121,27 @@ export class Closures {
 
   private save() {
     writeJsonFile(this.file, this.stored);
+  }
+
+  /**
+   * See handover/state.ts. What closed in handed spaces isn't taken along: it's only for briefings not yet given, and
+   * those start afresh on the other side. It's only dropped here, so no one is told of it.
+   */
+  handover(): SpaceState<null> {
+    return {
+      schema: z.null(),
+      export: () => null,
+      import: () => {},
+      drop: ({ spaces }) => {
+        const kept = <T extends Place>(e: T) => !spaces.has(e.home);
+        this.stored = {
+          sessions: this.stored.sessions.filter(kept),
+          lines: this.stored.lines.filter(kept),
+          moved: Object.fromEntries(Object.entries(this.stored.moved).filter(([id]) => !spaces.has(id))),
+        };
+        this.save();
+      },
+    };
   }
 }
 

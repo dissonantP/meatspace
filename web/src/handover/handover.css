@@ -1,0 +1,63 @@
+/* Handing spaces over (HandoverPanels.tsx, HandedStatus.tsx). Only tokens. */
+.ms-handed,
+.ms-handover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.ms-handed {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-handover-row {
+  justify-content: space-between;
+  padding-bottom: var(--sp-4);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ms-handover-muted {
+  color: var(--muted);
+}
+.ms-handover-action {
+  align-self: flex-start;
+}
+.ms-handover-tree,
+.ms-handover-notes {
+  margin: 0;
+  padding-left: 1.25em;
+}
+.ms-handover-tree {
+  list-style: none;
+  padding-left: 0;
+}
+.ms-handover-tree .ms-handover-tree {
+  padding-left: var(--sp-4);
+}
+.ms-handover-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  color: var(--muted);
+}
+.ms-handover-runs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  overflow-wrap: anywhere;
+}
+.ms-handover-runs h3 {
+  margin: 0;
+  font-size: var(--fs);
+  font-weight: 600;
+}
+.ms-handover-runs code {
+  display: block;
+  white-space: pre-wrap;
+}
+.ms-handover-runs pre {
+  max-height: var(--env-said-max-h);
+  margin: 0;
+  overflow: auto;
+  color: var(--fg);
+  white-space: pre-wrap;
+}

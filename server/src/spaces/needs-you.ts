@@ -5,6 +5,7 @@ import type { AgentManager } from "../agents/manager";
 import { Unavailable } from "../background/machine";
 import { askedIn, replyEnd } from "../chain/question";
 import type { Summarizer } from "../chain/summarizer";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import type { SpaceStore } from "./store";
 
@@ -387,6 +388,27 @@ export class NeedsYou {
         s.checks.length,
     );
     writeJsonFile(this.file, Object.fromEntries(kept));
+  }
+
+  /** See handover/state.ts: what each marker is for. No turn is running or waits to be judged when a space is handed. */
+  handover(): SpaceState<Record<string, State>> {
+    return {
+      schema: z.record(z.string(), State),
+      export: ({ spaces }) => Object.fromEntries([...this.states].filter(([id]) => spaces.has(id))),
+      import: (part, { spaces }) => {
+        for (const [id, state] of Object.entries(part)) {
+          const here = this.states.get(id);
+          // A mark or anything said since is this side's. A bare reply isn't: a start fills that in by itself (`fill`).
+          if (!spaces.has(id) || here?.at || here?.byHand || here?.said.length || here?.turns.length) continue;
+          this.states.set(id, { ...state, byHand: undefined, form: undefined, said: [], turns: [], checks: [] });
+        }
+        this.save();
+      },
+      drop: ({ spaces }) => {
+        for (const id of spaces) this.states.delete(id);
+        this.save();
+      },
+    };
   }
 }
 

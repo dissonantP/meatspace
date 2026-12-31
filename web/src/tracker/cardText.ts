@@ -144,6 +144,10 @@ export function lineOf(card: TrackerCard, now = Date.now(), whole = false): stri
   if (card.doneAt) {
     return `${card.end ? "Space deleted" : "Done"} ${dayTime(card.doneAt, now)}`;
   }
+  // A part handed over a link says only how it stands there.
+  if (card.status === "queued") return "Waiting to start";
+  if (card.status === "sleeping") return "Sleeping";
+  if (card.status === "blocked") return "Waiting for you";
   const long = card.since && lasting(card.since, now);
   return long ? `Running for ${long}` : "Running";
 }

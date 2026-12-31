@@ -34,6 +34,7 @@ const given: LinkGives = {
   account: false,
   loosestMode: "auto",
   terminals: false,
+  workers: false,
 };
 
 async function makeSite() {

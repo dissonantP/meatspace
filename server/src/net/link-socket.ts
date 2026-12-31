@@ -5,6 +5,8 @@ import {
   LinkApiCall,
   LinkItemAsk,
   LinkMessage,
+  LinkRemoveAsk,
+  LinkStartAsk,
   LinkSync,
   SpaceId,
   ZodError,
@@ -12,6 +14,7 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ChainError } from "../chain/chain";
+import { HandoverAsk } from "../handover/bundle";
 import { withBody } from "../http";
 import { LinkedError } from "../linked/links";
 import type { Served } from "../linked/served";
@@ -38,6 +41,11 @@ export const linkRoutes = (served: Served, linkOf: (asker?: string) => string) =
     )
     .post("/api", withBody(LinkApiCall), (c) => served.operate(linkOf(), c.var.body, c.req.raw.signal))
     .post("/sync", withBody(LinkSync), (c) => c.json(served.sync(linkOf(c.var.body.id), c.var.body)))
+    .post("/handover", withBody(HandoverAsk), async (c) => c.json(await served.handover(linkOf(), c.var.body)))
+    .post("/workers", withBody(LinkStartAsk), async (c) => c.json({ space: await served.start(linkOf(), c.var.body) }))
+    .post("/workers/remove", withBody(LinkRemoveAsk), async (c) => {
+      return c.json({ made: await served.removeSpace(linkOf(), c.var.body) });
+    })
     .post("/messages", withBody(LinkMessage), async (c) => c.json({ state: await served.take(linkOf(), c.var.body) }))
     .get("/spaces/:id/chat", (c) => c.json(served.chat(linkOf(), SpaceId.parse(c.req.param("id")))))
     .get("/share", (c) => c.json(served.offer(linkOf())))

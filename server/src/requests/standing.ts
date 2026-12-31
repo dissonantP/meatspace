@@ -17,6 +17,8 @@ export type StandingOptions = {
   schedules?: { list(): TaskView[] } | undefined;
   /** Until when a space's agent isn't started because its plan's limit is used up, as last read (see TaskStarter). */
   limitedUntil?: ((spaceId: string) => string | undefined) | undefined;
+  /** The user's name for a link, while there is that link. */
+  linkName?: ((link: string) => string | undefined) | undefined;
 };
 
 const MINUTE = 60_000;
@@ -131,7 +133,8 @@ const turnSince = (s: SpaceNow) =>
 export function standingsNow(o: StandingOptions) {
   const { tracker, agents, inbox } = o;
   const now = spacesNow(o);
-  const blocks = now.flatMap((s) => blocksOf(o, s));
+  // A space that's being or was handed over asks for nothing here.
+  const blocks = now.flatMap((s) => (o.spaces.held(s.id) ? [] : blocksOf(o, s)));
   const limited = new Map(agents.limitCutOffs().map((c) => [c.id, c.notBefore]));
   // A briefing only goes along with the agent's next prompt.
   const waiting = now.flatMap(({ id, state }) =>
@@ -226,7 +229,12 @@ export function standingsNow(o: StandingOptions) {
 
   /** How an unfinished request with nothing going on, and with no unfinished part, goes on; undefined for any other. */
   const leftOf = (r: StoredRequest, going?: Standing[]): Left | undefined => {
-    if (r.doneAt || (going ?? goingOn(r)).length || tracker.requests.some((p) => p.parent === r.id && !p.doneAt))
+    if (
+      r.doneAt ||
+      r.handed ||
+      (going ?? goingOn(r)).length ||
+      tracker.requests.some((p) => p.parent === r.id && !p.doneAt)
+    )
       return undefined;
     const home = now.find((s) => s.id === r.home);
     const forUser = (ask: TrackerAsk, since: string) => ({
@@ -269,6 +277,9 @@ export function standingsNow(o: StandingOptions) {
     /** How a request itself stands; undefined if only its unfinished parts say so. */
     ownStanding: (r: StoredRequest): Standing | undefined => {
       if (r.doneAt) return { status: "done" };
+      // As last heard; with the link gone, nothing more will be.
+      if (r.handed)
+        return { status: o.linkName?.(r.handed.link) === undefined ? "sleeping" : (r.handed.status ?? "queued") };
       const going = goingOn(r);
       const left = leftOf(r, going);
       if (!left) return mostPressing(going);

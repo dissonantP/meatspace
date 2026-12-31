@@ -303,6 +303,16 @@ export function openOutside(url: string) {
 }
 
 /**
+ * Before leaving a space's address that names no tab (it shows the chat) for another of its tabs, names
+ * the chat in it: Back would otherwise go to the tab it was last on, the one being left.
+ */
+function nameChatTab(to: Route) {
+  const now = parse(here());
+  if (now.view !== "space" || now.tab || to.view !== "space" || to.space !== now.space) return;
+  if (to.tab && to.tab !== "chat") history.replaceState(history.state, "", href({ ...now, tab: "chat" }));
+}
+
+/**
  * Goes to a route: a new history entry, or with `replace` the current one (for a correction, such as
  * the agent a space picked for you, that Back shouldn't stop at). The hash (Debug's) is dropped.
  */
@@ -316,6 +326,7 @@ export function navigate(r: Route, options: { replace?: boolean } = {}) {
   const toList = r.view === "space" && (r.tab === "tracker" || (r.tab === "tasks" && !r.workflow));
   const elsewhere = new URL(path, location.origin).pathname !== location.pathname;
   const step = elsewhere && toList ? undefined : entry().step;
+  if (!options.replace) nameChatTab(r);
   if (options.replace) history.replaceState({ depth: depth(), from: entry().from, step }, "", path);
   else history.pushState({ depth: depth() + 1, from: here(), step } satisfies EntryState, "", path);
   shown = here();

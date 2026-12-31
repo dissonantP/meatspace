@@ -7,8 +7,10 @@ import {
   LinkedSpace,
   LinkGives,
   LinkHappened,
+  LinkMade,
   LinkOutgoing,
   LinkSentState,
+  LinkStart,
   MachineLevel,
 } from "@meatspace/shared";
 import { z } from "zod";
@@ -48,6 +50,9 @@ export const Sent = z.object({
   call: z.string().optional(),
   state: LinkSentState,
   error: z.string().optional(),
+  /** A worker to start there, briefed with `text`, or the space there to delete (see workers.ts). */
+  start: LinkStart.optional(),
+  remove: z.string().optional(),
 });
 export type Sent = z.infer<typeof Sent>;
 
@@ -77,6 +82,41 @@ function fromPeopleAndAgents(kept: unknown): unknown {
     },
   };
 }
+
+/** A worker the other side's agents had made here: the space, under `under`, or why none. */
+export const Made = z.object({
+  order: z.string(),
+  under: z.string(),
+  space: z.string().optional(),
+  /** The task it was handed. */
+  request: z.string().optional(),
+  /** The folder of a shared space it was given, or a worktree of: it shows while that's still shared. */
+  within: z.string().optional(),
+  error: z.string().optional(),
+  /** How its turn ended with no report. */
+  ended: LinkMade.shape.ended,
+});
+export type Made = z.infer<typeof Made>;
+
+/** A worker the agent of the space `by` asked the other side for. */
+export const Asked = z.object({
+  order: z.string(),
+  by: z.string(),
+  name: z.string(),
+  /** Its space there, once made. */
+  space: z.string().optional(),
+  /** The task here that stands for the part it was handed. */
+  part: z.string().optional(),
+  /** The tool call that asked, which asks once. */
+  call: z.string().optional(),
+  /** Its agent was told it's still being made, so it's told how that came out. */
+  tell: z.boolean().optional(),
+  /** It has reported, or is known not to: the asker isn't waiting on it. */
+  settled: z.boolean().optional(),
+  /** Its space there is deleted. */
+  gone: z.boolean().optional(),
+});
+export type Asked = z.infer<typeof Asked>;
 
 const Kept = z.object({
   /** This Meatspace's own name for it, never anything the other side says. */
@@ -119,6 +159,10 @@ const Kept = z.object({
   /** Where it can't ask (`asked`): what waits for it to collect, and the tool calls that queued it. */
   outbox: z.array(Waiting).default([]),
   calls: z.array(z.tuple([z.string(), z.string()])).default([]),
+  made: z.array(Made).default([]),
+  workers: z.array(Asked).default([]),
+  /** Whether it takes workers from here, as it last said. */
+  takesWorkers: z.boolean().default(false),
 });
 export const LinkRecord = z.preprocess(fromPeopleAndAgents, Kept);
 export type LinkRecord = z.infer<typeof Kept>;
@@ -140,6 +184,9 @@ export const nothingYet = () => ({
   refused: [],
   outbox: [],
   calls: [],
+  made: [],
+  workers: [],
+  takesWorkers: false,
 });
 
 /** A Meatspace waiting for the user to approve a link from it. */
@@ -174,6 +221,7 @@ export const NOTHING: LinkGives = {
   account: false,
   loosestMode: "auto",
   terminals: false,
+  workers: false,
 };
 
 export const newRecord = (of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord =>

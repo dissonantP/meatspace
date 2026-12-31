@@ -15,6 +15,7 @@ import {
 } from "@meatspace/shared";
 import { z } from "zod";
 import { hostOf, isMeatspaceHost, meatspaceHost, storedHost } from "../agents/off-machine";
+import { addNew, type SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 
 export class SpaceNotFoundError extends Error {}
@@ -49,6 +50,25 @@ export class SpaceStore {
   private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
   private readonly moveListeners = new Set<(id: string, to: string) => void>();
   private readonly placedListeners = new Set<() => void>();
+
+  private holds: (id: string) => string | undefined = () => undefined;
+
+  /** Has `why` say which spaces can't be changed just now, and why (those being handed to another Meatspace). */
+  holdBy(why: (id: string) => string | undefined) {
+    this.holds = why;
+  }
+
+  /** Why the space can't be changed, if it can't. */
+  held(id: string): string | undefined {
+    return this.holds(id);
+  }
+
+  private assertFree(...ids: string[]) {
+    for (const id of ids) {
+      const why = this.holds(id);
+      if (why) throw new BadSpaceChangeError(why);
+    }
+  }
 
   constructor(
     dataDir: string,
@@ -119,6 +139,7 @@ export class SpaceStore {
    */
   create(req: NewSpace): Space {
     const { parentId, index, name, settings, createdBy } = NewSpace.parse(req);
+    this.assertFree(parentId);
     this.checkName(parentId, name);
     const space = { id: randomUUID(), name, parentId, settings, ...(createdBy && { createdBy }) };
     this.place(space, index);
@@ -138,12 +159,18 @@ export class SpaceStore {
       throw new BadSpaceChangeError(`${parent.name} already has a space named ${name}`);
   }
 
+  private nameFree(parentId: string, name: string, id: string): boolean {
+    const reserved = parentId === HOME_SPACE_ID && name === "Home";
+    return !reserved && !this.childrenOf(parentId).some((s) => s.id !== id && s.name === name);
+  }
+
   /**
    * Renames the space and changes its settings, as given; a null setting is unset. Hearing
    * listeners are told when "Hear about subspaces" is among them, and needs-you listeners when that is, with "by": the
    * agent session that made the change, or the user.
    */
   change(id: string, { name, settings = {} }: SpaceChange, by = "user"): Space {
+    this.assertFree(id);
     const space = this.get(id);
     // A model and thinking level are one CLI's own names, so a change of CLI takes neither along.
     const switched =
@@ -185,6 +212,7 @@ export class SpaceStore {
   move(id: string, { parentId, index }: MoveSpaceRequest): Space {
     if (id === HOME_SPACE_ID) throw new BadSpaceChangeError(`${this.get(id).name} can't be moved`);
     const space = this.get(id);
+    this.assertFree(id, parentId);
     if (this.subtree(id).has(parentId))
       throw new BadSpaceChangeError("a space can't move under itself or one of its subspaces");
     this.checkName(parentId, space.name, id);
@@ -211,6 +239,7 @@ export class SpaceStore {
   delete(id: string, by?: string): Set<string> {
     if (id === HOME_SPACE_ID) throw new BadSpaceChangeError(`${this.get(id).name} can't be deleted`);
     const gone = this.subtree(id);
+    this.assertFree(...gone);
     for (const listener of this.deleteListeners) listener(new Set(gone), by);
     this.spaces = this.spaces.filter((s) => !gone.has(s.id));
     this.save();
@@ -266,5 +295,66 @@ export class SpaceStore {
 
   private save() {
     writeJsonFile(this.file, this.spaces);
+  }
+
+  /** See handover/state.ts. Dropped spaces aren't deleted ones: no listener closes their tasks or briefs on them. */
+  handover(): SpaceState<Space[]> {
+    return {
+      schema: StoredSpaces,
+      export: ({ spaces }) => this.spaces.filter((s) => spaces.has(s.id)),
+      import: (part, { spaces, under, mode, folder }) => {
+        if (spaces.has(under)) throw new BadSpaceChangeError("a space can't be taken under one that's being taken");
+        const arriving = part
+          .filter((s) => spaces.has(s.id) && s.id !== HOME_SPACE_ID && !this.has(s.id))
+          .map(({ createdBy, settings: { host: _, folders: __, permissionMode, ...settings }, ...s }) => ({
+            ...s,
+            ...(createdBy && spaces.has(createdBy) && { createdBy }),
+            parentId: s.parentId && spaces.has(s.parentId) ? s.parentId : under,
+            settings: SpaceSettings.parse({
+              ...settings,
+              // Never as a folder Meatspace made, which it may remove. One not made yet stays so.
+              ...(settings.folder?.path && {
+                folder: { kind: "existing", path: folder(settings.folder.path) },
+              }),
+              ...(permissionMode && { permissionMode: mode(permissionMode) }),
+            }),
+          }));
+        const before = this.spaces;
+        this.spaces = addNew(before, arriving, (s) => s.id);
+        try {
+          for (const space of arriving) {
+            const { id, name, parentId } = space;
+            // The name may have been taken here since it was checked: by then it can't be refused.
+            for (let n = 2; !this.nameFree(parentId, space.name, id); n++) space.name = `${name} (${n})`;
+            const above = new Set<string>();
+            for (let up: string | null = id; up; up = this.get(up).parentId) {
+              if (above.has(up)) throw new BadSpaceChangeError(`${name} would be under itself`);
+              above.add(up);
+            }
+          }
+        } catch (e) {
+          this.spaces = before;
+          throw e;
+        }
+        this.save();
+      },
+      drop: ({ spaces }) => {
+        // What stays behind of their subspaces goes under the nearest space above that stays.
+        const stays = (id: string | null): string | null => (id && spaces.has(id) ? stays(this.get(id).parentId) : id);
+        const kept = this.spaces.filter((s) => !spaces.has(s.id)).map((s) => ({ ...s, parentId: stays(s.parentId) }));
+        this.spaces = kept;
+        this.save();
+      },
+    };
+  }
+
+  /** Takes the folders off spaces that were handed over, so nothing done with what stays here can touch their files. */
+  forgetFolders(ids: ReadonlySet<string>) {
+    this.spaces = this.spaces.map((s) => {
+      if (!ids.has(s.id)) return s;
+      const { folder: _, folders: __, ...settings } = s.settings;
+      return { ...s, settings };
+    });
+    this.save();
   }
 }

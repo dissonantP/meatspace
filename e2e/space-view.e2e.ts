@@ -99,10 +99,10 @@ test("each ancestor in the breadcrumb opens that space, and a reload keeps the o
     [n.middle, ids.middle],
   ]) {
     await page.goto(`/s/${ids.deep}`);
-    await expect(crumbs(page)).toHaveCSS(
-      "height",
-      await page.locator(".ms-space-titlebar").evaluate((el) => getComputedStyle(el).height),
-    );
+    // It fills the title band, inside the band's bottom border; on a tablet it has a line of the band to itself.
+    const titlebar = await page.locator(".ms-space-titlebar").evaluate((el) => el.clientHeight);
+    const band = viewport?.width === 720 ? Math.round(titlebar / 2) : titlebar;
+    await expect.poll(async () => Math.round((await crumbs(page).boundingBox())?.height ?? 0)).toBe(band);
     await crumbs(page).getByRole("link", { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/s/${id}(\\?|$)`));
     await expect(space(page, name).getByRole("heading", { name })).toBeVisible();
@@ -110,6 +110,22 @@ test("each ancestor in the breadcrumb opens that space, and a reload keeps the o
   await page.reload();
   await expect(space(page, n.middle).getByRole("heading", { name: n.middle })).toBeVisible();
   await expect(crumbs(page).getByRole("link")).toHaveText(["local", n.top]);
+});
+
+// Long names once overflowed the breadcrumb over the title, which then took the link's clicks.
+test("the breadcrumb's last link can be clicked beside the navigator on a tablet", async ({ page }, info) => {
+  test.skip(info.project.name !== "tablet", "the width it fails at");
+  const stamp = Date.now().toString(36);
+  const top = await newSpace(page, `A top space with a long name ${stamp}`);
+  const parent = `A parent with a long name too ${stamp}`;
+  const middle = await newSpace(page, parent, top);
+  const deep = await newSpace(page, `And the open space's own long name ${stamp}`, middle);
+  await page.goto(`/s/${deep}`);
+  const link = crumbs(page).getByRole("link", { name: parent });
+  // A click lands on the link's middle: it must be in view there, and wide enough to read.
+  await expect.poll(async () => (await link.boundingBox())?.width ?? 0).toBeGreaterThan(100);
+  await link.click({ timeout: 5000 });
+  await expect(page).toHaveURL(new RegExp(`/s/${middle}(\\?|$)`));
 });
 
 test("Enter on a subspace opens it, and a subspace added elsewhere shows up", async ({ page }) => {
@@ -139,12 +155,13 @@ test("a tab strip that overflows scrolls sideways and fades the side with more",
   await expect(strip).toHaveAttribute("data-hidden", "both");
   await strip.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
   await expect(strip).toHaveAttribute("data-hidden", "start");
-  // The space view's own strip fits beside the navigator on a laptop or wider and doesn't fade; a phone's
-  // scrolls. A tablet's may do either, as the text size allows.
+  // The space view's own strip fits beside the navigator on a laptop and doesn't fade; a phone's scrolls. A
+  // tablet's may do either, as the text size allows, and a wide window gives the chat only a column beside
+  // its second pane, where the strip may scroll too.
   await page.goto(`/s/${await newSpace(page, `Fits ${Date.now().toString(36)}`)}`);
   const tabs = page.getByRole("tablist", { name: "Space" });
   if (isMobile) await expect(tabs).toHaveAttribute("data-hidden", "end");
-  else if (info.project.name !== "tablet") {
+  else if (info.project.name === "laptop") {
     // By the layout itself: data-hidden can read "none" on the first frame, before it's measured.
     await expect(tabs.getByRole("tab", { name: "Summary" })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);

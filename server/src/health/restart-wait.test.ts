@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ChainError } from "../chain/chain";
 import { scriptRoutes } from "../spaces/script-routes";
 import { lifecycle } from "./lifecycle";
 import { type Keeps, RestartWait, type Work } from "./restart-wait";
@@ -153,4 +154,19 @@ test("a script asks and calls off with its token, and only where there's a wait 
   expect((await call("DELETE", "right", wait)).status).toBe(204);
   expect(release).toHaveBeenCalledTimes(1);
   expect((await call("POST", "right")).status).toBe(404);
+});
+
+test("a script's message to a space that takes none now is refused, not a server error", async () => {
+  const token = { matches: () => true } as never;
+  const spaceAgents = {
+    messageFromScript: async () => {
+      throw new ChainError("It's handed over");
+    },
+  };
+  const res = await new Hono().route("/api", scriptRoutes(token, spaceAgents as never)).request("/api/script/inbox", {
+    method: "POST",
+    headers: { authorization: "Bearer any", "content-type": "application/json" },
+    body: JSON.stringify({ spaceId: "a", sender: "Dagu", text: "x" }),
+  });
+  expect([res.status, await res.json()]).toEqual([409, { error: "It's handed over" }]);
 });

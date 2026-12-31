@@ -2,9 +2,10 @@ import { z } from "zod";
 import { MachineLevel } from "./agents";
 import { LoosestMode } from "./machines";
 import { HttpsOrigin } from "./origin";
+import { RequestStatus } from "./requests";
 import { SHARED_LIMITS, SharedFile, SharedTypeId } from "./shared-instructions";
 import { SpaceState } from "./space-state";
-import { SpaceId } from "./spaces";
+import { SpaceFolderChoice, SpaceId } from "./spaces";
 
 /**
  * Links between Meatspaces. Each side asks the other the same things: over two pipes one side dials (see
@@ -95,6 +96,41 @@ export const LinkContact = z.object({
 });
 export type LinkContact = z.infer<typeof LinkContact>;
 
+/**
+ * A worker to start on the other Meatspace: its own tree gets a space under `under`, one it shows this one. Whether it
+ * may, its folder, mode and role are all for the side asked to decide.
+ */
+export const LinkStart = z.object({
+  under: SpaceId,
+  name: peerLine(LINK_LIMITS.name).pipe(z.string().min(1)),
+  role: z.string().min(1).max(LINK_LIMITS.name).optional(),
+  folder: SpaceFolderChoice.optional(),
+  cli: z.string().max(40).optional(),
+  /** The permission mode its starter runs in: it gets no looser one. */
+  mode: z.string().max(200),
+  /** The part of a task it's handed. */
+  task: peerLine(500).optional(),
+});
+export type LinkStart = z.infer<typeof LinkStart>;
+
+/** How a worker asked for over the link came out, or stands: by the id it was asked for with. */
+export const LinkMade = z.object({
+  space: SpaceId.optional().catch(undefined),
+  /** How the task it was handed stands; `gone` once that's no longer there. */
+  status: z
+    .union([RequestStatus, z.literal("gone")])
+    .optional()
+    .catch(undefined),
+  /** Why it wasn't made, or deleted. */
+  error: peerLine(LINK_LIMITS.description).optional().catch(undefined),
+  /** Its turn that was to report ended with none: no report is coming. */
+  ended: z.enum(["crashed", "failed", "unreported"]).optional().catch(undefined),
+  /** Its space is deleted. */
+  gone: z.boolean().optional().catch(undefined),
+});
+export type LinkMade = z.infer<typeof LinkMade>;
+const madeByOrder = z.record(z.string(), LinkMade.catch({})).optional().catch(undefined);
+
 /** What waits for the other side: a message to a shared space (`to`), or an answer to one it sent (`replyTo`). */
 export const LinkOutgoing = z.object({
   id: LinkId,
@@ -103,6 +139,12 @@ export const LinkOutgoing = z.object({
   /** `limited` as below; a release from before doesn't say, and then it's taken as limited. */
   from: z.object({ space: SpaceId, name: peerLine(LINK_LIMITS.name), limited: z.boolean().optional() }),
   text: peerText(LINK_LIMITS.text),
+  /**
+   * A worker to start, briefed with `text`, or one to delete. Neither names `to` nor `replyTo`, so a release from
+   * before, which drops these, refuses it rather than deliver it as a message.
+   */
+  start: LinkStart.optional(),
+  remove: SpaceId.optional(),
 });
 export type LinkOutgoing = z.infer<typeof LinkOutgoing>;
 
@@ -127,6 +169,9 @@ export const LinkSync = z.object({
   holding: known(LinkId, LINK_LIMITS.waiting),
   /** Messages sent earlier whose state is wanted. */
   track: known(LinkId, 100),
+  /** Whether it takes workers from the side it asks, and how those it was asked for stand. */
+  workers: z.boolean().optional().catch(undefined),
+  made: madeByOrder,
 });
 export type LinkSync = z.input<typeof LinkSync>;
 
@@ -158,6 +203,9 @@ export const LinkSynced = z.object({
   writes: z.boolean().optional().catch(undefined),
   /** Of each of `spaces`, what has happened there; a release from before doesn't say, so nothing of it alerts. */
   alerts: z.record(z.string(), LinkHappened.catch({})).optional().catch(undefined),
+  /** As `LinkSync`'s, the other way round; a release from before says neither, and takes no workers. */
+  workers: z.boolean().optional().catch(undefined),
+  made: madeByOrder,
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -181,6 +229,23 @@ export const LinkMessage = z
 export type LinkMessage = z.infer<typeof LinkMessage>;
 
 export const LinkTaken = z.object({ state: LinkSentState });
+
+/** Asks the other side to start a worker (`start`, briefed with `brief`) now. */
+export const LinkStartAsk = z.object({
+  id: LinkId,
+  asker: LinkId.optional(),
+  from: z.object({ name: peerLine(LINK_LIMITS.name) }),
+  brief: peerText(LINK_LIMITS.text).pipe(z.string().min(1)),
+  start: LinkStart,
+});
+export type LinkStartAsk = z.input<typeof LinkStartAsk>;
+export const LinkStarted = z.object({ space: SpaceId });
+
+/** Asks it to delete a space it made for the asker. */
+/** What came of a delete: how what it was stands now. */
+export const LinkRemoved = z.object({ made: LinkMade.optional().catch(undefined) });
+
+export const LinkRemoveAsk = z.object({ id: LinkId, asker: LinkId.optional(), space: SpaceId });
 
 /** One entry of a space's chat: the user's message, the agent's reply, a message from another, or a note. */
 export const LinkChatItem = z.object({
@@ -250,6 +315,11 @@ export const LinkGives = z.object({
    * one, whatever the loosest mode.
    */
   terminals: z.boolean().default(false),
+  /**
+   * Whether its agents can have workers started here, on top of full access: agents there then start agents here, which
+   * run what they're told.
+   */
+  workers: z.boolean().default(false),
 });
 
 export type LinkGives = z.infer<typeof LinkGives>;
@@ -298,6 +368,8 @@ export const LinkInfo = z.object({
   sitesAddress: z.string().optional(),
   /** Its release doesn't say what happens there, so nothing of it can alert. */
   cannotNotify: z.boolean().optional(),
+  /** The names of the spaces its agents made here, which stay if it's removed. */
+  made: z.array(z.string()).default([]),
   /** How many messages wait to go there. */
   waiting: z.number().int(),
   /** Its spaces that the user here sees. */

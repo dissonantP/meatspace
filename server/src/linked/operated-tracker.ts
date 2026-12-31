@@ -88,7 +88,8 @@ function isShown(of: BoardOf, { id, space, message, schedule }: TrackerCard) {
  * of an unfinished task isn't passed on at all, as whose turn that was isn't kept.
  */
 function shownCard(of: BoardOf, card: TrackerCard, titles: Set<string>): TrackerCard {
-  const { title, opens, ask, asks, by, starts, subtasks, ...rest } = card;
+  // The name of a link a part was handed over is the user's, and of that link alone.
+  const { title, opens, ask, asks, by, starts, subtasks, on: _, ...rest } = card;
   const at = opens ?? card.space.id;
   const open = of.shows(at);
   // A card of no task is named after what its space's last turn was told.

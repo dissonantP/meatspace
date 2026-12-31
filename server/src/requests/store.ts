@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RequestEnd, type SpaceColor, SpaceColor as SpaceColorSchema } from "@meatspace/shared";
+import { RequestEnd, RequestStatus, type SpaceColor, SpaceColor as SpaceColorSchema } from "@meatspace/shared";
 import { z } from "zod";
+import { linkOrigin } from "../agents/off-machine";
+import { addNew, type SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 
 const at = z.iso.datetime();
@@ -17,6 +19,11 @@ export const StoredRequest = z.object({
   host: z.string().optional(),
   /** The user wrote or reworded it. */
   byUser: z.boolean().optional(),
+  /**
+   * A part handed to a linked Meatspace, where it's a task of its own: how that one stood when last heard. Nothing
+   * here starts an agent on it.
+   */
+  handed: z.object({ link: z.string(), status: RequestStatus.optional() }).optional(),
   /** The link whose user did, operating this Meatspace (see `Tracker.lapsed`). */
   link: z.string().optional(),
   /** Its space's agent may be started on it though that space never had one: the user added it, or it was to wait its turn. */
@@ -116,7 +123,7 @@ export class RequestStore {
   add(
     home: { id: string; name: string; color?: SpaceColor | undefined },
     title: string,
-    more: Pick<StoredRequest, "parent" | "host" | "byUser" | "link" | "wanted">,
+    more: Pick<StoredRequest, "parent" | "host" | "byUser" | "link" | "wanted" | "handed">,
   ) {
     const request: StoredRequest = {
       id: randomUUID(),
@@ -187,6 +194,83 @@ export class RequestStore {
       part.parent = gone.parent;
       if (part.doneAt) this.remove(part.id);
     }
+  }
+
+  /** See handover/state.ts: the requests of the handed spaces, and how those stand to them. */
+  handover(): SpaceState<Pick<z.infer<typeof TrackerData>, "requests" | "spaces">> {
+    return {
+      schema: z.object({ requests: z.array(StoredRequest), spaces: z.record(z.string(), SpaceWork) }),
+      export: ({ spaces }) => ({
+        requests: this.data.requests.filter((r) => spaces.has(r.home)),
+        spaces: Object.fromEntries(Object.entries(this.data.spaces).filter(([id]) => spaces.has(id))),
+      }),
+      import: (part, { spaces, origin, from }) => {
+        const mine = part.requests.filter((r) => spaces.has(r.home));
+        const known = new Set([...mine, ...this.data.requests].map((r) => r.id));
+        const at = new Date().toISOString();
+        const arriving = mine.map(
+          ({
+            host,
+            link,
+            byUser,
+            wanted: _,
+            startedAt: __,
+            handed: ___,
+            title,
+            said,
+            parent,
+            waits,
+            blocked,
+            ...r
+          }) => {
+            // Neither the user's words there nor what their links did there become this user's.
+            const there = byUser || link ? linkOrigin(from, "user") : origin(host, r.home);
+            const lost = waits && !known.has(waits);
+            return {
+              ...r,
+              title: oneLine(title),
+              // Meatspace starts its agent on an open one by itself, unless it's stopped: it's the user's to start.
+              ...(!r.doneAt && { stopped: at }),
+              ...(said && { said: clip(said, 2000) }),
+              host: there,
+              parent: parent && known.has(parent) ? parent : undefined,
+              waits: lost ? undefined : waits,
+              blocked: lost
+                ? { what: "It waited for a task that stayed behind", at, space: r.home }
+                : blocked && spaces.has(blocked.space)
+                  ? { ...blocked, what: clip(oneLine(blocked.what), 2000) }
+                  : undefined,
+            };
+          },
+        );
+        this.data.requests = addNew(this.data.requests, arriving, (r) => r.id);
+        const own = (id?: string) => (id && this.request(id) ? id : undefined);
+        for (const [id, { byUser: _, ...work }] of Object.entries(part.spaces))
+          if (spaces.has(id))
+            this.data.spaces[id] ??= { ...work, request: own(work.request), before: own(work.before) };
+        this.save();
+      },
+      // Not `remove`, which takes what waits for them as free to go on: that's blocked, for the user to say.
+      drop: ({ spaces }) => {
+        const gone = new Set(this.data.requests.filter((r) => spaces.has(r.home)).map((r) => r.id));
+        const at = new Date().toISOString();
+        this.data.requests = this.data.requests.filter((r) => !gone.has(r.id));
+        for (const r of this.data.requests) {
+          if (r.parent && gone.has(r.parent)) r.parent = undefined;
+          if (r.blocked && spaces.has(r.blocked.space)) r.blocked.space = r.home;
+          if (r.waits && gone.has(r.waits)) {
+            r.waits = undefined;
+            r.blocked = { what: "It waited for a task that was handed to another Meatspace", at, space: r.home };
+          }
+        }
+        for (const id of spaces) delete this.data.spaces[id];
+        for (const work of Object.values(this.data.spaces)) {
+          if (work.request && gone.has(work.request)) work.request = undefined;
+          if (work.before && gone.has(work.before)) work.before = undefined;
+        }
+        this.save();
+      },
+    };
   }
 }
 

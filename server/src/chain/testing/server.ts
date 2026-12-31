@@ -164,6 +164,8 @@ export function makeServer(
     detectHere: async () => [],
   });
   const agentTokens = new AgentTokens((id) => agents.get(id) !== undefined);
+  const registry = new Registry(dirs.config);
+  const pins = new PinsSetting(dirs.config);
   const {
     agents,
     chain,
@@ -174,6 +176,7 @@ export function makeServer(
     spaceSummaries,
     descriptions,
     updates,
+    needsYou,
     tracker,
     daily,
     workers,
@@ -184,7 +187,7 @@ export function makeServer(
     agentsAcross: () => agentsAcross.get(),
     levels,
     dayEnd: new DayEndSetting(dirs.config),
-    registry: new Registry(dirs.config),
+    registry,
     roles,
     flows,
     inbox,
@@ -281,7 +284,7 @@ export function makeServer(
     spaceAgents,
     hosts: new HostAdmin(dirs.config, agents, levels, (host) => spaces.hosts().has(host)),
     activity,
-    pins: new PinsSetting(dirs.config),
+    pins,
     agentsAcross,
     across,
     levels,
@@ -386,6 +389,7 @@ export function makeServer(
     notifications,
     spaces,
     levels,
+    agentsAcross,
     activity,
     folders,
     spaceAgents,
@@ -393,6 +397,10 @@ export function makeServer(
     agents,
     chain,
     briefings,
+    registry,
+    updates,
+    needsYou,
+    pins,
     tracker,
     daily,
     roles,

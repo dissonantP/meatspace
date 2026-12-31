@@ -62,7 +62,7 @@ const expand = (page: Page, name: string) =>
     .getByRole("button", { name: `Expand ${name}` })
     .click();
 
-test("New subspace from a nested row shows that row's space expanded in the navigator, and it survives a reload", async ({
+test("New subspace from a nested row lists it under that row's space, and its expanding survives a reload", async ({
   page,
 }) => {
   const top = unique("Top");
@@ -81,6 +81,10 @@ test("New subspace from a nested row shows that row's space expanded in the navi
   expect((await findSpace(page, child))?.id).toBeTruthy();
   expect((await findSpace(page, mid))?.children.map((c) => c.name)).toEqual(expect.arrayContaining([leaf, child]));
 
+  // Creating doesn't expand the tree (task 353); the new child is under its parent's caret.
+  await showNavigator(page);
+  await expect(row(page, child)).toHaveCount(0);
+  await expand(page, mid);
   await expectNavigatorOn(page, mid, [leaf, child]);
   await expect(row(page, child)).toHaveClass(/selected/);
 
@@ -89,7 +93,7 @@ test("New subspace from a nested row shows that row's space expanded in the navi
   await expectNavigatorOn(page, mid, [leaf, child]);
 });
 
-test("New subspace on a leaf row: the leaf shows expanded in the navigator with its first child", async ({ page }) => {
+test("New subspace on a leaf row: the leaf gets a caret with its first child under it", async ({ page }) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const leaf = unique("Leaf");
@@ -100,10 +104,12 @@ test("New subspace on a leaf row: the leaf shows expanded in the navigator with 
   await expand(page, top);
   await openRowMenu(page, leaf);
   const child = await createIn(page, leaf);
+  await showNavigator(page);
+  await expand(page, leaf);
   await expectNavigatorOn(page, leaf, [child]);
 });
 
-test("the title's ⋯ New subspace presets that space and shows it expanded in the navigator", async ({ page }, info) => {
+test("the title's ⋯ New subspace presets that space and lists the new one under it", async ({ page }, info) => {
   const top = unique("Top");
   const topId = await makeSpace(page, top);
   const mid = unique("Mid");
@@ -121,6 +127,9 @@ test("the title's ⋯ New subspace presets that space and shows it expanded in t
   }
   await page.screenshot({ path: info.outputPath("title-menu.png") });
   const child = await createIn(page, mid);
+  await showNavigator(page);
+  await expand(page, top);
+  await expand(page, mid);
   await expectNavigatorOn(page, mid, [child]);
 });
 
@@ -135,12 +144,15 @@ test("the title's and a row's ⋯ list the same items, for nested spaces and Hom
     ["home", "local"],
   ]) {
     await page.goto(`/s/${id}`);
-    await showNavigator(page);
     await view(page, name).getByRole("button", { name: "More" }).click();
     await expect(menu(page)).toBeVisible();
     const fromTitle = await menu(page).getByRole("menuitem").allTextContents();
     await page.keyboard.press("Escape");
     await expect(menu(page)).toBeHidden();
+    await showNavigator(page);
+    // A subspace's row is behind its parent's caret, once opened.
+    const closed = row(page, top).getByRole("button", { name: `Expand ${top}` });
+    if (name === mid && (await closed.count())) await closed.click();
     await openRowMenu(page, name);
     expect(await menu(page).getByRole("menuitem").allTextContents()).toEqual(fromTitle);
     expect(fromTitle).toContain("New subspace");

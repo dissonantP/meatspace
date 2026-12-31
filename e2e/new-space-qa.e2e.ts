@@ -127,8 +127,11 @@ test("navigator row's New subspace: Parent is preset and the child lands there",
   await expect(page.getByRole("region", { name, exact: true }).getByRole("heading", { name })).toBeVisible();
   expect((await findWithParent(page, name)).parent?.id).toBe(id);
 
-  // The navigator shows the new child under its parent.
+  // The navigator lists the new child under its parent, which stays collapsed until opened (task 353).
   await showNavigator(page);
+  await navigator(page)
+    .getByRole("button", { name: `Expand ${parentName}` })
+    .click();
   await expect(navigator(page).getByRole("button", { name, exact: true })).toBeVisible();
   await expect(navigator(page).getByRole("button", { name: parentName, exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("created.png") });

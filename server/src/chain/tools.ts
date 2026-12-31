@@ -5,6 +5,7 @@ import {
   QUIET_TOKEN,
   type ReplySettings,
   type Space,
+  SpaceFolderChoice,
   SpaceId,
   type SpaceNode,
   sitePath,
@@ -449,16 +450,37 @@ export function makeTools(
       "report",
       reportDescription(prompts),
       { text: z.string().min(1) },
-      ({ text }) => ({ entryId: chain.report(self(), text, currentCall()?.id).id }),
+      ({ text }) => {
+        const boss = linking?.bossOf(mine());
+        if (linking && boss) return linking.send(mine(), boss, text, currentCall()?.id);
+        return { entryId: chain.report(self(), text, currentCall()?.id).id };
+      },
       "by id",
     );
     tool(
       "start_worker",
-      "Start a worker: a new child space of your space with its own agent, briefed with `brief`. Its folder is usually your own working folder (`existing` with its path) or a new worktree of your repo (`new-worktree` with the repo's top folder). With `host` it runs on another machine, with a folder there, if the user's setting lets agents do that (list_hosts says so). If making it takes long, it answers 'starting' and messages you when the worker is ready.",
-      WorkerRequest.shape,
-      (req) => workers.start(self(), req, currentCall()?.id),
+      "Start a worker: a new child space of your space with its own agent, briefed with `brief`. Its folder is usually your own working folder (`existing` with its path) or a new worktree of your repo (`new-worktree` with the repo's top folder). With `host` it runs on another machine, with a folder there, if the user's setting lets agents do that (list_hosts says so). With `under` it's in the tree of another Meatspace (one list_spaces shows under `linked` with `takesWorkers`), below that space, and reports to you over the link: its `folder` there is new (leave it out) or inside a folder of a space shared with you, and it's deleted with delete_space. If making it takes long, it answers 'starting' and messages you when the worker is ready.",
+      {
+        ...WorkerRequest.shape,
+        folder: SpaceFolderChoice.optional().describe("needed, but for one `under` another Meatspace's space"),
+        under: z
+          .string()
+          .regex(LINK_ADDRESS)
+          .optional()
+          .describe("a spaceId from list_spaces' `linked`, to start it on that Meatspace, below that space"),
+      },
+      ({ under, ...req }) => {
+        if (under !== undefined) {
+          if (req.host !== undefined) throw new ChainError("`host` is a machine of this Meatspace: leave it out");
+          if (!linking) throw new ChainError("there are no other Meatspaces here");
+          return linking.startWorker(mine(), { ...req, under }, currentCall()?.id);
+        }
+        const { folder } = req;
+        if (!folder) throw new ChainError("say which folder it works in, in `folder`");
+        return workers.start(self(), { ...req, folder }, currentCall()?.id);
+      },
     );
-    manageTools({ tool, mine, space, spaces, spaceAgents, agents, tracker, api, elsewhere, across });
+    manageTools({ tool, mine, space, spaces, spaceAgents, agents, tracker, api, elsewhere, across, linking });
     if (api)
       tool(
         "app_api",

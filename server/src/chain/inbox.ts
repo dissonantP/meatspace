@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type EntryOrigin, InboxEntry, InboxEntryList } from "@meatspace/shared";
+import { type EntryOrigin, HERE, InboxEntry, InboxEntryList } from "@meatspace/shared";
+import { linkOrigin } from "../agents/off-machine";
+import { addNew, type SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
-import { saidElsewhere } from "./origin";
+import { originOfEntry, saidElsewhere } from "./origin";
 
 const deliverable = (e: InboxEntry) => !e.deliveredAt && e.kind !== "briefing";
+
+/** What a handed agent really sends another: the prompt's heading says it's that agent's word (see Chain.promptFor). */
+const SAYS_WHOSE = new Set<InboxEntry["kind"]>(["brief", "message", "report"]);
 
 /** Every agent's inbox, in `<config>/inbox.json`, so entries waiting for delivery survive a restart. */
 export class InboxStore {
@@ -134,6 +139,11 @@ export class InboxStore {
     this.save();
   }
 
+  /** The entries `to` owes a report for. */
+  owed(to: string): InboxEntry[] {
+    return this.entries.filter((e) => e.to === to && e.owed);
+  }
+
   /** Whether `to` owes a report for any entry. */
   owing(to: string): boolean {
     return this.entries.some((e) => e.to === to && e.owed);
@@ -145,10 +155,10 @@ export class InboxStore {
   }
 
   /** `to` has reported back (or Meatspace has for it): it owes nothing now. */
-  settle(to: string) {
-    if (!this.owing(to)) return;
+  settle(to: string, which: (e: InboxEntry) => boolean = () => true) {
+    if (!this.owed(to).some(which)) return;
     this.entries = this.entries.map((e) => {
-      if (e.to !== to || !e.owed) return e;
+      if (e.to !== to || !e.owed || !which(e)) return e;
       const { owed: _, ...rest } = e;
       return rest;
     });
@@ -164,5 +174,58 @@ export class InboxStore {
   private save() {
     writeJsonFile(this.file, this.entries);
     for (const listener of this.listeners) listener();
+  }
+
+  /** See handover/state.ts: the handed agents' inboxes. */
+  handover(): SpaceState<InboxEntry[]> {
+    return {
+      schema: InboxEntryList,
+      export: ({ sessions }) => this.entries.filter((e) => sessions.has(e.to)),
+      import: (part, { spaces, sessions, origin, from }) => {
+        const arriving = part
+          .filter((e) => sessions.has(e.to) && !this.get(e.id))
+          .map(({ fromHost: _, quotes, link: __, ...entry }) => {
+            const { by, at } = originOfEntry({ ...entry, fromHost: _ });
+            // What Meatspace itself wrote is about the space it went to.
+            const said = entry.fromSpace ?? (entry.from === null ? entry.toSpace : undefined);
+            // Nothing that arrives is this user's: what they wrote there is the old Meatspace's user's.
+            const written = by === "user" ? linkOrigin(from, "user") : origin(at === HERE ? undefined : at, said);
+            const quoted = quotes?.flatMap((q) => origin(q, undefined) ?? []);
+            // A waiting one stays what it was only if it says whose it is and a handed agent sent it. Any other could be
+            // taken for the user's, Meatspace's or a manager's: it's a person's elsewhere instead, and owes no report.
+            const theirs =
+              !entry.deliveredAt && !(SAYS_WHOSE.has(entry.kind) && entry.from !== null && sessions.has(entry.from));
+            const there = theirs ? (written ?? linkOrigin(from)) : written;
+            return {
+              ...entry,
+              ...(theirs && {
+                kind: "linked" as const,
+                person: true,
+                from: null,
+                fromSpace: undefined,
+                owed: undefined,
+                brief: undefined,
+                theirs: undefined,
+                replyTo: undefined,
+                sender: undefined,
+                request: undefined,
+                task: undefined,
+                about: undefined,
+              }),
+              byUser: undefined,
+              toSpace: entry.toSpace && spaces.has(entry.toSpace) ? entry.toSpace : undefined,
+              origin: { by, at: there ?? HERE },
+              ...(there && { fromHost: there }),
+              ...(quoted?.length && { quotes: quoted }),
+            };
+          });
+        this.entries = addNew(this.entries, arriving, (e) => e.id);
+        this.save();
+      },
+      drop: ({ sessions }) => {
+        this.entries = this.entries.filter((e) => !sessions.has(e.to));
+        this.save();
+      },
+    };
   }
 }

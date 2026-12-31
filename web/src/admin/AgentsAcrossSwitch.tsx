@@ -24,7 +24,7 @@ export function AgentsAcrossSwitch() {
   return (
     <>
       <Switch
-        label="Agents on the main machine can create agents on other machines"
+        label="Agents on the main machine can create agents on other machines and linked Meatspaces"
         checked={list.from === "from-here"}
         onChange={(on) => save(on ? "from-here" : "off")}
       />

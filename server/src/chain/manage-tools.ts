@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 import { type AppApi, callApi } from "../agent-api/call";
 import type { AgentManager } from "../agents/manager";
+import { LINK_ADDRESS, type Linking } from "../linked/linking";
 import type { Tracker } from "../requests/tracker";
 import type { AcrossMachines } from "../spaces/across-machines";
 import type { SpaceAgents } from "../spaces/agent";
@@ -32,6 +33,8 @@ type ManageToolsOptions = {
   /** Whether the space is on a machine the caller may not act on, where it can only do what `across` allows. */
   elsewhere: (spaceId: string) => boolean;
   across: AcrossMachines;
+  /** The links to other Meatspaces, whose workers are deleted here too. */
+  linking?: Linking | undefined;
   /**
    * For an agent without full access, which only has its own machine: whether it may make spaces there (their names are
    * read by others), and what refuses a machine that has done too much.
@@ -79,7 +82,7 @@ export const hostsTool = (tool: Tool, across: AcrossMachines, mine: () => AgentS
  * permission mode, and other machines to what the user's setting allows (AcrossMachines).
  */
 export function manageTools(opts: ManageToolsOptions) {
-  const { tool, mine, space, spaces, spaceAgents, agents, tracker, api, elsewhere, across, limited } = opts;
+  const { tool, mine, space, spaces, spaceAgents, agents, tracker, api, elsewhere, across, linking, limited } = opts;
   const OWN_MACHINE = limited ? " Only spaces on your own machine." : "";
   /** The space `spaceId` if it's below the caller's own space. */
   const below = (spaceId: string, verb: string) => {
@@ -175,9 +178,16 @@ export function manageTools(opts: ManageToolsOptions) {
   tool(
     "delete_space",
     "Delete a space below yours with everything under it, ending their agents. Use it to close a finished worker. A worktree Meatspace made for it is removed with its branch unless it has uncommitted changes or unmerged commits (the result lists what was kept); other folders' files stay unless `files` is true and Meatspace made the folder. One on another machine: only if you, or a space you made, made it, while the user's setting lets agents make spaces there, and without `files`." +
-      (limited ? " From your machine: only spaces on it, with everything under them on it too." : ""),
-    { spaceId: SpaceId, files: z.boolean().optional() },
+      (limited
+        ? " From your machine: only spaces on it, with everything under them on it too."
+        : " A worker you had made on another Meatspace (`linked:…`): the same, and without `files`."),
+    { spaceId: z.union([SpaceId, z.string().regex(LINK_ADDRESS)]), files: z.boolean().optional() },
     async ({ spaceId, files }) => {
+      if (LINK_ADDRESS.test(spaceId)) {
+        if (!linking || limited) throw new ChainError("you can't delete spaces on another Meatspace");
+        if (files) throw new ChainError("you can't delete files across machines: leave out `files`");
+        return linking.removeWorker(mine(), spaceId);
+      }
       below(spaceId, "delete");
       const spaceCount = spaces.subtree(spaceId).size;
       const kept = await spacesApi.delete(spaceId, files);

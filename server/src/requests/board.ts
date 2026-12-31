@@ -1,4 +1,4 @@
-import type { InboxEntry, TrackerBoard, TrackerCard } from "@meatspace/shared";
+import type { InboxEntry, RequestStatus, TrackerBoard, TrackerCard } from "@meatspace/shared";
 import { asksOf, mostPressing, type Standing, type StandingOptions, standingsNow } from "./standing";
 import { clip, oneLine, type StoredRequest } from "./store";
 
@@ -62,6 +62,7 @@ export function boardOf(
       ...(by.length && { by: by.map(spaceOf) }),
       ...(r.doneAt && { doneAt: r.doneAt }),
       ...(r.end && { end: r.end }),
+      ...(r.handed && { on: o.linkName?.(r.handed.link) ?? "a removed link" }),
       ...(subtasks.length && { subtasks }),
     };
   };
@@ -134,6 +135,25 @@ export function boardOf(
   board.sleeping.sort(byTime((c) => c.since));
   board.done.sort(byTime((c) => c.doneAt));
   return board;
+}
+
+/**
+ * How each request stands, by the same as the board and its parts with it, for one that's told elsewhere; undefined
+ * once it's gone, or was closed with its space. The standings are read once, and only if something's unfinished.
+ */
+export function statusesOf(o: StandingOptions): (request: string) => RequestStatus | undefined {
+  let own: ReturnType<typeof standingsNow>["ownStanding"] | undefined;
+  const of = (r: StoredRequest): RequestStatus => {
+    if (r.doneAt) return "done";
+    own ??= standingsNow(o).ownStanding;
+    const parts = o.tracker.requests.filter((p) => p.parent === r.id).map((p) => ({ status: of(p) }));
+    const mine = own(r);
+    return mostPressing([...(mine ? [mine] : []), ...parts])?.status ?? "done";
+  };
+  return (id) => {
+    const request = o.tracker.requests.find((r) => r.id === id);
+    return request && request.end !== "space_deleted" ? of(request) : undefined;
+  };
 }
 
 const titleOf = ({ text }: InboxEntry) => clip(oneLine(text), 200);

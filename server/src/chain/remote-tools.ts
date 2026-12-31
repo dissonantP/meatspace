@@ -129,6 +129,8 @@ export function remoteTools(
       { text: z.string().min(1) },
       ({ text }) => {
         const id = currentCall()?.id;
+        const boss = linking?.bossOf(mine());
+        if (linking && boss) return linking.send(mine(), boss, text, id);
         if (!chain.sent(id, self(), text)) within();
         return { entryId: chain.report(self(), text, id).id };
       },

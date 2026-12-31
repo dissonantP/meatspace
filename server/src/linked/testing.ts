@@ -1,14 +1,20 @@
 import { EventEmitter } from "node:events";
 import type { MachineLevel } from "@meatspace/shared";
 import type { z } from "zod";
+import { meatspaceHost } from "../agents/off-machine";
 import { makeServer, tmp } from "../chain/testing/server";
 import { ClaudeAccounts } from "../claude-accounts/accounts";
 import { claudePaths } from "../claude-accounts/paths";
+import { Giving } from "../handover/giving";
+import type { Stores } from "../handover/stores";
+import { HandoverTaker } from "../handover/taking";
 import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
 import { askedRoutes, linkRoutes } from "../net/link-socket";
 import { linkedAlerts } from "../notify/alerts";
+import { statusesOf } from "../requests/board";
 import { Sites } from "../site/sites";
+import { deleteSpace } from "../spaces/routes";
 import { Linking } from "./linking";
 import { Links } from "./links";
 import { Offering } from "./offering";
@@ -16,6 +22,7 @@ import { type Channel, Others, type OthersOptions } from "./others";
 import { refusedRun } from "./scheduled";
 import { Served } from "./served";
 import { Taking } from "./taking";
+import { LinkedWorkers } from "./workers";
 
 // Meatspaces in one process, linked over stand-ins for the connections: each asks the other's link routes directly.
 
@@ -53,7 +60,67 @@ export async function meatspace(made: { others: Others }[]) {
   const home = tmp();
   const accounts = () => new ClaudeAccounts(claudePaths({}, home, claudeDir));
   const offering = new Offering(claudeDir, () => taking.followed());
+  const workers = new LinkedWorkers({
+    links,
+    spaces: s.spaces,
+    folders: s.folders,
+    resolveFolder: (path) => s.agents.resolveFolder(path, meatspaceHost()),
+    spaceAgents: s.spaceAgents,
+    inbox: s.inbox,
+    roles: s.roles,
+    tracker: s.tracker,
+    levels: s.levels,
+    setting: () => s.agentsAcross.get(),
+    notRemove: async () => undefined,
+    remove: (id) =>
+      deleteSpace(
+        { spaces: s.spaces, folders: s.folders, onDeleted: async (ids) => void (await s.spaceAgents.end(ids)) },
+        id,
+      ),
+    standings: () => {
+      const { tracker, spaces, spaceAgents, agents, inbox } = s;
+      return statusesOf({ tracker, spaces, spaceAgents, agents, inbox });
+    },
+  });
+  const handoverStores: Stores = {
+    spaces: s.spaces,
+    sessions: s.registry,
+    activity: s.activity,
+    requests: s.tracker,
+    closures: { handover: () => s.briefings.closedState() },
+    tasks: s.tasks,
+    subscriptions: s.subscriptions,
+    updates: s.updates,
+    uses: s.flows.uses,
+    follows: s.flows.follows,
+    descriptions: s.descriptions,
+    needsYou: s.needsYou,
+    pins: s.pins,
+    inbox: s.inbox,
+  };
+  /** The spaces a machine move is at, as the hand-over is told. */
+  const moving = new Set<string>();
+  /** As main.ts makes the side that hands spaces over; again is a restart of it. */
+  const givingSide = (now?: () => number) => {
+    const giving = new Giving({
+      dataDir,
+      links,
+      stores: handoverStores,
+      agents: s.agents,
+      terminals: async () => [],
+      connected: () => true,
+      levelOf: (host) => s.levels.ofMachine(host),
+      moving: (id) => moving.has(id),
+      ...(now && { now }),
+    });
+    giving.start();
+    return giving;
+  };
+  let giving = givingSide();
   const served = new Served({
+    handover: (link, ask) => giving.answer(link, ask),
+    tracker: s.tracker,
+    workers,
     offering,
     lend: () => accounts().lend(),
     links,
@@ -78,6 +145,7 @@ export async function meatspace(made: { others: Others }[]) {
       channelTo(box as () => App)(path.replace("/linked", ""), schema, init),
   }) as never;
   const others = new Others({
+    workers,
     links,
     machines,
     peers: (id) => (channels.get(id)?.() ? channelTo(channels.get(id) as () => App) : undefined),
@@ -86,9 +154,18 @@ export async function meatspace(made: { others: Others }[]) {
     inbox: s.inbox,
     descriptions: s.descriptions,
     everyMs: 100_000,
+    tracker: s.tracker,
     news: linkedAlerts(s.notifications),
   });
-  linking = new Linking({ links, others, served, inbox: s.inbox, levels: s.levels });
+  linking = new Linking({
+    links,
+    others,
+    served,
+    inbox: s.inbox,
+    levels: s.levels,
+    answered: (id) => s.chain.answeredOverLink(id),
+    workers: { linked: workers, tracker: s.tracker, spaces: s.spaces, setting: () => s.agentsAcross.get() },
+  });
   const taking: Taking = new Taking({
     claudeDir,
     configDir: dataDir,
@@ -99,7 +176,35 @@ export async function meatspace(made: { others: Others }[]) {
     accounts,
     onAccount: () => undefined,
   });
+  const client = { attachments: tmp(), siteStorage: tmp() };
+  /** The side that takes spaces over; a new one is a restart of it. */
+  const takingSide = () =>
+    new HandoverTaker({
+      dataDir,
+      links,
+      stores: handoverStores,
+      fetch: (link) => {
+        const app = channels.get(link)?.();
+        return app && (async (path, init) => app.request(path, init));
+      },
+      resolveFolder: (path) => s.agents.resolveFolder(path, meatspaceHost()),
+      projectsDir: s.dirs.projects,
+      loosestMode: () => "auto",
+      hasRole: () => true,
+      client,
+    });
   const me = {
+    client,
+    moving,
+    takingSide,
+    get giving() {
+      return giving;
+    },
+    restartGiving(now?: () => number) {
+      giving.stop();
+      giving = givingSide(now);
+    },
+    workers,
     s,
     dataDir,
     links,

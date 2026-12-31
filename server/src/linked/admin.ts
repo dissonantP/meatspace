@@ -22,6 +22,8 @@ export type LinkAdminOptions = {
   requests: LinkRequests;
   /** The home of the account, with its `.ssh`. */
   home: string;
+  /** A space's name, while there is that space. */
+  spaceName: (id: string) => string | undefined;
 };
 
 /** Where each link keeps its files. */
@@ -91,6 +93,7 @@ export class LinkAdmin {
         command: serveCommand(id),
       }),
       gives,
+      made: link.made.flatMap(({ space }) => (space && this.opts.spaceName(space)) || []),
       ...others.view(link),
     };
   }

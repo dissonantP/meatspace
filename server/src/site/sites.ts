@@ -65,7 +65,7 @@ export class Sites {
    */
   on(host: string): SiteThere[] {
     return this.spaces.list().flatMap(({ id, settings: { host: on, siteFolder: site } }) => {
-      if (on !== host || !site) return [];
+      if (on !== host || !site || this.spaces.held(id)) return [];
       try {
         const root = this.folders.pathOf(id);
         return root ? [{ space: id, root, site }] : [];

@@ -95,9 +95,11 @@ type ChatProps = {
   onChange: () => Promise<void>;
   /** What shows at the end of the log, after what's in the chat, which it's given so as not to repeat it. */
   tail?: (items: ChatItem[], queue: SpaceInboxEntry[]) => ReactNode;
+  /** Nothing can be sent: the space was handed over. */
+  readOnly?: boolean | undefined;
 } & Pick<QueueProps, "spaceOf" | "routeTo">;
 
-function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
+function ChatTab({ space, onChange, spaceOf, routeTo, tail, readOnly }: ChatProps) {
   const url = space.agentId && `/api/spaces/${encodeURIComponent(space.id)}/agent/events`;
   const [generation, setGeneration] = useState(0);
   // A new conversation's agent gets a stream of its own.
@@ -292,34 +294,36 @@ function ChatTab({ space, onChange, spaceOf, routeTo, tail }: ChatProps) {
           {space.offlineHost && <OfflineNote host={space.offlineHost} />}
         </Log>
       </DraftContext>
-      <Composer
-        draft={draft}
-        spaceId={space.id}
-        name={space.name}
-        busy={busy}
-        session={session}
-        commands={commands}
-        remote={!!linkedParts(space.id) || !isMeatspaceHost(hostOf(space))}
-        attachments={attachments}
-        disabled={down}
-        // Not before the chat is here, or all of it would pass for new and be read out.
-        onTalk={
-          speech && !linkedParts(space.id) && (!url || session)
-            ? () => setTalking({ mark: readFrom(items) })
-            : undefined
-        }
-        onSent={() => void onChange()}
-        onSending={setSending}
-        onSend={(...args: Parameters<typeof sent.send>) => {
-          setSentCount((n) => n + 1);
-          return sent.send(...args);
-        }}
-      >
-        <BackgroundWork spaceId={space.id} session={session} hidden={listedTaskIds(sessionWork.work)} />
-        <SessionWorkList spaceId={space.id} sessionWork={sessionWork} session={session} />
-        <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
-        <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
-      </Composer>
+      {!readOnly && (
+        <Composer
+          draft={draft}
+          spaceId={space.id}
+          name={space.name}
+          busy={busy}
+          session={session}
+          commands={commands}
+          remote={!!linkedParts(space.id) || !isMeatspaceHost(hostOf(space))}
+          attachments={attachments}
+          disabled={down}
+          // Not before the chat is here, or all of it would pass for new and be read out.
+          onTalk={
+            speech && !linkedParts(space.id) && (!url || session)
+              ? () => setTalking({ mark: readFrom(items) })
+              : undefined
+          }
+          onSent={() => void onChange()}
+          onSending={setSending}
+          onSend={(...args: Parameters<typeof sent.send>) => {
+            setSentCount((n) => n + 1);
+            return sent.send(...args);
+          }}
+        >
+          <BackgroundWork spaceId={space.id} session={session} hidden={listedTaskIds(sessionWork.work)} />
+          <SessionWorkList spaceId={space.id} sessionWork={sessionWork} session={session} />
+          <BlockedChildren spaces={space.children.map(spaceOf).filter(isBlocked)} />
+          <Queue spaceId={space.id} entries={queue} sending={queued} spaceOf={spaceOf} routeTo={routeTo} />
+        </Composer>
+      )}
       {talking && (
         <ConversationMode
           space={space}

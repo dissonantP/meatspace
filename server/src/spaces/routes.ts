@@ -163,19 +163,35 @@ export const spaceRoutes = (
       .delete("/:id", withQuery(z.object({ files: z.string().optional() })), async (c) => {
         const id = idParam(c, SpaceId, "space");
         const force = c.var.query.files === "true";
-        const made = await folders.madeFolders(spaces.subtree(id));
-        await onDeleted(spaces.delete(id, c.get("agentSession")));
-        // The spaces are gone either way.
-        if (force) {
-          await folders.remove(made).catch((e) => console.error("removing a deleted space's files:", e));
-          return c.body(null, 204);
-        }
-        const { kept } = await folders.tidy(made);
+        const kept = await deleteSpace({ spaces, folders, onDeleted }, id, { by: c.get("agentSession"), force });
         return kept.length === 0 ? c.body(null, 204) : c.json({ kept } satisfies SpaceDeleted);
       })
       .route("/", docRoutes(folders, wiki, linkMay))
   );
 };
+
+/**
+ * Deletes a space with what's under it, stopping what ran there, and removes what Meatspace made for them that may go
+ * (with `force`, all of it); what was kept of that.
+ */
+export async function deleteSpace(
+  {
+    spaces,
+    folders,
+    onDeleted,
+  }: { spaces: SpaceStore; folders: SpaceFolders; onDeleted: (ids: Set<string>) => Promise<void> },
+  id: string,
+  { by, force = false }: { by?: string | undefined; force?: boolean } = {},
+) {
+  const made = await folders.madeFolders(spaces.subtree(id));
+  await onDeleted(spaces.delete(id, by));
+  // The spaces are gone either way.
+  if (force) {
+    await folders.remove(made).catch((e) => console.error("removing a deleted space's files:", e));
+    return [];
+  }
+  return (await folders.tidy(made)).kept;
+}
 
 /** The ids in the tree, in tree order. */
 const idsOf = ({ id, children }: SpaceNode): string[] => [id, ...children.flatMap(idsOf)];

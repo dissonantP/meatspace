@@ -14,6 +14,7 @@ import {
 import { z } from "zod";
 import type { RecordActivity } from "../activity/log";
 import type { AgentEvent, AgentManager, Briefing } from "../agents/manager";
+import { addNew, type SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import type { MachineLevels } from "../machines/levels";
 import { cronEvery } from "../schedule/cron";
@@ -436,5 +437,56 @@ export class Subscriptions {
         : [];
     });
     return cursors.sort((a, b) => a.pos - b.pos)[0];
+  }
+
+  /**
+   * See handover/state.ts. Only those with both ends handed go (a role's scope goes with its watcher): the others have
+   * no one, or nothing, on one side. What arrives hears from now on. Those dropped are every one with an end handed.
+   */
+  handover(): SpaceState<Subscription[]> {
+    return {
+      schema: SubscriptionList,
+      export: ({ spaces, sessions }) =>
+        this.stored.filter(
+          ({ watcher, scope }) =>
+            sessions.has(watcher) &&
+            (scope.kind === "role" ||
+              (scope.kind === "space" ? spaces.has(scope.spaceId) : sessions.has(scope.sessionId))),
+        ),
+      import: (part, { spaces, sessions }) => {
+        const arriving = part.filter(
+          ({ id, watcher, scope }) =>
+            sessions.has(watcher) &&
+            !this.stored.some((kept) => kept.id === id) &&
+            (scope.kind === "role" ||
+              (scope.kind === "space"
+                ? spaces.has(scope.spaceId)
+                : sessions.has(scope.sessionId) && scope.sessionId !== watcher)),
+        );
+        this.stored = addNew(this.stored, arriving, (s) => s.id);
+        for (const s of arriving) this.begin(s);
+      },
+      drop: ({ spaces, sessions }) => {
+        const gone = this.stored.filter(
+          ({ watcher, scope }) =>
+            sessions.has(watcher) ||
+            (scope.kind === "space" && spaces.has(scope.spaceId)) ||
+            (scope.kind === "session" && sessions.has(scope.sessionId)),
+        );
+        for (const s of gone) this.remove(s.id);
+        for (const id of spaces) {
+          this.dropCursor(spaceSubscriptionId(id));
+          this.opts.scheduler.remove(jobId(spaceSubscriptionId(id)));
+        }
+      },
+    };
+  }
+
+  /** Moves every cursor that had seen all up to `from` on to `to`, over what was added in between without happening. */
+  passOver(from: number, to: number) {
+    this.cursors = Object.fromEntries(
+      Object.entries(this.cursors).map(([id, c]) => [id, c.pos >= from && c.pos < to ? { ...c, pos: to } : c]),
+    );
+    this.save();
   }
 }

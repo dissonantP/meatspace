@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
 import { originsOf } from "../agents/off-machine";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
@@ -215,5 +216,28 @@ export class SpaceDescriptions {
     for (const id of this.backoff.keys()) if (!spaces.has(id)) this.backoff.delete(id);
     writeJsonFile(this.file, Object.fromEntries(this.auto));
     return true;
+  }
+
+  /** See handover/state.ts: the automatic ones; one that was set is among the space's settings. */
+  handover(): SpaceState<z.infer<typeof Stored>> {
+    const save = () => writeJsonFile(this.file, Object.fromEntries(this.auto));
+    return {
+      schema: Stored,
+      export: ({ spaces }) => Object.fromEntries([...this.auto].filter(([id]) => spaces.has(id))),
+      import: (part, { spaces, origin }) => {
+        for (const [id, written] of Object.entries(part)) {
+          if (!spaces.has(id) || this.auto.has(id)) continue;
+          // One kept as its text alone doesn't say whose work it's from: it's written again.
+          if (typeof written === "string") continue;
+          const hosts = written.hosts.flatMap((h) => origin(h, undefined) ?? []);
+          this.auto.set(id, { text: written.text, hosts: [...new Set(hosts)] });
+        }
+        save();
+      },
+      drop: ({ spaces }) => {
+        for (const id of spaces) this.auto.delete(id);
+        save();
+      },
+    };
   }
 }

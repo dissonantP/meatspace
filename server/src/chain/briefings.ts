@@ -722,6 +722,11 @@ export class Briefings {
     }
     return this.opts.summarize([head, ...(from > 0 ? [left] : []), ...lines.slice(from)].join("\n"));
   }
+
+  /** See handover/state.ts. */
+  closedState() {
+    return this.closures.handover();
+  }
 }
 
 /** The part of a briefing's prompt before its log: who it's for, what it's about, and how to write it. */

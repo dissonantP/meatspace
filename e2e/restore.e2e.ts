@@ -64,11 +64,28 @@ test("reload, the bare address and Back keep the open space, its tab, the naviga
   await same(fresh);
   await fresh.close();
 
-  // Back: the space before.
+  // Back twice: past the tab, to the space before.
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/s/${ids.one}$`));
   await page.goBack();
   await expect(heading(page, n.two)).toBeVisible();
+});
+
+test("Back from a tab returns to the space's chat", async ({ page }) => {
+  const { n, ids } = await tree(page);
+  await page.goto(`/s/${ids.one}`);
+  await expect(heading(page, n.one)).toBeVisible();
+  const tabs = page.getByRole("tablist", { name: "Space", exact: true });
+  await tabs.getByRole("tab", { name: "Subspaces" }).click();
+  await expect(page).toHaveURL(/\/subspaces$/);
+  // An address without a tab would show the chat and then redirect: look once Back has settled.
+  await page.evaluate(
+    () =>
+      new Promise((settled) => {
+        addEventListener("popstate", () => setTimeout(settled, 500), { once: true });
+        history.back();
+      }),
+  );
+  await expect(tabs.getByRole("tab", { name: "Chat", selected: true })).toBeVisible({ timeout: 1000 });
 });
 
 test("a space that doesn't exist shows the error pattern, and isn't where the App comes back to", async ({ page }) => {

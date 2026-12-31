@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boardOf } from "./board";
+import { boardOf, statusesOf } from "./board";
 import type { StandingOptions } from "./standing";
 import type { StoredRequest } from "./store";
 import { askKey, type WorkOf } from "./tracker";
@@ -9,7 +9,7 @@ const T = (min: number) => new Date(Date.parse("2026-03-04T12:00:00Z") + min * 6
 type State = Record<string, unknown>;
 
 /** A board of one request, "r", of space "home", with space "helper" beside it. Each space's agent has its name as its id. */
-function board(o: {
+function options(o: {
   /** Which spaces are on the request, with their agent's state and turn times. */
   on?: Record<string, { state?: State; request?: string; startedAt?: string; endedAt?: string }>;
   /** Other spaces' states. */
@@ -30,7 +30,7 @@ function board(o: {
   const names = ["home", "helper"];
   const request = { id: "r", title: "Make a page", home: "home", homeName: "home", createdAt: T(0), ...o.request };
   const requests: StoredRequest[] = [request, ...(o.more ?? []).map((m) => ({ ...request, title: m.id, ...m }))];
-  const options = {
+  const made = {
     tracker: {
       requests,
       landing: (_: string, about?: string) => about,
@@ -39,7 +39,7 @@ function board(o: {
         requests.flatMap((r) => (!r.doneAt && r.blocked?.space === space ? [{ id: r.id, ...r.blocked }] : [])),
       upFrom: (id?: string): StoredRequest[] => {
         const r = requests.find((x) => x.id === id);
-        return r ? [r, ...options.tracker.upFrom(r.parent)] : [];
+        return r ? [r, ...made.tracker.upFrom(r.parent)] : [];
       },
       workOf: (id: string) => ({
         request: o.on?.[id] && "r",
@@ -52,6 +52,7 @@ function board(o: {
     spaces: {
       list: () => names.map((id) => ({ id })),
       has: (id: string) => names.includes(id),
+      held: () => undefined,
       get: (id: string) => ({ id, name: id, settings: {} }),
     },
     spaceAgents: { stateOf: (id: string) => ({ state: "idle", agentId: id, ...o.states?.[id], ...o.on?.[id]?.state }) },
@@ -66,7 +67,10 @@ function board(o: {
     },
     schedules: { list: () => o.schedules ?? [] },
   } as unknown as StandingOptions;
-  const { older: _, ...columns } = boardOf(options, o.space ? { space: o.space } : {});
+  return made;
+}
+function board(o: Parameters<typeof options>[0]) {
+  const { older: _, ...columns } = boardOf(options(o), o.space ? { space: o.space } : {});
   return columns;
 }
 const none = { blocked: [], running: [], queued: [], sleeping: [], done: [] };
@@ -257,4 +261,23 @@ test("a blocked task waits for the user with what for, flag or not, until an age
   const more = [{ id: "other", title: "Order seed", createdAt: new Date(Date.now() - 30 * 60_000).toISOString() }];
   const other = board({ request, more: more.map((m) => ({ ...m, blocked: undefined })) });
   expect(other.queued).toMatchObject([{ id: "other", starts: { on: "agent_free" } }]);
+});
+
+test("told elsewhere, a request stands as on the board, its parts with it, and a finished one as done", () => {
+  const status = statusesOf(
+    options({
+      on: { helper: { state: { state: "working" }, request: "part" } },
+      request: { waits: "other" },
+      more: [
+        { id: "other", home: "helper", waits: undefined },
+        { id: "part", parent: "r", home: "helper", waits: undefined },
+        { id: "finished", doneAt: T(1) },
+        { id: "closed", doneAt: T(1), end: "space_deleted" },
+      ],
+    }),
+  );
+  expect(status("r")).toBe("running");
+  expect(status("finished")).toBe("done");
+  expect(status("closed")).toBeUndefined();
+  expect(status("nothing")).toBeUndefined();
 });

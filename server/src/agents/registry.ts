@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { AgentSession, type acp, RoleFields } from "@meatspace/shared";
+import { AgentSession, type acp, RoleFields, RoleId } from "@meatspace/shared";
 import { z } from "zod";
+import { SESSION_ID } from "../activity/log";
 import { isPrivatePath } from "../claude-accounts/paths";
+import { addNew, type SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 
 /**
@@ -112,6 +114,40 @@ export class Registry {
   private save() {
     // Owner-only, like auth.json: titles summarise the chats.
     writeJsonFile(this.file, this.records);
+  }
+
+  /** See handover/state.ts. */
+  handover(): SpaceState<SessionRecord[]> {
+    return {
+      schema: z.array(SessionRecord),
+      export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)),
+      import: (part, { spaces, sessions, mode, folder }) => {
+        for (const { id, role } of part) {
+          if (!SESSION_ID.test(id)) throw new Error(`bad session id: ${id}`);
+          if (role) RoleId.parse(role.id);
+        }
+        const arriving = part
+          .filter((r) => sessions.has(r.id) && !this.get(r.id) && r.spaceId && spaces.has(r.spaceId))
+          .map(
+            ({ host: _, loginWait: __, limit: ___, limitResumedAt: ____, offered: _____, modeBefore, role, ...r }) => ({
+              ...r,
+              asleep: true,
+              cwd: folder(r.cwd),
+              // One that was in Ask for a turn over a link is back to what it was in.
+              mode: mode(modeBefore ?? r.mode),
+              ...(role && {
+                role: { ...role, settings: { ...role.settings, permissionMode: mode(role.settings.permissionMode) } },
+              }),
+            }),
+          );
+        this.records = addNew(this.records, arriving, (r) => r.id);
+        this.save();
+      },
+      drop: ({ sessions }) => {
+        this.records = this.records.filter((r) => !sessions.has(r.id));
+        this.save();
+      },
+    };
   }
 }
 

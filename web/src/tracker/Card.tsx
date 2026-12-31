@@ -101,15 +101,22 @@ function Count({ card }: { card: TrackerCard }) {
 }
 
 /** The spaces doing it, when its own isn't the only one; each name opens that one's chat. */
-export function DoneBy({ card: { by }, places }: { card: TrackerCard; places: Places }) {
-  return by?.map((space) => {
-    const to = places.chatIn(space.id);
-    return (
-      <span key={space.id} className="ms-card-by">
-        in <SpaceTag space={space} to={to} onFollow={places.followed} />
-      </span>
-    );
-  });
+export function DoneBy({ card: { by, on }, places }: { card: TrackerCard; places: Places }) {
+  return (
+    <>
+      {/* A part handed to a linked Meatspace: how it stands is what was last heard from there. */}
+      {on && (
+        <span className="ms-card-by">
+          on <MachineChip space={{ host: on }} />
+        </span>
+      )}
+      {by?.map((space) => (
+        <span key={space.id} className="ms-card-by">
+          in <SpaceTag space={space} to={places.chatIn(space.id)} onFollow={places.followed} />
+        </span>
+      ))}
+    </>
+  );
 }
 
 /** A space's name on its color; it opens `to`, if there's anything to open. */

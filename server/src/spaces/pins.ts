@@ -1,6 +1,7 @@
 import { movePin, Pin, SpaceTab } from "@meatspace/shared";
 import { Hono } from "hono";
 import { z } from "zod";
+import { addNew, type SpaceState } from "../handover/state";
 import { withBody } from "../http";
 import { editSettings, loadSettings } from "../settings";
 
@@ -18,6 +19,23 @@ export class PinsSetting {
       raw.pins = pins;
     });
     return pins;
+  }
+
+  /** See handover/state.ts. */
+  handover(): SpaceState<Pin[]> {
+    const keep = (pins: Pin[]) =>
+      editSettings(this.configDir, (raw) => {
+        raw.pins = pins;
+      });
+    return {
+      schema: z.array(Pin),
+      export: ({ spaces }) => this.get().filter((p) => spaces.has(p.space)),
+      import: (part, { spaces }) => {
+        const arriving = part.filter((p) => spaces.has(p.space));
+        keep(addNew(this.get(), arriving, (p) => `${p.space}/${p.tab}`));
+      },
+      drop: ({ spaces }) => keep(this.get().filter((p) => !spaces.has(p.space))),
+    };
   }
 }
 

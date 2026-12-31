@@ -157,6 +157,7 @@ export class SpaceFolders {
   ensure(id: string): string {
     const space = this.spaces.get(id);
     this.localOnly(hostOf(space.settings));
+    this.free(id);
     return this.existing(space) ?? this.make(space);
   }
 
@@ -169,12 +170,19 @@ export class SpaceFolders {
     const space = this.spaces.get(id);
     const { folder } = space.settings;
     const host = hostOf(space.settings);
+    this.free(id);
     if (folder?.path && (folder.kind === "existing" || !isMeatspaceHost(host))) return folder.path;
     if (isMeatspaceHost(host)) return this.ensure(id);
     await this.opts.wake?.(host);
     const path = await this.maker(host).makeFolder(space.name);
     this.spaces.setFolder(id, { kind: "auto", path });
     return path;
+  }
+
+  /** Refuses (FolderError) one that's being handed over: nothing is made, run or written there. */
+  private free(id: string) {
+    const why = this.spaces.held(id);
+    if (why) throw new FolderError(why);
   }
 
   onAnotherHost(id: string): boolean {

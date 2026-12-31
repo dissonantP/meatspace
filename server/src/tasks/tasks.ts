@@ -14,10 +14,19 @@ import { z } from "zod";
 import type { ActivityLog } from "../activity/log";
 import { summarize } from "../activity/log";
 import type { AgentManager } from "../agents/manager";
-import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, originOf, readOrigin } from "../agents/off-machine";
+import {
+  hostOf,
+  isMeatspaceHost,
+  isRemote,
+  linkOrigin,
+  meatspaceHost,
+  originOf,
+  readOrigin,
+} from "../agents/off-machine";
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import type { RunnableWorkflow } from "../flows/run";
+import { addNew, type SpaceState } from "../handover/state";
 import type { HostWork } from "../hosts/work";
 import { writeJsonFile } from "../json-file";
 import { AnswerError, DisconnectedError, plain } from "../machines/link";
@@ -632,6 +641,42 @@ export class Tasks {
 
   private save() {
     writeJsonFile(this.file, this.tasks);
+  }
+
+  /** See handover/state.ts. They arrive switched off, and keep neither their clocks nor the machine they were saved for. */
+  handover(): SpaceState<Task[]> {
+    return {
+      schema: z.array(Task),
+      export: ({ spaces }) => this.tasks.filter((t) => spaces.has(t.spaceId)),
+      import: (part, { spaces, origin, from, folder }) => {
+        const arriving = part
+          .filter((t) => spaces.has(t.spaceId) && !this.tasks.some((kept) => kept.id === t.id))
+          .map(({ machine: _, link, request: __, fromHost, output, action, ...t }) => {
+            const written = fromHost === undefined ? undefined : origin(fromHost, t.spaceId);
+            const there = link ? linkOrigin(from, "user") : written;
+            return {
+              ...t,
+              action: action.kind === "process" && action.cwd ? { ...action, cwd: folder(action.cwd) } : action,
+              enabled: false,
+              ...(there && { fromHost: there }),
+              ...(output && spaces.has(output.spaceId) && { output }),
+            };
+          });
+        this.tasks = addNew(this.tasks, arriving, (t) => t.id);
+        this.save();
+        for (const t of arriving) this.schedule(t);
+      },
+      drop: ({ spaces }) => {
+        for (const t of this.tasks) if (spaces.has(t.spaceId)) this.opts.scheduler.remove(jobId(t.id));
+        this.tasks = this.tasks.filter((t) => !spaces.has(t.spaceId));
+        this.save();
+      },
+    };
+  }
+
+  /** Switches off the schedules of spaces that were handed over. */
+  switchOff(spaces: ReadonlySet<string>) {
+    for (const task of this.tasks) if (spaces.has(task.spaceId) && task.enabled) this.put({ ...task, enabled: false });
   }
 }
 

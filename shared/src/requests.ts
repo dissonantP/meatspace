@@ -88,6 +88,8 @@ export const TrackerCard = z.object({
   starts: TrackerStart.optional(),
   doneAt: z.iso.datetime().optional(),
   end: RequestEnd.optional(),
+  /** The link to the Meatspace a part was handed to: how it stands is what was last heard from there. */
+  on: z.string().max(200).optional(),
   /** Its subtasks, in any space, oldest first. */
   get subtasks(): z.ZodOptional<z.ZodArray<typeof TrackerCard>> {
     return z.array(TrackerCard).optional();

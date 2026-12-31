@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentManager } from "../agents/manager";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import { SpaceNotFoundError, type SpaceStore } from "./store";
 
@@ -56,5 +57,21 @@ export class SpaceUpdates {
     make();
     for (const id of this.updated) if (!this.spaces.has(id)) this.updated.delete(id);
     writeJsonFile(this.file, [...this.updated]);
+  }
+
+  /** See handover/state.ts. */
+  handover(): SpaceState<string[]> {
+    return {
+      schema: z.array(z.string()),
+      export: ({ spaces }) => [...this.updated].filter((id) => spaces.has(id)),
+      import: (part, { spaces }) =>
+        this.change(() => {
+          for (const id of part) if (spaces.has(id)) this.updated.add(id);
+        }),
+      drop: ({ spaces }) =>
+        this.change(() => {
+          for (const id of spaces) this.updated.delete(id);
+        }),
+    };
   }
 }

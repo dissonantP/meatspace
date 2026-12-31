@@ -12,6 +12,7 @@
 }
 
 .ms-space-head {
+  container-type: inline-size;
   flex: none;
   padding: 0;
   background: var(--bg);
@@ -58,12 +59,36 @@
 .ms-space-titlebar > .ms-crumbs {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
   /* The same size and line as the title beside it (the breadcrumb elsewhere is the small size), filling the band. */
   height: 100%;
   font-size: var(--fs);
   line-height: var(--lh);
   /* Beside the title the row is as wide as its names, so a percentage cap would squeeze them. */
   --crumb-last-max-w: calc(14 * var(--u));
+}
+.ms-space-titlebar > .ms-crumbs a:last-of-type {
+  flex-shrink: 1;
+}
+/* Too narrow for one row (a tablet beside the navigator): the breadcrumb takes a line of its own above the
+   title, so neither runs over the other. The phone has no breadcrumb. */
+@media (min-width: 701px) {
+  @container (max-width: 32rem) {
+    .ms-space-titlebar:has(> .ms-crumbs) {
+      flex-wrap: wrap;
+      height: auto;
+    }
+    .ms-space-titlebar > .ms-crumbs {
+      order: -1;
+      flex: 0 0 100%;
+      height: var(--row-h);
+      padding-left: var(--sp-3);
+    }
+    .ms-space-titlebar:has(> .ms-crumbs) .ms-space-title {
+      flex: 1 1 0;
+      line-height: var(--row-h);
+    }
+  }
 }
 
 /* The tab strip is the header's second band, reaching its edges; the chat's options button ends it. */

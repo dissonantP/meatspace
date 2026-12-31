@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 
 const Uses = z.record(z.string(), z.array(z.string()));
@@ -59,5 +60,23 @@ export class FlowUses {
 
   private save() {
     writeJsonFile(this.file, this.bySpace);
+  }
+
+  /** See handover/state.ts. */
+  handover(): SpaceState<z.infer<typeof Uses>> {
+    return {
+      schema: Uses,
+      export: ({ spaces }) => Object.fromEntries(Object.entries(this.bySpace).filter(([id]) => spaces.has(id))),
+      import: (part, { spaces }) =>
+        this.fill(
+          Object.entries(part).flatMap(([spaceId, flows]) =>
+            spaces.has(spaceId) ? flows.map((flowId) => ({ spaceId, flowId })) : [],
+          ),
+        ),
+      drop: ({ spaces }) => {
+        this.bySpace = Object.fromEntries(Object.entries(this.bySpace).filter(([id]) => !spaces.has(id)));
+        this.save();
+      },
+    };
   }
 }

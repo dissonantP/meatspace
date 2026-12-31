@@ -22,12 +22,13 @@ import { remoteHost } from "./agents/hosts";
 import { LimitResumer, ResumeAfterLimitSetting } from "./agents/limit";
 import { AgentLogins } from "./agents/logins";
 import { ConflictError } from "./agents/manager";
+import { DEFAULT_MODE } from "./agents/modes";
 import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, setMeatspaceHost } from "./agents/off-machine";
 import { Registry } from "./agents/registry";
 import { type LostWork, RESUME_GAP_MS, resumeAfterTurn, resumePrompt } from "./agents/resume";
 import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
 import { readTranscript } from "./agents/transcripts";
-import { CLIENT_INSTALLER, createApp } from "./app";
+import { CLIENT_INSTALLER, createApp, endTerminals } from "./app";
 import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
@@ -43,6 +44,7 @@ import { instructions as toolInstructions } from "./chain/tools";
 import { claudeAccounts } from "./claude-accounts/here";
 import { claudePaths, useClaudeDir } from "./claude-accounts/paths";
 import { AccountWatch } from "./claude-accounts/watch";
+import { clientDir } from "./client/config";
 import { dropOwnSettings, loadConfig } from "./config";
 import { DayEndSetting } from "./daily/day-end";
 import { Environments } from "./environments/admin";
@@ -50,6 +52,9 @@ import { pastUses } from "./flows/past-uses";
 import { runnableWorkflow, spaceSession } from "./flows/run";
 import { spaceReader } from "./flows/session";
 import { FlowStore } from "./flows/store";
+import { Giving } from "./handover/giving";
+import type { Stores } from "./handover/stores";
+import { HandoverTaker } from "./handover/taking";
 import { lifecycle } from "./health/lifecycle";
 import { released, startHold } from "./health/on-hold";
 import { type Keeps, RestartWait, type Work } from "./health/restart-wait";
@@ -73,6 +78,7 @@ import { LinkSites } from "./linked/sites";
 import { linkCommand } from "./linked/ssh";
 import { Taking } from "./linked/taking";
 import { linkedTerminals } from "./linked/terminal-attach";
+import { LinkedWorkers } from "./linked/workers";
 import { AccountShare } from "./machines/account-share";
 import { useHosts } from "./machines/hosts";
 import { levelsIn, MachineLevels } from "./machines/levels";
@@ -89,7 +95,9 @@ import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
 import { linkedAlerts, sendAlerts } from "./notify/alerts";
 import { RepliesSetting } from "./replies";
+import { statusesOf } from "./requests/board";
 import { importOldTracker, stoppedAt } from "./requests/import";
+import type { StandingOptions } from "./requests/standing";
 import { TaskStarter } from "./requests/starter";
 import { migrateRoles } from "./roles/migrate";
 import { RoleStore } from "./roles/store";
@@ -104,6 +112,7 @@ import { attachmentsRoot, SpaceFolders } from "./spaces/folders";
 import { MachineMoves } from "./spaces/machine-move";
 import { PinsSetting } from "./spaces/pins";
 import { SpacesRoot } from "./spaces/root";
+import { deleteSpace } from "./spaces/routes";
 import { SpaceStore } from "./spaces/store";
 import { TimingLog } from "./speech/timings";
 import { Transcriber } from "./speech/transcriber";
@@ -250,8 +259,10 @@ const codexFolders = {
   claudeDir: config.claudeDir,
   attachments: join(config.dataDir, "attachments"),
 };
+const registry = new Registry(dataDir);
 const {
   agents,
+  briefings,
   chain,
   summaries,
   subscriptions,
@@ -267,7 +278,7 @@ const {
   across,
 } = agentsWithChain({
   dayEnd: new DayEndSetting(config.configDir),
-  registry: new Registry(dataDir),
+  registry,
   projectsDir: join(config.claudeDir, "projects"),
   transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
   roles,
@@ -352,6 +363,38 @@ const applyHost = useHosts(machines, agents, {
 const links = new Links(dataDir);
 levels.links = links;
 links.on("change", (id) => levels.tell(links.originOf(id)));
+// Spaces handed over between two of them (see handover/).
+const handoverStores: Stores = {
+  spaces,
+  sessions: registry,
+  activity,
+  requests: tracker,
+  closures: { handover: () => briefings.closedState() },
+  // Made further down: nothing is handed over before then.
+  get tasks() {
+    return tasks;
+  },
+  subscriptions,
+  updates,
+  uses: flows.uses,
+  follows: flows.follows,
+  descriptions,
+  needsYou,
+  pins,
+  inbox,
+};
+const giving = new Giving({
+  dataDir,
+  links,
+  stores: handoverStores,
+  agents,
+  // With no terminal server there are none open.
+  terminals: () => terminals.list().catch(() => []),
+  // Only a machine with a client can be seen to be off.
+  connected: (host) => !machines.has(host) || machines.connected(host),
+  levelOf: (host) => levels.ofMachine(host),
+  moving: (space) => moves.isMovingSpace(space),
+});
 // What this one gives of its own, and takes of the others' (linked/offering.ts, linked/taking.ts).
 const offering = new Offering(config.claudeDir, () => taking.followed());
 // The terminals are made further down: nothing asks about them before that.
@@ -361,7 +404,47 @@ const linkTerminals = new LinkTerminals({
   kill: async (id) => terminals.kill(id),
   onHold,
 });
+// Workers across links, both ways (linked/workers.ts).
+// As the board's; the schedules and limits are filled in once there are those.
+const standingOptions: StandingOptions = {
+  tracker,
+  spaces,
+  spaceAgents,
+  agents,
+  inbox,
+  linkName: (id) => links.get(id)?.name,
+};
+const linkedWorkers = new LinkedWorkers({
+  links,
+  spaces,
+  folders: spaceFolders,
+  resolveFolder: (path) => agents.resolveFolder(path, meatspaceHost()),
+  spaceAgents,
+  inbox,
+  roles,
+  tracker,
+  levels,
+  setting: () => agentsAcross.get(),
+  notRemove: async (id) => {
+    const under = spaces.subtree(id);
+    const open = await terminals.list().catch(() => []);
+    return open.some((t) => under.has(t.spaceId)) ? "a terminal is open in that space or below it" : undefined;
+  },
+  remove: (id) =>
+    deleteSpace(
+      {
+        spaces,
+        folders: spaceFolders,
+        onDeleted: async (ids) => {
+          await Promise.all([spaceAgents.end(ids), endTerminals(terminals, ids)]);
+        },
+      },
+      id,
+    ),
+  standings: () => statusesOf(standingOptions),
+});
 const served = new Served({
+  workers: linkedWorkers,
   links,
   spaces,
   spaceAgents,
@@ -375,6 +458,7 @@ const served = new Served({
   tracker,
   terminals: linkTerminals,
   around: (id) => sites.around(id),
+  handover: (link, ask) => giving.answer(link, ask),
   lend: async () => {
     const lent = await claudeAccounts().lend();
     if (!("not" in lent) || lent.not !== "ran-out") return lent;
@@ -392,11 +476,13 @@ const peers: Peers = new Peers({
     others.now(link);
     void others.sync(link);
     void taking.refresh().catch(() => undefined);
+    void handoverTaker.resume();
   },
   onHold,
 });
 const notifications = notificationsFor(config.configDir);
 const others = new Others({
+  workers: linkedWorkers,
   news: linkedAlerts(notifications),
   links,
   machines,
@@ -407,8 +493,17 @@ const others = new Others({
   inbox,
   descriptions,
   onHold,
+  tracker,
 });
-const linking: Linking = new Linking({ links, others, served, inbox, levels });
+const linking: Linking = new Linking({
+  links,
+  others,
+  served,
+  inbox,
+  levels,
+  workers: { linked: linkedWorkers, tracker, spaces, setting: () => agentsAcross.get() },
+  answered: (id) => chain.answeredOverLink(id),
+});
 const taking: Taking = new Taking({
   claudeDir: config.claudeDir,
   configDir: config.configDir,
@@ -440,6 +535,7 @@ const linkSites = new LinkSites({
 });
 levels.onChange(() => linkSites.end());
 const linkAdmin = new LinkAdmin({
+  spaceName: (id) => (spaces.has(id) ? spaces.get(id).name : undefined),
   requests: linkRequests,
   home: homedir(),
   links,
@@ -448,6 +544,19 @@ const linkAdmin = new LinkAdmin({
   peers,
   folder: linkFiles,
   serveCommand,
+});
+const handoverTaker = new HandoverTaker({
+  dataDir,
+  links,
+  stores: handoverStores,
+  fetch: (link) => peers.fetcher(link),
+  resolveFolder: (path) => agents.resolveFolder(path, meatspaceHost()),
+  projectsDir: join(config.claudeDir, "projects"),
+  loosestMode: () => spaceDefaults.get().permissionMode ?? DEFAULT_MODE,
+  hasRole: (id) => roles.get(id) !== undefined,
+  client: { attachments: join(homedir(), ".meatspace", "attachments"), siteStorage: join(clientDir(), "site-storage") },
+  arrived: () => void chain.retry(),
+  onHold,
 });
 others.start();
 taking.start();
@@ -494,6 +603,8 @@ function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended, wakeup }:
 // start after it.
 const gone = agents.list().filter(({ id }) => !left.has(id));
 const atWork = onHold ? [] : gone.filter(({ id }) => wasAtWork(activity.events(id)));
+// What's handed over, or was, gets nothing delivered.
+giving.holdAll();
 // Delivers what was waiting in inboxes before a restart, and everything from now on. Those going on, with something to
 // be resumed with or a turn that waits for a login, still owe what they owed.
 chain.start(new Set([...left, ...atWork.map(({ id }) => id), ...agents.turnsWaitingForLogin()]));
@@ -559,11 +670,13 @@ const tasks = new Tasks({
   dataDir,
   onHold,
   linkRefuses: (task) => refusedRun(links, levels, task),
-  moving: (space) => moves.isMovingSpace(space),
+  moving: (space) => moves.isMovingSpace(space) || !!spaces.held(space),
   workflow: runnableWorkflow(flows, roles, (id) => spaceReader(levels, spaces, agents, id), spaceSession(spaces)),
   usedWorkflow: (space, flow) => flows.uses.add(space, flow),
 });
 tasks.start();
+giving.start();
+handoverTaker.start();
 if (releasing) tasks.skipMissed();
 spaceAgents.goOn(left);
 await agents.goOn();
@@ -716,6 +829,8 @@ async function stop() {
   await machineSites.close();
   others.stop();
   taking.stop();
+  giving.stop();
+  handoverTaker.stop();
   peers.close();
   shared.close();
   accountShare.close();
@@ -758,6 +873,8 @@ const taskStarter = new TaskStarter({
   mayStart: () => !onHold && !restartWait.holding && !stopping && !isResuming(),
   usage: usageOf,
 });
+standingOptions.schedules = tasks;
+standingOptions.limitedUntil = taskStarter.limitedUntil;
 setInterval(() => void taskStarter.tick().catch((e) => console.error("starting tasks:", e)), 60_000).unref();
 // Cookies are stateless, so a logout can't tell which sockets were its own: it closes all of them. So does
 // a password set from the shell, once the server sees the file's new secret.
@@ -919,6 +1036,7 @@ const app = createApp({
   speech: new Transcriber(config.speechDir, resolve(import.meta.dirname, "../speech-worker.mjs")),
   speechTimings: new TimingLog(join(dataDir, "conversation-timings.jsonl")),
   linked: { admin: linkAdmin, others, taking, requests: linkRequests },
+  handover: { giving, taker: handoverTaker },
   onLogout: endSockets,
   setupToken,
   cliReady: async () => {

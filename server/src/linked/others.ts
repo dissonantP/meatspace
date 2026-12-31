@@ -9,6 +9,11 @@ import {
   type LinkedSpaceChat,
   type LinkInfo,
   type LinkMessage,
+  type LinkOutgoing,
+  LinkRemoved,
+  type LinkStart,
+  type LinkStartAsk,
+  LinkStarted,
   type LinkSync,
   LinkSynced,
   LinkTaken,
@@ -21,6 +26,7 @@ import type { InboxStore } from "../chain/inbox";
 import type { SpaceDescriptions } from "../chain/space-descriptions";
 import { AnswerError, type AnswerLimits, DisconnectedError, type LinkRequest } from "../machines/link";
 import type { Machines } from "../machines/machines";
+import type { Tracker } from "../requests/tracker";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { heardNews, type LinkNews } from "./heard";
@@ -28,6 +34,7 @@ import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { callInit } from "./operate";
 import { freeName } from "./served";
 import { type LinkRecord, NOTHING, type Sender, type Sent } from "./store";
+import { answerTo, type LinkedWorkers } from "./workers";
 
 /** How often a link is asked what's new, and one that didn't answer is tried again. */
 const EVERY_MS = 3000;
@@ -59,12 +66,19 @@ export type OthersOptions = {
   spaceAgents: SpaceAgents;
   inbox: InboxStore;
   descriptions: SpaceDescriptions;
+  /** Workers across links; left out by tests that don't use them. */
+  workers?: LinkedWorkers;
+  /** Whose task a worker's word is about. */
+  tracker?: Pick<Tracker, "requests">;
   everyMs?: number;
   /** Told what's new in the spaces of a link whose alerts are on. */
   news?: (news: LinkNews) => void;
   /** Started on hold, as a copy of this Meatspace may be: it asks nothing, or it would take what's this one's. */
   onHold?: boolean;
 };
+
+/** What goes besides words: a worker to start, or a space to delete; and the id it's asked for with. */
+export type Ordered = { id?: string; start?: LinkStart; remove?: string };
 
 /** Where a message goes: a space there, or the answer to a message from there. */
 export type Target = { space: string; replyTo?: string } | { replyTo: string };
@@ -137,6 +151,11 @@ export class Others {
         if (asked) asked.reachable = false;
       } else if (!asked || Date.now() >= asked.next) void this.sync(link.id);
     }
+  }
+
+  /** The user's name for the link, while there is one. */
+  linkName(linkId: string): string | undefined {
+    return this.opts.links.get(linkId)?.name;
   }
 
   /** Where the link's Sites are, as its user typed it. */
@@ -261,9 +280,13 @@ export class Others {
       refused: link.refused.slice(0, 100),
       holding: this.holding(id),
       track: link.sent
-        .filter((s) => ["queued", "delivered"].includes(s.state))
+        .filter((s) => ["queued", "delivered"].includes(s.state) && !s.start && s.remove === undefined)
         .slice(-100)
         .map((s) => s.id),
+      ...(this.opts.workers && {
+        workers: this.opts.workers.takes(link),
+        made: this.opts.workers.report(link),
+      }),
     };
     const synced = await this.post(channel, "/sync", LinkSynced, body);
     if (synced.id === this.opts.links.self || this.opts.links.get(id) !== link || !this.opts.links.live(link)) return;
@@ -281,6 +304,7 @@ export class Others {
     link.spaces = synced.spaces;
     link.operate = synced.operate === true;
     link.writes = synced.writes !== false;
+    link.takesWorkers = synced.workers === true;
     link.contacts =
       synced.contacts ??
       synced.spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
@@ -296,6 +320,7 @@ export class Others {
       sent.error = "it was removed there before the agent got it";
       await this.tellFailed(link, sent);
     }
+    this.opts.workers?.heard(link, synced.made);
     const news = heardNews(link, synced, answered);
     if (JSON.stringify(link) !== before) this.opts.links.save();
     for (const one of news) this.opts.news?.(one);
@@ -323,7 +348,8 @@ export class Others {
     this.asked.delete(link.id);
     const { sent: all, outbox } = link;
     for (const sent of all) if (sent.state === "waiting" || sent.state === "queued") await this.tellFailed(link, sent);
-    for (const { from, id } of outbox) await this.tell(from.space, `linked.failed.${id}`, link.name);
+    for (const { from, id, start, remove } of outbox)
+      if (!start && remove === undefined) await this.tell(from.space, `linked.failed.${id}`, link.name);
   }
 
   private forgetChats(id: string) {
@@ -331,7 +357,12 @@ export class Others {
   }
 
   /** An agent whose message failed after it was told it was on its way is told so. */
-  private async tellFailed(link: LinkRecord, { id, by }: Sent) {
+  private async tellFailed(link: LinkRecord, { id, by, start, remove, error }: Sent) {
+    const { workers } = this.opts;
+    const asked = start && link.workers.find((w) => w.order === id);
+    if (asked) return void workers?.failed(link, asked, error ?? "it wasn't delivered");
+    if (remove !== undefined && by.kind === "agent")
+      return void workers?.kept(link, by.space, id, remove, error ?? "it wasn't delivered");
     if (by.kind === "agent") await this.tell(by.space, `linked.failed.${id}`, link.name);
   }
 
@@ -379,11 +410,13 @@ export class Others {
    */
   private async collect(link: LinkRecord, message: LinkWaiting) {
     const { spaces, inbox, spaceAgents, links } = this.opts;
+    if (!("unknown" in message) && (message.start || message.remove !== undefined))
+      return this.collectOrder(link, message);
     let refused = "unknown" in message;
     const id = `linked.${link.id}.${message.id}`;
     if (!("unknown" in message)) {
       const answered = link.sent.find((s) => s.id === message.replyTo);
-      const asker = link.askers.find(([sent]) => sent === message.replyTo)?.[1];
+      const { asker, about, arrived } = answerTo(link, message.replyTo, this.opts.tracker);
       const target = asker ?? (message.to && links.opens(link, message.to) ? message.to : undefined);
       const open = target !== undefined && spaces.has(target);
       // What was taken from it under the machine's name, before links had ids, isn't taken again.
@@ -401,11 +434,13 @@ export class Others {
             sender: `${message.from.name.slice(0, SENDER)} on ${link.name}`,
             replyTo: `linked:${link.id}:${message.from.space}`,
             answers: asker !== undefined,
+            ...(about !== undefined && { request: about }),
             fromHost: origin,
             origin: { by: "agent", at: origin },
             text: message.text,
           });
           this.limit.allow(link.id);
+          arrived();
         } catch (e) {
           console.error(`a message over the link ${link.name} to ${target}:`, (e as Error).message);
           // Refused stays refused; an agent that didn't start may next time.
@@ -424,6 +459,41 @@ export class Others {
     links.save();
   }
 
+  /** The orders being carried out. */
+  private readonly ordering = new Set<string>();
+
+  /**
+   * A worker the other side's agent asks for, or a space it made to delete, collected from it. What came of it goes
+   * back with a later ask. A worker's folder can take long to make, so nothing else waits for that.
+   */
+  private async collectOrder(link: LinkRecord, order: LinkOutgoing) {
+    const key = `${link.id}/${order.id}`;
+    if (this.ordering.has(key)) return;
+    this.ordering.add(key);
+    const done = this.carryOut(link, order).finally(() => this.ordering.delete(key));
+    if (order.start) void done.catch((e) => console.error(`what the link ${link.name} asked:`, e));
+    else await done;
+  }
+
+  private async carryOut(link: LinkRecord, { id, from, text, start, remove }: LinkOutgoing) {
+    const { workers, links } = this.opts;
+    if (!link.taken.includes(id)) {
+      try {
+        if (!workers) throw new LinkedError("it needs a Meatspace update", 409);
+        if (start) await workers.make(link, { id, from, brief: text, start });
+        else await workers.remove(link, remove as string);
+      } catch (e) {
+        // Left there for the next time.
+        if (e instanceof LinkedError && e.status === 429) return;
+        if (!(e instanceof LinkedError)) console.error(`what the link ${link.name} asked:`, e);
+        workers?.refuse(link, id, start?.under ?? (remove as string), (e as Error).message);
+      }
+      link.taken = [...link.taken, id].slice(-TAKEN);
+    }
+    if (!link.ack.includes(id)) link.ack.push(id);
+    links.save();
+  }
+
   private post<T>(channel: Channel, path: string, schema: z.ZodType<T>, body: unknown): Promise<T> {
     const init = {
       method: "POST",
@@ -433,6 +503,28 @@ export class Others {
       passive: true,
     };
     return channel(`${LINK_PATH}${path}`, schema, init, ANSWER);
+  }
+
+  /** Asks for the worker, or has the space deleted. */
+  private async order(link: LinkRecord, channel: Channel, sent: Sent, from: LinkMessage["from"]) {
+    const { workers, links } = this.opts;
+    const ask = { id: sent.id, asker: links.self };
+    if (sent.start) {
+      const name = from.kind === "agent" ? from.name : "";
+      const body: LinkStartAsk = { ...ask, from: { name }, brief: sent.text, start: sent.start };
+      const { space } = await this.post(channel, "/workers", LinkStarted, body);
+      sent.state = "delivered";
+      const asked = link.workers.find((w) => w.order === sent.id);
+      if (asked) workers?.came(link, asked, { space });
+      return;
+    }
+    const body = { ...ask, space: sent.remove };
+    const { made } = await this.post(channel, "/workers/remove", LinkRemoved, body);
+    // Before it's forgotten here: a task that was done there is done, not closed with its space.
+    const asked = link.workers.find((w) => w.space === sent.remove);
+    if (asked && made) workers?.came(link, asked, made);
+    sent.state = "delivered";
+    workers?.removed(link, sent.remove as string);
   }
 
   private wake(link: LinkRecord) {
@@ -527,7 +619,7 @@ export class Others {
   }
 
   /** Sends over the link; kept and tried again while it can't be reached. `call`: a tool call, which sends once. */
-  async send(linkId: string, to: Target, text: string, by: Sender, call?: string) {
+  async send(linkId: string, to: Target, text: string, by: Sender, call?: string, ordered: Ordered = {}) {
     const link = this.opts.links.must(linkId);
     const waits = needsApproval(link);
     if (waits) throw new LinkedError(waits, 409);
@@ -539,6 +631,7 @@ export class Others {
         throw new LinkedError(`too much is waiting for ${link.name} already`, 409);
       sent = {
         id: randomUUID(),
+        ...ordered,
         ...to,
         text: text.slice(0, LINK_LIMITS.text),
         by,
@@ -549,7 +642,8 @@ export class Others {
       // What still waits to go is never dropped; of the rest, the newest are kept.
       const done = link.sent.filter((s) => s.state !== "waiting").slice(-SENT);
       link.sent = [...link.sent.filter((s) => s.state === "waiting" || done.includes(s)), sent];
-      if (by.kind === "agent") {
+      // A worker's brief is answered by its reports, so it keeps where those go too.
+      if (by.kind === "agent" && sent.remove === undefined) {
         const asker: [string, string] = [sent.id, by.space];
         link.askers = [...link.askers, asker].slice(-ANSWERABLE);
       }
@@ -582,12 +676,16 @@ export class Others {
               limited: by.limited,
             },
     };
-    const pushing = this.post(channel, "/messages", LinkTaken, message)
+    const delivering =
+      sent.start || sent.remove !== undefined
+        ? this.order(link, channel, sent, message.from)
+        : this.post(channel, "/messages", LinkTaken, message).then(({ state }) => {
+            // Answered before this side heard it got there: the next sync says so again, which is what alerts.
+            sent.state = state === "answered" && by.kind === "user" ? "delivered" : state;
+          });
+    const pushing = delivering
       .then(
-        ({ state }) => {
-          // Answered before this side heard it got there: the next sync says so again, which is what alerts.
-          sent.state = state === "answered" && by.kind === "user" ? "delivered" : state;
-        },
+        () => {},
         (e) => {
           // It said no; anything else, "not so fast" among it, is that it couldn't be taken just now.
           if (e instanceof AnswerError && e.status >= 400 && e.status < 500 && e.status !== 429)

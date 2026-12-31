@@ -1,9 +1,11 @@
-import { isDocName } from "@meatspace/shared";
+import { HOME_SPACE_ID, isDocName } from "@meatspace/shared";
 import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
 import { Files } from "../files/Files";
 import { DiscardChanges } from "../flows/DiscardChanges";
+import { HandedStatus, handedText } from "../handover/HandedStatus";
+import { useHanded } from "../handover/handover";
 import { Link } from "../Link";
 import { SearchResults, useSpaceSearch } from "../navigator/SpaceSearch";
 import { usePaneZoom } from "../paneZoom";
@@ -171,6 +173,7 @@ function SpaceView(props: Props & { space: Space }) {
   if (tab === "site" && siteOf !== space.id) setSiteOf(space.id);
   const siteSeen = tab === "site" || siteOf === space.id;
   const editing = tab === "tasks" && !!editor;
+  const handed = useHanded(space.id);
   return (
     <OpenFileContext.Provider value={openFile}>
       <section
@@ -192,7 +195,9 @@ function SpaceView(props: Props & { space: Space }) {
             {/* One line, but on a phone the machine goes under the title, so neither is cut short for the other. */}
             <div className="ms-space-heading">
               <h1 className="ms-space-title">
-                <span className="ms-space-name">{space.name}</span>
+                <span className="ms-space-name" title={space.name}>
+                  {space.name}
+                </span>
               </h1>
               {/* The offline chip names the machine itself. */}
               {spaces.severalMachines && !space.offlineHost && !space.asleepHost && <MachineChip space={space} />}
@@ -259,6 +264,18 @@ function SpaceView(props: Props & { space: Space }) {
           </div>
         </header>
         <EnvironmentStatus host={space.host} onDelete={() => props.onDeleteSpace(space)} />
+        {handed && (
+          <HandedStatus
+            grant={handed}
+            onRemoved={() => {
+              // This one is gone: on to the nearest above that stays.
+              const gone = new Set(handed.spaces.map((s) => s.id));
+              const up = spaces.ancestorsOf(space).findLast((a) => !gone.has(a.id));
+              navigate(routeTo(up?.id ?? HOME_SPACE_ID));
+              void spaces.refresh();
+            }}
+          />
+        )}
         {dropped && <BoardDrop id={dropId} spaces={spaces} space={space.id} overChat={tab === "chat"} />}
         <div className="ms-space-split ms-pane" {...content}>
           <div
@@ -269,7 +286,7 @@ function SpaceView(props: Props & { space: Space }) {
             id={panel}
             aria-labelledby={tabId(panel, tab)}
           >
-            {tab !== "site" && !editing && (
+            {(tab !== "site" || handed) && !editing && (
               <TabBody {...props} tab={tab} files={files} onEditWorkflow={props.onWorkflow} />
             )}
             {/* Once open, the editor stays mounted (hidden) behind the other tabs, with its unsaved changes. */}
@@ -291,7 +308,7 @@ function SpaceView(props: Props & { space: Space }) {
               />
             )}
             {/* Once opened, the site stays mounted (hidden) while you use the other tabs, keeping its scroll, forms and scripts. */}
-            {siteSeen && (
+            {siteSeen && !handed && (
               <SiteTab
                 key={space.id}
                 space={space}
@@ -405,6 +422,15 @@ type BodyProps = Omit<Props, "tab" | "files" | "workflow" | "onWorkflow" | "onWo
   onEditWorkflow: (id: string) => void;
 };
 
+/** The tabs of a handed space whose matter is the other Meatspace's now: nothing is run or made in them here. */
+const MOVED: Partial<Record<TabName, string>> = {
+  terminals: "Terminals are",
+  tracker: "Tasks are",
+  tasks: "Workflows and schedules are",
+  site: "The Site is",
+  files: "Files are",
+};
+
 /** What a tab shows. */
 function TabBody({
   space,
@@ -418,12 +444,32 @@ function TabBody({
   onNewSpace,
   onEditWorkflow,
 }: BodyProps) {
+  const handed = useHanded(space.id);
+  const readOnly = !!handed;
+  const moved = handed && MOVED[tab];
+  if (handed && moved)
+    return <EmptyState label={handed.state === "done" ? `${moved} with ${handed.to} now` : handedText(handed)} />;
   switch (tab) {
     case "chat":
-      return <Chat key={space.id} space={space} onChange={spaces.refresh} spaceOf={spaces.space} routeTo={routeTo} />;
+      return (
+        <Chat
+          key={space.id}
+          space={space}
+          onChange={spaces.refresh}
+          spaceOf={spaces.space}
+          routeTo={routeTo}
+          readOnly={readOnly}
+        />
+      );
     case "subspaces":
       return (
-        <Subspaces space={space} subspaces={spaces.childrenOf(space.id)} routeTo={routeTo} onNewSpace={onNewSpace} />
+        <Subspaces
+          space={space}
+          subspaces={spaces.childrenOf(space.id)}
+          routeTo={routeTo}
+          onNewSpace={onNewSpace}
+          readOnly={readOnly}
+        />
       );
     case "summary":
       return <Summary spaceId={space.id} />;

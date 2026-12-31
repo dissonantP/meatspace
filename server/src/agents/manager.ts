@@ -291,7 +291,7 @@ export class AgentManager {
   /** What's known of each session that was loaded, shown or prompted since the start, by id, until it's ended. */
   private readonly sessions = new Map<string, ManagedSession>();
   /** The spaces being moved to another machine, each with its name: their agents don't start or load meanwhile. */
-  private readonly moving = new Map<string, string>();
+  private readonly moving = new Map<string, { host: string; doing: string }>();
   private readonly now: () => number;
   private readonly listeners = new Set<(e: AgentEvent) => void>();
   constructor(private readonly opts: AgentManagerOptions) {
@@ -2066,8 +2066,8 @@ export class AgentManager {
    * Keeps the spaces' agents from starting and loading while they're moved to `host`: what's sent to them waits in
    * their inbox. Until the function it returns is called, which has that delivered.
    */
-  holdForMove(spaceIds: readonly string[], host: string): () => void {
-    for (const id of spaceIds) this.moving.set(id, host);
+  holdForMove(spaceIds: readonly string[], host: string, doing = "moved"): () => void {
+    for (const id of spaceIds) this.moving.set(id, { host, doing });
     return () => {
       for (const id of spaceIds) this.moving.delete(id);
       for (const { id, spaceId } of this.opts.registry.list())
@@ -2076,8 +2076,8 @@ export class AgentManager {
   }
 
   private refuseMoving(spaceId: string | undefined) {
-    const host = spaceId && this.moving.get(spaceId);
-    if (host) throw new ConflictError(`the space is being moved to ${host}`);
+    const held = spaceId && this.moving.get(spaceId);
+    if (held) throw new ConflictError(`the space is being ${held.doing} to ${held.host}`);
   }
 
   /** Where the session runs and as what, to put it back there with `setPlace`. */

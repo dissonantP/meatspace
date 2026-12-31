@@ -38,6 +38,8 @@ export const terminalRoutes = (
 
   /** Where and how the space's new shell starts. */
   async function shellFor(spaceId: string, cwd?: string): Promise<Omit<SpawnOptions, "spaceId" | "name">> {
+    const held = spaces.held(spaceId);
+    if (held) throw new TerminalRequestError(held);
     const host = spaceHost(spaceId);
     if (isMeatspaceHost(host)) return { cwd: cwd ?? (await startFolder(spaceId)) };
     const work = hosts.work(host, "terminals can't be opened there");

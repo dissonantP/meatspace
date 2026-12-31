@@ -4,6 +4,7 @@ import { ToCopy } from "../admin/MachineStatus";
 import { Panel } from "../admin/Panel";
 import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
+import { HandoverPanels } from "../handover/HandoverPanels";
 import { modeName } from "../roles";
 import { guardLeave } from "../route";
 import type { Spaces } from "../spaces/spaces";
@@ -58,16 +59,22 @@ const ASKS = {
   full: {
     title: (name: string) => `Give ${name} full access?`,
     primary: "Give full access",
-    text: (name: string, itAsks: boolean, terminals: boolean) =>
+    text: (name: string, itAsks: boolean, { terminals, workers }: LinkGives) =>
       itAsks
-        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, stop agents or change their settings, and open their Sites, running the commands a Site lists. So it can run commands on this machine. It can't change a Site's files itself, but agents here still do when it asks them, and so can a terminal it opens here while terminals are switched on.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`} If ${name} gets hacked, this machine is too.`
-        : `Agents here will act on messages from agents on ${name} as if from each other, so those can get commands run on this machine.`,
+        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, stop agents or change their settings, and open their Sites, running the commands a Site lists. So it can run commands on this machine. It can't change a Site's files itself, but agents here still do when it asks them, and so can a terminal it opens here while terminals are switched on.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`}${workers ? "" : ` Its agents can't start agents here unless you also turn on “Let agents on ${name} start agents here”.`} If ${name} gets hacked, this machine is too.`
+        : `Agents here will act on messages from agents on ${name} as if from each other.${workers ? "" : ` Those agents can't start agents here unless you also turn on “Let agents on ${name} start agents here”.`}`,
   },
   terminals: {
     title: (name: string) => `Let ${name} open terminals here?`,
     primary: "Allow terminals",
     text: (name: string) =>
       `From ${name}, a terminal can be opened in the spaces shared with it. What's typed there runs on this machine without asking, whatever the permission mode, and can reach more than those spaces. An agent on ${name} could also find a way to run commands here this way, through a Site page on ${name} or the account its Meatspace runs as.`,
+  },
+  workers: {
+    title: (name: string) => `Let agents on ${name} start agents here?`,
+    primary: "Allow them",
+    text: (name: string) =>
+      `Agents on ${name} can then start agents here, which run what they're told. They start under the spaces shared with ${name}, in a mode no looser than the one set here, and ${name} can delete the ones it started. Turning this off stops new ones; those already started stay and go on.`,
   },
   account: {
     title: (name: string) => `Let ${name} use this machine's Claude login?`,
@@ -166,13 +173,14 @@ function RemoveLink({
   const { tasks } = useTasks();
   const made = tasks?.filter((t) => t.link === link.id).map((t) => `“${t.name}”`);
   const schedules = made?.length ? ` Schedules made from ${link.name} stay: ${made.join(", ")}.` : "";
+  const spaces = link.made.length ? ` Spaces its agents made here stay: ${link.made.join(", ")}.` : "";
   return (
     <ConfirmDelete
       name={link.name}
       verb="Remove"
       what={
         <>
-          {`${waiting}Messages already in chats stay, and so does what either side took from the other.${schedules}${lent}`}
+          {`${waiting}Messages already in chats stay, and so does what either side took from the other.${schedules}${spaces}${lent}`}
           {line && <p>{line.trim()}</p>}
         </>
       }
@@ -184,6 +192,9 @@ function RemoveLink({
 
 /** Whether these let the other end's user open terminals here. */
 const opensTerminals = ({ level, terminals }: LinkGives) => level === "full" && terminals;
+
+/** Whether these let the other end's agents have agents started here. */
+const startsWorkers = ({ level, workers }: LinkGives) => level === "full" && workers;
 
 type Props = { link: LinkInfo; data: Spaces; onChanged: () => Promise<unknown>; onRemoved: () => void };
 
@@ -250,6 +261,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
   const asks: (keyof typeof ASKS)[] = [
     ...(gives.level === "full" && link.gives.level !== "full" ? (["full"] as const) : []),
     ...(opensTerminals(gives) && !opensTerminals(link.gives) ? (["terminals"] as const) : []),
+    ...(startsWorkers(gives) && !startsWorkers(link.gives) ? (["workers"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
   const change = (of: Partial<LinkGives>) => setEdit((e) => ({ ...e, gives: { ...e.gives, ...of } }));
@@ -334,6 +346,14 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                   onChange={(terminals) => change({ terminals })}
                 />
               )}
+              {gives.level === "full" && (
+                <Switch
+                  label={`Let agents on ${link.name} start agents here`}
+                  hint={`Agents on ${link.name} can then start agents here, which run what they're told. It also takes “Agents on the main machine can create agents on other machines and linked Meatspaces” being on in Admin › Ephemeral environments.`}
+                  checked={gives.workers}
+                  onChange={(workers) => change({ workers })}
+                />
+              )}
               {itAsks && (
                 <Select
                   label="Loosest permission mode it can reach"
@@ -379,6 +399,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
         </div>
       </div>
       <CopiedFrom link={link} />
+      {removable && link.on && <HandoverPanels link={link} data={data} />}
       {removable && (
         <button type="button" className="ms-delete" onClick={() => setRemoving(true)}>
           Remove
@@ -396,7 +417,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           onClose={() => setConfirming([])}
         >
           <p className="ms-dialog-text">
-            {ASKS[confirming[0]].text(link.name, itAsks, gives.terminals)} Only do this if you trust them completely.
+            {ASKS[confirming[0]].text(link.name, itAsks, gives)} Only do this if you trust them completely.
           </p>
         </Dialog>
       )}
