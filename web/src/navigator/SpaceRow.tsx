@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
+import { usePins } from "../shell/pins";
 import { OfflineMark } from "../spaces/HostOffline";
 import { MachineMark } from "../spaces/MachineMark";
 import { markSeen, type Space } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
-import { IconButton } from "../ui/Icon";
+import { Glyph, IconButton } from "../ui/Icon";
 import { NeedsYouMark } from "../ui/NeedsYouMark";
 import { Row, type RowProps } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
@@ -41,6 +42,7 @@ export function SpaceRow({
   raised,
   dnd,
   machineNamed,
+  marksPin,
 }: {
   space: Space;
   /** The open space's id, whose row is selected. */
@@ -57,7 +59,10 @@ export function SpaceRow({
   refresh?: () => Promise<void>;
   /** The row is under its machine's name, so it needs no mark of it. */
   machineNamed?: boolean;
+  /** Shows that the space has a pin. */
+  marksPin?: boolean;
 } & Pick<RowProps, "depth" | "raised" | "dnd">) {
+  const pinned = usePins().hasSpace(s) && marksPin;
   return (
     <Row
       depth={depth}
@@ -99,6 +104,11 @@ export function SpaceRow({
             </span>
           )}
           {!machineNamed && <MachineMark space={s} />}
+          {pinned && (
+            <span className="ms-pin-mark" role="img" aria-label="Pinned">
+              <Glyph name="pin" />
+            </span>
+          )}
         </>
       }
     >

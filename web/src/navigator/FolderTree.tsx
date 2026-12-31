@@ -349,6 +349,7 @@ export function FolderTree({
       dnd={dndFor(r.space, r.hasChildren, isOpen(r))}
       refresh={filter.activity ? data.refresh : undefined}
       machineNamed={headed}
+      marksPin
       afterName={
         r.hasChildren &&
         !filtering && (

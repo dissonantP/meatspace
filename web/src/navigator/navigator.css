@@ -285,6 +285,47 @@
 .ms-row:not(.selected, :has(> .ms-machine)):has(.ms-st[data-state="idle"]) .ms-line:is(.tee, .ell)::after {
   right: calc(-1 * (var(--state-w) + var(--tree-gap)));
 }
+/* A pinned space's mark: small and filled, as a pinned tab's button is, in the row's top right corner, above a cut
+   name's "…" and the ⋯'s dots. */
+.ms-nav-tree .ms-row > .ms-pin-mark {
+  position: absolute;
+  z-index: 1;
+  top: var(--bw);
+  right: var(--bw);
+  display: flex;
+  padding: var(--bw);
+  color: var(--muted);
+  pointer-events: none;
+}
+/* Over a name's color chip it has the sidebar's own background, to be seen. */
+.ms-nav-tree .ms-row.colored > .ms-pin-mark {
+  background: var(--bg);
+}
+.ms-nav-tree .ms-row.colored.selected > .ms-pin-mark {
+  background: var(--hl);
+}
+/* With a mouse the corner is the mark's own: what's at the row's end (an offline mark, the Mark viewed check, the caret)
+   stops short of it, wherever the name's length puts it. Only a name that long is cut a little sooner. */
+@media (pointer: fine) {
+  .ms-nav-tree .ms-row:has(> .ms-pin-mark) {
+    padding-right: calc(var(--icon) * 0.6 + 2 * var(--bw));
+  }
+}
+/* A finger's rows are taller, with ⋯ always there: the mark sits inside the row, over its dots. */
+@media (pointer: coarse) {
+  .ms-nav-tree .ms-row > .ms-pin-mark {
+    top: var(--sp-2);
+    right: calc((var(--row-h) - var(--icon) * 0.6) / 2);
+  }
+}
+.ms-nav-tree .ms-row > .ms-pin-mark > .i {
+  width: calc(var(--icon) * 0.6);
+  height: calc(var(--icon) * 0.6);
+  fill: currentColor;
+}
+.ms-nav-tree .ms-row.selected > .ms-pin-mark {
+  color: var(--hl-fg);
+}
 /* The caret sits right after the name: small and muted. On touch the name gets the room, so a control takes only a row's
    height in width (--row-h, as icon buttons do elsewhere), and its hit area (a ::after) is taller than the row. The caret's
    box is narrower than its hit area, which reaches past it on both sides, back over the name's end and on into any free

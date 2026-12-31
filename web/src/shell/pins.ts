@@ -14,11 +14,14 @@ export const samePin = (a: Pin, b: Pin) => a.space === b.space && a.tab === b.ta
 /** A pin with its space. */
 export type ShownPin = { pin: Pin; space: Space };
 
-/** The pins that show, in order: those whose space is still there, and has a site if the pin is of its Site. */
+/** A pin of its space's Site shows only while the space has one. */
+const shows = (pin: Pin, space: Space) => pin.tab !== "site" || !!space.siteFolder;
+
+/** The pins that show, in order: those whose space is still there, and has the tab. */
 export const shownPins = (pins: Pin[], spaces: Pick<Spaces, "space">): ShownPin[] =>
   pins.flatMap((pin) => {
     const space = spaces.space(pin.space);
-    return space && (pin.tab !== "site" || space.siteFolder) ? [{ pin, space }] : [];
+    return space && shows(pin, space) ? [{ pin, space }] : [];
   });
 
 /** The parent's name a pin adds to tell its space from another pinned one with the same name. */
@@ -54,6 +57,8 @@ export function usePinList(onError: (e: unknown) => void) {
     error,
     dismissError: () => setError(undefined),
     has: (pin: Pin) => pins.some((p) => samePin(p, pin)),
+    /** Whether any of the space's tabs has a pin that shows. */
+    hasSpace: (space: Space) => (moving ?? pins).some((p) => p.space === space.id && shows(p, space)),
     shown: (spaces: Pick<Spaces, "space">) => shownPins(moving ?? pins, spaces),
     add: (pin: Pin) => void change(api(one(pin), { method: "PUT" })),
     remove: (pin: Pin) => void change(api(one(pin), { method: "DELETE" })),
@@ -67,6 +72,7 @@ const NONE: PinsState = {
   error: undefined,
   dismissError: () => {},
   has: () => false,
+  hasSpace: () => false,
   shown: () => [],
   add: () => {},
   remove: () => {},

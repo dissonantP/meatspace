@@ -250,3 +250,53 @@ test("a long parent is cut before a pin's own name, and hovering a narrow row ke
     await page.screenshot({ path: info.outputPath(`hover-${width}.png`) });
   }
 });
+
+test("a space with a pin is marked in the sidebar tree, its row and name staying put", async ({ page }, info) => {
+  const stamp = Date.now().toString(36).slice(-3);
+  const phone = (page.viewportSize()?.width ?? 0) <= 700;
+  const res = await page.request.post("/api/spaces", { data: { name: `Marked space with a long name ${stamp}` } });
+  const { id } = (await res.json()) as { id: string };
+  made.push(id);
+  const row = page.locator(".ms-nav-tree .ms-row").filter({ hasText: stamp });
+  const mark = row.getByRole("img", { name: "Pinned" });
+  for (const width of phone ? [undefined] : [96, 150, 260]) {
+    await page.goto("/");
+    if (width) await page.evaluate((w) => localStorage.setItem("meatspace.navigatorWidth", String(w)), width);
+    await page.goto("/?mode=folders");
+    await expect(row).toBeVisible();
+    await expect(mark).toHaveCount(0);
+    // The row and where the name starts; a long name may be cut a little sooner.
+    const boxes = async () => {
+      const name = await row.locator(".ms-row-open").boundingBox();
+      return [await row.boundingBox(), name?.x, name?.y, name?.height];
+    };
+    const before = await boxes();
+    await pin(page, id, "chat");
+    await pin(page, id, "files");
+    await expect(mark).toHaveCount(1);
+    expect(await boxes()).toEqual(before);
+    await page.screenshot({ path: info.outputPath(`mark-${width ?? "phone"}.png`) });
+    if (width) {
+      // An offline machine's mark, wherever the name's length puts it, keeps clear of the pin's.
+      await page.route("**/api/spaces", async (route) => {
+        const json = await (await route.fetch()).json();
+        const away = (n: { id: string; offlineHost?: string; children?: (typeof n)[] }) => {
+          if (n.id === id) n.offlineHost = "elsewhere";
+          n.children?.forEach(away);
+        };
+        away(json);
+        await route.fulfill({ json });
+      });
+      await page.reload();
+      const [a, b] = [await mark.boundingBox(), await row.locator(".ms-offline .i").boundingBox()];
+      if (!a || !b) throw new Error("not shown");
+      expect(b.x + b.width).toBeLessThanOrEqual(a.x + 1);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+    await page.request.delete(`/api/settings/pins/${id}/chat`, { headers: await origin(page) });
+    await page.reload();
+    await expect(mark).toHaveCount(1);
+    await unpinAll(page);
+    await expect(mark).toHaveCount(0);
+  }
+});
