@@ -16,7 +16,7 @@ import { MachineHeader, PartMark } from "./MachineHeader";
 import { closedKey, machinesOf, partOf, sameMachine, shownParent, shownUnder } from "./machines";
 import { edgeAt, placeBeside, stepped } from "./reorder";
 import { type Line, SpaceRow } from "./SpaceRow";
-import { useDragScroll } from "./useDragScroll";
+import { inScrollZone, roomAtEnds, useDragScroll } from "./useDragScroll";
 
 /** The drag data type of a space row dragged to move it. */
 const ROW_DRAG = "application/x-meatspace-row";
@@ -148,6 +148,7 @@ export function FolderTree({
   const canDropOnMachine = (host: string) => !!dragged && partOf(dragged) !== host;
   const endDrag = () => {
     scrollFor(undefined);
+    roomAtEnds(list.current, false);
     clearHover();
     hoverOpened.current.clear();
     setDragged(undefined);
@@ -204,11 +205,15 @@ export function FolderTree({
     endDrag();
     void move(moving, to.parent, to.index);
   };
+  // Where the list scrolls under a finger, what it's over wasn't aimed at: only a re-order among siblings is taken.
+  const refusedAtEdge = (s: Space, to: ReturnType<typeof gapAt>, y: number) =>
+    inScrollZone(list.current, y) && to?.parent !== s.parent;
   // What a finger dragging `s` points at.
   const fingerOver = (s: Space, id: string | undefined, y: number) => {
     const r = rows.find((x) => x.space.id === id);
     if (over && over !== id) leave(over);
     const to = gapAt(s, id, y);
+    if (refusedAtEdge(s, to, y)) return hoverGap(null);
     if (to !== undefined) return hoverGap(to);
     setGap(undefined);
     if (id?.startsWith(MACHINE_DROP) && canDropOnMachine(id.slice(MACHINE_DROP.length))) setOver(id);
@@ -226,6 +231,7 @@ export function FolderTree({
             onPick: () => {
               setError(undefined);
               setDragged(s);
+              roomAtEnds(list.current, true);
             },
             onOver: (id: string | undefined, at: { x: number; y: number }) => {
               scrollFor(at);
@@ -233,7 +239,7 @@ export function FolderTree({
             },
             onDrop: (id: string | undefined, { y }: { y: number }) => {
               const beside = gapAt(s, id, y);
-              if (beside === null) return endDrag();
+              if (beside === null || refusedAtEdge(s, beside, y)) return endDrag();
               if (beside) return dropInGap(s, beside);
               const to = data.space(id);
               const host = id?.startsWith(MACHINE_DROP) ? id.slice(MACHINE_DROP.length) : undefined;

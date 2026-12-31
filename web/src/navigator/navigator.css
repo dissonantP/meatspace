@@ -222,6 +222,13 @@
   /* The connector runs this far into the state slot, so the row's fill, dot and marks start only after the tree line ends. */
   --tree-gap: calc(var(--icon) / 2);
 }
+/* Set while a finger drags (useDragScroll's roomAtEnds). */
+.ms-nav-tree::before,
+.ms-nav-tree::after {
+  content: "";
+  display: block;
+  height: var(--drag-room, 0);
+}
 .ms-nav-list .ms-row > .ms-icon,
 .ms-nav-list .ms-row > button.icon {
   width: var(--icon);

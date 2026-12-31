@@ -43,7 +43,8 @@ test("rows are re-ordered by a drop between them and from the keyboard", async (
 
   // Drags `name` to the top or bottom edge of `onto`, shooting the line on the way.
   const drop = async (name: string, onto: string, edge: "before" | "after", shot: string, lined = [onto, edge]) => {
-    await row(onto).scrollIntoViewIfNeeded();
+    // Mid-list: by touch, nothing at the list's edges changes a parent.
+    await row(onto).evaluate((node) => node.scrollIntoView({ block: "center" }));
     const to = await row(onto).boundingBox();
     const from = await row(name).getByRole("button", { name, exact: true }).boundingBox();
     if (!to || !from) throw new Error("row not shown");
@@ -87,32 +88,76 @@ test("rows are re-ordered by a drop between them and from the keyboard", async (
   await expect.poll(() => childrenOf(page, top)).toEqual([n.b, n.c, n.other]);
 });
 
-test("a finger held at the list's edge scrolls it", async ({ page }, info) => {
+test("a finger held at the list's edge scrolls it, and releasing there keeps the parent", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "drags by touch");
+  test.slow();
   const top = await makeSpace(page, unique("Long"));
   const first = unique("First");
-  await makeSpace(page, first, top);
+  const dragged = await makeSpace(page, first, top);
   for (let i = 0; i < 30; i++) await makeSpace(page, unique(`Row ${i}`), top);
-  await page.goto(`/s/${top}`);
-  await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
+  const parents: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/move")) parents.push(r.postDataJSON().parentId);
+  });
+  const toggle = page.getByRole("button", { name: "Toggle spaces sidebar" });
   const navigator = page.getByRole("complementary", { name: "Navigator" });
-  const open = navigator.getByRole("button", { name: /^Expand Long / }).last();
-  if (await open.count()) await open.click();
+  const show = async () => {
+    await page.goto(`/s/${top}`);
+    if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+    const open = navigator.getByRole("button", { name: /^Expand Long / }).last();
+    await expect(navigator.getByRole("button", { name: /^(Expand|Collapse) Long / }).last()).toBeVisible();
+    if (await open.count()) await open.click();
+  };
   const name = navigator.getByRole("button", { name: first, exact: true });
-  await name.scrollIntoViewIfNeeded();
-  const from = await name.boundingBox();
   const list = navigator.locator(".ms-nav-tree");
+  const scrolled = () => list.evaluate((node) => node.scrollTop);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  // Several heights in each zone, so releases fall on rows' middles (nesting) as well as between them.
+  for (const edge of ["bottom", "top"] as const) {
+    for (const inset of [3, 12, 20, 28, 36]) {
+      // Mid-list again, so there's room to scroll either way: a release may have re-ordered it.
+      await page.request.post(`/api/spaces/${dragged}/move`, { data: { parentId: top, index: 15 } });
+      await show();
+      await name.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      const from = await name.boundingBox();
+      const box = await list.boundingBox();
+      if (!from || !box) throw new Error("row not shown");
+      const start = { x: from.x + 10, y: from.y + from.height / 2 };
+      const end = { x: start.x, y: edge === "bottom" ? box.y + box.height - inset : box.y + inset };
+      const before = await scrolled();
+      await touch("touchStart", start);
+      await page.waitForTimeout(500);
+      await touch("touchMove", end);
+      const moved = expect.poll(scrolled);
+      await (edge === "bottom" ? moved.toBeGreaterThan(before) : moved.toBeLessThan(before));
+      // Held to the list's end deep in the zone; let go while rows are still passing under it further out.
+      await page.waitForTimeout(inset < 20 ? 1500 : 100);
+      await touch("touchEnd");
+      await page.waitForTimeout(300);
+      expect(parents.filter((p) => p !== top)).toEqual([]);
+    }
+  }
+  expect(await childrenOf(page, top)).toHaveLength(31);
+  // Re-ordering there still works.
+  expect(parents.length).toBeGreaterThan(0);
+
+  // Home, the list's first row, can still be dropped on: it comes out of the top zone.
+  await page.request.post(`/api/spaces/${dragged}/move`, { data: { parentId: top, index: 15 } });
+  await show();
+  await name.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  const from = await name.boundingBox();
   const box = await list.boundingBox();
   if (!from || !box) throw new Error("row not shown");
-  const scrolled = () => list.evaluate((node) => node.scrollTop);
-  const before = await scrolled();
-  const cdp = await page.context().newCDPSession(page);
   const start = { x: from.x + 10, y: from.y + from.height / 2 };
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+  await touch("touchStart", start);
   await page.waitForTimeout(500);
-  const edge = { x: start.x, y: box.y + box.height - 3 };
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [edge] });
-  await expect.poll(scrolled).toBeGreaterThan(before + 200);
-  await page.screenshot({ path: info.outputPath("scrolled.png") });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await touch("touchMove", { x: start.x, y: box.y + 3 });
+  await expect.poll(scrolled).toBe(0);
+  const home = await navigator.locator(".ms-nav-tree [data-drop-id]").first().boundingBox();
+  if (!home) throw new Error("Home not shown");
+  await touch("touchMove", { x: start.x, y: home.y + home.height / 2 });
+  await touch("touchEnd");
+  await expect.poll(() => childrenOf(page, top)).toHaveLength(30);
 });

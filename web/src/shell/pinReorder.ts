@@ -26,7 +26,7 @@ export function follow(boxes: Box[], from: number, dx: number) {
 }
 
 /** The width at each end of the strip where a drag scrolls it, and the most it scrolls in a frame. */
-const EDGE = 40;
+export const EDGE = 40;
 const STEP = 10;
 
 /** How far to scroll the strip between `left` and `right` in a frame with a drag at `x`, faster nearer the end. */
