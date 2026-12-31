@@ -149,7 +149,7 @@ for (const project of Object.keys(SIZES))
         await pin(page, "home");
         await page.goto("/s/home");
         const pins = page.locator(".ms-pins");
-        await expect(pins.getByRole("button", { name: "Home, Chat", exact: true })).toBeVisible();
+        await expect(pins.getByRole("button", { name: "local, Chat", exact: true })).toBeVisible();
         // Once the strip has laid out its pins: New space right after the last.
         const gap = async () => {
           const plus = await box(page.getByRole("button", { name: "New space", exact: true }).first());
@@ -241,7 +241,7 @@ test.describe("183 the space's ⋯ menu", () => {
     await page.keyboard.press("Escape");
 
     await page.goto("/s/home");
-    const home = more(page, "Home");
+    const home = more(page, "local");
     await expect(home.getByRole("button", { name: /settings/i })).toHaveCount(0);
     const homeMenu = await openMenu(home);
     const homeItems = (await homeMenu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim());
@@ -318,8 +318,8 @@ test.describe("183 the space's ⋯ menu", () => {
   test("Home can be renamed, and back", async ({ page }) => {
     await page.goto("/s/home");
     const to = unique("Base");
-    await (await openMenu(more(page, "Home"))).getByRole("menuitem", { name: "Rename" }).click();
-    const dialog = page.getByRole("dialog", { name: "Rename Home" });
+    await (await openMenu(more(page, "local"))).getByRole("menuitem", { name: "Rename" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename local" });
     await dialog.getByRole("textbox", { name: "Name" }).fill(to);
     await dialog.getByRole("textbox", { name: "Name" }).press("Enter");
     await expect(dialog).toBeHidden();
@@ -329,9 +329,9 @@ test.describe("183 the space's ⋯ menu", () => {
     await expect(page.getByRole("heading", { name: to })).toBeVisible();
     await (await openMenu(more(page, to))).getByRole("menuitem", { name: "Rename" }).click();
     const back = page.getByRole("dialog", { name: `Rename ${to}` });
-    await back.getByRole("textbox", { name: "Name" }).fill("Home");
+    await back.getByRole("textbox", { name: "Name" }).fill("local");
     await back.getByRole("button", { name: "Rename" }).click();
     await expect(back).toBeHidden();
-    expect(await nameOf(page, "home")).toBe("Home");
+    expect(await nameOf(page, "home")).toBe("local");
   });
 });

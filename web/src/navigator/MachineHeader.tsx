@@ -4,7 +4,10 @@ import { NeedsYouMark } from "../ui/NeedsYouMark";
 import { Row, type RowProps } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
 
-/** The row a machine's part of the tree begins with: it closes and opens the part. */
+/**
+ * The row a machine's part of the tree begins with: it closes and opens the part, or, where it's a space (`space`),
+ * opens that, its caret closing the part.
+ */
 export function MachineHeader({
   name,
   open,
@@ -12,11 +15,13 @@ export function MachineHeader({
   actions,
   muted,
   dnd,
+  space,
 }: {
   name: string;
   open: boolean;
   onToggle: () => void;
   actions?: ReactNode;
+  space?: Pick<RowProps, "onOpen" | "selected" | "menu" | "menuHeading">;
 } & Pick<RowProps, "muted" | "dnd">) {
   return (
     <Row
@@ -24,7 +29,8 @@ export function MachineHeader({
       muted={muted}
       dnd={dnd}
       onOpen={onToggle}
-      expanded={open}
+      expanded={space ? undefined : open}
+      {...space}
       icons={
         <IconButton
           name={open ? "down" : "right"}

@@ -54,7 +54,7 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
   await page.goto("/");
   await showNavigator(page);
   await modeToggle(page).getByTitle("Folders", { exact: true }).click();
-  await expect(row(page, "Home")).toBeVisible();
+  await expect(row(page, "local")).toBeVisible();
   await expect(row(page, one)).toBeVisible();
 
   // Expand all four levels by keyboard.
@@ -80,12 +80,12 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
   await page.keyboard.press("Home");
   // The first row is a machine's header once other tests' spaces run on several.
   await expect(navigator(page).locator(".ms-nav-list .ms-row-open").first()).toBeFocused();
-  await opener(page, "Home").focus();
+  await opener(page, "local").focus();
   // Left on Home (open) collapses, Right expands back.
   await page.keyboard.press("ArrowLeft");
   await expect(row(page, one)).toHaveCount(0);
   await page.keyboard.press("ArrowLeft");
-  await expect(opener(page, "Home")).toBeFocused();
+  await expect(opener(page, "local")).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(row(page, four)).toBeVisible();
   await page.keyboard.press("End");
@@ -139,7 +139,7 @@ test("QA: corrupt saved expansion doesn't break the tree", async ({ page }) => {
     await page.evaluate((v) => localStorage.setItem("meatspace.navigatorExpanded", v), bad);
     await page.goto("/?mode=folders");
     await showNavigator(page);
-    await expect(row(page, "Home")).toBeVisible();
+    await expect(row(page, "local")).toBeVisible();
   }
 });
 
@@ -151,7 +151,7 @@ test("QA: opening a space from a pin, after collapsing its branch, leaves it col
   await expect(row(page, one)).toHaveClass(/selected/);
   await pin(page, ids[3] as string);
   // Open Home, then collapse the branch.
-  await opener(page, "Home").click();
+  await opener(page, "local").click();
   await showNavigator(page);
   await expect(row(page, four)).toHaveCount(0);
   await pinRow(page)

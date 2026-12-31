@@ -170,10 +170,10 @@ test("deleting an ancestor of the open space from its row, ticking files: all of
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toBeHidden();
 
-  await landedOn(page, "Home");
+  await landedOn(page, "local");
   for (const id of [topId, ...kids]) expect(await exists(page, id)).toBe(false);
   for (const f of folders) expect(existsSync(f)).toBe(false);
-  await expectNavigatorOn(page, "Home", [], [top]);
+  await expectNavigatorOn(page, "local", [], [top]);
 });
 
 test("the files switch shows only when there are files, on a row too", async ({ page }) => {
@@ -249,7 +249,7 @@ test("a row's and the title's menus offer New subspace, Settings, Move to… and
   await page.keyboard.press("Escape");
 
   await page.goto("/s/home");
-  await openRowMenu(page, "Home");
+  await openRowMenu(page, "local");
   await expect(menu(page).getByRole("menuitem", { name: "New subspace" })).toBeVisible();
   await expect(menu(page).getByRole("menuitem", { name: /^(Move to…|Delete)$/ })).toHaveCount(0);
 });

@@ -4,13 +4,14 @@ import {
   type DocIndex,
   type DocRef,
   type DocTree,
+  HOME_SPACE_ID,
   type LinkPlace,
   linkText,
   resolveLink,
   wikiLinksInText,
 } from "@meatspace/shared";
 import { HostError } from "../agents/host-exec";
-import { isRemote } from "../agents/off-machine";
+import { isRemote, meatspaceHost } from "../agents/off-machine";
 import { FolderError } from "../agents/registry";
 import type { HostWork } from "../hosts/work";
 import { type DocWatch, watchDocs } from "./doc-watch";
@@ -145,7 +146,14 @@ export class Wiki {
 
   /** Every space's name and path as they are now. */
   private layout(): Map<string, { name: string; path: string }> {
-    return new Map(this.nodes().map(({ id, name }) => [id, { name, path: this.spaces.path(id).join("/") }]));
+    return new Map(this.nodes().map(({ id, name }) => [id, this.address(id, name)]));
+  }
+
+  /** What links call a space. Home, while named after its machine, is "Home" to them, so they outlive that name. */
+  private address(id: string, name: string) {
+    return id === HOME_SPACE_ID && name === meatspaceHost()
+      ? { name: "Home", path: "Home" }
+      : { name, path: this.spaces.path(id).join("/") };
   }
 
   private nodes(): ReturnType<SpaceStore["tree"]>[] {
@@ -199,7 +207,7 @@ export class Wiki {
         if (!files) return [];
         const here = !isRemote(this.spaces.get(id).settings);
         const root = here ? this.folders.folder(id) : undefined;
-        return [{ id, name, path: this.spaces.path(id).join("/"), files, ...(root && { root }) }];
+        return [{ id, ...this.address(id, name), files, ...(root && { root }) }];
       } catch (e) {
         return left(id, e);
       }

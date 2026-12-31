@@ -66,7 +66,7 @@ async function browseTo(page: Page, root: string, folder: string) {
 test("top bar, only a name: lands under Home, opens, and stays after reload", async ({ page }, info) => {
   await openFromTopBar(page);
   const dialog = form(page);
-  await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("Home");
+  await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("local");
   await expect(dialog.getByRole("combobox", { name: "Machine" })).toHaveText("local");
   await expect(dialog.getByRole("radio", { name: "Auto" })).toBeChecked();
   await expect(nameBox(page)).toBeFocused();
@@ -81,7 +81,7 @@ test("top bar, only a name: lands under Home, opens, and stays after reload", as
   await page.screenshot({ path: info.outputPath("2-created.png") });
 
   const { parent, space } = await findWithParent(page, name);
-  expect(parent?.name).toBe("Home");
+  expect(parent?.name).toBe("local");
   expect(space?.settings.host).toBe("local");
 
   await showNavigator(page);
@@ -148,7 +148,7 @@ test("Parent on another host: Host follows it, and back", async ({ page }, info)
   await choose(page, "Parent", new RegExp(parentName));
   await expect(host).toHaveText(far as string);
   await page.screenshot({ path: info.outputPath("host-follows.png") });
-  await choose(page, "Parent", /^Home$/);
+  await choose(page, "Parent", /^local$/);
   await expect(host).toHaveText("local");
   await choose(page, "Parent", new RegExp(parentName));
   await expect(host).toHaveText(far as string);

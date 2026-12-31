@@ -156,7 +156,7 @@ test("Back after switching spaces by a pin returns the space before, and Forward
 test("with nothing to come back to, the App opens Home", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/s\/home$/);
-  await expect(heading(page, "Home")).toBeVisible();
+  await expect(heading(page, "local")).toBeVisible();
   // Home opens on its first tab (task 157's QA flow; Chat once it's the first tab).
   await expect(page.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
 
@@ -169,6 +169,6 @@ test("with nothing to come back to, the App opens Home", async ({ page }) => {
   // The browser's own request would carry the origin, which the CSRF check wants.
   expect((await page.request.delete(`/api/spaces/${ids.two}`, { headers: { origin } })).status()).toBe(204);
   await page.goto("/");
-  await expect(heading(page, "Home")).toBeVisible();
+  await expect(heading(page, "local")).toBeVisible();
   await expect(page).toHaveURL(/\/s\/home$/);
 });

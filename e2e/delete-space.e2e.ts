@@ -77,7 +77,7 @@ test("files stay on disk unless the box is ticked", async ({ page }) => {
   await expect(dialog.getByRole("switch", { name: "Also delete its files" })).not.toBeChecked();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toBeHidden();
-  await landedOn(page, "Home");
+  await landedOn(page, "local");
   expect(await exists(page, id)).toBe(false);
   expect(existsSync(folder)).toBe(true);
 });
@@ -105,7 +105,7 @@ test("with two subspaces, ticked: the confirm names them, and all of it goes", a
 });
 
 test("Home's menu has no Delete", async ({ page }) => {
-  await openMenu(page, "home", "Home");
+  await openMenu(page, "home", "local");
   await expect(menu(page).getByRole("menuitem", { name: "New subspace" })).toBeVisible();
   await expect(menu(page).getByRole("menuitem", { name: "Delete" })).toHaveCount(0);
 });

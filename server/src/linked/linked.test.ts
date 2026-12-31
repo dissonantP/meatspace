@@ -371,7 +371,7 @@ test("a linked chat says why it can't be used: access taken back, or a changed h
 
 test("the user sees the spaces of an added machine's Meatspace and writes to one as if there", async () => {
   const { a, b, support, builder, onA, onB, sync } = await machinesLinked();
-  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["Home", "Support"]));
+  expect(a.links.must(onA).spaces.map((s) => s.name)).toEqual(expect.arrayContaining(["local", "Support"]));
   const sent = await a.others.send(onA, { space: support.id }, "look at this", { kind: "user" });
   expect(["queued", "delivered"]).toContain(sent.state);
   const [entry] = await b.inbox(builder);

@@ -1,4 +1,3 @@
-import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type KeyboardEvent, useState } from "react";
 
 /** A node of a tree listed in order, a parent before its children; `depth` is how far down it is. */
@@ -30,17 +29,14 @@ type Choices = Readonly<Record<string, boolean>>;
 
 /**
  * Which nodes are open and which show. A node is closed unless it was opened (`chosen`), something in `reveal`
- * is inside it, it is the only top node (a tree of one closed
- * row says nothing), or it is Home, which the spaces at the root are beside.
+ * is inside it, or it is the only top node (a tree of one closed row says nothing).
  */
 export function viewOfTree(nodes: readonly TreeNode[], chosen: Choices, reveal: readonly string[]) {
   const tree = outline(nodes);
   const holding = new Set(reveal.flatMap(tree.ancestors));
   /** Undefined for a node with nothing inside. */
   const open = (id: string) =>
-    tree.branches.has(id)
-      ? (chosen[id] ?? (holding.has(id) || id === tree.onlyTop || id === HOME_SPACE_ID))
-      : undefined;
+    tree.branches.has(id) ? (chosen[id] ?? (holding.has(id) || id === tree.onlyTop)) : undefined;
   const shown = new Set<string>();
   for (const { id } of nodes) {
     const parent = tree.parents.get(id);

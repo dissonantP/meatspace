@@ -136,7 +136,7 @@ test("a fresh store has only Home, with the defaults", async () => {
   const { call } = makeServer();
   expect(await (await call("")).json()).toEqual({
     id: HOME_SPACE_ID,
-    name: "Home",
+    name: "local",
     settings: builtIn,
     state: "idle",
     newUpdates: false,
@@ -144,7 +144,7 @@ test("a fresh store has only Home, with the defaults", async () => {
   });
   expect(await (await call(`/${HOME_SPACE_ID}`)).json()).toEqual({
     id: HOME_SPACE_ID,
-    name: "Home",
+    name: "local",
     parentId: null,
     settings: builtIn,
     state: "idle",
@@ -168,7 +168,7 @@ test("create with only a name goes under Home; settings given are kept over the 
   };
   const b = await create({ name: "Beta", parentId: a.id, settings });
   expect(b.settings).toEqual(settings);
-  expect(shape(await tree())).toEqual({ Home: [{ Alpha: ["Beta"] }] });
+  expect(shape(await tree())).toEqual({ local: [{ Alpha: ["Beta"] }] });
   expect(await (await call(`/${b.id}`)).json()).toEqual(b);
 
   expect((await call("", { method: "POST", body: {} })).status).toBe(400);
@@ -187,11 +187,11 @@ test("create and move place a space at an index among its siblings", async () =>
   await create({ name: "C" });
   await create({ name: "B", index: 1 });
   await create({ name: "First", index: 0 });
-  expect(shape(await tree())).toEqual({ Home: ["First", "A", "B", "C"] });
+  expect(shape(await tree())).toEqual({ local: ["First", "A", "B", "C"] });
   await call(`/${a.id}/move`, { method: "POST", body: { parentId: HOME_SPACE_ID } });
-  expect(shape(await tree())).toEqual({ Home: ["First", "B", "C", "A"] });
+  expect(shape(await tree())).toEqual({ local: ["First", "B", "C", "A"] });
   await call(`/${a.id}/move`, { method: "POST", body: { parentId: HOME_SPACE_ID, index: 0 } });
-  expect(shape(await tree())).toEqual({ Home: ["A", "First", "B", "C"] });
+  expect(shape(await tree())).toEqual({ local: ["A", "First", "B", "C"] });
 });
 
 test("the QA flow: rename, move under a sibling, never under its own child, delete with the subtree", async () => {
@@ -206,7 +206,7 @@ test("the QA flow: rename, move under a sibling, never under its own child, dele
   const moved = await call(`/${a.id}/move`, { method: "POST", body: { parentId: b.id } });
   expect(await moved.json()).toMatchObject({ id: a.id, parentId: b.id });
   const child = await create({ name: "Child", parentId: a.id });
-  expect(shape(await tree())).toEqual({ Home: [{ B: [{ Apple: ["Child"] }] }] });
+  expect(shape(await tree())).toEqual({ local: [{ B: [{ Apple: ["Child"] }] }] });
 
   // Never under itself or anything under it.
   expect((await call(`/${b.id}/move`, { method: "POST", body: { parentId: child.id } })).status).toBe(409);
@@ -214,18 +214,31 @@ test("the QA flow: rename, move under a sibling, never under its own child, dele
   expect((await call(`/${b.id}/move`, { method: "POST", body: { parentId: "nope" } })).status).toBe(404);
 
   expect((await call(`/${b.id}`, { method: "DELETE" })).status).toBe(204);
-  expect(shape(await tree())).toBe("Home");
+  expect(shape(await tree())).toBe("local");
   for (const id of [a.id, b.id, child.id]) expect((await call(`/${id}`)).status).toBe(404);
   expect((await call(`/${b.id}`, { method: "DELETE" })).status).toBe(404);
 });
 
-test("Home can be renamed but not moved or deleted", async () => {
+test('Home can be renamed but not moved or deleted, and no child of it is "Home"', async () => {
   const { create, tree, call } = makeServer();
   const a = await create({ name: "A" });
   expect((await call(`/${HOME_SPACE_ID}/move`, { method: "POST", body: { parentId: a.id } })).status).toBe(409);
   expect((await call(`/${HOME_SPACE_ID}`, { method: "DELETE" })).status).toBe(409);
+  expect((await call("", { method: "POST", body: { name: "Home" } })).status).toBe(409);
   expect((await call(`/${HOME_SPACE_ID}`, { method: "PATCH", body: { name: "Root" } })).status).toBe(200);
   expect(shape(await tree())).toEqual({ Root: ["A"] });
+});
+
+test("an older version's Home takes the machine's name unless the user named it, and root spaces go under it", async () => {
+  const first = makeServer();
+  const a = await first.create({ name: "A" });
+  const file = join(first.dir, "spaces.json");
+  const stored = JSON.parse(readFileSync(file, "utf8")) as { id: string; name: string; parentId: string | null }[];
+  const old = (home: string) => stored.map((s) => (s.id === a.id ? { ...s, parentId: null } : { ...s, name: home }));
+  writeFileSync(file, JSON.stringify(old("Home")));
+  expect(shape(await makeServer(first.dir).tree())).toEqual({ local: ["A"] });
+  writeFileSync(file, JSON.stringify(old("Base")));
+  expect(shape(await makeServer(first.dir).tree())).toEqual({ Base: ["A"] });
 });
 
 test("the store survives a restart, in an owner-only file", async () => {
@@ -249,10 +262,10 @@ test("the QA flow (084): a config with old items starts with only Home, keeps a 
   for (const [path, text] of Object.entries(old)) writeFileSync(path, text);
 
   const first = makeServer(dir);
-  expect(shape(await first.tree())).toEqual("Home");
+  expect(shape(await first.tree())).toEqual("local");
   await first.create({ name: "Fresh" });
   const again = makeServer(dir);
-  expect(shape(await again.tree())).toEqual({ Home: ["Fresh"] });
+  expect(shape(await again.tree())).toEqual({ local: ["Fresh"] });
   for (const [path, text] of Object.entries(old)) expect(readFileSync(path, "utf8")).toBe(text);
 });
 
@@ -993,6 +1006,14 @@ test("links lead across spaces, docs list what links to them, and moves and rena
     expect(read("alpha", "index")).toBe("[[old/plans/2026]], [[old/plans/2026|the plan]], [[Gamma:spec#Goals]]"),
   );
   expect(await linkedFrom(a.id, "old/plans/2026")).toHaveLength(2);
+  // Home is "Home" to links, whatever its machine is named.
+  await call(`/${HOME_SPACE_ID}`, { method: "PATCH", body: { settings: { folder: folder("home", { todo: "x" }) } } });
+  expect(await (await call("/doc-index")).json()).toContainEqual({
+    id: HOME_SPACE_ID,
+    name: "Home",
+    path: "Home",
+    docs: ["todo"],
+  });
   // Links name a space by its path from Home, so moving it rewrites them too.
   const work = await create({ name: "Work" });
   expect((await call(`/${b.id}/move`, { method: "POST", body: { parentId: work.id } })).status).toBe(200);
@@ -1102,31 +1123,4 @@ test("a folder's docs and links are kept until it changes, and changes made outs
     (s, doc) => (s === here.id && doc === "old" ? "new" : undefined),
   );
   expect(readFileSync(join(projects, "todo.md"), "utf8")).toBe("Read [[new]].");
-});
-
-test("a space can be at the root beside Home: listed marked, its own path, and back under a space", async () => {
-  const { create, tree, call, store } = makeServer();
-  const work = await create({ name: "Work" });
-  const a = await create({ name: "Alpha", parentId: work.id });
-  const child = await create({ name: "Child", parentId: a.id });
-
-  const moved = await call(`/${a.id}/move`, { method: "POST", body: { parentId: null } });
-  expect(await moved.json()).toMatchObject({ id: a.id, parentId: null });
-  expect(store.path(child.id)).toEqual(["Alpha", "Child"]);
-  expect(store.subtree(HOME_SPACE_ID).has(a.id)).toBe(false);
-  const home = await tree();
-  expect(shape(home)).toEqual({ Home: ["Work", { Alpha: ["Child"] }] });
-  expect(home.children.map((c) => c.root)).toEqual([undefined, true]);
-
-  // Names are unique across the root and Home's children, which paths don't tell apart.
-  expect((await call("", { method: "POST", body: { name: "Alpha" } })).status).toBe(409);
-  expect((await call("", { method: "POST", body: { name: "Work", parentId: null } })).status).toBe(409);
-  expect((await call("", { method: "POST", body: { name: "Home", parentId: null } })).status).toBe(409);
-  expect((await call(`/${a.id}`, { method: "PATCH", body: { name: "Work" } })).status).toBe(409);
-  const beta = await create({ name: "Beta", parentId: null });
-  expect(beta.parentId).toBeNull();
-
-  await call(`/${a.id}/move`, { method: "POST", body: { parentId: work.id } });
-  expect(store.path(child.id)).toEqual(["Work", "Alpha", "Child"]);
-  expect((await call(`/${beta.id}`, { method: "DELETE" })).status).toBe(204);
 });

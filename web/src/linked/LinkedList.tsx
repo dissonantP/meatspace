@@ -1,4 +1,4 @@
-import type { LinkInfo } from "@meatspace/shared";
+import { HOME_SPACE_ID, type LinkInfo } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { branch, LINKED_DROP } from "../navigator/FolderTree";
 import { MachineHeader, PartMark } from "../navigator/MachineHeader";
@@ -59,10 +59,19 @@ function Link({
 }) {
   const { id, name, reachable, spaces, operate } = linked;
   const needsYou = useNeedsYou(id, onChanged);
+  // Its own root space, where the link shows it: the part's row. The rest of what it shows is under that.
+  const home = spaces.find((s) => s.id === HOME_SPACE_ID);
+  const rest = spaces.filter((s) => s !== home);
+  const isPicked = (space: string) => open?.link === id && open.space === space;
+  // Not of a release from before, which doesn't say its mark.
+  const menuFor = (space: LinkedSpaceRow) =>
+    operate && reachable && space.needsYou !== undefined
+      ? [needsYouItem(space.needsYou, (marked) => needsYou.set(space.id, marked))]
+      : undefined;
   const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${id}`);
   const [sharing, setSharing] = useState(false);
   const tree = useTree(
-    rowsOf(spaces, () => true).map(({ space, depth }) => ({ id: space.id, depth })),
+    rowsOf(rest, () => true).map(({ space, depth }) => ({ id: space.id, depth })),
     { reveal: open?.link === id ? [open.space] : [], storageKey: `meatspace.linkedOpen.${id}` },
   );
   // A space opened from elsewhere (a link, the URL) shows in the list.
@@ -80,11 +89,19 @@ function Link({
         name={name}
         open={!closed}
         onToggle={() => setClosed(!closed)}
-        muted={!reachable}
+        muted={!reachable && !(home && isPicked(home.id))}
         dnd={notMoved?.(`${LINKED_DROP}${id}`)}
+        space={
+          home && {
+            onOpen: () => onOpen({ link: id, space: home.id }),
+            selected: isPicked(home.id),
+            menu: menuFor(home),
+            menuHeading: name,
+          }
+        }
         actions={
           <>
-            {closed && <PartMark spaces={spaces} />}
+            {closed ? <PartMark spaces={spaces} /> : home && <PartMark spaces={[home]} />}
             {machines.has(name) && <span className="ms-linked-note">linked</span>}
             <OfflineMark host={reachable ? undefined : name} />
             <IconButton
@@ -98,9 +115,9 @@ function Link({
       />
       {needsYou.failed && <ErrorState message={needsYou.failed} onDismiss={needsYou.dismiss} />}
       {!closed &&
-        rowsOf(spaces, (s) => tree.open(s.id) !== false).map(({ space, depth, hasChildren, lines }) => {
+        rowsOf(rest, (s) => tree.open(s.id) !== false).map(({ space, depth, hasChildren, lines }) => {
           const isOpen = tree.open(space.id) !== false;
-          const selected = open?.link === id && open.space === space.id;
+          const selected = isPicked(space.id);
           return (
             <Row
               key={space.id}
@@ -137,12 +154,7 @@ function Link({
                 )
               }
               selected={selected}
-              // Not of a release from before, which doesn't say its mark.
-              menu={
-                operate && reachable && space.needsYou !== undefined
-                  ? [needsYouItem(space.needsYou, (marked) => needsYou.set(space.id, marked))]
-                  : undefined
-              }
+              menu={menuFor(space)}
               menuHeading={space.name}
               onOpen={() => onOpen({ link: id, space: space.id })}
             >

@@ -1,4 +1,4 @@
-import { type EnvironmentList, HOME_SPACE_ID, type SpaceFolderChoice } from "@meatspace/shared";
+import type { EnvironmentList, SpaceFolderChoice } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { lastFound, useAgentClis } from "../agentClis";
 import { errorText } from "../api";
@@ -55,15 +55,12 @@ function folderChoice(kind: FolderKind, path?: string): SpaceFolderChoice {
   return { kind };
 }
 
-/** The Parent choice for a space with none. */
-const AT_ROOT = "";
-
 export type NewSpaceFormProps = {
   spaces: Spaces;
   /** The parent it starts with. */
   parent: string;
   /** Gets the new space, once it's made. */
-  onCreated: (space: { id: string }) => void;
+  onCreated: (space: { id: string; parentId: string }) => void;
   onClose: () => void;
 };
 
@@ -94,8 +91,7 @@ function Form({
   onClose,
   choices,
 }: NewSpaceFormProps & { choices: NewSpaceChoices }) {
-  // At the root it starts on Home's machine.
-  const spaceHost = (id: string) => hostOf(spaces.space(id || HOME_SPACE_ID));
+  const spaceHost = (id: string) => hostOf(spaces.space(id));
   const [name, setName] = useState("");
   const [parent, setParent] = useState(initialParent);
   const [role, setRole] = useState(choices.defaultRole ?? NO_ROLE);
@@ -120,7 +116,6 @@ function Form({
     setHost(h);
   };
   const picked = PICKED[folderKind];
-  const rootLabel = `The root of ${kind ? "the new machine" : host}`;
 
   const create = async () => {
     if (!kind && picked && !path) return setMissingFolder(true);
@@ -130,13 +125,13 @@ function Form({
       const settings = { agentCli, ...(role !== NO_ROLE && { role }) };
       // An environment brings its own host, and a new folder there.
       const space = kind
-        ? await createOnEnvironment({ kind: kind.name, space: { parentId: parent || null, name, settings } })
+        ? await createOnEnvironment({ kind: kind.name, space: { parentId: parent, name, settings } })
         : await createSpace({
-            parentId: parent || null,
+            parentId: parent,
             name,
             settings: { ...settings, host, folder: folderChoice(folderKind, path) },
           });
-      onCreated({ id: space.id });
+      onCreated({ id: space.id, parentId: parent });
     } catch (e) {
       setError(errorText(e));
       setCreating(false);
@@ -162,7 +157,7 @@ function Form({
         />
         <Select
           label="Parent"
-          options={[{ value: AT_ROOT, label: rootLabel, apart: true }, ...spaceOptions(spaces)]}
+          options={spaceOptions(spaces)}
           value={parent}
           onChange={(p) => {
             setParent(p);

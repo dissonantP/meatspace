@@ -204,23 +204,6 @@
   /* The state slot's width. */
   --state-w: var(--icon);
 }
-/* Takes a dragged space to the root; in view however far the tree is scrolled. */
-.ms-nav-root-drop {
-  position: sticky;
-  bottom: 0;
-  flex: none;
-  display: flex;
-  align-items: center;
-  min-height: var(--row-h);
-  padding: 0 var(--sp-4);
-  background: var(--bg);
-  border-top: var(--line);
-  color: var(--muted);
-}
-.ms-nav-root-drop[data-dropping] {
-  outline: var(--bw-mark) solid var(--accent);
-  outline-offset: calc(-1 * var(--bw-mark));
-}
 /* A machine's spaces are inside its part: in from its header. */
 .ms-nav-tree section > .ms-row:not(.raised) {
   margin-left: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap) + var(--icon));
@@ -614,4 +597,10 @@
       margin-left: var(--state-w);
     }
   }
+}
+
+/* This machine's header is Home's row (task 576): as wide as the other machines', its slots where any root's are. */
+.ms-nav-tree > .ms-row.raised {
+  margin-left: 0;
+  padding-left: var(--tree-gap);
 }

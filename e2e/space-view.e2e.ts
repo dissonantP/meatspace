@@ -65,10 +65,10 @@ test("a space three levels deep: its breadcrumb, title, tabs and subspaces", asy
     await expect(crumbs(page)).toBeHidden();
   } else {
     // The ancestors only, Home first; each opens that space.
-    await expect(crumbs(page).getByRole("link")).toHaveText(["Home", n.top, n.middle]);
+    await expect(crumbs(page).getByRole("link")).toHaveText(["local", n.top, n.middle]);
     await crumbs(page).getByRole("link", { name: n.middle }).click();
     await expect(space(page, n.middle).getByRole("heading", { name: n.middle })).toBeVisible();
-    await expect(crumbs(page).getByRole("link")).toHaveText(["Home", n.top]);
+    await expect(crumbs(page).getByRole("link")).toHaveText(["local", n.top]);
     await page.goBack();
   }
 
@@ -81,7 +81,7 @@ test("a top-level space's breadcrumb is Home, and a leaf says it has no subspace
   const { n, ids } = await tree(page);
   await page.goto(`/s/${ids.top}/subspaces`);
   await expect(space(page, n.top).getByRole("heading", { name: n.top })).toBeVisible();
-  if ((viewport?.width ?? 0) > 700) await expect(crumbs(page).getByRole("link")).toHaveText(["Home"]);
+  if ((viewport?.width ?? 0) > 700) await expect(crumbs(page).getByRole("link")).toHaveText(["local"]);
   await openSubspace(page, n.middle);
   await openSubspace(page, n.deep);
   await openSubspace(page, n.leaf);
@@ -109,7 +109,7 @@ test("each ancestor in the breadcrumb opens that space, and a reload keeps the o
   }
   await page.reload();
   await expect(space(page, n.middle).getByRole("heading", { name: n.middle })).toBeVisible();
-  await expect(crumbs(page).getByRole("link")).toHaveText(["Home", n.top]);
+  await expect(crumbs(page).getByRole("link")).toHaveText(["local", n.top]);
 });
 
 test("Enter on a subspace opens it, and a subspace added elsewhere shows up", async ({ page }) => {

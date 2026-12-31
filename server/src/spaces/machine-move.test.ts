@@ -922,7 +922,7 @@ test("Home's folder around one that moves holds it back from nothing, and that's
   const check = await server.check(shop.space);
   expect(check).toMatchObject({ blockers: [], sharing: [] });
   expect(check.warnings).toContain(
-    "It's inside Home's folder, which stays on local: the two aren't one folder any more.",
+    "It's inside local's folder, which stays on local: the two aren't one folder any more.",
   );
 });
 

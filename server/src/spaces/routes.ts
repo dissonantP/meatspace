@@ -1,7 +1,6 @@
 import {
   AllowedFoldersSetting,
   CreateSpaceRequest,
-  HOME_SPACE_ID,
   MoveSpaceRequest,
   type Space,
   SpaceDefaults,
@@ -77,11 +76,6 @@ export const spaceRoutes = (
     const status = agents.stateOf(id);
     return c.get("agentSession") ? toldStatus(levels, sessions.ofSpace(id), status) : status;
   };
-  /** Putting a space at the root, or taking one from there, is the user's: nothing is above it to answer for it. */
-  const rootIsUsers = (c: Context, ...parents: (string | null)[]) => {
-    if (c.get("agentSession") && parents.includes(null))
-      throw new HTTPException(403, { message: "only the user can put a space at the root or move one from there" });
-  };
   const withState = (c: Context, space: Space): SpaceWithState => {
     const auto = descriptions?.autoOf(space.id);
     return { ...space, ...statusOf(c, space.id), ...(auto && { autoDescription: auto }) };
@@ -111,7 +105,6 @@ export const spaceRoutes = (
         return c.json(agent ? index.filter((s) => !isRemote(spaces.get(s.id).settings)) : index);
       })
       .post("/", withBody(CreateSpaceRequest), modesUsersOnly(), async (c) => {
-        rootIsUsers(c, c.var.body.parentId);
         const req: CreateSpaceRequest & { createdBy?: string } = spaces.withDefaults(c.var.body);
         // A space an agent makes runs in that agent's mode, as its workers do, so it never gets more than its maker.
         // It records the maker's space, whose agent may then set it up wherever it is.
@@ -147,8 +140,6 @@ export const spaceRoutes = (
       .post("/:id/move", withBody(MoveSpaceRequest), async (c) => {
         const id = idParam(c, SpaceId, "space");
         const to = c.var.body;
-        // Home's parent is null too; the store says it can't be moved.
-        rootIsUsers(c, to.parentId, ...(id === HOME_SPACE_ID ? [] : [spaces.get(id).parentId]));
         return c.json(withState(c, await keepLinks(c, () => spaces.move(id, to))));
       })
       .post("/:id/seen", (c) => {

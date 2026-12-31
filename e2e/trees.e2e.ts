@@ -34,7 +34,7 @@ test("a space dropdown opens closed; the arrow opens, the name picks, and the pi
   const { n } = await branch(page);
   const { select, item } = await newSchedule(page);
   await select.click();
-  await expect(item("Home")).toHaveAttribute("aria-expanded", "true");
+  await expect(item("local")).toHaveAttribute("aria-expanded", "true");
   await expect(item(n.top)).toHaveAttribute("aria-expanded", "false");
   await expect(item(n.mid)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("select-closed.png") });

@@ -17,9 +17,10 @@ export function MachineMark({ space }: { space: Pick<Space, "host" | "machineCod
   );
 }
 
-/** The machine a space runs on, named after its title in a header. */
-export function MachineChip({ space }: { space: Pick<Space, "host"> }) {
+/** The machine a space runs on, named after its title in a header, unless the title says it (a machine's own space). */
+export function MachineChip({ space }: { space: Pick<Space, "host"> & { name?: string } }) {
   const name = machineOf(space);
+  if (space.name === name) return null;
   return (
     <span className="ms-machine-chip" title={`On ${name}`}>
       <Glyph name="server" />

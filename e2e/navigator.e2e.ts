@@ -187,7 +187,7 @@ test.describe("on a phone", () => {
     const n = await tree(page);
     await page.reload();
     // A fresh App opens Home; the toggle puts the navigator in its place.
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "local" })).toBeVisible();
     await toggle(page).click();
     const width = page.viewportSize()?.width;
     await expect.poll(async () => (await navigator(page).boundingBox())?.width).toBe(width);

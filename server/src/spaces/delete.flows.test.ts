@@ -208,7 +208,7 @@ test("deleting a space stops its agent and every subspace's (idle, mid-turn, sti
   const listed = (await s.sessions()).map((a) => a.id);
   for (const id of [...goneIds, startingId]) expect(listed).not.toContain(id);
   expect(listed).toEqual([otherId]);
-  expect(await s.names()).toEqual(["Home", "Other"]);
+  expect(await s.names()).toEqual(["local", "Other"]);
   // The agent process no longer has their sessions open; Other's still works.
   const open = await s.openInAdapter(other.id, otherId);
   for (const id of [...goneIds, startingId]) expect(open).not.toContain(id);
@@ -223,7 +223,7 @@ test("with herdr-core unreachable a delete is 204; Home can't be deleted; an unk
   expect((await s.remove(a.id)).status).toBe(204);
   expect((await s.remove("home")).status).toBe(409);
   expect((await s.remove("home", "?files=true")).status).toBe(409);
-  expect(await s.names()).toEqual(["Home"]);
+  expect(await s.names()).toEqual(["local"]);
   expect((await s.remove(a.id)).status).toBe(404);
   expect((await s.api(`/spaces/${a.id}/deletion`)).status).toBe(404);
 });

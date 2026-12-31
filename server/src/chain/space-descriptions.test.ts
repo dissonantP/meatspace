@@ -103,7 +103,7 @@ test("any agent lists the space tree with descriptions and handles, describes it
   expect((await space(s, top.id)).settings.description).toBe("Leads the team.");
 
   const tree = await s.result(worker, "list_spaces");
-  expect(tree).toMatchObject({ name: "Home", state: "idle" });
+  expect(tree).toMatchObject({ name: "local", state: "idle" });
   const team = tree.children.find((c: { spaceId: string }) => c.spaceId === top.id);
   expect(team).toEqual({
     spaceId: top.id,

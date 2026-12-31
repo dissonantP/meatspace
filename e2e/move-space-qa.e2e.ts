@@ -83,7 +83,7 @@ test("moving a space under a cousin from its title: every space listed, its subt
   for (const name of [n.aunt, n.moved, n.kid]) await dialog.getByRole("button", { name: `Expand ${name}` }).click();
   // Every space is a row in the picker. Only this test's own, since other tests make spaces meanwhile
   // that a picker opened before them doesn't list.
-  for (const name of ["Home", ...Object.values(n)])
+  for (const name of ["local", ...Object.values(n)])
     await expect(dialog.getByRole("button", { name, exact: true }).first()).toBeAttached();
 
   // The space, its whole subtree and its current parent are dimmed and can't be picked.
@@ -92,7 +92,7 @@ test("moving a space under a cousin from its title: every space listed, its subt
     const row = dialog.locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
     expect(Number(await row.evaluate((e) => getComputedStyle(e).opacity))).toBeLessThan(1);
   }
-  for (const name of ["Home", n.top, n.aunt, n.cousin]) {
+  for (const name of ["local", n.top, n.aunt, n.cousin]) {
     await expect(pickRow(page, n.moved, name)).toBeEnabled();
     const row = dialog.locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
     expect(Number(await row.evaluate((e) => getComputedStyle(e).opacity))).toBe(1);
@@ -150,12 +150,12 @@ test("moving a space under a cousin from its title: every space listed, its subt
 
 test("Home has no Move to…, in its title or its navigator row", async ({ page }) => {
   await page.goto("/s/home");
-  await view(page, "Home").getByRole("button", { name: "More" }).click();
+  await view(page, "local").getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("menu", { name: "More" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Move to…" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await showNavigator(page);
-  const home = navRow(page, "Home");
+  const home = navRow(page, "local");
   await home.hover();
   await home.getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("menuitem", { name: "New subspace" })).toBeVisible();

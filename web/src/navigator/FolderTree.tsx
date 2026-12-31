@@ -2,9 +2,9 @@ import { HOME_SPACE_ID } from "@meatspace/shared";
 import { type DragEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import type { NotMoved } from "../linked/LinkedList";
+import { isMeatspaceHost, meatspaceHost } from "../meatspaceHost";
 import { matches } from "../shortcuts/shortcuts";
 import { OfflineMark } from "../spaces/HostOffline";
-import { machineOf } from "../spaces/machine";
 import { moveSpace, type Space, type Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
 import { IconButton } from "../ui/Icon";
@@ -13,7 +13,7 @@ import { treeKey } from "../ui/tree";
 import type { Expansion } from "./expansion";
 import { isFiltering, type NavFilter, shownBy } from "./filter";
 import { MachineHeader, PartMark } from "./MachineHeader";
-import { closedKey, machinesOf, sameMachine } from "./machines";
+import { closedKey, machinesOf, partOf, sameMachine, shownParent, shownUnder } from "./machines";
 import { edgeAt, placeBeside, stepped } from "./reorder";
 import { type Line, SpaceRow } from "./SpaceRow";
 import { useDragScroll } from "./useDragScroll";
@@ -29,12 +29,9 @@ export const NOT_YET = "Moving a space onto or out of a linked Meatspace can't b
 
 const isWorking = (s: Space) => s.state === "working" || s.state === "restarting";
 
-/** A space's subspaces on its own machine: the ones under it in the tree. */
-const under = (data: Spaces, s: Space) => data.childrenOf(s.id).filter((c) => sameMachine(c, s));
-
 /** Whether any space under `s`, at any depth, is working or restarting. */
 function childrenWorking(data: Spaces, s: Space): boolean {
-  return under(data, s).some((c) => isWorking(c) || childrenWorking(data, c));
+  return shownUnder(data, s).some((c) => isWorking(c) || childrenWorking(data, c));
 }
 
 /** A row of a tree, of this Meatspace's spaces or of a linked one's. */
@@ -73,7 +70,7 @@ function machineRows(data: Spaces, expanded: ReadonlySet<string>, filter: NavFil
   return machinesOf(data).flatMap((machine) => {
     const rows = machine.roots.filter(kept).flatMap((root) =>
       branch(
-        (s) => under(data, s).filter(kept),
+        (s) => shownUnder(data, s).filter(kept),
         (s) => !!keep || expanded.has(s.id),
         root,
       ),
@@ -88,7 +85,10 @@ function machineRows(data: Spaces, expanded: ReadonlySet<string>, filter: NavFil
 export function treeRows(data: Spaces, expanded: ReadonlySet<string>, filter: NavFilter, headed: boolean): Shown[] {
   const machines = machineRows(data, expanded, filter);
   const hasHeaders = headed || machinesOf(data).length > 1;
-  return machines.flatMap((m) => (hasHeaders && expanded.has(closedKey(m.host)) ? [] : m.rows));
+  // Meatspace's own machine has Home's row for a header.
+  return machines.flatMap((m) =>
+    hasHeaders && !isMeatspaceHost(m.host) && expanded.has(closedKey(m.host)) ? [] : m.rows,
+  );
 }
 
 /**
@@ -128,7 +128,6 @@ export function FolderTree({
   const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
   // The spaces the current drag's hovering expanded.
   const hoverOpened = useRef(new Set<string>());
-  const [byTouch, setByTouch] = useState(false);
   const clearHover = () => {
     if (hover.current) clearTimeout(hover.current.timer);
     hover.current = undefined;
@@ -146,13 +145,9 @@ export function FolderTree({
     !!dragged &&
     (!sameMachine(dragged, to) ||
       (to.id !== dragged.id && to.id !== dragged.parent && !data.ancestorsOf(to).some((a) => a.id === dragged.id)));
-  // Its own machine's name takes it to the root there.
-  // A finger can't take it to the root there: reaching for the list's edge to scroll would do it unasked.
-  const canDropOnMachine = (host: string) =>
-    !!dragged && (machineOf(dragged) !== host || (!byTouch && !!dragged.parent));
+  const canDropOnMachine = (host: string) => !!dragged && partOf(dragged) !== host;
   const endDrag = () => {
     scrollFor(undefined);
-    setByTouch(false);
     clearHover();
     hoverOpened.current.clear();
     setDragged(undefined);
@@ -175,22 +170,19 @@ export function FolderTree({
     setOver((o) => (o === id ? undefined : o));
     if (hover.current?.id === id) clearHover();
   };
-  const move = (moving: Space, parent: string | null, index?: number) =>
+  const move = (moving: Space, parent: string, index?: number) =>
     moveSpace(moving.id, parent, index)
       .then(() => data.refresh())
       .catch((err) => setError(errorText(err)));
   const dropOnMachine = (moving: Space, host: string) => {
     endDrag();
-    if (machineOf(moving) === host) void move(moving, null);
-    else onMachine(moving, host);
+    onMachine(moving, host);
   };
   const dropOn = (moving: Space, to: Space) => {
-    if (!sameMachine(moving, to)) return dropOnMachine(moving, machineOf(to));
+    if (!sameMachine(moving, to)) return dropOnMachine(moving, partOf(to));
     // A destination that was closed before the drag stays closed: one the hover expanded, or one with no subspaces
     // yet, which may still be remembered as expanded from when it had some.
-    // Home starts open, so it isn't closed for having been empty.
-    const empty = to.id !== HOME_SPACE_ID && !under(data, to).length;
-    if (hoverOpened.current.has(to.id) || empty) setOpen(to.id, false);
+    if (hoverOpened.current.has(to.id) || !shownUnder(data, to).length) setOpen(to.id, false);
     endDrag();
     void move(moving, to.id);
   };
@@ -201,9 +193,7 @@ export function FolderTree({
     const edge = row && edgeAt(row.getBoundingClientRect(), y);
     if (!r || !edge) return;
     const first = isOpen(r) ? rows[rows.indexOf(r) + 1]?.space : undefined;
-    const to = placeBeside(data, moving, r.space, edge, first);
-    // A finger doesn't take a space to the root, by a gap either.
-    return byTouch && moving.parent && to && to.parent === null ? null : to;
+    return placeBeside(data, moving, r.space, edge, first);
   };
   const hoverGap = (to: ReturnType<typeof placeBeside>) => {
     clearHover();
@@ -222,7 +212,7 @@ export function FolderTree({
     if (to !== undefined) return hoverGap(to);
     setGap(undefined);
     if (id?.startsWith(MACHINE_DROP) && canDropOnMachine(id.slice(MACHINE_DROP.length))) setOver(id);
-    if (r && !sameMachine(s, r.space)) setOver(`${MACHINE_DROP}${machineOf(r.space)}`);
+    if (r && !sameMachine(s, r.space)) setOver(`${MACHINE_DROP}${partOf(r.space)}`);
     else if (r && canDrop(r.space)) hoverOver(r.space, r.hasChildren, isOpen(r));
   };
   const scrollFor = useDragScroll(list, (id, { y }) => dragged && fingerOver(dragged, id, y));
@@ -235,7 +225,6 @@ export function FolderTree({
         ? {
             onPick: () => {
               setError(undefined);
-              setByTouch(true);
               setDragged(s);
             },
             onOver: (id: string | undefined, at: { x: number; y: number }) => {
@@ -278,7 +267,7 @@ export function FolderTree({
       e.dataTransfer.dropEffect = "move";
       if (to) return hoverGap(to);
       // Onto another machine it's the machine it goes to, not under the space: its header says so.
-      if (dragged && !sameMachine(dragged, s)) setOver(`${MACHINE_DROP}${machineOf(s)}`);
+      if (dragged && !sameMachine(dragged, s)) setOver(`${MACHINE_DROP}${partOf(s)}`);
       else hoverOver(s, hasChildren, opened);
     },
     onDragLeave: (e: DragEvent) => {
@@ -297,7 +286,10 @@ export function FolderTree({
       e.preventDefault();
       dropOn(dragged, s);
     },
-    dropping: over === s.id && canDrop(s) && !!dragged && sameMachine(dragged, s),
+    dropping:
+      !!dragged &&
+      ((over === s.id && canDrop(s) && sameMachine(dragged, s)) ||
+        (s.id === HOME_SPACE_ID && over === `${MACHINE_DROP}${meatspaceHost()}`)),
     line: gap?.beside.id === s.id ? gap.edge : undefined,
   });
 
@@ -359,9 +351,6 @@ export function FolderTree({
   const headed = !!linked || machinesOf(data).length > 1;
   const machines = machineRows(data, expanded, filter);
   const rows = treeRows(data, expanded, filter, headed);
-  // With no machine names to drop on, a drag shows a row that takes the space to the root.
-  const rootHost = !headed && !byTouch && dragged?.parent ? machineOf(dragged) : undefined;
-  const rootDrop = rootHost === undefined ? undefined : headerDnd(rootHost);
   // An open space inside a collapsed folder isn't revealed; its nearest shown ancestor is selected instead.
   const shownIds = new Set(rows.map((r) => r.space.id));
   const openSpace_ = data.space(open);
@@ -401,7 +390,7 @@ export function FolderTree({
     }
     // Right on a closed space expands it, Left on an open one collapses it.
     if (r && treeKey(e, r.hasChildren ? isOpen(r) : undefined, (to) => setOpen(r.space.id, to))) return;
-    const parent = r && buttons.findIndex((b) => b.closest(`[data-drop-id="${r.space.parent}"]`));
+    const parent = r && buttons.findIndex((b) => b.closest(`[data-drop-id="${shownParent(data, r.space)?.id}"]`));
     const to = {
       ArrowDown: at + 1,
       ArrowUp: at - 1,
@@ -421,6 +410,8 @@ export function FolderTree({
       space={r.space}
       depth={r.depth}
       lines={r.lines}
+      // Beside other machines' headers, this machine's own row is one too.
+      raised={headed && r.space.id === HOME_SPACE_ID}
       open={selected}
       openSpace={openSpace}
       menuFor={menuFor}
@@ -458,7 +449,7 @@ export function FolderTree({
         <EmptyState label={linked ? "None of this Meatspace's spaces match" : "Nothing matches"} />
       )}
       {machines.map((machine) => {
-        if (!headed) return machine.rows.map(row);
+        if (!headed || isMeatspaceHost(machine.host)) return machine.rows.map(row);
         const closed = expanded.has(closedKey(machine.host));
         const away = machine.spaces.find((s) => s.offlineHost || s.asleepHost);
         return (
@@ -480,20 +471,6 @@ export function FolderTree({
         );
       })}
       {linked?.(notMoved)}
-      {rootDrop && (
-        // A drag's target only; the keys and Move to… do the same.
-        // biome-ignore lint/a11y/noStaticElementInteractions: see above
-        <div
-          className="ms-nav-root-drop"
-          data-drop-id={rootDrop.dropId}
-          data-dropping={rootDrop.dropping || undefined}
-          onDragOver={rootDrop.onDragOver}
-          onDragLeave={rootDrop.onDragLeave}
-          onDrop={rootDrop.onDrop}
-        >
-          The root of {rootHost}
-        </div>
-      )}
     </div>
   );
 }

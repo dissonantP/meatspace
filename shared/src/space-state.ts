@@ -49,16 +49,10 @@ export type SpaceWithState = z.infer<typeof SpaceWithState>;
 
 /** The tree as the API returns it: each space with its state. */
 /** `nameOnly`: over a link, a root it doesn't show, there only to hold the spaces it does. */
-export type SpaceTree = Omit<SpaceWithState, "parentId"> & {
-  nameOnly?: true | undefined;
-  root?: true | undefined;
-  children: SpaceTree[];
-};
+export type SpaceTree = Omit<SpaceWithState, "parentId"> & { nameOnly?: true | undefined; children: SpaceTree[] };
 export const SpaceTree: z.ZodType<SpaceTree> = z.lazy(() =>
   SpaceWithState.omit({ parentId: true }).extend({
     nameOnly: z.literal(true).optional(),
-    /** At the root of its machine: listed with Home's children, but not under it (see SpaceNode). */
-    root: z.literal(true).optional(),
     children: z.array(SpaceTree),
   }),
 );

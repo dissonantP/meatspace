@@ -85,9 +85,9 @@ test("Rename in the title's ⋯, for Home too; no settings icon beside the title
 
   // Home can be renamed too; Cancel leaves it as it was.
   await page.goto("/s/home");
-  await fromMenu(page.getByRole("region", { name: "Home", exact: true }), "Rename");
-  await page.getByRole("dialog", { name: "Rename Home" }).getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await fromMenu(page.getByRole("region", { name: "local", exact: true }), "Rename");
+  await page.getByRole("dialog", { name: "Rename local" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "local" })).toBeVisible();
 });
 
 test("from a row's ⋯: role, mode and model, and a folder picked in the browser", async ({ page }) => {

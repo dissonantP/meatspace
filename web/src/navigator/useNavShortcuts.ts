@@ -6,7 +6,7 @@ import { matches } from "../shortcuts/shortcuts";
 import type { Space, Spaces } from "../spaces/spaces";
 import { treeRows } from "./FolderTree";
 import { isFiltering } from "./filter";
-import { sameMachine } from "./machines";
+import { sameMachine, shownUnder } from "./machines";
 import type { NavigatorState } from "./useNavigator";
 
 type Entry = { space: Space; tab?: string };
@@ -92,7 +92,7 @@ function focusComposer(data: Spaces, nav: NavigatorState, open: Pin | undefined)
 function toggleChildren(data: Spaces, nav: NavigatorState, open: Pin | undefined) {
   // With a filter on everything shows expanded, so there is nothing to show or hide.
   const space = data.space(open?.space);
-  const hasUnder = space && data.childrenOf(space.id).some((c) => sameMachine(c, space));
+  const hasUnder = space && shownUnder(data, space).length > 0;
   if (nav.mode === "folders" && !isFiltering(nav.filter) && open && hasUnder)
     nav.expansion.setOpen(open.space, !nav.expansion.expanded.has(open.space));
 }

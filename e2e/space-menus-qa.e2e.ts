@@ -132,7 +132,7 @@ test("the title's and a row's ⋯ list the same items, for nested spaces and Hom
 
   for (const [id, name] of [
     [midId, mid],
-    ["home", "Home"],
+    ["home", "local"],
   ]) {
     await page.goto(`/s/${id}`);
     await showNavigator(page);
@@ -150,9 +150,9 @@ test("the title's and a row's ⋯ list the same items, for nested spaces and Hom
 
 test("Home's row ⋯ New subspace presets Home and lists the new space under it", async ({ page }) => {
   await page.goto("/s/home");
-  await openRowMenu(page, "Home");
-  const child = await createIn(page, "Home");
-  await expectNavigatorOn(page, "Home", [child]);
+  await openRowMenu(page, "local");
+  const child = await createIn(page, "local");
+  await expectNavigatorOn(page, "local", [child]);
   const tree = (await (await page.request.get("/api/spaces")).json()) as Node;
   expect(tree.children.map((c) => c.name)).toContain(child);
 });

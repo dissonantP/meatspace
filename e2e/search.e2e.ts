@@ -36,7 +36,7 @@ test("Ctrl-K opens the closed navigator with search focused; a deep space is lis
 
   // Wait for the spaces to load, since the search field shows only then. Then close the sidebar; on a
   // phone it's closed already, since the App opens on a space (Home when fresh).
-  if (phone) await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  if (phone) await expect(page.getByRole("heading", { name: "local" })).toBeVisible();
   else {
     await expect(field(page)).toBeVisible();
     await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
@@ -51,7 +51,7 @@ test("Ctrl-K opens the closed navigator with search focused; a deep space is lis
   // The stamp matches all three, earliest match first and then by name; each path is its ancestors below Home.
   await field(page).fill(n.stamp);
   const options = results(page).getByRole("option");
-  await expect(options).toHaveText([`${n.top}Home`, `${n.mid}${n.top}`, `${n.deep}${n.top} / ${n.mid}`]);
+  await expect(options).toHaveText([`${n.top}local`, `${n.mid}${n.top}`, `${n.deep}${n.top} / ${n.mid}`]);
   if (process.env.QA_SHOTS) await page.screenshot({ path: `${process.env.QA_SHOTS}/search-${info.project.name}.png` });
 
   // The first is picked; Up wraps round to the deep one.
@@ -73,7 +73,7 @@ test("Ctrl-K opens the closed navigator with search focused; a deep space is lis
   await page.keyboard.press("Escape");
   await expect(field(page)).toHaveValue("");
   await expect(field(page)).not.toBeFocused();
-  await expect(navigator(page).getByRole("button", { name: "Home", exact: true })).toBeVisible();
+  await expect(navigator(page).getByRole("button", { name: "local", exact: true })).toBeVisible();
 });
 
 test("the top bar's search icon shows while the navigator is closed and opens it with search focused; it's gone once open", async ({

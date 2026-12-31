@@ -98,7 +98,9 @@ export function FirstRunSetup({ onStarted }: { onStarted: () => void }) {
         </Panel>
         {clis.list && !readyHere && (
           <HostsList title="Or use another machine" othersOnly>
-            <p className="ms-dialog-text">It needs a logged-in agent CLI and Full access. Home goes there.</p>
+            <p className="ms-dialog-text">
+              It needs a logged-in agent CLI and Full access. The {meatspaceHost()} space's agent runs there.
+            </p>
             {background.error && <ErrorState message={background.error} />}
             {chosen && <BackgroundMachinePicker value={chosen} onChanged={background.refresh} />}
           </HostsList>

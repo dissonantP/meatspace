@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentSession } from "@meatspace/shared";
+import { type AgentSession, HOME_SPACE_ID } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
 
@@ -123,10 +123,7 @@ export class Closures {
   }
 }
 
-/** Among the `parents` of a read: the root, which what closed with no space above it hangs under. */
-export const AT_ROOT = "";
-
 const within = (e: Place, spaces: Set<string>, parents: Set<string>, after: string, upTo?: string) =>
   e.at > after &&
   (upTo === undefined || e.at <= upTo) &&
-  (e.gone ? parents.has(e.parentId ?? AT_ROOT) : spaces.has(e.home));
+  (e.gone ? parents.has(e.parentId ?? HOME_SPACE_ID) : spaces.has(e.home));

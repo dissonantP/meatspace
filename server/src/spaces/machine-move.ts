@@ -371,7 +371,8 @@ export class MachineMoves {
     if (from === host) blockers.push(`It's on ${host} already.`);
     const unreadable = this.cantRead(from);
     if (unreadable) blockers.push(unreadable);
-    if (moving.some((s) => s.id === HOME_SPACE_ID)) blockers.push(`Home stays on ${meatspaceHost()}.`);
+    if (moving.some((s) => s.id === HOME_SPACE_ID))
+      blockers.push(`${spaces.get(HOME_SPACE_ID).name} is the main machine's own space, so it can't move to another.`);
     if (left.length)
       blockers.push(
         `${left.join(", ")} ${left.length > 1 ? "share" : "shares"} these files: move ${left.length > 1 ? "them" : "it"} along too.`,
@@ -451,7 +452,10 @@ export class MachineMoves {
     if (around && !moving.some((s) => s.id === HOME_SPACE_ID))
       for (const [folder, m] of folders)
         if (realOf(folder) !== around && isIn(realOf(folder), around))
-          warnings.push(`It's inside Home's folder, which stays on ${from}: the two aren't one folder any more.`, m);
+          warnings.push(
+            `It's inside ${spaces.get(HOME_SPACE_ID).name}'s folder, which stays on ${from}: the two aren't one folder any more.`,
+            m,
+          );
     for (const { bytes: attached } of Object.values(found?.attachments ?? {})) bytes += attached;
 
     const prefix = this.prefixTo(host);

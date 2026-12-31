@@ -14,10 +14,8 @@ export function matchSpaces(all: readonly Space[], query: string): Match[] {
   const byId = new Map(all.map((s) => [s.id, s]));
   const pathOf = (s: Space) => {
     const up: string[] = [];
-    for (let p = byId.get(s.parent ?? ""); p && p.id !== HOME_SPACE_ID; p = byId.get(p.parent ?? ""))
-      up.unshift(p.name);
-    // A space at the root, or under one, isn't in Home.
-    return up.join(" / ") || (s.parent === HOME_SPACE_ID ? "Home" : "");
+    for (let p = byId.get(s.parent ?? ""); p?.parent; p = byId.get(p.parent)) up.unshift(p.name);
+    return up.join(" / ") || (s.parent ? (byId.get(HOME_SPACE_ID)?.name ?? "") : "");
   };
   return all
     .map((space) => ({ space, at: space.name.toLowerCase().indexOf(q) }))

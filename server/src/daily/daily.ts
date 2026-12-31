@@ -298,7 +298,7 @@ export class DailyGoals {
   }
 
   private found(from: BriefingCursor, until: BriefingCursor): Found | undefined {
-    return this.opts.briefings.changes(USER, EVERYWHERE, from, until, true);
+    return this.opts.briefings.changes(USER, EVERYWHERE, from, until);
   }
 
   /** The past days with something still to be written, oldest first. */

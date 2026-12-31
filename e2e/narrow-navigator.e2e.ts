@@ -50,7 +50,7 @@ test("dragged narrow, a space's name fits; its ⋯ shows on the row you're on; t
   // Not cut short: all of it fits in the row.
   expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   // Home, not the open space or hovered, has no ⋯ taking room; hovered, it shows.
-  const home = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name: "Home", exact: true }) });
+  const home = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name: "local", exact: true }) });
   await page.mouse.move(800, 400);
   await expect(home.getByRole("button", { name: "More" })).toBeHidden();
   await home.hover();

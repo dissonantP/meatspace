@@ -5,7 +5,7 @@ import { edgeAt, placeBeside, stepped } from "./reorder";
 const space = (id: string, parent: string | undefined, children: string[] = [], host?: string) =>
   ({ id, name: id, parent, children, ...(host && { host }) }) as unknown as Space;
 
-// home: a (a1), b, far (on another machine, holding x on this one), c; y is at the root.
+// home: a (a1), b, far (on another machine, holding x on this one), c.
 const data = viewOf(
   [
     space("home", undefined, ["a", "b", "far", "c"]),
@@ -15,7 +15,6 @@ const data = viewOf(
     space("far", "home", ["x"], "other"),
     space("x", "far"),
     space("c", "home"),
-    space("y", undefined),
   ],
   undefined,
   async () => {},
@@ -37,7 +36,6 @@ test("a gap is a place among the siblings there, counted without the space that 
   expect(beside("a", "c", "after")).toEqual(["home", 3]);
   expect(beside("a1", "b", "before")).toEqual(["home", 1]);
   expect(beside("b", "a", "after", "a1")).toEqual(["a", 0]);
-  expect(beside("b", "y", "after")).toEqual([null, 1]);
 });
 
 test("no gap beside itself, Home, inside itself, on another machine or under a parent out of view", () => {

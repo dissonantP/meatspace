@@ -136,9 +136,9 @@ test("B lets A see and chat and message Support, in its settings", async ({ page
   await shot("settings-every-space");
   await dialog.getByRole("radio", { name: "Only the spaces I pick" }).check();
   // Home is the parent of them all: what's checked or unchecked there is so for everything under it.
-  await dialog.getByRole("switch", { name: "Home" }).check();
+  await dialog.getByRole("switch", { name: "local" }).check();
   await expect(dialog.getByRole("switch", { name: "Support" })).toBeChecked();
-  await dialog.getByRole("switch", { name: "Home" }).uncheck();
+  await dialog.getByRole("switch", { name: "local" }).uncheck();
   await expect(dialog.getByRole("switch", { name: "Support" })).not.toBeChecked();
   await dialog.getByRole("switch", { name: "Support" }).check();
   // Its user writes there as this one's, which takes full access.

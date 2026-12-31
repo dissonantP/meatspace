@@ -43,7 +43,7 @@ test.describe("on a wider screen", () => {
     await expect(navigator.getByRole("status")).toHaveText("Loading…");
     answer();
     await expect(navigator.getByRole("status")).toHaveCount(0);
-    await expect(navigator.getByText("Home", { exact: true })).toBeVisible();
+    await expect(navigator.getByText("local", { exact: true })).toBeVisible();
   });
 });
 

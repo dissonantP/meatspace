@@ -1,4 +1,4 @@
-import { AgentSession, HOME_SPACE_ID, type MoveSpaceRequest, SpaceTree } from "@meatspace/shared";
+import { AgentSession, type MoveSpaceRequest, SpaceTree } from "@meatspace/shared";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, errorText, patchJson, postJson } from "../../api";
 import { Chat } from "../agents/Chat";
@@ -9,15 +9,10 @@ type Entry = { node: SpaceTree; parentId: string | null; index: number; siblings
 
 /** Every space in tree order, with where it sits. */
 function flatten(nodes: SpaceTree[], parentId: string | null = null, depth = 0): Entry[] {
-  return nodes.flatMap((node) => {
-    // Those at the root are listed with Home's children; they have no parent and are ordered among themselves.
-    const siblings = nodes.filter((n) => n.root === node.root);
-    const index = siblings.indexOf(node);
-    return [
-      { node, parentId: node.root ? null : parentId, index, siblings: siblings.length, depth },
-      ...flatten(node.children, node.id, depth + 1),
-    ];
-  });
+  return nodes.flatMap((node, index) => [
+    { node, parentId, index, siblings: nodes.length, depth },
+    ...flatten(node.children, node.id, depth + 1),
+  ]);
 }
 
 function Tree({ nodes, selected, pick }: { nodes: SpaceTree[]; selected?: string; pick: (id: string) => void }) {
@@ -68,7 +63,7 @@ export function Spaces() {
   const entries = home ? flatten([home]) : [];
   const entry = entries.find((e) => e.node.id === selected);
   const space = entry?.node;
-  const parentId = entry?.parentId ?? null;
+  const parentId = entry?.parentId;
   /** Its own subtree, which it can't move into. */
   const below = new Set(space ? flatten([space]).map((e) => e.node.id) : []);
 
@@ -114,27 +109,27 @@ export function Spaces() {
                 )}
                 {space.newUpdates && " · new updates"}
               </p>
-              {space.id !== HOME_SPACE_ID && (
+              {parentId && (
                 <>
                   <TitleForm label="Rename" initial={space.name} submit={rename} />
                   <p>
                     <button
                       type="button"
                       disabled={entry.index === 0}
-                      onClick={() => move({ parentId, index: entry.index - 1 })}
+                      onClick={() => move({ parentId: parentId, index: entry.index - 1 })}
                     >
                       Up
                     </button>{" "}
                     <button
                       type="button"
                       disabled={entry.index === entry.siblings - 1}
-                      onClick={() => move({ parentId, index: entry.index + 1 })}
+                      onClick={() => move({ parentId: parentId, index: entry.index + 1 })}
                     >
                       Down
                     </button>{" "}
                     <label>
                       Move under{" "}
-                      <select value={parentId ?? ""} onChange={(e) => move({ parentId: e.target.value })}>
+                      <select value={parentId} onChange={(e) => move({ parentId: e.target.value })}>
                         {entries
                           .filter((e) => !below.has(e.node.id))
                           .map((e) => (

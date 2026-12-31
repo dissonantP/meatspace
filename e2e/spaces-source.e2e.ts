@@ -19,10 +19,12 @@ test("the App's tree is the spaces under Home, from /api/spaces only", async ({ 
     await load();
     // On a phone the App opens on Home's view; the toggle shows the navigator in its place.
     if (phone) {
-      await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "local" })).toBeVisible();
       await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
     }
-    await expect(navigator.locator(".ms-row").first().getByRole("button", { name: "Home", exact: true })).toBeVisible();
+    await expect(
+      navigator.locator(".ms-row").first().getByRole("button", { name: "local", exact: true }),
+    ).toBeVisible();
     await expect(navigator.getByRole("button", { name, exact: true })).toBeVisible();
   }
   expect(read).toContain("/api/spaces");
@@ -33,5 +35,5 @@ test("the App's tree is the spaces under Home, from /api/spaces only", async ({ 
   await expect(view.getByRole("heading", { name })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/s/${id}`));
   if (!phone)
-    await expect(page.getByRole("navigation", { name: "Parent spaces" }).getByRole("link")).toHaveText(["Home"]);
+    await expect(page.getByRole("navigation", { name: "Parent spaces" }).getByRole("link")).toHaveText(["local"]);
 });
