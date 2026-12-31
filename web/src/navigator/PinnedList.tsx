@@ -1,5 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import { type Pin, pinLabel, samePin, usePins } from "../shell/pins";
+import { type Pin, pinParent, samePin, usePins } from "../shell/pins";
 import { tabInfo } from "../space/tabs";
 import type { Space, Spaces } from "../spaces/spaces";
 import type { SpaceActions } from "../spaces/useSpaceActions";
@@ -42,7 +42,7 @@ export function PinnedList({
       {pinned.map((shown) => {
         const { pin, space } = shown;
         const { label, icon } = tabInfo(pin.tab);
-        const full = pinLabel(shown, pinned, data);
+        const parent = pinParent(shown, pinned, data);
         return (
           <SpaceRow
             key={`${pin.space}/${pin.tab}`}
@@ -53,10 +53,10 @@ export function PinnedList({
             afterName={
               <span className="ms-nav-pin-tab">
                 <Glyph name={icon} />
-                <span className={full === space.name ? undefined : "ms-nav-pin-parent"}>
+                <span className={parent && "ms-nav-pin-parent"}>
                   {label}
                   {/* Two pinned spaces with one name: the parent tells them apart. */}
-                  {full !== space.name && ` · ${full.slice(0, -space.name.length - " / ".length)}`}
+                  {parent && ` · ${parent}`}
                 </span>
               </span>
             }

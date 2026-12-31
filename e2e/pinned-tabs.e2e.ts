@@ -164,3 +164,89 @@ test("in Pinned, a pin with a long parent name keeps its own name, and the paren
   await rows.first().locator(".ms-nav-pin-parent").click({ force: true });
   await expect(page).toHaveURL(/\/s\//);
 });
+
+test("a long parent is cut before a pin's own name, and hovering a narrow row keeps its height", async ({
+  page,
+}, info) => {
+  const stamp = Date.now().toString(36).slice(-3);
+  const post = async (name: string, parentId?: string) => {
+    const res = await page.request.post("/api/spaces", { data: { name, ...(parentId && { parentId }) } });
+    const { id } = (await res.json()) as { id: string };
+    // Children first, for the clean-up.
+    made.unshift(id);
+    return id;
+  };
+  const notes = `Budget ${stamp}`;
+  const parents = ["Home renovation", "Newsletter"].map((p) => `${p} plans and everything else about it ${stamp}`);
+  for (const parent of parents) await pin(page, await post(notes, await post(parent)));
+  await page.goto("/");
+  const pins = pinRow(page).locator(".ms-pin-open").filter({ hasText: stamp });
+  await expect(pins).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("top-bar.png") });
+  const cut = (el: Element) => el.scrollWidth > el.clientWidth;
+  for (const [i, open] of (await pins.all()).entries()) {
+    // To the fraction: a name clipped by less than a pixel still ends in "…".
+    const clipped = await open.locator(".ms-pin-name").evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getBoundingClientRect().width - el.getBoundingClientRect().width;
+    });
+    expect(clipped).toBeLessThan(0.02);
+    expect(await open.locator(".ms-pin-parent").evaluate(cut)).toBe(true);
+    await expect(open).toHaveAttribute("title", `${parents[i]} / ${notes}, Chat`);
+  }
+
+  // A name that needs the whole label leaves no stub of its parent: the parent goes out of sight.
+  const long = `A rather long space name of its very own ${stamp}`;
+  for (const parent of ["Garden", "Kitchen"]) await pin(page, await post(long, await post(`${parent} ${stamp}`)));
+  await page.reload();
+  const longPin = pinRow(page).locator(".ms-pin-open").filter({ hasText: long }).first();
+  const [name, parent] = [longPin.locator(".ms-pin-name"), longPin.locator(".ms-pin-parent")];
+  // The name is cut at its own cap, and the parent keeps a few letters beside it where the strip has room.
+  expect(await name.evaluate(cut)).toBe(true);
+  if ((page.viewportSize()?.width ?? 0) > 700) expect((await parent.boundingBox())?.width).toBeGreaterThan(20);
+  for (const id of made.slice(0, 4)) await page.request.delete(`/api/spaces/${id}`, { headers: await origin(page) });
+  made.splice(0, 4);
+
+  // Short names, parent included, show whole and leave no empty room, at the narrowest phone too.
+  for (const parent of ["Me", "We"]) await pin(page, await post("Notes", await post(parent)));
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: size?.height ?? 800 });
+  await page.reload();
+  const short = pinRow(page).locator(".ms-pin-open").filter({ hasText: "Notes" });
+  await expect(short).toHaveCount(2);
+  for (const open of await short.all()) {
+    const [label, own, its] = await Promise.all(
+      [".ms-pin-label", ".ms-pin-name", ".ms-pin-parent"].map((part) => open.locator(part).boundingBox()),
+    );
+    if (!label || !own || !its) throw new Error("not shown");
+    expect(its.y).toBe(own.y);
+    expect(label.x + label.width - (its.x + its.width)).toBeLessThan(1);
+    expect(await open.locator(".ms-pin-parent").evaluate(cut)).toBe(false);
+  }
+  await page.screenshot({ path: info.outputPath("short.png") });
+  const empty = (open: Element) => {
+    const end = open.querySelector(".ms-pin-label")?.getBoundingClientRect().right ?? 0;
+    return open.getBoundingClientRect().right - end - Number.parseFloat(getComputedStyle(open).paddingRight);
+  };
+  for (const open of await pinRow(page).locator(".ms-pin-open").all())
+    expect(await open.evaluate(empty)).toBeLessThan(1);
+  if (size) await page.setViewportSize(size);
+  for (const id of made.splice(0, 4)) await page.request.delete(`/api/spaces/${id}`, { headers: await origin(page) });
+
+  if ((page.viewportSize()?.width ?? 0) <= 700) return;
+  const rows = page.locator(".ms-nav-pins > .ms-row").filter({ hasText: stamp });
+  for (const width of [110, 150, 180, 200, 230, 250]) {
+    await page.evaluate((w) => localStorage.setItem("meatspace.navigatorWidth", String(w)), width);
+    await page.goto("/?mode=pinned");
+    await expect(rows).toHaveCount(2);
+    for (const row of await rows.all()) {
+      await page.mouse.move(600, 600);
+      const height = (await row.boundingBox())?.height;
+      await row.hover();
+      await expect(row.locator(".ms-row-more")).toBeVisible();
+      expect((await row.boundingBox())?.height, `at ${width}px`).toBe(height);
+    }
+    await page.screenshot({ path: info.outputPath(`hover-${width}.png`) });
+  }
+});

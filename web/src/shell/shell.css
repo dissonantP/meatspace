@@ -111,11 +111,30 @@
 .ms-pins :focus-visible {
   outline-offset: calc(-1 * var(--bw-mark));
 }
-.ms-pin-name {
+/* A space's name, then its parent's when another pinned space has the same one. The name is cut only past its own
+   cap, which leaves the parent a few letters; the parent takes what's left. */
+.ms-pin-label {
+  display: flex;
+  gap: var(--sp-1);
+  min-width: 0;
   max-width: var(--pin-name-max);
+}
+.ms-pin-label:has(.ms-pin-parent) {
+  max-width: calc(var(--pin-name-max) * 1.5);
+}
+.ms-pin-name,
+.ms-pin-parent {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ms-pin-name:has(+ .ms-pin-parent) {
+  max-width: calc(var(--pin-name-max) * 1.5 - var(--icon) * 2.5);
+}
+/* From nothing up to its text, so it never clips the name by a fraction. */
+.ms-pin-parent {
+  flex: 1 1 0;
 }
 .ms-pin {
   display: flex;
@@ -254,8 +273,14 @@
   .ms-topbar > .ms-nav-toggle:has(> .ms-count) {
     padding: 0 var(--sp-2);
   }
-  .ms-pin .ms-pin-name {
+  .ms-pin .ms-pin-label {
     max-width: calc(var(--pin-name-max) * 0.58);
+  }
+  .ms-pin .ms-pin-label:has(.ms-pin-parent) {
+    max-width: calc(var(--pin-name-max) * 0.93);
+  }
+  .ms-pin .ms-pin-name:has(+ .ms-pin-parent) {
+    max-width: calc(var(--pin-name-max) * 0.93 - var(--icon) * 2.5);
   }
   /* With pins to fit, search is left to the sidebar, and there is less room before them. */
   .ms-topbar:has(.ms-pins) .ms-nav-search {

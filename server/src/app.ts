@@ -17,6 +17,7 @@ import { AgentLogins } from "./agents/logins";
 import type { AgentManager } from "./agents/manager";
 import { originOf } from "./agents/off-machine";
 import { agentRoutes } from "./agents/routes";
+import { schemeRoutes } from "./appearance/scheme";
 import { framedOnlyBy, type MayEmbed, mayEmbedRoutes } from "./auth/embedding";
 import { requireSession, usersOnly } from "./auth/middleware";
 import { type AuthRouteOptions, authRoutes } from "./auth/routes";
@@ -175,10 +176,10 @@ export function createApp({
   configDir,
   clis,
   selfUpdates,
-  compare,
+  asked,
 }: {
-  /** Has an agent read how a machine's own files differ; left out by tests that don't use it. */
-  compare?: Summarizer;
+  /** Writes what the user asks an agent for in Admin (a review of differences, a color scheme); left out by tests that don't use it. */
+  asked?: Summarizer;
   auth: Auth;
   /** Agent sessions' tokens, which the API takes as well as the user's cookie; left out by tests that don't use them. */
   agentTokens?: AgentTokens;
@@ -427,7 +428,8 @@ export function createApp({
     .route("/api/hosts", hosts ? hostRoutes(hosts, environments) : new Hono())
     .route("/api/space-levels", spaces ? spaceLevelRoutes(levels, spaces.store) : new Hono())
     .route("/api/environments", environments ? environmentRoutes(environments) : new Hono())
-    .route("/api/sharing", machines && shared ? sharingRoutes(shared, machines, compare) : new Hono())
+    .route("/api/sharing", machines && shared ? sharingRoutes(shared, machines, asked) : new Hono())
+    .route("/api/scheme", schemeRoutes(asked))
     .route(
       "/api/machines",
       machines

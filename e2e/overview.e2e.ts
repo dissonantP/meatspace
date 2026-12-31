@@ -108,6 +108,9 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     const differences = page.getByRole("dialog", { name: `How ${machine}'s version differs` });
     await expect(differences).toContainText("- changed again", { timeout: 20_000 });
     await page.screenshot({ path: info.outputPath("from-machine.png") });
+    // All of it is on screen, the page's own width rule aside.
+    const inside = (d: Element) => d.getBoundingClientRect().left >= 0 && d.getBoundingClientRect().right <= innerWidth;
+    expect(await differences.evaluate(inside)).toBe(true);
     await differences.getByRole("button", { name: "Use shared version" }).click();
     await expect(differences).toBeHidden();
     await expect.poll(() => readFileSync(join(there, file), "utf8"), { timeout: 40_000 }).toContain("shared anew");

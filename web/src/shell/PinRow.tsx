@@ -22,7 +22,7 @@ import { wheelSideways } from "../ui/sideways";
 import { type Hidden, hiddenSides } from "../ui/Tabs";
 import { useTouchDrag } from "../ui/touchDrag";
 import { isPinDrag, PIN_DRAG } from "./pinDrag";
-import { type Pin, pinLabel, type ShownPin, samePin, usePins } from "./pins";
+import { type Pin, pinParent, type ShownPin, samePin, usePins } from "./pins";
 import { usePinDrag } from "./usePinDrag";
 
 const keyOf = (pin: Pin) => `${pin.space}/${pin.tab}`;
@@ -130,7 +130,7 @@ export function PinRow({
         <PinItem
           key={keyOf(shown.pin)}
           shown={shown}
-          shownName={pinLabel(shown, pinned, spaces)}
+          parent={pinParent(shown, pinned, spaces)}
           current={!!open && samePin(shown.pin, open)}
           items={[{ label: "Unpin", icon: "x", onSelect: () => pins.remove(shown.pin) }]}
           onOpen={onOpen}
@@ -146,7 +146,7 @@ export function PinRow({
 
 function PinItem({
   shown,
-  shownName,
+  parent,
   current,
   items,
   onOpen,
@@ -156,7 +156,8 @@ function PinItem({
   onKeyDown,
 }: {
   shown: ShownPin;
-  shownName: string;
+  /** Shown after the space's own name, and cut before it. */
+  parent: string | undefined;
   current: boolean;
   items: MenuItem[];
   onOpen: (pinned: ShownPin) => void;
@@ -186,7 +187,8 @@ function PinItem({
     dragging.pick(keyOf(pin), e.clientX, false);
   };
   const { label, icon } = tabInfo(pin.tab);
-  const name = `${shownName}, ${label}`;
+  // In full in the tooltip and the menu's heading.
+  const name = `${parent ? `${parent} / ` : ""}${space.name}, ${label}`;
   const state = space.needsYou ? "needs you" : space.state !== "idle" ? space.state : undefined;
   const offline = space.offlineHost ? `${space.offlineHost} offline` : space.asleepHost && `${space.asleepHost} asleep`;
   return (
@@ -212,7 +214,10 @@ function PinItem({
       >
         <Glyph name={icon} />
         {space.needsYou ? <NeedsYouMark /> : space.state !== "idle" && <StateIndicator state={space.state} dot />}
-        <span className="ms-pin-name">{shownName}</span>
+        <span className="ms-pin-label">
+          <span className="ms-pin-name">{space.name}</span>
+          {parent && <span className="ms-pin-parent">· {parent}</span>}
+        </span>
         <OfflineMark host={space.offlineHost} asleep={space.asleepHost} />
       </button>
       <Menu label={`${name} pin`} heading={name} className="ghost ms-pin-more" items={items} />

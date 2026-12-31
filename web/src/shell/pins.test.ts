@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Space } from "../spaces/spaces";
-import { type Pin, pinLabel, shownPins } from "./pins";
+import { type Pin, pinParent, shownPins } from "./pins";
 
 const space = (id: string, name: string, extra: Partial<Space> = {}) => ({ id, name, ...extra }) as Space;
 const all = [
@@ -18,5 +18,5 @@ test("a pin shows while its space is there, and a Site pin while that has a site
 
 test("two spaces with the same name are told apart by their parent; one space's two pins aren't", () => {
   const pinned = shownPins([pin("a", "site"), pin("b", "chat"), pin("p", "site"), pin("p", "chat")], spaces);
-  expect(pinned.map((p) => pinLabel(p, pinned, spaces))).toEqual(["Money / Reports", "Reports", "Money", "Money"]);
+  expect(pinned.map((p) => pinParent(p, pinned, spaces))).toEqual(["Money", undefined, undefined, undefined]);
 });

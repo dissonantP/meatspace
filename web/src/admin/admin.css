@@ -29,7 +29,8 @@
   padding: var(--sp-4) var(--sp-5);
   overflow: auto;
 }
-.ms-admin-section > * {
+/* Not a dialog: one opened from a page is within the page here, and keeps its own width (ui/dialog.css). */
+.ms-admin-section > :where(:not(dialog)) {
   max-width: var(--admin-w);
 }
 

@@ -1,8 +1,8 @@
 import "./appearance.css";
 import { useState } from "react";
 import { CODE_FONTS, STYLES, TEXT_FONTS } from "../appearance/fonts";
-import { copyScheme, setLook, useLook } from "../appearance/look";
-import { isPreset, PRESETS } from "../appearance/schemes";
+import { draftScheme, setLook, useLook } from "../appearance/look";
+import { isPreset, PRESETS, type Scheme } from "../appearance/schemes";
 import { DEFAULT_TEXT_SIZE, setTextSize, stepTextSize, useTextSize } from "../textSize";
 import { Select } from "../ui/Field";
 import { IconButton } from "../ui/Icon";
@@ -95,14 +95,17 @@ function TextPanel() {
   );
 }
 
-/** The presets then the custom schemes, one picked; Custom scheme copies the one in use and opens it. */
+/** The presets then the custom schemes, one picked; Custom scheme starts one from the one in use. */
 function SchemePanel() {
   const look = useLook();
-  const [editing, setEditing] = useState<string>();
+  // What the editor is open on: a saved scheme, or one not saved yet. `key` starts it afresh for another.
+  const [editing, setEditing] = useState<{ key: number; id?: string; from: Scheme; copy?: boolean }>();
+  const edit = (from: Scheme, of: { id?: string; copy?: boolean } = {}) =>
+    setEditing((now) => ({ key: (now?.key ?? 0) + 1, from, ...of }));
   const schemes = [...Object.entries(PRESETS), ...Object.entries(look.custom)];
   return (
     <>
-      <Panel title="Color scheme" action={<NewButton label="Custom scheme" onClick={() => setEditing(copyScheme())} />}>
+      <Panel title="Color scheme" action={<NewButton label="Custom scheme" onClick={() => edit(draftScheme())} />}>
         <div className="ms-schemes" role="radiogroup" aria-label="Color scheme">
           {schemes.map(([id, scheme]) => (
             <SchemeCard
@@ -110,24 +113,18 @@ function SchemePanel() {
               scheme={scheme}
               checked={look.scheme === id}
               onPick={() => setLook({ scheme: id })}
-              onEdit={
-                isPreset(id)
-                  ? undefined
-                  : () => {
-                      setLook({ scheme: id });
-                      setEditing(id);
-                    }
-              }
+              onEdit={isPreset(id) ? undefined : () => edit(scheme, { id })}
             />
           ))}
         </div>
       </Panel>
-      {editing && look.custom[editing] && (
+      {editing && (
         <SchemeEditor
-          key={editing}
-          id={editing}
-          scheme={look.custom[editing]}
-          onDuplicate={() => setEditing(copyScheme(editing))}
+          key={editing.key}
+          id={editing.id}
+          scheme={editing.from}
+          copy={!!editing.copy}
+          onDuplicate={(draft) => edit(draft, { copy: true })}
           onClose={() => setEditing(undefined)}
         />
       )}

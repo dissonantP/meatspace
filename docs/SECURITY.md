@@ -12,6 +12,10 @@ Browsers show Meatspace in a frame only in its own pages (its Sites embed the ch
 - Only an agent that may use all of Meatspace's tools has the theme tool; one on a "Chat only" machine has none.
 - The reply prompt and deleting a theme are yours alone over the API. It's written into every agent's instructions, on machines of every level. An agent with a shell on the host could still edit the files that hold it, as it could any setting.
 
+## Color scheme by an agent
+
+The color scheme editor's "Ask an agent" (`POST /api/scheme`, the user's login only, never an agent's token) gives the user's words and the colors on screen to the agent CLI that does the [background work](ARCHITECTURE.md#background-work), on the machine picked for that and its subscription's login, with no tools, MCP servers, skills or settings. Of its answer only a `#rrggbb` or `#rrggbbaa` color for each of the scheme's own tokens is read; anything else is dropped, and an answer without all of them is refused. The server keeps nothing; the browser keeps the colors only on Save.
+
 ## Styled replies
 
 An agent's chat reply can hold HTML and inline CSS (`shared/src/styling.ts`, `web/src/ui/styled.ts`), also from an agent on another, hacked machine. What keeps it to looks:

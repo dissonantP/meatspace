@@ -6,7 +6,8 @@ import { expect, type Page, test } from "@playwright/test";
 const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const panel = (page: Page, name: string) => page.getByRole("region", { name });
 const schemes = (page: Page) => page.getByRole("radiogroup", { name: "Color scheme" });
-const editor = (page: Page) => page.getByRole("dialog", { name: "Edit scheme" });
+const editor = (page: Page) => page.getByRole("dialog", { name: /^(New|Edit) scheme$/ });
+const allColors = (page: Page) => editor(page).getByText("All colors").click();
 const rootSize = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
 /** A token or property as `.ms` (the App's root) computes it. */
 const appStyle = (page: Page, prop: string) =>
@@ -325,6 +326,7 @@ test("Custom scheme copies the scheme in use, lists every token with a picker an
     tokens,
   );
   expect([...hexes].sort()).toEqual([...live].sort());
+  await allColors(page);
   await expect(dialog.getByLabel("Accent hex", { exact: true })).toHaveValue("#9ccc65");
   await page.screenshot({ path: info.outputPath("editor.png"), fullPage: true });
   await expectNoOverflow(page);
@@ -347,7 +349,7 @@ test("Custom scheme copies the scheme in use, lists every token with a picker an
   await expect(dialog.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
   const name = unique("Mine");
   await dialog.getByLabel("Name").fill(name);
-  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
 
   // Beside the presets, picked, with an edit button; the presets have none.
@@ -383,29 +385,35 @@ test("a duplicate carries the edits and is its own scheme; deleting the copy kee
 }) => {
   await openAppSettings(page);
   await page.getByRole("button", { name: "Custom scheme" }).click();
-  let dialog = editor(page);
+  const dialog = editor(page);
   const name = unique("Base");
+  const group = schemes(page);
   await dialog.getByLabel("Name").fill(name);
+  await allColors(page);
   await dialog.getByLabel("Accent hex", { exact: true }).fill("#123456");
   await expect.poll(() => appStyle(page, "--accent")).toBe("#123456");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: `Edit ${name}` }).click();
   await dialog.getByRole("button", { name: "Duplicate" }).click();
-  dialog = editor(page);
   await expect(dialog.getByLabel("Name")).toHaveValue(`${name} copy`);
+  await allColors(page);
   await expect(dialog.getByLabel("Accent hex", { exact: true })).toHaveValue("#123456");
   // The copy is its own scheme: changing it leaves the original alone.
   await dialog.getByLabel("Accent hex", { exact: true }).fill("#654321");
   await expect.poll(() => appStyle(page, "--accent")).toBe("#654321");
-  await page.keyboard.press("Escape");
-  const group = schemes(page);
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(group.getByRole("radio", { name: `${name} copy` })).toBeChecked();
   await group.getByText(name, { exact: true }).click();
   await expect.poll(() => appStyle(page, "--accent")).toBe("#123456");
 
-  // Editing the copy picks it, so it's what the editor's changes show on.
+  // Editing shows the edited one without picking it, and Discard goes back.
   await page.getByRole("button", { name: `Edit ${name} copy` }).click();
-  await expect(editor(page).getByLabel("Name")).toHaveValue(`${name} copy`);
-  await expect(group.getByRole("radio", { name: `${name} copy` })).toBeChecked();
+  await expect(dialog.getByLabel("Name")).toHaveValue(`${name} copy`);
   await expect.poll(() => appStyle(page, "--accent")).toBe("#654321");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => appStyle(page, "--accent")).toBe("#123456");
+  await group.getByText(`${name} copy`, { exact: true }).click();
+  await page.getByRole("button", { name: `Edit ${name} copy` }).click();
   // Its delete can be cancelled.
   await editor(page).getByRole("button", { name: "Delete" }).click();
   const confirm = page.getByRole("dialog", { name: `Delete ${name} copy?` });
@@ -442,9 +450,10 @@ test("a custom scheme made from Paper is light, browser controls included", asyn
   await expect(dialog.getByLabel("Name")).toHaveValue("Paper copy");
   expect(await appStyle(page, "color-scheme")).toBe("light");
   // Turning its background dark makes it a dark scheme.
+  await allColors(page);
   await dialog.getByLabel("App hex", { exact: true }).fill("#101010");
   await expect.poll(() => appStyle(page, "color-scheme")).toBe("dark");
-  await dialog.getByRole("button", { name: "Delete" }).click();
-  await page.getByRole("dialog", { name: "Delete Paper copy?" }).getByRole("button", { name: "Delete" }).click();
-  await expect(schemes(page).getByRole("radio", { name: "Swiss" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect.poll(() => appStyle(page, "color-scheme")).toBe("light");
+  await expect(schemes(page).getByRole("radio")).toHaveCount(5);
 });

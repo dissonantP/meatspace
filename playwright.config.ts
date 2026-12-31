@@ -74,9 +74,14 @@ const testHosts = {
  * The summarizer, without an AI call, as a shell command: the summary of a log is the log, after its
  * "Log:" (or "Log, oldest first:") line; a space's summary combined from several is them, after its
  * "Space:" line; a space's description is the summary it's written from, after its "Newest summary" line.
+ * Asked for a color scheme, it answers with the colors it was given and a pink accent, and, asked for something
+ * "unreadable", with the text in the background's color.
  */
 export const FAKE_SUMMARY =
-  "awk 'NR == 1 { c = /^You combine/ } on { print; next } c ? /^Space: / : /^(Log[:,]|Newest summary)/ { on = 1 }'";
+  "awk 'NR == 1 { s = /^You pick the colors/; c = /^You combine/ } s && /^The user asks:.*unreadable/ { u = 1 } " +
+  's && /^[{]/ { gsub(/"accent":"#[0-9a-f]+"/, "\\"accent\\":\\"#ff00aa\\""); ' +
+  'if (u) gsub(/"fg":"#[0-9a-f]+"/, "\\"fg\\":\\"#0a0a0a\\""); print } s { next } ' +
+  "on { print; next } c ? /^Space: / : /^(Log[:,]|Newest summary)/ { on = 1 }'";
 const fakeSummarizer = ["sh", "-c", FAKE_SUMMARY];
 /** The plan's usage, without the Claude CLI: both limits, as e2e/status-bar.e2e.ts expects. */
 export const FAKE_LIMITS = {

@@ -52,6 +52,12 @@ export type DialogProps = {
   narrow?: boolean;
   /** A wider dialog where the screen has the room, for one with long text to read or write. */
   wide?: boolean;
+  /** What the button that closes it says, where Cancel or Close wouldn't say what happens. */
+  closeLabel?: string;
+  /** Leaves Esc and a click on the overlay without effect, so only its buttons close it: something would be lost. */
+  keepOpen?: boolean;
+  /** Against the right edge with nothing dimmed, where the screen has the room: what it changes shows beside it. */
+  docked?: boolean;
   onClose: () => void;
 } & DialogAction;
 
@@ -67,6 +73,9 @@ export function Dialog({
   footer,
   narrow,
   wide,
+  closeLabel,
+  keepOpen,
+  docked,
   primary,
   onPrimary,
   danger,
@@ -90,6 +99,18 @@ export function Dialog({
     };
   }, []);
 
+  // Stopped at the key, as a browser closes a dialog on a second Esc whatever the cancel event says; on the
+  // document, as focus is on the body once what had it is disabled. A dialog opened from this one keeps its own Esc.
+  useEffect(() => {
+    if (!keepOpen) return;
+    const stop = (e: globalThis.KeyboardEvent) => {
+      const at = e.target as Node;
+      if (e.key === "Escape" && (at === document.body || ref.current?.contains(at))) e.preventDefault();
+    };
+    document.addEventListener("keydown", stop, true);
+    return () => document.removeEventListener("keydown", stop, true);
+  }, [keepOpen]);
+
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.stopPropagation();
     if (onPrimary) submitIfValid(e, onPrimary);
@@ -99,25 +120,25 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className={`ms-dialog${narrow ? " narrow" : wide ? " wide" : ""}`}
+      className={`ms-dialog${narrow ? " narrow" : wide ? " wide" : ""}${docked ? " docked" : ""}`}
       aria-labelledby={titleId}
       onKeyDown={trapTab}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!keepOpen) onClose();
       }}
       // The form fills the dialog, so a press on the dialog itself is on the overlay around it.
       onMouseDown={(e) => {
         pressedOverlay.current = onOverlay(e);
       }}
-      onClick={(e) => pressedOverlay.current && onOverlay(e) && onClose()}
+      onClick={(e) => !keepOpen && pressedOverlay.current && onOverlay(e) && onClose()}
     >
       <form noValidate onSubmit={submit}>
         <h2 id={titleId}>{title}</h2>
         <div className="ms-dialog-body">{children}</div>
         <footer>
           <button type="button" className="ms-dialog-close" onClick={onClose}>
-            {primary ? "Cancel" : "Close"}
+            {closeLabel ?? (primary ? "Cancel" : "Close")}
           </button>
           {primary && (
             <button type="submit" className={danger ? "danger" : "primary"} disabled={primaryDisabled}>

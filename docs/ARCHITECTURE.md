@@ -60,7 +60,7 @@ A machine's id and the role "runs Meatspace" are two things. settings.json's `ru
 
 ## Background work
 
-Meatspace's own work with an agent CLI (summaries, briefings, descriptions, daily goals, the needs-you judge, the reading of how a machine's own files differ) runs on one machine: Meatspace's, unless the user picked another in Admin › Summaries & background work (settings.json's `summaries.host`, the user's only). `server/src/background/` is the path to it, and the plan the usage bar shows is that machine's. Login and usage checks of a machine's own agents are apart, and always each machine's.
+Meatspace's own work with an agent CLI (summaries, briefings, descriptions, daily goals, the needs-you judge, the reading of how a machine's own files differ, color schemes) runs on one machine: Meatspace's, unless the user picked another in Admin › Summaries & background work (settings.json's `summaries.host`, the user's only). `server/src/background/` is the path to it, and the plan the usage bar shows is that machine's. Login and usage checks of a machine's own agents are apart, and always each machine's.
 
 - The machine picked is given every chat these are written from, and what it writes reaches every agent, so only one with Full access can be. It's never changed or bypassed for the user: a machine that can't do the work (offline, an older client, logged out, no longer Full access) fails it with why, and nothing is sent anywhere else. Removing it is refused while it's picked.
 - On another machine the client runs it (`POST /writer`, `client/writer.ts`): the server sends the prompt and a model, never a command. Both sides run the CLI with the same code (`background/run.ts`).

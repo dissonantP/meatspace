@@ -21,11 +21,11 @@ export const shownPins = (pins: Pin[], spaces: Pick<Spaces, "space">): ShownPin[
     return space && (pin.tab !== "site" || space.siteFolder) ? [{ pin, space }] : [];
   });
 
-/** A pin's space's name, with its parent's when another pinned space has the same one. */
-export function pinLabel({ space }: ShownPin, pinned: ShownPin[], spaces: Pick<Spaces, "space">) {
+/** The parent's name a pin adds to tell its space from another pinned one with the same name. */
+export function pinParent({ space }: ShownPin, pinned: ShownPin[], spaces: Pick<Spaces, "space">) {
   const parent = spaces.space(space.parent);
   const shared = pinned.some((p) => p.space.id !== space.id && p.space.name === space.name);
-  return shared && parent ? `${parent.name} / ${space.name}` : space.name;
+  return shared ? parent?.name : undefined;
 }
 
 /** The pins, kept by the server so every device has them, and read again as often as the spaces. */

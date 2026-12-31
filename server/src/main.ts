@@ -829,7 +829,7 @@ environments.resume();
 agents.settingUp = (host) => environments.making(host);
 const app = createApp({
   // With a queue of its own, so someone waiting for it doesn't wait behind briefings.
-  compare: noticingLogin(writer({ concurrency: 1 })),
+  asked: noticingLogin(writer({ concurrency: 1 })),
   ...config,
   environments,
   selfUpdates,

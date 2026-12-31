@@ -104,6 +104,19 @@
   white-space: nowrap;
 }
 
+@media (min-width: 701px) {
+  .ms-dialog.docked {
+    margin: 0 0 0 auto;
+    height: 100%;
+    max-height: 100%;
+    border-width: 0 0 0 var(--bw);
+    border-radius: 0;
+  }
+  .ms-dialog.docked::backdrop {
+    background: transparent;
+  }
+}
+
 @media (max-width: 700px) {
   .ms-dialog {
     width: 100%;

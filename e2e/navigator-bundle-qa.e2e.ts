@@ -222,7 +222,7 @@ test.describe("164 host Command follows the prefix", () => {
       await section(page)
         .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
         .click();
-      const dialog = page.getByRole("dialog", { name });
+      const dialog = page.locator(".ms-admin-section");
       await expect(dialog.getByRole("textbox", { name: "Command that starts the agent" })).toHaveValue(
         "sprite exec -s box /opt/acp",
       );
@@ -255,7 +255,7 @@ test.describe("164 host Command follows the prefix", () => {
       await section(page)
         .getByRole("button", { name: new RegExp(`^${name}( |$)`) })
         .click();
-      const dialog = page.getByRole("dialog", { name });
+      const dialog = page.locator(".ms-admin-section");
       const command = dialog.getByRole("textbox", { name: "Command that starts the agent" });
       await expect(command).toHaveValue("sh -c claude-agent-acp");
       await dialog.getByRole("textbox", { name: "Command to reach it" }).fill("env");

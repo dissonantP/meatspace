@@ -1,89 +1,10 @@
+import { COLOR_TOKENS, type Colors, type ColorToken, contrast, HEX_COLOR, TOKEN_GROUPS } from "@meatspace/shared";
+
+export { COLOR_TOKENS, type Colors, type ColorToken, HEX_COLOR, TOKEN_GROUPS };
+
 /**
- * Color schemes: every color token the App's CSS uses (`ui/tokens.css`), grouped as the scheme editor
- * lists them, and the preset schemes. Swiss is the tokens' own values.
+ * Color schemes: the preset ones, over the tokens `@meatspace/shared` lists. Swiss is the tokens' own values.
  */
-export const TOKEN_GROUPS = [
-  {
-    name: "Backgrounds",
-    tokens: [
-      ["bg", "App"],
-      ["panel", "Panel"],
-      ["raised", "Raised"],
-      ["sunk", "Sunken"],
-      ["sheet", "Chat answer sheet"],
-      ["overlay", "Behind dialogs"],
-      ["shadow", "Shadow"],
-    ],
-  },
-  {
-    name: "Text",
-    tokens: [
-      ["fg", "Text"],
-      ["muted", "Muted text"],
-      ["accent-fg", "Text on accent"],
-      ["danger-fg", "Text on danger"],
-      ["link", "Links"],
-    ],
-  },
-  {
-    name: "Borders",
-    tokens: [
-      ["border", "Border"],
-      ["border-strong", "Strong border"],
-      ["hair", "Divider"],
-      ["sheet-line", "Chat answer sheet outline"],
-      ["tree", "Tree lines"],
-    ],
-  },
-  {
-    name: "Selection",
-    tokens: [
-      ["hl", "Selected fill"],
-      ["hl-fg", "Text on selected"],
-    ],
-  },
-  {
-    name: "Accent",
-    tokens: [
-      ["accent", "Accent"],
-      ["accent-wash", "Accent wash"],
-    ],
-  },
-  {
-    name: "States",
-    tokens: [
-      ["st-working", "Working"],
-      ["st-idle", "Idle"],
-      ["st-blocked", "Blocked"],
-      ["st-new", "New updates"],
-      ["ok", "Success"],
-      ["danger", "Danger"],
-      ["danger-wash", "Danger wash"],
-      ["danger-line", "Danger outline"],
-    ],
-  },
-  {
-    name: "Space colors",
-    tokens: [
-      ["sc-red", "Red"],
-      ["sc-amber", "Amber"],
-      ["sc-green", "Green"],
-      ["sc-cyan", "Cyan"],
-      ["sc-blue", "Blue"],
-      ["sc-violet", "Violet"],
-      ["sc-pink", "Pink"],
-      ["sc-slate", "Slate"],
-    ],
-  },
-] as const;
-
-export type ColorToken = (typeof TOKEN_GROUPS)[number]["tokens"][number][0];
-export const COLOR_TOKENS: ColorToken[] = TOKEN_GROUPS.flatMap((g) => g.tokens.map(([k]) => k));
-
-/** A color as the editor takes it: #rrggbb, or #rrggbbaa with its opacity. */
-export const HEX_COLOR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
-
-export type Colors = Record<ColorToken, string>;
 export type Scheme = { name: string; colors: Colors };
 
 export const PRESETS = {
@@ -307,4 +228,40 @@ export const isPreset = (id: string): id is PresetId => Object.hasOwn(PRESETS, i
 export function isLight(colors: Colors): boolean {
   const channel = (i: number) => Number.parseInt(colors.bg.slice(i, i + 2), 16);
   return 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5) > 128;
+}
+
+/** Whether a sheet of this color takes dark text, Paper's, rather than light, Swiss's. */
+export const isLightSheet = (sheet: string) => isLight({ ...PRESETS.swiss.colors, bg: sheet });
+
+/** `color` as #rrggbb, its opacity mixed into what's under it. */
+function over(color: string, under: string): string {
+  const at = (c: string, i: number) => Number.parseInt(c.slice(i, i + 2), 16);
+  const alpha = color.length > 7 ? at(color, 7) / 255 : 1;
+  return `#${[1, 3, 5]
+    .map((i) => Math.round(at(color, i) * alpha + at(under, i) * (1 - alpha)))
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+/** The text a scheme's colors make hard to read, by what it is; empty where all of it has contrast enough. */
+export function hardToRead(colors: Colors): string[] {
+  const bg = colors.bg.slice(0, 7);
+  const on = (text: string, back: string, least: number) => {
+    const ground = over(back, bg);
+    return contrast(over(text, ground), ground) < least;
+  };
+  const backs = [colors.bg, colors.panel, colors.raised, colors.sunk];
+  // What's on the sheet is written in Swiss's text color, or Paper's on a light sheet (see look.ts).
+  const sheetText = PRESETS[isLightSheet(colors.sheet) ? "paper" : "swiss"].colors.fg;
+  const checks: [string, boolean][] = [
+    ["Text", backs.some((back) => on(colors.fg, back, 4.5))],
+    ["Muted text", [colors.bg, colors.panel].some((back) => on(colors.muted, back, 3))],
+    ["Links", on(colors.link, colors.bg, 3)],
+    ["Text on accent", on(colors["accent-fg"], colors.accent, 3)],
+    ["Text on selected", on(colors["hl-fg"], colors.hl, 3)],
+    ["Text on danger", on(colors["danger-fg"], colors.danger, 3)],
+    ["Errors", on(colors.danger, colors.bg, 3)],
+    ["Chat answers", on(sheetText, colors.sheet, 4.5)],
+  ];
+  return checks.flatMap(([name, bad]) => (bad ? [name] : []));
 }

@@ -351,6 +351,10 @@
   .ms-nav-list .ms-row .ms-row-more[aria-expanded="true"] {
     display: inline-flex;
   }
+  /* A pinned row wraps, so its ⋯ keeps its place unseen: coming in on hover, it could add a line. */
+  .ms-nav-list.ms-nav-pins .ms-row .ms-row-more {
+    display: inline-flex;
+  }
 
   .ms-nav-modes > .ms-seg > label {
     padding: 0 var(--sp-1);

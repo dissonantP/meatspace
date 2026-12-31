@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type CSSProperties, useSyncExternalStore } from "react";
 import { CODE_FONTS, type CodeFont, STYLES, type Style, TEXT_FONTS, type TextFont } from "./fonts";
 import {
   COLOR_TOKENS,
@@ -7,6 +7,7 @@ import {
   DEFAULT_SCHEME,
   HEX_COLOR,
   isLight,
+  isLightSheet,
   isPreset,
   PRESETS,
   type Scheme,
@@ -74,8 +75,7 @@ export function schemeOf(look: Look, id = look.scheme): Scheme {
 }
 
 /** The stylesheet that gives the App `look`: the scheme's tokens and the fonts. */
-export function lookCss(look: Look): string {
-  const { colors } = schemeOf(look);
+export function lookCss(look: Look, colors: Colors = schemeOf(look).colors): string {
   const vars = [
     ...COLOR_TOKENS.map((t) => `--${t}: ${colors[t]};`),
     `--font: ${TEXT_FONTS[look.font].stack};`,
@@ -107,7 +107,7 @@ const HUES: ColorToken[] = [
  * block on the sheet is the other way round, with the other's.
  */
 function sheetCss(sheet: string): string {
-  const light = isLight({ ...PRESETS.swiss.colors, bg: sheet });
+  const light = isLightSheet(sheet);
   const tint = "color-mix(in srgb, var(--fg) 7%, var(--sheet))";
   const backs = ["--bg: var(--sheet);", ...["panel", "raised", "sunk"].map((t) => `--${t}: ${tint};`)];
   const code = PRESETS[light ? "swiss" : "paper"].colors;
@@ -133,6 +133,8 @@ function inkCss(light: boolean, backs: string[]): string {
 }
 
 let current = DEFAULT_LOOK;
+/** Colors shown in place of the scheme's own while they aren't kept (see previewColors). */
+let preview: Colors | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
   listeners.add(l);
@@ -147,7 +149,7 @@ function apply(look: Look) {
     sheet.id = "ms-look";
     document.head.append(sheet);
   }
-  sheet.textContent = lookCss(look);
+  sheet.textContent = lookCss(look, preview);
   for (const l of listeners) l();
 }
 
@@ -173,20 +175,29 @@ export function useLook(): Look {
   return useSyncExternalStore(subscribe, () => current);
 }
 
-/** Makes a custom scheme as a copy of `from` (the current one by default), and picks it. Returns its id. */
-export function copyScheme(from = current.scheme): string {
-  const base = schemeOf(current, from);
-  const id = `custom-${crypto.randomUUID()}`;
-  setLook({
-    scheme: id,
-    custom: { ...current.custom, [id]: { name: `${base.name} copy`, colors: { ...base.colors } } },
-  });
-  return id;
+/** Shows the App in `colors` without keeping them; none goes back to the scheme in use. */
+export function previewColors(colors?: Colors) {
+  preview = colors;
+  apply(current);
 }
 
-/** Changes a custom scheme. */
-export function updateScheme(id: string, scheme: Scheme) {
-  setLook({ custom: { ...current.custom, [id]: scheme } });
+/** `colors` as the style of an element that shows them, whatever the App is in. */
+export const colorStyle = (colors: Colors) =>
+  ({
+    ...Object.fromEntries(COLOR_TOKENS.map((t) => [`--${t}`, colors[t]])),
+    colorScheme: isLight(colors) ? "light" : "dark",
+  }) as CSSProperties;
+
+/** A custom scheme not yet saved: a copy of the current one. */
+export function draftScheme(): Scheme {
+  const base = schemeOf(current);
+  return { name: `${base.name} copy`, colors: { ...base.colors } };
+}
+
+/** Keeps a custom scheme, a new one without `id`, and picks it. */
+export function saveScheme(id: string | undefined, scheme: Scheme) {
+  const at = id ?? `custom-${crypto.randomUUID()}`;
+  setLook({ scheme: at, custom: { ...current.custom, [at]: scheme } });
 }
 
 /** Deletes a custom scheme; if it was in use, the default takes its place. */

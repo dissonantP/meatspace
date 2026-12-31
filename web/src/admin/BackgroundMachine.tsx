@@ -9,7 +9,7 @@ import { Panel } from "./Panel";
 import { putBackgroundMachine } from "./reporting";
 
 const INFO =
-  "Meatspace's own work with an agent CLI: summaries, briefings, space descriptions, daily goals, reviews of how a machine's files differ and telling whether a space needs you. It runs on the login and plan of the machine picked.";
+  "Meatspace's own work with an agent CLI: summaries, briefings, space descriptions, daily goals, reviews of how a machine's files differ, color schemes and telling whether a space needs you. It runs on the login and plan of the machine picked.";
 
 type Props = {
   value: BackgroundMachine;

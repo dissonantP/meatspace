@@ -101,34 +101,131 @@
   border-radius: 50%;
 }
 
-/* The scheme editor: a preview strip, then each group's tokens, one per line. */
-.ms-scheme-preview {
+/* The scheme editor, in the scheme in use whatever it's trying: its wrapper carries those colors to its dialogs. */
+.ms-scheme-editor {
+  display: contents;
+  color: var(--fg);
+}
+.ms textarea.ms-scheme-words {
+  resize: none;
+}
+.ms-scheme-ask {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
-  padding: var(--sp-4);
+  gap: var(--sp-3);
+}
+.ms-scheme-ask > :not(button) {
+  flex-basis: 100%;
+}
+/* The picture stays in view while the colors under it are changed. */
+.ms-scheme-seen {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sp-3);
+  background: var(--bg);
+}
+.ms-scheme-contrast {
+  margin: 0;
+  color: var(--danger);
+}
+/* The App in miniature, in the colors tried. */
+.ms-mini {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+  min-height: calc(10 * var(--u));
+  overflow: hidden;
+  font-size: var(--fs-s);
+  color: var(--fg);
+  background: var(--bg);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.ms-mini-side {
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-2);
+  gap: var(--sp-1);
   background: var(--panel);
+  border-right: var(--bw) solid var(--border);
+}
+.ms-mini-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--radius);
+}
+.ms-mini-row.selected {
+  color: var(--hl-fg);
+  background: var(--hl);
+}
+.ms-mini-row > i {
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+}
+.ms-mini-row > span:not(.ms-st) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-mini-chat {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+}
+.ms-mini-mine {
+  align-self: flex-end;
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--raised);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
 }
-.ms-scheme-preview-msg {
-  font-weight: var(--fw-bold);
-}
-.ms-scheme-preview-answer {
-  padding: var(--sp-1) var(--sp-4);
-  background: var(--sheet);
+.ms-mini-answer {
+  padding: var(--sp-2) var(--sp-3);
   color: var(--fg);
+  background: var(--sheet);
   border: var(--bw) solid var(--sheet-line);
+  border-radius: var(--radius);
 }
-/* The state marks stay together when the strip wraps. */
-.ms-scheme-preview-states {
+.ms-mini-meta {
+  color: var(--muted);
+}
+.ms-mini-end {
   display: flex;
-  gap: var(--sp-4);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
-.ms-scheme-preview-link {
+.ms-mini-link {
   color: var(--link);
   text-decoration: underline;
+}
+.ms-all-colors summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  cursor: pointer;
+  list-style: none;
+}
+.ms-all-colors summary::-webkit-details-marker {
+  display: none;
+}
+.ms-all-colors[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.ms-all-colors .ms-tokens + .ms-tokens {
+  margin-top: var(--sp-4);
 }
 .ms-tokens {
   display: flex;

@@ -60,26 +60,33 @@ test("picking Paper restyles the App, dialogs included, and a reload keeps it", 
   await expect(schemes.getByRole("radio", { name: "Paper" })).toBeChecked();
   // A dialog is in the scheme too.
   await page.getByRole("button", { name: "Custom scheme" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit scheme" });
+  const dialog = page.getByRole("dialog", { name: "New scheme" });
   expect(await dialog.evaluate((d) => getComputedStyle(d).backgroundColor)).not.toBe("rgb(21, 23, 26)");
   await expect(dialog.getByLabel("Name")).toHaveValue("Paper copy");
 });
 
-test("a custom scheme: edit a token live, duplicate it, delete the copy, and a reload keeps it", async ({ page }) => {
+test("a custom scheme: edit a token live, save it, duplicate it, delete the copy, and a reload keeps it", async ({
+  page,
+}) => {
   await openAppSettings(page);
   await page.getByRole("button", { name: "Custom scheme" }).click();
-  let dialog = page.getByRole("dialog", { name: "Edit scheme" });
+  let dialog = page.getByRole("dialog", { name: "New scheme" });
   await expect(dialog.getByLabel("Name")).toHaveValue("Swiss copy");
   await dialog.getByLabel("Name").fill("Mine");
+  await dialog.getByText("All colors").click();
   const accent = dialog.getByLabel("Accent hex", { exact: true });
   await accent.fill("#zz");
   await expect(accent).toHaveAttribute("aria-invalid", "true");
   await accent.fill("#3366ff");
   await expect.poll(() => appStyle(page, "--accent")).toBe("#3366ff");
-  await dialog.getByRole("button", { name: "Duplicate" }).click();
-  dialog = page.getByRole("dialog", { name: "Edit scheme" });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Edit Mine" }).click();
+  await page.getByRole("dialog", { name: "Edit scheme" }).getByRole("button", { name: "Duplicate" }).click();
+  dialog = page.getByRole("dialog", { name: "New scheme" });
   await expect(dialog.getByLabel("Name")).toHaveValue("Mine copy");
-  await dialog.getByRole("button", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Edit Mine copy" }).click();
+  await page.getByRole("dialog", { name: "Edit scheme" }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: "Delete Mine copy?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
