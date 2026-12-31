@@ -236,7 +236,9 @@ const newSpace: Check = async (call) => {
   if (deps.levels.belowMachine(own)) return "a new space could do more than yours may: only the user can make one";
   const body = await bodyOf(c, CreateSpaceRequest);
   if (!body) return undefined;
-  if (!own.has(body.parentId ?? HOME_SPACE_ID)) return "you can only make spaces under your own or one you administer";
+  // The schema fills in Home where it's left out; null is the root, which is under nobody.
+  if (body.parentId === null || !own.has(body.parentId ?? HOME_SPACE_ID))
+    return "you can only make spaces under your own or one you administer";
   const settings = body.settings ?? {};
   const closed = Object.entries(settings).find(([key, value]) => value !== undefined && !NEW_SETTINGS.has(key));
   if (closed) return `only the user can set ${closed[0]} from your machine`;
@@ -253,7 +255,8 @@ const wholeSubtree: Check = ({ own, deps, space }) =>
 
 const move: Check = async (call) => {
   const to = (await bodyOf(call.c, MoveSpaceRequest))?.parentId;
-  if (to !== undefined && !call.own.has(to)) return "you can only move it under your own space or one you administer";
+  if (to !== undefined && (to === null || !call.own.has(to)))
+    return "you can only move it under your own space or one you administer";
   return wholeSubtree(call);
 };
 

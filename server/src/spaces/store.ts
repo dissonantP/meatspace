@@ -38,7 +38,8 @@ export type SpaceChange = {
 
 /**
  * Meatspace's spaces, kept apart from their folders in `<config>/spaces.json`: each space's name,
- * settings and place in the tree. The list's order is the order among siblings. Home is the root.
+ * settings and place in the tree. The list's order is the order among siblings. Home is at the root, and other
+ * spaces can be beside it there.
  * The file is the server's own: it's read once at startup, so hand edits while it runs are overwritten.
  */
 export class SpaceStore {
@@ -47,7 +48,7 @@ export class SpaceStore {
   private readonly hearingListeners = new Set<(space: Space) => void>();
   private readonly needsYouListeners = new Set<(space: Space, needsYou: boolean, by: string, was: boolean) => void>();
   private readonly deleteListeners = new Set<(ids: Set<string>, by?: string) => void>();
-  private readonly moveListeners = new Set<(id: string, to: string) => void>();
+  private readonly moveListeners = new Set<(id: string, to: string | null) => void>();
   private readonly placedListeners = new Set<() => void>();
 
   constructor(
@@ -74,7 +75,12 @@ export class SpaceStore {
     return new Set(this.spaces.map((s) => hostOf(s.settings)).filter((h) => !isMeatspaceHost(h)));
   }
 
-  /** Home, with every space under it nested in sibling order. */
+  /** The spaces at the root beside Home, in their order. */
+  roots(): Space[] {
+    return this.spaces.filter((s) => s.parentId === null && s.id !== HOME_SPACE_ID);
+  }
+
+  /** Home, with every space under it nested in sibling order, then the spaces at the root (see SpaceNode). */
   tree(): SpaceNode {
     const node = ({ id, name, settings }: Space): SpaceNode => ({
       id,
@@ -82,7 +88,9 @@ export class SpaceStore {
       settings,
       children: this.childrenOf(id).map(node),
     });
-    return node(this.get(HOME_SPACE_ID));
+    const home = node(this.get(HOME_SPACE_ID));
+    home.children.push(...this.roots().map((s) => ({ ...node(s), root: true as const })));
+    return home;
   }
 
   has(id: string): boolean {
@@ -97,6 +105,7 @@ export class SpaceStore {
 
   /** The request with what it leaves unset filled in: the defaults, and the parent's host (if it isn't this machine). */
   withDefaults<T extends CreateSpaceRequest>(req: T): T {
+    // At the root it starts as one under Home would.
     const { host } = this.get(req.parentId ?? HOME_SPACE_ID).settings;
     const { model, ...defaults } = this.defaults(req.settings?.host ?? host);
     // The default model is a name of the default CLI's.
@@ -121,13 +130,20 @@ export class SpaceStore {
   }
 
   /**
-   * Refuses `name` for a space (`id`, or a new one) under `parentId` if another space there has it:
-   * names are unique among siblings, so a space's path from Home names it (as links to its docs do).
+   * Refuses `name` for a space (`id`, or a new one) under `parentId` if another space there has it: names are unique
+   * among siblings, so a space's path names it (as links to its docs do). Home's children and the spaces at the root
+   * count as siblings, since a path names neither Home nor the root; "Home" itself is taken there.
    */
-  checkName(parentId: string, name: string, id?: string) {
-    const parent = this.get(parentId);
-    if (this.childrenOf(parentId).some((s) => s.id !== id && s.name === name))
-      throw new BadSpaceChangeError(`${parent.name} already has a space named ${name}`);
+  checkName(parentId: string | null, name: string, id?: string) {
+    const top = parentId === null || parentId === HOME_SPACE_ID;
+    if (parentId !== null) this.get(parentId);
+    const beside = top ? [...this.childrenOf(HOME_SPACE_ID), ...this.roots()] : this.childrenOf(parentId);
+    if (parentId === null && name === this.get(HOME_SPACE_ID).name)
+      throw new BadSpaceChangeError(`${name} is taken at the root`);
+    const clash = beside.find((s) => s.id !== id && s.name === name);
+    if (!clash) return;
+    const where = clash.parentId === null ? "The root" : this.get(clash.parentId).name;
+    throw new BadSpaceChangeError(`${where} already has a space named ${name}`);
   }
 
   /**
@@ -173,11 +189,11 @@ export class SpaceStore {
     return this.change(id, { settings: { folder } });
   }
 
-  /** Moves a space, with its subtree, under `parentId`; never under itself or one of its descendants. */
+  /** Moves a space, with its subtree, under `parentId` or to the root (null); never under itself or a descendant. */
   move(id: string, { parentId, index }: MoveSpaceRequest): Space {
     if (id === HOME_SPACE_ID) throw new BadSpaceChangeError("Home can't be moved");
     const space = this.get(id);
-    if (this.subtree(id).has(parentId))
+    if (parentId !== null && this.subtree(id).has(parentId))
       throw new BadSpaceChangeError("a space can't move under itself or one of its subspaces");
     this.checkName(parentId, space.name, id);
     if (space.parentId !== parentId) for (const listener of this.moveListeners) listener(id, parentId);
@@ -188,7 +204,7 @@ export class SpaceStore {
   }
 
   /** Calls `listener` with a space's id and its new parent's just before it is reparented; returns the unsubscribe. */
-  onMove(listener: (id: string, to: string) => void): () => void {
+  onMove(listener: (id: string, to: string | null) => void): () => void {
     this.moveListeners.add(listener);
     return () => this.moveListeners.delete(listener);
   }
@@ -209,10 +225,13 @@ export class SpaceStore {
     return gone;
   }
 
-  /** The names from Home's child down to the space (just Home's name, for Home). */
+  /** The names from Home's child, or the space at the root, down to the space (just Home's name, for Home). */
   path(id: string): string[] {
     const names: string[] = [];
-    for (let space = this.get(id); space.parentId !== null; space = this.get(space.parentId)) names.unshift(space.name);
+    for (let space = this.get(id); space.id !== HOME_SPACE_ID; space = this.get(space.parentId)) {
+      names.unshift(space.name);
+      if (space.parentId === null) break;
+    }
     return names.length ? names : [this.get(id).name];
   }
 
@@ -244,13 +263,14 @@ export class SpaceStore {
     return this.childrenOf(id);
   }
 
-  private childrenOf(id: string) {
+  private childrenOf(id: string | null) {
     return this.spaces.filter((s) => s.parentId === id);
   }
 
   /** Puts a space that isn't in the list under `parentId`, at `index` among its siblings (default last), and saves. */
-  private place(space: Space & { parentId: string }, index?: number) {
-    const before = index === undefined ? undefined : this.childrenOf(space.parentId)[index];
+  private place(space: Space, index?: number) {
+    const siblings = space.parentId === null ? this.roots() : this.childrenOf(space.parentId);
+    const before = index === undefined ? undefined : siblings[index];
     const at = before ? this.spaces.indexOf(before) : this.spaces.length;
     this.spaces = this.spaces.toSpliced(at, 0, space);
     this.save();

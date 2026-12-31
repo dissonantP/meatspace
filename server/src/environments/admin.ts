@@ -8,6 +8,7 @@ import {
   EnvironmentKind,
   type EnvironmentList,
   type EnvironmentLosses,
+  HOME_SPACE_ID,
   HostId,
   type HostSettings,
   KindName,
@@ -153,7 +154,7 @@ export class Environments {
   async create({ kind: kindName, space }: z.output<z.ZodType<NewEnvironmentRequest>>): Promise<Space> {
     const kind = this.kind(kindName);
     if (this.deps.onHold) throw new ConflictError("Meatspace is on hold");
-    this.deps.spaces.checkName(space.parentId ?? this.deps.spaces.tree().id, space.name.trim());
+    this.deps.spaces.checkName(space.parentId === undefined ? HOME_SPACE_ID : space.parentId, space.name.trim());
     const name = this.freeName(slug(kindName, "env").slice(0, 24));
     const record: Record = { name, kind: kindName, phase: "create", deleteCommand: named(kind.deleteCommand, name) };
     this.put(record);

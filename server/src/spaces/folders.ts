@@ -79,7 +79,7 @@ export class SpaceFolders {
     // Everything that can be refused is checked before anything is made.
     await this.opts.wake?.(hostOf(settings));
     const { work, makeFolder } = this.maker(hostOf(settings));
-    this.spaces.checkName(req.parentId ?? HOME_SPACE_ID, req.name.trim());
+    this.spaces.checkName(req.parentId === undefined ? HOME_SPACE_ID : req.parentId, req.name.trim());
     const repo = folder.kind === "new-worktree" ? this.opts.resolveFolder(folder.repo, hostOf(settings)) : undefined;
     const base = repo && { repo, from: await work.mainBranch(repo) };
     const path = await makeFolder(req.name);
@@ -120,7 +120,7 @@ export class SpaceFolders {
   checked(id: string, { name, settings = {} }: UpdateSpaceRequest, { chat = false } = {}): SpaceChange {
     const { folder, ...rest } = settings;
     const { parentId, settings: old } = this.spaces.get(id);
-    if (name && parentId !== null) this.spaces.checkName(parentId, name, id);
+    if (name && id !== HOME_SPACE_ID) this.spaces.checkName(parentId, name, id);
     const host = rest.host ?? hostOf(old);
     if (rest.host !== undefined) this.opts.checkHost(rest.host);
     if (rest.siteFolder && !old.siteFolder) throw new BadSpaceChangeError("the space has no site yet: create it first");

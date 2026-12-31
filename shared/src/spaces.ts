@@ -141,7 +141,7 @@ export type MayEmbedSetting = z.infer<typeof MayEmbedSetting>;
 export const Space = z.object({
   id: SpaceId,
   name: SpaceName,
-  /** Null only for Home. */
+  /** Null for Home, and for a space at the root of its machine, beside Home: nothing is above it. */
   parentId: SpaceId.nullable(),
   settings: SpaceSettings,
   /** The space whose agent made it, if an agent did: that agent may change its settings wherever it sits in the tree. */
@@ -149,14 +149,21 @@ export const Space = z.object({
 });
 export type Space = z.infer<typeof Space>;
 
-export type SpaceNode = Omit<Space, "parentId"> & { children: SpaceNode[] };
+/** A tree of spaces from Home. Those at the root are listed with Home's children, marked `root`: they aren't under it. */
+export type SpaceNode = Omit<Space, "parentId"> & { root?: true; children: SpaceNode[] };
 export const SpaceNode: z.ZodType<SpaceNode> = z.lazy(() =>
-  z.object({ id: SpaceId, name: SpaceName, settings: SpaceSettings, children: z.array(SpaceNode) }),
+  z.object({
+    id: SpaceId,
+    name: SpaceName,
+    settings: SpaceSettings,
+    root: z.literal(true).optional(),
+    children: z.array(SpaceNode),
+  }),
 );
 
-/** Where a space goes: under `parentId`, at `index` among its siblings (default last). */
+/** Where a space goes: under `parentId` (null: the root), at `index` among its siblings (default last). */
 export const MoveSpaceRequest = z.object({
-  parentId: SpaceId,
+  parentId: SpaceId.nullable(),
   index: z.number().int().nonnegative().optional(),
 });
 export type MoveSpaceRequest = z.infer<typeof MoveSpaceRequest>;
@@ -204,7 +211,7 @@ export type MachineMoveStatus = z.infer<typeof MachineMoveStatus>;
 
 /** Only the name is required; it goes last under Home unless `parentId` says otherwise. */
 export const CreateSpaceRequest = MoveSpaceRequest.extend({
-  parentId: SpaceId.default(HOME_SPACE_ID),
+  parentId: SpaceId.nullable().default(HOME_SPACE_ID),
   name: NewSpaceName,
   settings: SpaceSettings.omit({ folders: true }).extend({ folder: SpaceFolderChoice.optional() }).default({}),
 });

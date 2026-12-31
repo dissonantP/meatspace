@@ -123,7 +123,10 @@ export class Closures {
   }
 }
 
+/** Among the `parents` of a read: the root, which what closed with no space above it hangs under. */
+export const AT_ROOT = "";
+
 const within = (e: Place, spaces: Set<string>, parents: Set<string>, after: string, upTo?: string) =>
   e.at > after &&
   (upTo === undefined || e.at <= upTo) &&
-  (e.gone ? !!e.parentId && parents.has(e.parentId) : spaces.has(e.home));
+  (e.gone ? parents.has(e.parentId ?? AT_ROOT) : spaces.has(e.home));

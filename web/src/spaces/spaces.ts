@@ -70,8 +70,9 @@ export type Space = {
 /** How often spaces are read again, so their states stay current. */
 export const POLL_MS = 3000;
 
-/** Every space in tree order, Home first. */
+/** Every space in tree order, Home first, then those at the root, which have no parent. */
 export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
+  const under = (n: SpaceTree) => n.children.filter((c) => !c.root);
   const space = (n: SpaceTree, parent?: string): Space => {
     const reason = whatsNewReason(n);
     return {
@@ -98,7 +99,7 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       ...(n.settings.needsYou && { needsYou: true as const }),
       ...(n.settings.tags?.length && { tags: n.settings.tags }),
       ...(parent && { parent }),
-      children: n.children.map((c) => c.id),
+      children: under(n).map((c) => c.id),
       ...(n.settings.host && { host: n.settings.host }),
       agentCli: n.settings.agentCli ?? "claude",
       ...(n.crash && { crash: n.crash }),
@@ -109,8 +110,9 @@ export function spacesFrom(home: SpaceTree): [Space, ...Space[]] {
       ...(n.settings.preamble && { preamble: n.settings.preamble }),
     };
   };
-  const below = (n: SpaceTree): Space[] => n.children.flatMap((c) => [space(c, n.id), ...below(c)]);
-  const all: [Space, ...Space[]] = [space(home), ...below(home)];
+  const below = (n: SpaceTree): Space[] => under(n).flatMap((c) => [space(c, n.id), ...below(c)]);
+  const roots = home.children.filter((c) => c.root);
+  const all: [Space, ...Space[]] = [space(home), ...below(home), ...roots.flatMap((r) => [space(r), ...below(r)])];
   const codes = machineCodes(all.map(machineOf).filter((m) => !isMeatspaceHost(m)));
   for (const s of all) {
     const code = codes.get(machineOf(s));
@@ -134,7 +136,7 @@ export async function deletionOf(id: string) {
 }
 
 /** Moves a space, with its subspaces, under `parentId`, last among its children. */
-export async function moveSpace(id: string, parentId: string) {
+export async function moveSpace(id: string, parentId: string | null) {
   await postJson(`/api/spaces/${encodeURIComponent(id)}/move`, { parentId } satisfies MoveSpaceRequest);
 }
 
@@ -238,8 +240,8 @@ export function spaceOptions(spaces: Spaces): Option[] {
     const under = (at: number) => spaces.childrenOf(s.id).flatMap((c) => option(c, at));
     return s.nameOnly ? under(depth) : [{ value: s.id, label: s.name, depth }, ...under(depth + 1)];
   };
-  const [home] = spaces.spaces ?? [];
-  return home ? option(home, 0) : [];
+  // Home, and the spaces at the root beside it.
+  return (spaces.spaces ?? []).filter((s) => !s.parent).flatMap((s) => option(s, 0));
 }
 
 /** A space with its updates reviewed. */

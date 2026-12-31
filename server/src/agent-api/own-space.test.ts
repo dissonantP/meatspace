@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type MachineLevel, Space, type Task } from "@meatspace/shared";
+import { HOME_SPACE_ID, type MachineLevel, Space, type Task } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeAgentCommand } from "../agents/testing/fake";
 import { makeServer, stopServers, tmp, until } from "../chain/testing/server";
@@ -442,4 +442,20 @@ test("nothing it picks lets its next agent do more unasked than the one it has",
   expect(await pick("loose")).toBe(403);
   s.spaces.change(far.id, { settings: { role: "loose" } });
   expect((await api("POST", `/spaces/${far.id}/agent/new-conversation`)).status).toBe(403);
+});
+
+test("an agent can't put a space at the root or take one from there, here or from another machine", async () => {
+  const { s, lead, far, api } = await setup("isolated");
+  const here = await s.createSpace("Here", HOME_SPACE_ID);
+  const rooted = await s.createSpace("Aside", HOME_SPACE_ID);
+  s.spaces.move(rooted.id, { parentId: null });
+  const local = async (path: string, body: unknown) => {
+    const headers = { authorization: `Bearer ${s.agentTokens.of(lead)}`, "content-type": "application/json" };
+    return (await s.app.request(`/api${path}`, { method: "POST", headers, body: JSON.stringify(body) })).status;
+  };
+  expect(await local("/spaces", { name: "New", parentId: null })).toBe(403);
+  expect(await local(`/spaces/${here.id}/move`, { parentId: null })).toBe(403);
+  expect(await local(`/spaces/${rooted.id}/move`, { parentId: HOME_SPACE_ID })).toBe(403);
+  expect((await api("POST", "/spaces", { name: "New", parentId: null })).status).toBe(403);
+  expect((await api("POST", `/spaces/${far.id}/move`, { parentId: null })).status).toBe(403);
 });

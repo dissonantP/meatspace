@@ -155,3 +155,78 @@ test("dragging a row into a space leaves that space closed or open as it was", a
   await expect(row(n.top).getByRole("button", { name: `Collapse ${n.top}` })).toBeVisible();
   await expect(row(n.moved)).toBeVisible();
 });
+
+test("a space moves to the root of its machine by the dialog, and back; a new one can be made there", async ({
+  page,
+}, info) => {
+  const name = unique("Rooted");
+  const under = await makeSpace(page, unique("Over"));
+  const id = await makeSpace(page, name, under);
+  const rootOf = async (space: string) => {
+    const tree = (await (await page.request.get("/api/spaces")).json()) as Tree & { children: { root?: true }[] };
+    return tree.children.some((c) => (c as Tree).id === space && (c as { root?: true }).root);
+  };
+  await page.goto(`/s/${id}`);
+  const view = page.getByRole("region", { name, exact: true });
+  await view.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await picker(page, name).getByRole("button", { name: "The root of local" }).click();
+  await page.screenshot({ path: info.outputPath("move-root.png") });
+  await picker(page, name).getByRole("button", { name: "Move to the root of local" }).click();
+  await expect(picker(page, name)).toBeHidden();
+  await expect.poll(() => rootOf(id)).toBe(true);
+
+  // Beside Home in the tree, where it can still be moved and deleted.
+  await showNavigator(page);
+  const row = navigator(page).locator(".ms-row", { has: page.getByRole("button", { name, exact: true }) });
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: info.outputPath("rooted.png") });
+  await row.hover();
+  await row.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await expect(picker(page, name).getByRole("button", { name: "The root of local" })).toBeDisabled();
+  await pickRow(page, name, "Home").click();
+  await picker(page, name).getByRole("button", { name: "Move into Home" }).click();
+  await expect.poll(() => rootOf(id)).toBe(false);
+  expect((await spaceOf(page, id)).parent).toBe("home");
+
+  const made = unique("Made at root");
+  const res = await page.request.post("/api/spaces", { data: { name: made, parentId: null } });
+  const madeId = ((await res.json()) as { id: string }).id;
+  await expect.poll(() => rootOf(madeId)).toBe(true);
+  for (const space of [madeId, id, under])
+    await page.request.delete(`/api/spaces/${space}`, { headers: { origin: new URL(page.url()).origin } });
+});
+
+test("dragged, a space can be dropped on the root", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "drags with the mouse");
+  const name = unique("Dragged");
+  const id = await makeSpace(page, name);
+  await page.goto(`/s/${id}`);
+  await showNavigator(page);
+  // With one machine a drag shows a root row; with more, it's the machine's own name. Tall enough that nothing
+  // scrolls mid-drag, which would pick up another row.
+  await page.setViewportSize({ width: 1440, height: 4000 });
+  const row = navigator(page).getByRole("button", { name, exact: true });
+  await row.waitFor();
+  const header = navigator(page).getByRole("button", { name: "local", exact: true });
+  const headed = (await header.count()) > 0;
+  await row.hover();
+  await page.mouse.down();
+  const target = headed ? header : navigator(page).getByText("The root of local");
+  // Twice, as a hand moves: the root row comes once the drag has begun.
+  await navigator(page).getByRole("button", { name: "Home", exact: true }).hover();
+  await target.hover();
+  await target.hover({ position: { x: 20, y: 10 } });
+  await page.mouse.up();
+  await expect
+    .poll(async () => {
+      const home = (await (await page.request.get("/api/spaces")).json()) as {
+        children: { id: string; root?: true }[];
+      };
+      return home.children.find((c) => c.id === id)?.root;
+    })
+    .toBe(true);
+  await page.request.delete(`/api/spaces/${id}`, { headers: { origin: new URL(page.url()).origin } });
+});

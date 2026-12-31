@@ -113,3 +113,19 @@ test("what an agent did up to a moment is still found when its space closed afte
   const found = s.briefings.changes("user", { kind: "space", spaceId: HOME_SPACE_ID }, start, until);
   expect(found?.changes.map((c) => c.session.id)).toContain(worker);
 }, 30_000);
+
+test("Daily goals' read takes in the spaces at the root, closed ones too; Home's summary doesn't", async () => {
+  const s = makeServer();
+  const aside = await s.createSpace("Aside");
+  s.spaces.move(aside.id, { parentId: null });
+  const worker = await s.startSpace(aside);
+  const start = { pos: 0, at: new Date(0).toISOString() };
+  await s.ask(worker, "root work");
+  const scope = { kind: "space" as const, spaceId: HOME_SPACE_ID };
+  const seen = (everywhere: boolean) => s.briefings.changes("user", scope, start, undefined, everywhere);
+  expect(seen(true)?.changes.map((c) => c.session.id)).toContain(worker);
+  expect(seen(false)).toBeUndefined();
+  expect((await del(s, aside.id)).status).toBe(204);
+  expect(seen(true)?.closed?.length ?? 0).toBeGreaterThan(0);
+  expect(seen(false)).toBeUndefined();
+}, 30_000);

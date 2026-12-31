@@ -15,7 +15,7 @@ import type { AgentManager } from "../agents/manager";
 import { agentName, originOf, originsOf, readOrigin } from "../agents/off-machine";
 import type { MachineLevels } from "../machines/levels";
 import type { SpaceStore } from "../spaces/store";
-import { type Closed, Closures, type Place } from "./closures";
+import { AT_ROOT, type Closed, Closures, type Place } from "./closures";
 import type { InboxStore } from "./inbox";
 import type { PromptSource } from "./prompts";
 import { closingQuestion } from "./question";
@@ -180,7 +180,6 @@ export class Briefings {
   private spaceMoving(id: string) {
     const { spaces, agents, activity } = this.opts;
     const from = spaces.get(id).parentId;
-    if (!from) return;
     const at = new Date().toISOString();
     const pos = activity.last();
     const inside = spaces.subtree(id);
@@ -290,8 +289,12 @@ export class Briefings {
   }
 
   /** A space's subtree, as where to read closings from. */
-  private insideOf(spaceId: string): [Set<string>, Set<string>] {
+  private insideOf(spaceId: string, everywhere = false): [Set<string>, Set<string>] {
     const { spaces } = this.opts;
+    if (everywhere) {
+      const all = new Set(spaces.list().map((s) => s.id));
+      return [all, new Set([...all, AT_ROOT])];
+    }
     const inside = spaces.has(spaceId) ? spaces.subtree(spaceId) : new Set<string>();
     return [inside, inside];
   }
@@ -305,9 +308,11 @@ export class Briefings {
     scope: SubscriptionScope,
     cursor: BriefingCursor,
     until?: BriefingCursor,
+    /** For a space scope, every space there is, those at the root beside Home too (Daily goals). */
+    everywhere = false,
   ): Found | undefined {
-    const resolved = this.resolve(watcher, scope);
-    const inside = scope.kind === "space" ? this.insideOf(scope.spaceId) : undefined;
+    const resolved = this.resolve(watcher, scope, everywhere);
+    const inside = scope.kind === "space" ? this.insideOf(scope.spaceId, everywhere) : undefined;
     const members = [...resolved.members, ...(inside ? this.closedMembers(watcher, ...inside, cursor) : [])];
     const changes = this.diff(watcher, members, cursor, until);
     const closed = inside ? this.closedLines(watcher, ...inside, cursor) : [];
@@ -631,7 +636,7 @@ export class Briefings {
     }
   }
 
-  private resolve(watcher: string, scope: SubscriptionScope): Resolved {
+  private resolve(watcher: string, scope: SubscriptionScope, everywhere = false): Resolved {
     const { agents, spaces } = this.opts;
     const member = (session: AgentSession): Member => ({
       session,
@@ -640,7 +645,7 @@ export class Briefings {
     const others = agents.list().filter((s) => s.id !== watcher);
     switch (scope.kind) {
       case "space":
-        return this.resolveSpace(watcher, scope, others);
+        return this.resolveSpace(watcher, scope, others, everywhere);
       case "role":
         return {
           scope,
@@ -660,12 +665,13 @@ export class Briefings {
     watcher: string,
     scope: SubscriptionScope & { kind: "space" },
     others: AgentSession[],
+    everywhere: boolean,
   ): Resolved {
     const { spaces, agents } = this.opts;
     const own = agents.get(watcher)?.spaceId === scope.spaceId;
     if (!spaces.has(scope.spaceId)) return { scope, label: `in space ${scope.spaceId} (gone)`, members: [] };
     const path = this.pathOf(scope.spaceId);
-    const inside = spaces.subtree(scope.spaceId);
+    const inside = everywhere ? new Set(spaces.list().map((s) => s.id)) : spaces.subtree(scope.spaceId);
     const members = others.flatMap((session) =>
       session.spaceId && inside.has(session.spaceId) ? [this.spaceMember(session, this.pathOf(session.spaceId))] : [],
     );

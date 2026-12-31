@@ -1,3 +1,4 @@
+import { HOME_SPACE_ID } from "@meatspace/shared";
 import { useState } from "react";
 import { spaceAgentApi } from "../agentApi";
 import { useAgentClis } from "../agentClis";
@@ -78,7 +79,7 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
           : [{ label: "Restart agent", icon: "reset" as const, onSelect: () => setRestartFor(s) }]),
       );
     // Home can't be moved or deleted.
-    if (s.parent)
+    if (s.id !== HOME_SPACE_ID)
       items.push(
         { label: "Move to…", icon: "move", onSelect: () => setMoving(s) },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => askDelete(s) },

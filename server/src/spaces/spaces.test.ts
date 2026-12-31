@@ -1103,3 +1103,30 @@ test("a folder's docs and links are kept until it changes, and changes made outs
   );
   expect(readFileSync(join(projects, "todo.md"), "utf8")).toBe("Read [[new]].");
 });
+
+test("a space can be at the root beside Home: listed marked, its own path, and back under a space", async () => {
+  const { create, tree, call, store } = makeServer();
+  const work = await create({ name: "Work" });
+  const a = await create({ name: "Alpha", parentId: work.id });
+  const child = await create({ name: "Child", parentId: a.id });
+
+  const moved = await call(`/${a.id}/move`, { method: "POST", body: { parentId: null } });
+  expect(await moved.json()).toMatchObject({ id: a.id, parentId: null });
+  expect(store.path(child.id)).toEqual(["Alpha", "Child"]);
+  expect(store.subtree(HOME_SPACE_ID).has(a.id)).toBe(false);
+  const home = await tree();
+  expect(shape(home)).toEqual({ Home: ["Work", { Alpha: ["Child"] }] });
+  expect(home.children.map((c) => c.root)).toEqual([undefined, true]);
+
+  // Names are unique across the root and Home's children, which paths don't tell apart.
+  expect((await call("", { method: "POST", body: { name: "Alpha" } })).status).toBe(409);
+  expect((await call("", { method: "POST", body: { name: "Work", parentId: null } })).status).toBe(409);
+  expect((await call("", { method: "POST", body: { name: "Home", parentId: null } })).status).toBe(409);
+  expect((await call(`/${a.id}`, { method: "PATCH", body: { name: "Work" } })).status).toBe(409);
+  const beta = await create({ name: "Beta", parentId: null });
+  expect(beta.parentId).toBeNull();
+
+  await call(`/${a.id}/move`, { method: "POST", body: { parentId: work.id } });
+  expect(store.path(child.id)).toEqual(["Work", "Alpha", "Child"]);
+  expect((await call(`/${beta.id}`, { method: "DELETE" })).status).toBe(204);
+});
