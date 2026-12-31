@@ -19,10 +19,6 @@ export const useSharing = (everyMs: number) => usePolled("/api/sharing", parse, 
 
 export type Machine = Sharing["machines"][number];
 
-/** What waits for the user's review; nothing with no other machine to send it to. */
-export const waitingItems = (sharing: Sharing | undefined) =>
-  sharing?.machines.length ? sharing.items.filter((i) => i.waiting) : [];
-
 const SINGULAR: Record<SharedType, string> = {
   instructions: "Instructions",
   skills: "Skill",
@@ -33,7 +29,23 @@ const SINGULAR: Record<SharedType, string> = {
 };
 
 export const typeName = (type: SharedType) => SINGULAR[type];
-export const typeLabel = (type: SharedType) => SHARED_TYPES.find((t) => t.id === type)?.label ?? type;
+
+/** What the one setting for "needs your OK" can be: the types each of its choices has wait. */
+export const OK_CHOICES = [
+  { value: "code", label: "Hooks and workflows", types: SHARED_TYPES.filter((t) => t.runsCode).map((t) => t.id) },
+  { value: "all", label: "Everything", types: SHARED_TYPES.map((t) => t.id) },
+  { value: "none", label: "Nothing", types: [] },
+] as const satisfies readonly { value: string; label: string; types: readonly SharedType[] }[];
+
+/** The types that wait for the user's OK, and the choice that is exactly those, if one is. */
+export function okChoice(reviewed: Sharing["reviewed"]) {
+  const types = SHARED_TYPES.filter((t) => reviewed[t.id] ?? t.runsCode);
+  const ids: SharedType[] = types.map((t) => t.id);
+  const match = OK_CHOICES.find(
+    (c) => c.types.length === ids.length && ids.every((id) => (c.types as readonly SharedType[]).includes(id)),
+  );
+  return { ids, value: match?.value ?? "some", some: `Some types: ${types.map((t) => t.label).join(", ")}` };
+}
 
 /** Where an item's files are, to match what a machine says of a path. */
 export function pathsOf({ type, name }: SharedItem): (path: string) => boolean {

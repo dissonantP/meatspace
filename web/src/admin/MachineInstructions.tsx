@@ -22,7 +22,7 @@ const url = (name: string) => `/api/machines/${encodeURIComponent(name)}/instruc
 function sharingOf({ connected, sharedInstructions, shared }: MachineInfo): string {
   if (!connected) return "not connected";
   if (sharedInstructions === undefined) return "its client needs an update";
-  if (!sharedInstructions) return "sharing is off";
+  if (!sharedInstructions) return "copying is off";
   if (shared?.error) return "couldn't send";
   const differ = shared?.kept?.length;
   const left = shared?.left?.length;
@@ -52,7 +52,7 @@ export function MachineInstructions() {
     <>
       <Panel
         title="Each machine's own instructions"
-        about="Extra instructions only agents on that machine read, after the shared ones. Another machine gets them once sharing is on for it."
+        about="Extra instructions only agents on that machine read, after the shared ones. Another machine gets them once copying is on for it."
       >
         {rows.map(({ name, detail }) => (
           <ListRow key={name} title={`${name}: ${detail}`} onOpen={() => setOpen(name)} name={name} detail={detail} />
@@ -152,15 +152,14 @@ function Sharing({ machine, done, compare }: SharingProps) {
   if (sharedInstructions === undefined)
     return (
       <p className="ms-dialog-text">
-        <Link to={{ view: "admin", section: "hosts", item: name }}>Update its client</Link> to share instructions with
-        it.
+        <Link to={{ view: "admin", section: "hosts", item: name }}>Update its client</Link> to copy instructions to it.
       </p>
     );
   if (!sharedInstructions)
     return (
       <>
         <p className="ms-dialog-text">
-          Sharing is off, so none of this reaches it. Once it's on, Meatspace can run anything on {name}, through the
+          Copying is off, so none of this reaches it. Once it's on, Meatspace can run anything on {name}, through the
           Claude sessions there.
         </p>
         <TurnOn machine={name} what="text" done={done} />

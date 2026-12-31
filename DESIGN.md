@@ -68,7 +68,7 @@ The top bar's gear (the first thing at the left; task 266) replaces the navigato
 - Machines: Ephemeral environments (the environments, their types, then Other machines, listed apart, and the main machine; each machine, environments among them, has its own page); Links (each has its own page).
 - Meatspace: General (folders, when a day ends, password and log out, who may embed it); Appearance (what this browser keeps: text size, font, color scheme); Notifications; Keyboard shortcuts.
 
-The group names are small muted labels in the list. No page holds one setting. "Hear about subspaces" is on Accounts & defaults, the switch for agents creating agents on other machines under Other machines, and each machine's own instructions on Instructions & skills. Old addresses: `tasks`, `workflows` keep theirs; `app` → `appearance`; `account`, `spaces-folder`, `allowed-folders` → `general`; `sharing` → `instructions`; `reporting`, `hosts` and `agent-clis` keep their ids.
+The group names are small muted labels in the list. No page holds one setting. "Hear about subspaces" is on Accounts & defaults, the switch for agents creating agents on other machines under Other machines, and each machine's own instructions on Instructions & skills. Old addresses: `tasks`, `workflows` keep theirs; `app` → `appearance`; `account`, `spaces-folder`, `allowed-folders` → `general`; `sharing` → `overview`; `reporting`, `hosts` and `agent-clis` keep their ids.
 
 ### Layout
 
@@ -106,14 +106,14 @@ One title style, the sections above, `wide` for long forms. Delete or Remove alo
 
 ### Copying
 
-There is to be no Sharing page (it goes in slice 5 of task 557). A machine and a link each have their own page (`/admin/<page>/<name>`) with their copy sections; a link's access settings stay behind its Save, and what acts at once stays apart from them.
+There is no Sharing page. A machine and a link each have their own page (`/admin/<page>/<name>`) with their copy sections; a link's access settings stay behind its Save, and what acts at once stays apart from them.
 
 - A machine (each environment among them) has "Copied to <name>": "Everything", "Everything except 2" or "Nothing", worked out from what the machine actually has, not from the boxes alone, and saying so where it's away, waiting, held back or keeping its own.
 - A link has "<name> may copy" ("12 of 14 allowed; things you add later start unticked", as nothing moves until picked there) and "Copied from <name>" ("3 of 8 copied").
 - Each opens to a collapsed row per type with a count and a three-state box, opening to the items with their boxes.
-- What Sharing did keeps a place. With its machine or link: turning copying on (with its risk said), updating its client, send errors, tested or checked and not run, how a machine's own version differs, using the shared one or keeping it, a broken hook and that it blocks nothing, a link unreachable or needing an update, its Claude login and that login's error, an item changed here ("Take theirs again"), no longer offered, taken from another link, or replacing yours. On Instructions & skills: a settings-file hook made copyable (while there's a client machine), and "Not copied", each file and why. On Links: the client here still accepting another Meatspace's settings.
+- Where the rest is said. With its machine or link: turning copying on (with its risk said), updating its client, send errors, tested or checked and not run, how a machine's own version differs, using the shared one or keeping it, a broken hook and that it blocks nothing, a link unreachable or needing an update, its Claude login and that login's error, an item changed here ("Take theirs again"), no longer offered, taken from another link, or replacing yours. On Instructions & skills: a settings-file hook made copyable (while there's a client machine), and "Not copied", each file and why, closed to a count. On Links: the client here still accepting another Meatspace's settings.
 - What waits for an OK, taken items too, is under "Needs you" on the Overview and opens the difference there, saying "Replace" where approving replaces yours.
-- One setting, on Instructions & skills, says what needs your OK before it's copied, out or in: "Hooks and workflows" (they run commands), "Everything" or "Nothing". It shows one of these only when the per-type choices match it exactly, and otherwise names them ("Some types: Skills, Hooks"). Picking one that stops asking is confirmed, saying what then runs unseen and that what's waiting goes.
+- One setting, on Instructions & skills, says what needs your OK before it's copied, out or in: "Hooks and workflows" (they run commands), "Everything" or "Nothing". It shows one of these only when the per-type choices match it exactly, and otherwise names them ("Some types: Skills, Hooks"). It covers what's copied from links too, and is there only while there's a client machine or a link. Picking one that stops asking is confirmed, saying what then runs unseen and that what's waiting goes.
 - A held-back file can be sent anyway, by the user's click on that file, after "Show": allowed by exact path and content, to their own machines only, never to linked Meatspaces; a change holds it back again (task 557, security's conditions).
 
 ### Asking an agent

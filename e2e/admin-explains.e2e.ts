@@ -9,7 +9,6 @@ const ADMIN_PAGES = [
   ["roles", "instructions, tools and model"],
   ["agent-clis", "what a new space starts with"],
   ["reporting", "writes them in the background"],
-  ["sharing", "What's copied to your other machines"],
   ["tasks", "run by themselves"],
   ["workflows", "a set of steps"],
   ["hosts", "Your other machines"],

@@ -89,10 +89,6 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
     await expect(own).toHaveCount(0, { timeout: 40_000 });
     expect(readFileSync(join(there, file), "utf8")).toContain("shared");
 
-    await page.goto("/admin/sharing");
-    await expect(page.getByRole("region", { name: "What's copied" })).toContainText(machine);
-    await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
-
     // Changed there again: kept from the dialog, it can still be looked at from the machine's page, and taken back.
     put(there, file, style("changed again"));
     put(CLAUDE, file, style("shared anew"));
@@ -111,7 +107,7 @@ test("sharing that's off is turned on, and a file of the machine's own replaced"
       .click();
     const differences = page.getByRole("dialog", { name: `How ${machine}'s version differs` });
     await expect(differences).toContainText("- changed again", { timeout: 20_000 });
-    await page.screenshot({ path: info.outputPath("from-sharing.png") });
+    await page.screenshot({ path: info.outputPath("from-machine.png") });
     await differences.getByRole("button", { name: "Use shared version" }).click();
     await expect(differences).toBeHidden();
     await expect.poll(() => readFileSync(join(there, file), "utf8"), { timeout: 40_000 }).toContain("shared anew");

@@ -21,6 +21,26 @@
   align-self: stretch;
 }
 
+/* "Some types: …" names them all, so it wraps rather than being cut. */
+.ms .ms-needs-ok .ms-select {
+  height: auto;
+  min-height: var(--row-h);
+}
+/* Not so wide that it squeezes its name. */
+.ms .ms-panel-body .ms-needs-ok .ms-field > .ms-select {
+  max-width: var(--admin-field-w);
+}
+.ms-needs-ok .ms-select > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ms-not-copied summary {
+  min-height: var(--row-h);
+  align-content: center;
+  cursor: pointer;
+}
+
 /* A review takes the width code needs. */
 .ms-dialog:has(.ms-share-file) {
   --dialog-w: calc(56 * var(--u));

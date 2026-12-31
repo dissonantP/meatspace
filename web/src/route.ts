@@ -86,6 +86,7 @@ const MOVED_PAGES: Record<string, string> = {
   account: "general",
   "spaces-folder": "general",
   "allowed-folders": "general",
+  sharing: "overview",
 };
 export const movedPage = (id: string) => (Object.hasOwn(MOVED_PAGES, id) ? (MOVED_PAGES[id] as string) : id);
 

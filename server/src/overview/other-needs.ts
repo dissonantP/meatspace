@@ -199,7 +199,11 @@ const unreadable: Needs = ({ left, machines, brokenRoles }: Facts) => {
       short: `${path} can't be read`,
       title: machine ? `${path} can't be read on ${machine}` : `${path} in your Claude folder can't be read`,
       detail: machine ? `${machine} doesn't get it: ${why}.` : `Your other machines don't get it: ${why}.`,
-      actions: [machine ? open("hosts", "Open machine", machine) : open("sharing", "Open Sharing")],
+      actions: [
+        machine
+          ? open("hosts", "Open machine", machine)
+          : open("instructions", "Open Instructions & skills", "not-copied"),
+      ],
     })),
   ];
 };

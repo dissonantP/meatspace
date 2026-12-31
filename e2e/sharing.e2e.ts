@@ -29,6 +29,7 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
   const folder = `skills/${hook}`;
   // A skill the machine already has its own version of.
   const own = `own-${stamp}`;
+  const held = `held-${stamp}`;
   try {
     put(CLAUDE, `skills/${own}/SKILL.md`, "shared");
     put(there, `skills/${own}/SKILL.md`, "the machine's");
@@ -45,13 +46,10 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     await icon.click();
     await expect(page).toHaveURL(/\/admin\/overview/);
     await expect(page.getByText(`New hook to review: ${hook}`).first()).toBeVisible({ timeout: 30_000 });
-    await page.goto("/admin/sharing");
-    await expect(page.getByRole("heading", { name: "Sharing" })).toBeVisible();
-    await page.screenshot({ path: info.outputPath("sharing.png"), fullPage: true });
     expect(existsSync(join(there, folder))).toBe(false);
 
-    const waiting = page.getByRole("region", { name: "Waiting for your review" });
-    await waiting.getByRole("button", { name: new RegExp(hook) }).click();
+    const need = (name: string) => page.locator(".ms-need", { hasText: `New hook to review: ${name}` });
+    await need(hook).getByRole("button", { name: "Review" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("can allow things without asking");
     await expect(dialog).toContainText("/no/such/shell");
@@ -61,6 +59,45 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
 
     await expect.poll(() => existsSync(join(there, folder, "hooks/hooks.json")), { timeout: 20_000 }).toBe(true);
     expect(readFileSync(join(there, folder, "scripts/check"), "utf8")).toContain("exit 0");
+
+    // The page that's gone leads to the Overview.
+    await page.goto("/admin/sharing");
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+    // A file that isn't copied is said, with why; the Overview isn't needed to find it.
+    put(CLAUDE, `skills/${held}/SKILL.md`, "held");
+    put(CLAUDE, `skills/${held}/api-token.txt`, "not a real one");
+    await page.goto("/admin/instructions");
+    const not = page.getByRole("region", { name: "Not copied" });
+    await not.locator("summary").click();
+    await expect(not).toContainText(`skills/${held}/api-token.txt · Its name is hidden`);
+    await page.screenshot({ path: info.outputPath("not-copied.png"), fullPage: true });
+
+    // What needs an OK: only what stops asking is asked about.
+    const setting = page.getByRole("combobox", { name: "What needs your OK" });
+    const choose = async (name: string) => {
+      await setting.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    await expect(setting).toHaveText("Hooks and workflows");
+    await choose("Everything");
+    await expect(dialog).toBeHidden();
+    await expect(setting).toHaveText("Everything");
+    await choose("Nothing");
+    await expect(dialog).toContainText("will then run on your other machines without you seeing them first");
+    await page.screenshot({ path: info.outputPath("stop-asking.png") });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(setting).toHaveText("Everything");
+    await choose("Hooks and workflows");
+    await dialog.getByRole("button", { name: "Stop asking" }).click();
+    await expect(setting).toHaveText("Hooks and workflows");
+    // The choice shows at once; its types are saved one by one, the output styles last.
+    const reviewed = async () => (await (await page.request.get("/api/sharing")).json()).reviewed;
+    await expect.poll(async () => Object.values(await reviewed()).filter(Boolean).length).toBe(2);
+    await page.request.put("/api/sharing/review", { data: { type: "skills", on: true } });
+    await expect(setting).toHaveText("Some types: Skills, Workflows, Hooks", { timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath("some-types.png"), fullPage: true });
+    await page.request.put("/api/sharing/review", { data: { type: "skills", on: false } });
 
     // It can't run there, which the Overview's row opens to on the machine's page.
     await page.goto("/admin/overview");
@@ -77,7 +114,7 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
 
     // A hook of settings.json is offered, and moved. One width only: the file is the run's, not the test's.
     if (info.project.name === "laptop") {
-      await page.goto("/admin/sharing");
+      await page.goto("/admin/instructions");
       const moved = `moved-${stamp}`;
       put(CLAUDE, `hooks/${moved}.sh`, "#!/bin/sh\nexit 0\n", 0o755);
       const command = `$HOME/.claude/hooks/${moved}.sh`;
@@ -86,18 +123,19 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
         hooks: { Stop: [{ hooks: [{ type: "command", command: command.replace("$HOME/.claude", CLAUDE) }] }] },
       };
       put(CLAUDE, "settings.json", JSON.stringify(settings));
-      const offered = page.getByRole("region", { name: "Hooks in settings.json" });
+      const offered = page.getByRole("region", { name: "Hooks in your settings file" });
       await offered.getByRole("button", { name: new RegExp(`^${moved}`) }).click();
       const name = dialog.getByRole("textbox", { name: "Name" });
       await name.fill("Bad Name");
       await expect(name).toHaveAccessibleDescription(/Use only lowercase letters, digits and dashes/);
       await page.screenshot({ path: info.outputPath("share.png") });
       await name.fill(moved);
-      await dialog.getByRole("button", { name: "Share" }).click();
+      await dialog.getByRole("button", { name: "Move it" }).click();
       await expect(dialog).toBeHidden();
       // Other tests write other settings there.
       expect(JSON.parse(readFileSync(join(CLAUDE, "settings.json"), "utf8")).hooks).toEqual({});
-      await expect(waiting.getByRole("button", { name: new RegExp(moved) })).toBeVisible();
+      await page.goto("/admin/overview");
+      await expect(need(moved)).toBeVisible({ timeout: 20_000 });
       rmSync(join(CLAUDE, "skills", moved), { recursive: true, force: true });
     }
 
@@ -113,6 +151,8 @@ test("a new hook waits for approval, and reaches the machine once it has it", as
     delete process.env.CLAUDE_CONFIG_DIR;
     rmSync(join(CLAUDE, folder), { recursive: true, force: true });
     rmSync(join(CLAUDE, "skills", own), { recursive: true, force: true });
+    rmSync(join(CLAUDE, "skills", held), { recursive: true, force: true });
+    await page.request.put("/api/sharing/review", { data: { type: "skills", on: false } });
     rmSync(there, { recursive: true, force: true });
   }
 });

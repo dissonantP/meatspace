@@ -13,13 +13,17 @@ import { Status } from "../ui/Status";
 import { useList } from "../useList";
 import { createStyle, deleteDescribed, setActiveStyle, styleUrl, useClaudeFolder, useStyleList } from "./api";
 import { ClaudeMd } from "./ClaudeMd";
+import { Copying } from "./Copying";
 import { EditDescribed, NewDescribed } from "./DescribedDialog";
 import { ListRow } from "./ListRow";
 import { MachineInstructions } from "./MachineInstructions";
 import { NewButton, Panel } from "./Panel";
 
-/** Admin › Instructions & skills: the files in the Claude folder that every agent reads. */
-export function InstructionsSection() {
+/**
+ * Admin › Instructions & skills: the files in the Claude folder that every agent reads, and what of them is copied.
+ * `item` is the part of the page an address names.
+ */
+export function InstructionsSection({ item }: { item?: string | undefined }) {
   const folder = useClaudeFolder();
   return (
     <>
@@ -27,6 +31,7 @@ export function InstructionsSection() {
       <MachineInstructions />
       <Skills folder={folder} />
       <OutputStyles folder={folder} />
+      <Copying part={item} />
     </>
   );
 }

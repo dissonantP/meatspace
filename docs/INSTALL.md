@@ -309,7 +309,7 @@ Changes on Meatspace's machine then reach it within a minute, or when it next co
 
 In Admin › Instructions each machine also has instructions of its own, added on top and never copied elsewhere.
 
-On a machine's page, in Admin › Ephemeral environments, you untick what it shouldn't get. In Admin › Sharing you have changes to a type wait for your review.
+On a machine's page, in Admin › Ephemeral environments, you untick what it shouldn't get. In Admin › Instructions & skills, "What needs your OK" says what waits for your approval before it's copied: hooks and workflows (the default), everything, or nothing.
 
 #### Hooks and workflows
 
@@ -321,7 +321,7 @@ These run code, so a machine takes them only after a second command there:
 
 `shared-code off` removes what it wrote. A new or changed hook or workflow waits on the Admin Overview (an icon appears at the top right) until you approve it. Read [what that does and doesn't protect against](SECURITY.md#shared-instructions) first.
 
-A hook in `settings.json` isn't shared: Admin › Sharing lists those under Hooks in settings.json, and Share moves one into a shared folder.
+A hook in `settings.json` isn't copied: Admin › Instructions & skills lists those under Hooks in your settings file, and Move it puts one into a folder that's copied.
 
 Saved workflows are the scripts in `~/.claude/workflows`. A shared hook is a folder of its own, a Claude Code plugin, on Meatspace's machine:
 

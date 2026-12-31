@@ -26,7 +26,8 @@ describe("routes", () => {
     expect(parse("/admin/account")).toEqual({ view: "admin", section: "general" });
     expect(parse("/admin/spaces-folder")).toEqual({ view: "admin", section: "general" });
     expect(parse("/admin/allowed-folders/x")).toEqual({ view: "admin", section: "general", item: "x" });
-    for (const kept of ["tasks", "workflows", "reporting", "hosts", "agent-clis", "sharing"])
+    expect(parse("/admin/sharing")).toEqual({ view: "admin", section: "overview" });
+    for (const kept of ["tasks", "workflows", "reporting", "hosts", "agent-clis"])
       expect(parse(`/admin/${kept}`)).toEqual({ view: "admin", section: kept });
   });
   it("read back what they write", () => {

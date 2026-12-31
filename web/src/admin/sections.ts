@@ -16,7 +16,6 @@ import { MachinePage } from "./MachinePage";
 import { NotificationsSection } from "./NotificationsSection";
 import { ReportingSection } from "./ReportingSection";
 import { RolesSection } from "./RolesSection";
-import { SharingSection } from "./SharingSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 
 /** One of Admin's pages: its id (in the URL), its name and icon in the list, and what it shows. */
@@ -77,14 +76,6 @@ export const ADMIN_GROUPS: { label?: string; pages: AdminSection[] }[] = [
         about:
           "Summaries and briefings tell you and your agents what other spaces did. Meatspace writes them in the background.",
         Body: ReportingSection,
-      },
-      {
-        id: "sharing",
-        label: "Sharing",
-        icon: "copy",
-        about:
-          "What's copied to your other machines and from linked Meatspaces is chosen on their pages. Here is what needs your OK and what isn't copied.",
-        Body: SharingSection,
       },
     ],
   },

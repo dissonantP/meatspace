@@ -64,7 +64,7 @@ export function CopiedTo({ name, part }: Props) {
         {notes.length > 0 && <p className="ms-dialog-text">{notes.join(" · ")}</p>}
         <Setup machine={machine} done={() => void refresh()} />
         {items.length > 0 && (
-          <p className="ms-dialog-text">Ticked = should be copied. Counts = what's on {name} now.</p>
+          <p className="ms-dialog-text">Tick what {name} should have; the counts show what's on it now.</p>
         )}
         {SHARED_TYPES.map(({ id: type, label }) => {
           const of = items.filter((i) => i.type === type);

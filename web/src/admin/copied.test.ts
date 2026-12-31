@@ -1,7 +1,7 @@
 import { HIDDEN_OR_SECRET, type SharedItem, type TakenItem } from "@meatspace/shared";
 import { describe, expect, it } from "vitest";
 import { amount, copiedCount, hasItem, headline, standing, takenTally, tally } from "./copied";
-import { type Machine, onMachine } from "./sharing";
+import { type Machine, okChoice, onMachine } from "./sharing";
 
 const item = (name: string, more: Partial<SharedItem> = {}): SharedItem => ({
   id: `skills:${name}`,
@@ -104,4 +104,13 @@ describe("what a machine has", () => {
     ];
     expect(takenTally(items)).toEqual({ has: 2, of: 4, waiting: 2 });
   });
+});
+
+it("names a choice of what needs an OK only where the types match it exactly, else the types", () => {
+  const all = { instructions: true, skills: true, roles: true, styles: true, workflows: true, hooks: true };
+  expect(okChoice({}).value).toBe("code");
+  expect(okChoice(all).value).toBe("all");
+  expect(okChoice({ workflows: false, hooks: false }).value).toBe("none");
+  expect(okChoice({ skills: true })).toMatchObject({ value: "some", some: "Some types: Skills, Workflows, Hooks" });
+  expect(okChoice({ workflows: false }).value).toBe("some");
 });
