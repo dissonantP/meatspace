@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "../ui/StatePatterns";
 import { Status } from "../ui/Status";
 import { AgentsAcrossSwitch } from "./AgentsAcrossSwitch";
 import { EnvironmentsPanels } from "./EnvironmentsPanels";
-import { hostError, machineStatus } from "./HostStatus";
+import { hostError, hostStopped, machineStatus } from "./HostStatus";
 import { useHosts } from "./hosts";
 import { ListRow } from "./ListRow";
 import { MachineDialogs, type MachineOpen } from "./MachineDialogs";
@@ -57,7 +57,7 @@ function HostRow({ host, onOpen }: { host: HostInfo; onOpen: () => void }) {
       onOpen={onOpen}
       name={host.name}
       detail={error ?? (short && sentence(short))}
-      detailClass={error && "ms-row-error"}
+      detailClass={error && !hostStopped(host) ? "ms-row-error" : undefined}
       // The main machine is in use whether or not anyone has tested it.
       status={!(isMeatspaceHost(host.name) && status.word === "Not tested") && <Status {...status} />}
     />

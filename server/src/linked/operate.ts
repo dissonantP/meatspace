@@ -6,6 +6,7 @@ import {
   type LinkApiCall,
   linkApiRoute,
   readLinkEvent,
+  type TrackerBoard,
 } from "@meatspace/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -13,6 +14,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { plain, readAnswer } from "../machines/link";
 import { fileHeaders } from "../spaces/files";
+import { capBoard } from "./cap-board";
 import { clean } from "./clean";
 import { LinkedError } from "./links";
 import type { Others } from "./others";
@@ -74,11 +76,12 @@ async function checked(
   const read = expected.safeParse(said);
   if (!read.success) throw new LinkedError(`update needed: ${name} answered in a way this one can't read`, 409);
   // A file's text is kept as it is: saved again without some of its characters it would be changed.
-  const given = expected === DocFile ? read.data : clean(read.data);
+  const taken = asked.boards ? capBoard(read.data as TrackerBoard) : read.data;
+  const given = expected === DocFile ? taken : clean(taken);
   return Response.json(given, { status: status as ContentfulStatusCode });
 }
 
-type Asked = { path: string; download: boolean; head: boolean };
+type Asked = { path: string; download: boolean; head: boolean; boards: boolean };
 
 /** A HEAD's length is in what the other side answers, as the file's own headers aren't passed on. */
 const Length = z.object({ length: z.number().int().nonnegative() });
@@ -99,7 +102,7 @@ async function bytes(answer: Response, { path, download, head }: Asked): Promise
 }
 
 /** The API of a linked Meatspace for this one's user, under /api/linked/:id/api: the listed routes and no others. */
-export const operateRoutes = (others: Pick<Others, "call" | "withdrawn">) =>
+export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh">) =>
   new Hono().all("/:id/api/*", bodyLimit({ maxSize: LINK_API_BODY }), async (c) => {
     const id = c.req.param("id") as string;
     const url = new URL(c.req.url);
@@ -113,11 +116,15 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn">) =>
     const body = bare ? undefined : await c.req.text();
     const ifMatch = c.req.header("if-match");
     const call = { method, path: `${path}${url.search}`, ...(body && { body }), ...(ifMatch && { ifMatch }) };
-    const { answer, name } = await others.call(id, call, c.req.raw.signal);
+    // The board of all spaces is read for as long as the Tracker is open, whatever its machines are doing.
+    const boards = route.guard === "boards";
+    const { answer, name } = await others.call(id, call, c.req.raw.signal, boards);
     const entry = method === "DELETE" && answer.ok ? route.params.entry : undefined;
     if (entry) others.withdrawn(id, decodeURIComponent(entry));
+    // The mark is in the list of its spaces, which is read now and then: read again, so it shows at once.
+    if (route.guard === "needs-you" && answer.ok) await others.fresh(id);
     const download = url.searchParams.has("download");
-    return checked(answer, route.answer, name, { path, download, head: method === "HEAD" });
+    return checked(answer, route.answer, name, { path, download, head: method === "HEAD", boards });
   });
 
 export const callInit = (call: LinkApiCall, signal?: AbortSignal) => ({

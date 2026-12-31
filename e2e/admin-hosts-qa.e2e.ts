@@ -96,8 +96,9 @@ test.describe("127 Admin › Hosts", () => {
     await expect(dialog.getByRole("img", { name: "Stopped" })).toBeVisible();
     await shot("1-error");
     await back(page);
-    // The list shows the error too.
-    await expect(hostRow(page, name).locator(".ms-row-error")).toBeVisible();
+    // The list says so too, not as an error.
+    await expect(hostRow(page, name)).toContainText("The command that starts its agent ended");
+    await expect(hostRow(page, name).locator(".ms-row-error")).toHaveCount(0);
 
     // A command that works: connected, in the dialog and the list.
     await hostRow(page, name).click();

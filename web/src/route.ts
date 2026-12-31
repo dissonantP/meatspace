@@ -72,7 +72,8 @@ export type Route =
   /** The tracker: of all spaces, or of one. */
   | { view: "tracker"; space?: string; nav?: NavPlace }
   /** A space of a linked Meatspace, over the link it's on. */
-  | { view: "linked"; link: string; space: string; nav?: NavPlace }
+  /** `tasks`: opened for its tasks, not its chat. */
+  | { view: "linked"; link: string; space: string; tasks?: true; nav?: NavPlace }
   /** The daily goals: today, or another day. */
   | { view: "daily"; day?: Day; nav?: NavPlace }
   /** Admin, on one of its sections (an id `admin/sections` knows). */
@@ -161,9 +162,11 @@ export function parse(path: string): Route {
       return tab && !more.length ? { ...base, tab: dec(tab) } : base;
     }
     case "linked": {
-      const [link, space] = rest;
+      const [link, space, tab] = rest;
       if (!link || !space) break;
-      return { view: "linked", link: dec(link), space: dec(space), ...(nav && { nav }) };
+      const to = { view: "linked" as const, link: dec(link), space: dec(space), ...(nav && { nav }) };
+      // Only its tasks have an address of their own, for what leads to them.
+      return tab === "tracker" ? { ...to, tasks: true } : to;
     }
     case "tracker":
       return { view: "tracker", ...(rest[0] && { space: dec(rest[0]) }), ...(nav && { nav }) };
@@ -204,7 +207,7 @@ export function href(r: Route): string {
       return `/s/${enc(r.space)}${r.tab ? `/${enc(r.tab)}${withinTab(r)}` : ""}${navQuery(r.nav, pageAt(r))}`;
     }
     case "linked":
-      return `/linked/${enc(r.link)}/${enc(r.space)}${navQuery(r.nav)}`;
+      return `/linked/${enc(r.link)}/${enc(r.space)}${r.tasks ? "/tracker" : ""}${navQuery(r.nav)}`;
     case "tracker":
       return `/tracker${r.space ? `/${enc(r.space)}` : ""}${navQuery(r.nav)}`;
     case "daily":

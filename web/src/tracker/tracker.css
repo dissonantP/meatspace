@@ -197,12 +197,12 @@
   min-width: 0;
 }
 /* A space's name is above the title's button, which covers the card. */
-:is(.ms-card-facts, .ms-card-by) > a {
+:is(.ms-card-facts, .ms-card-by, .ms-tag-on) > a {
   position: relative;
   z-index: 1;
 }
 /* A finger's worth around what's small, since what's around it opens something else. */
-:is(.ms-card-facts, .ms-card-by) > a::after {
+:is(.ms-card-facts, .ms-card-by, .ms-tag-on) > a::after {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--sp-3)) 0;
@@ -300,4 +300,40 @@
   margin: 0;
   font-size: var(--fs);
   font-weight: var(--fw-bold);
+}
+
+/* A linked space's name, with its Meatspace's before it: they stay together. */
+.ms-tag-on {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-width: 0;
+  max-width: 100%;
+}
+.ms-tag-on > .ms-machine-chip {
+  flex: 0 1 auto;
+  margin-left: 0;
+}
+
+.ms-board-cut {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+
+/* Neither name is cut for the other: a space's that doesn't fit beside goes under, and either wraps. */
+.ms-tag-on {
+  flex-wrap: wrap;
+}
+.ms-tag-on > .ms-machine-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+.ms-tag-on .ms-machine-name {
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+/* Muted can't be read on the needs-you fill. */
+[data-list="blocked"] > ul > .ms-card .ms-machine-chip {
+  color: inherit;
 }

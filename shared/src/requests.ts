@@ -106,6 +106,8 @@ export const TrackerBoard = z.object({
   done: z.array(TrackerCard),
   /** There are more, finished before that. */
   older: z.boolean(),
+  /** A linked Meatspace's has more than are taken from one (see LINK_LIMITS.cards): some were left out. */
+  cut: z.boolean().optional(),
 });
 export type TrackerBoard = z.infer<typeof TrackerBoard>;
 

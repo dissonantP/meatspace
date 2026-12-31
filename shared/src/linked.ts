@@ -24,6 +24,8 @@ export const LINK_LIMITS = {
   items: 200,
   chat: 1_000_000,
   spaces: 500,
+  /** How many tasks, parts among them, one link puts on this one's board of all spaces. */
+  cards: 200,
   /** How much of what waits is collected at once, and the most of it there is. */
   collect: 20,
   waiting: 200,
@@ -61,6 +63,8 @@ export const LinkedSpace = z.object({
   name: peerLine(LINK_LIMITS.name),
   description: peerLine(LINK_LIMITS.description).optional(),
   state: SpaceState.catch("idle"),
+  /** Its "needs you" mark. A release from before doesn't say, and can't have it set from here. */
+  needsYou: z.boolean().optional().catch(undefined),
   /** When its agent last finished a reply. */
   repliedAt: z.iso.datetime().optional().catch(undefined),
 });

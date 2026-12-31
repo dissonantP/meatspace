@@ -6,3 +6,5 @@ export const COLUMNS = [
   { list: "sleeping", label: "Sleeping", short: "Sleeping" },
   { list: "done", label: "Done, last day", short: "Done" },
 ] as const;
+
+export type ColumnList = (typeof COLUMNS)[number]["list"];

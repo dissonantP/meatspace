@@ -1,9 +1,12 @@
 import type { TrackerCard } from "@meatspace/shared";
 import { Link } from "../Link";
 import { isPlainClick, type Route } from "../route";
+import { MachineChip } from "../spaces/MachineMark";
 import { spaceColorStyle } from "../ui/SpaceColorField";
 import { countOf, lineOf, nameOf, subtasksOf } from "./cardText";
 import { StatusMark } from "./StatusMark";
+import type { ShownSpace } from "./where";
+import "../spaces/machine.css";
 
 /** Where a card leads: the chat of the space that's doing it, and its space's own cards. */
 export type Places = {
@@ -115,17 +118,26 @@ export function SpaceTag({
   to,
   onFollow,
 }: {
-  space: Pick<TrackerCard["space"], "name" | "color">;
+  space: Pick<ShownSpace, "name" | "color" | "on">;
   to: Route | undefined;
   onFollow?: (to: Route) => void;
 }) {
-  const { name, color } = space;
+  const { name, color, on } = space;
   const tag = { className: color ? "ms-tag colored" : "ms-tag", style: spaceColorStyle(color), title: name };
-  return to ? (
+  const named = to ? (
     <Link to={to} keepNav {...tag} onClick={(e) => isPlainClick(e) && onFollow?.(to)}>
       {name}
     </Link>
   ) : (
     <span {...tag}>{name}</span>
+  );
+  // Which Meatspace it's on, by your name for the link: apart from the space's name, which is the other side's words.
+  return on ? (
+    <span className="ms-tag-on">
+      <MachineChip space={{ host: on }} />
+      {named}
+    </span>
+  ) : (
+    named
   );
 }

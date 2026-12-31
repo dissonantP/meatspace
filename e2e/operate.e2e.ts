@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { saveClientConfig } from "../server/src/client/config";
 import { fakeBox } from "../server/src/machines/testing/box";
 import { json, linkNamed, linkUp, logIn, type Server, started } from "./linked-servers";
@@ -94,6 +94,73 @@ test("full access is chosen in the link's settings, after asking", async ({ page
   await shot("confirm");
   await asked.getByRole("button", { name: "Give full access" }).click();
   await expect.poll(operates, { timeout: 30_000 }).toBe(true);
+});
+
+test("its needs-you mark shows here, and is cleared and set from here", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/operate-needs-${name}-${info.project.name}.png` });
+  const marked = async () =>
+    (await json<{ settings: { needsYou?: boolean } }>(await b.api.get(`/api/spaces/${support}`))).settings.needsYou;
+  /** Its agent there asks for something, by the marker its reply ends with. */
+  const ask = async () => {
+    const data = { text: "which one? <needs-you/>" };
+    expect((await b.api.post(`/api/spaces/${support}/agent/prompt`, { data })).ok()).toBe(true);
+    await expect.poll(marked, { timeout: 30_000 }).toBe(true);
+  };
+  const list = page.getByRole("region", { name: "Spaces on server" });
+  const row = list.locator(".ms-row", { has: page.getByRole("button", { name: "Support", exact: true }) });
+  const mark = row.getByRole("img", { name: "Needs you" });
+  const sidebar = async () => {
+    if (info.project.name === "phone") await page.getByRole("button", { name: /Toggle spaces sidebar/ }).click();
+  };
+  const pick = async (more: Locator, item: string) => {
+    await more.click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  await ask();
+  await logIn(page, a);
+  await quietly(page);
+
+  // Without full access it's seen, and nothing can be done about it from here.
+  await give({});
+  await expect.poll(operates, { timeout: 30_000 }).toBe(false);
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  await sidebar();
+  await expect(mark).toBeVisible();
+  await expect(row.getByRole("button", { name: "More" })).toHaveCount(0);
+  await give({ level: "full" });
+  await expect.poll(operates, { timeout: 30_000 }).toBe(true);
+
+  await page.reload();
+  await sidebar();
+  await expect(mark).toBeVisible();
+  // A closed part still says it.
+  await list.getByRole("button", { name: "Collapse server" }).first().click();
+  await expect(list.getByRole("img", { name: "Needs you" })).toBeVisible();
+  await list.getByRole("button", { name: "Expand server" }).first().click();
+  await shot("row");
+  await row.hover();
+  await pick(row.getByRole("button", { name: "More" }), "Clear needs you");
+  await expect(mark).toHaveCount(0);
+  expect(await marked()).toBeFalsy();
+  await row.hover();
+  await pick(row.getByRole("button", { name: "More" }), "Needs you");
+  await expect(mark).toBeVisible();
+  expect(await marked()).toBe(true);
+
+  // From the space's title, as one of this one's own.
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  const title = page.getByRole("region", { name: "Support", exact: true }).locator(".ms-space-titlebar");
+  await pick(title.getByRole("button", { name: "More" }), "Clear needs you");
+  await expect.poll(marked).toBeFalsy();
+  await shot("title");
+
+  // Writing to it from here answers it.
+  await ask();
+  await say(page, "the first one");
+  await expect.poll(marked, { timeout: 30_000 }).toBeFalsy();
+  await sidebar();
+  await expect(mark).toHaveCount(0, { timeout: 30_000 });
 });
 
 test("its chat is operated: a question answered, a turn stopped", async ({ page }, info) => {
@@ -400,6 +467,131 @@ test("its tasks are added, reworded, finished and removed from here", async ({ p
   await give({ level: "full" });
   const made = await titled("Made there");
   expect((await a.api.delete(`/api/linked/${onA}/api/requests/${made?.id}`)).ok()).toBe(true);
+});
+
+test("its tasks are on the board of all spaces and on the one dropped down over its chat", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/operate-boards-${name}-${info.project.name}.png` });
+  const title = `Across ${info.project.name}`;
+  const made = await json<{ id: string }>(await b.api.post("/api/requests", { data: { space: support, title } }));
+  const status = async () => {
+    const board = await json<Record<string, { id?: string; status: string }[]>>(await b.api.get("/api/requests"));
+    return ["blocked", "running", "queued", "sleeping", "done"]
+      .flatMap((list) => board[list] as { id?: string; status: string }[])
+      .find((c) => c.id === made.id)?.status;
+  };
+  await logIn(page, a);
+  await quietly(page);
+  await page.goto(`${a.base}/tracker`);
+  const tracker = page.getByRole("region", { name: "Tracker" });
+  const card = tracker.locator(".ms-card", { has: page.getByRole("button", { name: title }) });
+  await expect(card).toBeVisible();
+  // Marked with this one's name for the link, apart from the space's own name.
+  await expect(card.getByTitle("On server")).toBeVisible();
+  await expect(card.getByTitle("Support")).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  await shot("all");
+  await card.getByRole("button", { name: title }).click();
+  const details = page.getByRole("dialog", { name: title });
+  await expect(details.getByRole("button", { name: "Open chat" })).toBeVisible();
+  await details.getByRole("button", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit card" });
+  await edit.getByRole("textbox", { name: "Name" }).fill(`${title}, reworded`);
+  await edit.getByRole("button", { name: "Save" }).click();
+  const reworded = page.getByRole("dialog", { name: `${title}, reworded` });
+  await reworded.getByRole("button", { name: "Finish" }).click();
+  await expect.poll(status).toBe("done");
+
+  await page.goto(`${a.base}/linked/${onA}/${support}`);
+  await page.getByRole("button", { name: "Task board" }).click();
+  const drop = page.getByRole("region", { name: "Task board" });
+  // What's done is a sliver on a phone until it's tapped.
+  if (info.project.name === "phone") await drop.getByRole("button", { name: /^Done/ }).click();
+  await expect(drop.getByRole("button", { name: `${title}, reworded` })).toBeVisible();
+  await shot("drop");
+  await page.getByRole("button", { name: "Task board" }).click();
+  await expect(drop).toHaveCount(0);
+
+  // A space the link doesn't show has none of it there.
+  await give({ level: "full", spaces: [] });
+  await expect
+    .poll(async () => JSON.stringify(await (await a.api.get(`/api/linked/${onA}/api/requests/all`)).json()), {
+      timeout: 30_000,
+    })
+    .not.toContain(title);
+  await give({ level: "full" });
+  expect((await b.api.delete(`/api/requests/${made.id}`)).ok()).toBe(true);
+});
+
+test("linked cards: names whole, the space's tag leads to its tasks, the board starts at what's blocked there", async ({
+  page,
+}, info) => {
+  const link = "work-laptop-in-the-downtown-office";
+  const space = "Quarterly reconciliation of the overseas vendor invoices";
+  const rename = async (spaceName: string, linkName: string) => {
+    expect((await b.api.patch(`/api/spaces/${support}`, { data: { name: spaceName } })).ok()).toBe(true);
+    expect((await a.api.patch(`/api/linked/${onA}`, { data: { name: linkName } })).ok()).toBe(true);
+    await expect
+      .poll(async () => JSON.stringify(await json(await a.api.get("/api/linked"))), { timeout: 30_000 })
+      .toContain(spaceName);
+  };
+  const mark = async (needsYou: boolean) =>
+    expect((await b.api.patch(`/api/spaces/${support}`, { data: { settings: { needsYou } } })).ok()).toBe(true);
+  // Something of this one's own in the last column, so its board alone starts there.
+  const home = (await json<{ id: string }>(await a.api.get("/api/spaces"))).id;
+  const own = await json<{ id: string }>(
+    await a.api.post("/api/requests", { data: { space: home, title: "Own, finished" } }),
+  );
+  expect((await a.api.patch(`/api/requests/${own.id}`, { data: { done: true } })).ok()).toBe(true);
+  await rename(space, link);
+  await mark(true);
+  await logIn(page, a);
+  await quietly(page);
+
+  // The linked board comes late, after this one's has been shown.
+  let release = () => {};
+  let held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/requests/all*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const tracker = page.getByRole("region", { name: "Tracker" });
+  const card = tracker.locator(".ms-card", { has: page.getByTitle(space, { exact: true }) });
+  await page.goto(`${a.base}/tracker`);
+  await expect(tracker.getByRole("button", { name: "Own, finished" })).toBeInViewport();
+  release();
+  await expect(card).toBeInViewport();
+  const whole = async (within: Locator) =>
+    expect(await within.locator(".ms-machine-name").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(1);
+  await whole(card);
+  await page.screenshot({ path: `test-results/shots/operate-long-card-${info.project.name}.png` });
+  await card.locator("button.ms-card-title").click();
+  const details = page.getByRole("dialog");
+  await whole(details);
+  await page.screenshot({ path: `test-results/shots/operate-long-details-${info.project.name}.png` });
+
+  // One who has had a hand on the board isn't moved by what comes late.
+  held = new Promise<void>((resolve) => (release = resolve));
+  await page.reload();
+  const board = tracker.locator(".ms-board");
+  await expect(tracker.getByRole("button", { name: "Own, finished" })).toBeInViewport();
+  await board.dispatchEvent("pointerdown");
+  release();
+  await expect(card).toHaveCount(1);
+  // What was in view stays; where the columns all fit, the linked one is in view with it.
+  await expect(tracker.getByRole("button", { name: "Own, finished" })).toBeInViewport();
+  if (info.project.name === "phone") await expect(card).not.toBeInViewport();
+
+  await card.getByRole("link", { name: space }).click();
+  await expect(page).toHaveURL(`${a.base}/linked/${onA}/${support}/tracker`);
+  await expect(page.getByRole("tab", { name: "Tasks" })).toHaveAttribute("aria-selected", "true");
+  // Another tab picked leaves that address, so a reload stays on it.
+  await page.getByRole("tab", { name: "Chat" }).click();
+  await expect(page).toHaveURL(`${a.base}/linked/${onA}/${support}`);
+
+  await mark(false);
+  await rename("Support", "server");
+  expect((await a.api.delete(`/api/requests/${own.id}`)).ok()).toBe(true);
 });
 
 test("removing the link there says which schedules written from here stay", async ({ page }, info) => {

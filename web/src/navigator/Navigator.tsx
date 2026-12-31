@@ -24,6 +24,7 @@ export type NavigatorProps = {
   page?: AppPage;
   /** The linked Meatspaces, and the space of one that's showing. */
   linked: LinkInfo[];
+  linkedChanged: () => void;
   openedLinked?: OpenLinked;
   nav: Pick<
     NavigatorState,
@@ -37,7 +38,17 @@ export type NavigatorProps = {
  * filter bar; Pinned mode lists the pins as rows, each with an unpin button. Typing in the search shows the
  * spaces that match instead.
  */
-export function Navigator({ data, open, openPin, page, linked, openedLinked, nav, actions }: NavigatorProps) {
+export function Navigator({
+  data,
+  open,
+  openPin,
+  page,
+  linked,
+  linkedChanged,
+  openedLinked,
+  nav,
+  actions,
+}: NavigatorProps) {
   const listId = useId();
   const search = useSpaceSearch(data.spaces ?? [], nav.openSpace);
   if (!data.spaces)
@@ -45,7 +56,14 @@ export function Navigator({ data, open, openPin, page, linked, openedLinked, nav
   const links = linked.filter(listed);
   const linkedParts = links.length
     ? (notMoved?: NotMoved) => (
-        <LinkedList linked={links} data={data} open={openedLinked} onOpen={nav.openLinked} notMoved={notMoved} />
+        <LinkedList
+          linked={links}
+          data={data}
+          open={openedLinked}
+          onOpen={nav.openLinked}
+          notMoved={notMoved}
+          onChanged={linkedChanged}
+        />
       )
     : undefined;
 

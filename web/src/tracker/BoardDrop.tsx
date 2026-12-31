@@ -1,5 +1,6 @@
 import { type CSSProperties, useState } from "react";
 import type { Spaces } from "../spaces/spaces";
+import { IconButton } from "../ui/Icon";
 import { useDragSize } from "../ui/useDragSize";
 import { Board } from "./Tracker";
 import "./board-drop.css";
@@ -26,19 +27,42 @@ function useSavedHeight() {
   return [height, save] as const;
 }
 
+/** Beside the Tasks tab, on the others: drops the board down over them, or takes it up. */
+export function BoardButton({
+  dropped,
+  controls,
+  onToggle,
+}: {
+  dropped: boolean;
+  controls: string;
+  onToggle: () => void;
+}) {
+  return (
+    <IconButton
+      name="down"
+      label="Task board"
+      className="ghost ms-board-button"
+      aria-expanded={dropped}
+      aria-controls={dropped ? controls : undefined}
+      onClick={onToggle}
+    />
+  );
+}
+
 /** A space's board dropped down over its tab: small cards, short, and its lower edge drags. */
 export function BoardDrop({
   id,
   spaces,
   space,
   overChat,
+  ...linked
 }: {
   id: string;
   spaces: Spaces;
   space: string;
   /** The tab under it is the space's chat. */
   overChat: boolean;
-}) {
+} & Pick<Parameters<typeof Board>[0], "there" | "onOwnChat" | "unreachable">) {
   const [saved, save] = useSavedHeight();
   const { panel, size, grab } = useDragSize<HTMLElement>(saved, save, "bottom");
   return (
@@ -50,7 +74,7 @@ export function BoardDrop({
       data-sized={size !== undefined || undefined}
       style={size === undefined ? undefined : ({ "--board-h": `${size}px` } as CSSProperties)}
     >
-      <Board key={space} spaces={spaces} space={space} compact chatShown={overChat} />
+      <Board key={space} spaces={spaces} space={space} compact chatShown={overChat} {...linked} />
       <hr className="ms-grab ms-board-grab" aria-label="Resize the task board" {...grab} />
     </section>
   );

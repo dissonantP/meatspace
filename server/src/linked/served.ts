@@ -232,7 +232,7 @@ export class Served {
       .catch((e) => console.error(`telling ${from.space} its message was refused:`, (e as Error).message));
   }
 
-  private shown({ id, parentId, name }: Space): LinkedSpace {
+  private shown({ id, parentId, name, settings }: Space): LinkedSpace {
     const repliedAt = this.opts.links.repliedAt[id];
     return {
       id,
@@ -240,6 +240,7 @@ export class Served {
       name,
       ...this.opts.descriptions.field(id),
       state: this.opts.spaceAgents.stateOf(id).state,
+      needsYou: settings.needsYou ?? false,
       ...(repliedAt && { repliedAt }),
     };
   }

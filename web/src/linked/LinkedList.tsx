@@ -5,13 +5,17 @@ import { MachineHeader, PartMark } from "../navigator/MachineHeader";
 import { Lines } from "../navigator/SpaceRow";
 import { OfflineMark } from "../spaces/HostOffline";
 import { machineOf } from "../spaces/machine";
+import { needsYouItem } from "../spaces/needsYouItem";
 import type { Spaces } from "../spaces/spaces";
 import { IconButton } from "../ui/Icon";
+import { NeedsYouMark } from "../ui/NeedsYouMark";
 import { Row, type RowProps } from "../ui/Row";
 import { StateIndicator } from "../ui/State";
+import { ErrorState } from "../ui/StatePatterns";
 import { useStoredFlag } from "../ui/storedFlag";
 import { useTree } from "../ui/tree";
 import { ShareDialog } from "./ShareDialog";
+import { useNeedsYou } from "./useNeedsYou";
 import "./linked.css";
 
 type LinkedSpaceRow = LinkInfo["spaces"][number];
@@ -41,6 +45,7 @@ function Link({
   onOpen,
   notMoved,
   machines,
+  onChanged,
 }: {
   linked: LinkInfo;
   data: Spaces;
@@ -49,8 +54,11 @@ function Link({
   notMoved?: NotMoved;
   /** This one's machines by name: a link with the same name as one says it's the linked one. */
   machines: ReadonlySet<string>;
+  /** Reads the links again. */
+  onChanged: () => void;
 }) {
-  const { id, name, reachable, spaces } = linked;
+  const { id, name, reachable, spaces, operate } = linked;
+  const needsYou = useNeedsYou(id, onChanged);
   const [closed, setClosed] = useStoredFlag(`meatspace.linkedClosed.${id}`);
   const [sharing, setSharing] = useState(false);
   const tree = useTree(
@@ -88,6 +96,7 @@ function Link({
           </>
         }
       />
+      {needsYou.failed && <ErrorState message={needsYou.failed} onDismiss={needsYou.dismiss} />}
       {!closed &&
         rowsOf(spaces, (s) => tree.open(s.id) !== false).map(({ space, depth, hasChildren, lines }) => {
           const isOpen = tree.open(space.id) !== false;
@@ -102,10 +111,14 @@ function Link({
               icons={
                 <>
                   <Lines lines={lines} />
-                  <span className="ms-icon">
-                    {/* What it was doing when last heard isn't what it's doing now. */}
-                    <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
-                  </span>
+                  {space.needsYou ? (
+                    <NeedsYouMark />
+                  ) : (
+                    <span className="ms-icon">
+                      {/* What it was doing when last heard isn't what it's doing now. */}
+                      <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
+                    </span>
+                  )}
                 </>
               }
               actions={
@@ -124,6 +137,13 @@ function Link({
                 )
               }
               selected={selected}
+              // Not of a release from before, which doesn't say its mark.
+              menu={
+                operate && reachable && space.needsYou !== undefined
+                  ? [needsYouItem(space.needsYou, (marked) => needsYou.set(space.id, marked))]
+                  : undefined
+              }
+              menuHeading={space.name}
               onOpen={() => onOpen({ link: id, space: space.id })}
             >
               {space.name}
@@ -148,6 +168,7 @@ export function LinkedList({
   open?: OpenLinked;
   onOpen: (to: OpenLinked) => void;
   notMoved?: NotMoved;
+  onChanged: () => void;
 }) {
   const machines = new Set(props.data.spaces?.map(machineOf));
   return linked.filter(listed).map((l) => <Link key={l.id} linked={l} machines={machines} {...props} />);

@@ -114,6 +114,32 @@ const titlesOf = (of: BoardOf, cards: TrackerCard[]): string[] =>
     .filter((c) => isShown(of, c))
     .flatMap((c) => [...(c.title ? [c.title] : []), ...titlesOf(of, c.subtasks ?? [])]);
 
+/** How long a finished task stays on a board without asking for older ones (see requests/board.ts). */
+const DONE_MS = 24 * 3600_000;
+
+/**
+ * The board of all spaces, asked with every finished task, as if those the link isn't shown weren't there: a part of
+ * one in a space that is shown is listed by itself, as on that space's own board. `older`: whether the finished ones
+ * from before are asked for; that there are any is said of the shown ones alone.
+ */
+export function uncovered(board: TrackerBoard, of: BoardOf, older: boolean): TrackerBoard {
+  const parts = (cards: TrackerCard[]): TrackerCard[] =>
+    cards.flatMap((c) => (isShown(of, c) ? [c] : parts(c.subtasks ?? [])));
+  const found = parts([board.blocked, board.running, board.queued, board.sleeping, board.done].flat());
+  const recent = new Date(Date.now() - DONE_MS).toISOString();
+  const old = (c: TrackerCard) => !!c.doneAt && c.doneAt < recent;
+  const listed = (status: TrackerCard["status"]) => found.filter((c) => c.status === status && (older || !old(c)));
+  return {
+    blocked: listed("blocked"),
+    running: listed("running"),
+    queued: listed("queued"),
+    sleeping: listed("sleeping"),
+    // Hoisted ones come from all over it.
+    done: listed("done").sort((a, b) => (a.doneAt ?? "").localeCompare(b.doneAt ?? "")),
+    older: found.some(old),
+  };
+}
+
 export function shownBoard({ blocked, running, queued, sleeping, done, older }: TrackerBoard, of: BoardOf) {
   const titles = new Set(titlesOf(of, [blocked, running, queued, sleeping, done].flat()));
   const shown = (cards: TrackerCard[]) => cards.filter((c) => isShown(of, c)).map((c) => shownCard(of, c, titles));

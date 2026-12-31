@@ -19,7 +19,7 @@ export const hostStatusText = (host: HostInfo) =>
           ? "Not connected"
           : host.client
             ? "Connecting…"
-            : "Not checked";
+            : "Not tested";
 
 /** Why it isn't connected: what it said, or in words what "stopped" means. */
 export const hostError = ({ error }: HostInfo) =>

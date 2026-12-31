@@ -10,6 +10,7 @@ import { DeleteSpaceDialog } from "./DeleteSpaceDialog";
 import { DropMove } from "./DropMove";
 import { MoveSpaceDialog } from "./MoveSpaceDialog";
 import { NewSpaceForm } from "./NewSpaceForm";
+import { needsYouItem } from "./needsYouItem";
 import { SpaceColorPopover } from "./SpaceColorPopover";
 import { SpaceSettingsDialog } from "./SpaceSettingsDialog";
 import { updateSpace } from "./spaceSettings";
@@ -60,14 +61,10 @@ export function useSpaceActions(spaces: Spaces, nav: Pick<NavigatorState, "mode"
     const items: MenuItem[] = [
       { label: "New subspace", icon: "plus", onSelect: () => setNewSpaceIn(s.id) },
       { label: "Rename", icon: "rename", onSelect: () => setRenaming(s) },
-      {
-        label: s.needsYou ? "Clear needs you" : "Needs you",
-        icon: "alert",
-        onSelect: async () => {
-          await updateSpace(s.id, { settings: { needsYou: !s.needsYou } });
-          void spaces.refresh();
-        },
-      },
+      needsYouItem(s.needsYou, async (needsYou) => {
+        await updateSpace(s.id, { settings: { needsYou } });
+        void spaces.refresh();
+      }),
       { label: "Tags…", icon: "tag", onSelect: () => setTagging(s) },
       { label: "Color…", icon: "palette", onSelect: (anchor) => setColoring({ space: s, anchor }) },
       { label: "Settings", icon: "sliders", onSelect: () => setSettingsOf(s.id) },

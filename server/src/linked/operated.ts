@@ -7,6 +7,7 @@ import {
   inboxEntryOf,
   type LinkApiCall,
   type LinkGuard,
+  LinkNeedsYou,
   type LoosestMode,
   linkApiRoute,
   PermissionAnswer,
@@ -34,7 +35,14 @@ import { followed } from "../spaces/docs";
 import { LinkedError, type Links } from "./links";
 import { guardSchedule, isScheduleGuard, shownSchedules, told } from "./operated-schedules";
 import { type LinkTerminals, linkSeesTerminal, NAME_TAKEN, newTerminal, toldTerminal } from "./operated-terminals";
-import { guardTracker, isTrackerGuard, type LinkTracker, shownBoard } from "./operated-tracker";
+import {
+  type BoardOf,
+  guardTracker,
+  isTrackerGuard,
+  type LinkTracker,
+  shownBoard,
+  uncovered,
+} from "./operated-tracker";
 import { changedEvents, type Event } from "./sse";
 import type { LinkRecord } from "./store";
 
@@ -227,7 +235,9 @@ export class Operated {
       ...(said !== undefined && { "content-type": "application/json" }),
       ...(ifMatch !== undefined && { "if-match": ifMatch }),
     };
-    const request = new Request(`http://link${pathname}${query && `?${query}`}`, {
+    // All spaces' board is read whole, and cut down here to what the link is shown (see uncovered).
+    const own = route.guard === "boards" ? "older=1" : query;
+    const request = new Request(`http://link${pathname}${own && `?${own}`}`, {
       method,
       headers,
       ...(passed !== undefined && { body: JSON.stringify(passed) }),
@@ -241,7 +251,7 @@ export class Operated {
     if (answer.status === 204) return new Response(null, { status: 202 });
     if (route.answer === "events") return this.stream(linkId, route, answer, gone);
     if (route.answer === "terminal") return this.terminalStream(link, route, answer, gone);
-    return this.kept(link, route, answer);
+    return this.kept(link, route, answer, searchParams.has("older"));
   }
 
   private shows(link: LinkRecord) {
@@ -329,7 +339,8 @@ export class Operated {
     };
   }
 
-  private async keptBoard(link: LinkRecord, board: TrackerBoard): Promise<TrackerBoard> {
+  /** `older`: with every finished task, asked of all spaces' board, where parts of hidden ones are listed by themselves. */
+  private async keptBoard(link: LinkRecord, board: TrackerBoard, older?: boolean): Promise<TrackerBoard> {
     const of = this.trackerOf(link);
     const all = [board.blocked, board.running, board.queued, board.sleeping, board.done].flat();
     const scheduled = all.some((c: TrackerCard) => c.schedule !== undefined);
@@ -343,7 +354,7 @@ export class Operated {
       turns.set(space, known);
       return known;
     };
-    return shownBoard(board, {
+    const by: BoardOf = {
       ...of,
       anotherTurn,
       anotherMessage: (id) => {
@@ -351,7 +362,8 @@ export class Operated {
         return !!entry && this.opts.another(link.id, entry);
       },
       anotherSchedule: (id) => of.anothers(tasks.find((t) => t.id === id)?.link),
-    });
+    };
+    return shownBoard(older === undefined ? board : uncovered(board, by, older), by);
   }
 
   private guard(link: LinkRecord, { guard, params }: Route, body: unknown) {
@@ -365,6 +377,8 @@ export class Operated {
       const asked = PermissionAnswer.safeParse(body);
       if (!asked.success || !allowsAnswer(cap, asked.data.optionId)) throw loose();
     }
+    if (guard === "needs-you" && !LinkNeedsYou.safeParse(body).success)
+      throw new LinkedError("only the \u201cneeds you\u201d mark can be changed over a link", 403);
     if (guard === "write") writable(params, body, this.opts.folderOf(params.space ?? params.id ?? ""));
     if (guard === "entry" || guard === "own") this.guardEntry(link.id, guard, decodeURIComponent(params.entry ?? ""));
   }
@@ -382,9 +396,15 @@ export class Operated {
     link: LinkRecord,
     { guard, params, answer: answerOf }: Route,
     answer: Response,
+    older: boolean,
   ): Promise<Response> {
     const { id, gives } = link;
     const hidden = (space: string) => this.opts.anotherTurn(id, space);
+    // The space as it's changed, with all its settings, stays here.
+    if (guard === "needs-you") {
+      await answer.body?.cancel();
+      return new Response(null, { status: 202 });
+    }
     if (guard === "terminals") {
       const all = TerminalList.parse(await answer.json());
       return Response.json(all.filter((t) => linkSeesTerminal(t, this.shows(link))).map(toldTerminal));
@@ -398,7 +418,10 @@ export class Operated {
       const all = TaskViewList.parse(await answer.json());
       return Response.json(shownSchedules(all, this.schedulesOf(link)).map(told));
     }
-    if (guard === "board") return Response.json(await this.keptBoard(link, TrackerBoard.parse(await answer.json())));
+    if (guard === "board" || guard === "boards") {
+      const board = TrackerBoard.parse(await answer.json());
+      return Response.json(await this.keptBoard(link, board, guard === "boards" ? older : undefined));
+    }
     if (guard === "tree") {
       const tree = passedTree(gives.loosestMode, SpaceTree.parse(await answer.json()), hidden);
       return Response.json(shownTree(tree, (space) => this.opts.links.shows(link, space)));

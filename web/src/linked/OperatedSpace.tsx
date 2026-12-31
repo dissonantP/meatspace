@@ -1,28 +1,33 @@
-import { type ChatItem, type SpaceInboxEntry, SpaceTree, type TaskView } from "@meatspace/shared";
+import type { ChatItem, SpaceInboxEntry, TaskView } from "@meatspace/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
 import { arrived } from "../chat/pendingMessages";
 import { Files } from "../files/Files";
-import { FILES_START, type FilesPlace, type Route } from "../route";
+import { FILES_START, type FilesPlace, keepingNav, navigate, type Route } from "../route";
 import { OpenFileContext } from "../space/openFile";
 import { Terminals } from "../space/Terminals";
 import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
-import { type Space, type Spaces, spacesFrom, viewOf } from "../spaces/spaces";
+import { needsYouItem } from "../spaces/needsYouItem";
+import type { Spaces } from "../spaces/spaces";
 import { ScheduledNotice } from "../tasks/ScheduledNotice";
 import { TasksTable } from "../tasks/TasksTable";
+import { BoardButton, BoardDrop } from "../tracker/BoardDrop";
 import { Board } from "../tracker/Tracker";
 import { ForeignText } from "../ui/Markdown";
+import { Menu } from "../ui/Menu";
 import { StateIndicator } from "../ui/State";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { useStoredFlag } from "../ui/storedFlag";
 import { Tabs, tabId } from "../ui/Tabs";
-import { usePolled } from "../usePolled";
 import { linkedId, linkedParts } from "./address";
 import { LinkedSpaceView } from "./LinkedSpaceView";
 import { dismissLinked, sendLinked, useLinkedChat } from "./linked";
+import { useOperatedSpaces } from "./operatedSpaces";
 import { type Pending, PendingSent } from "./PendingSent";
+import { useNeedsYou } from "./useNeedsYou";
 import "../space/space.css";
 import "../spaces/machine.css";
 
@@ -34,28 +39,6 @@ const PARTS: { value: "chat" | "tracker" | "files" | "terminals" | "scheduled"; 
   { value: "terminals", label: "Terminals" },
   { value: "scheduled", label: "Scheduled" },
 ];
-
-/** How often its spaces are read again, as this Meatspace's own are. */
-const POLL_MS = 3000;
-
-const parse = (body: unknown) => spacesFrom(SpaceTree.parse(body));
-
-/** A space there, and whether its agent CLI waits for a login, which is done on that machine. */
-type Operated = Space & { loggedOut?: true };
-
-/**
- * The other one's space as the chat takes one: under both ids, and with its CLI's login left to its own machine. Its
- * folder's path is that machine's, which only names what's in it.
- */
-function operated(link: string, { loginRequired, parent, children, ...space }: Space): Operated {
-  return {
-    ...space,
-    ...(loginRequired && { loggedOut: true }),
-    id: linkedId(link, space.id),
-    ...(parent && { parent: linkedId(link, parent) }),
-    children: children.map((child) => linkedId(link, child)),
-  };
-}
 
 /** Only for the shape of a message looked for: it's never posted. */
 const never = () => Promise.reject<Response>();
@@ -114,13 +97,36 @@ function Scheduled(props: { spaces: Spaces; spaceId: string; there: string; unre
 }
 
 /** A space of a linked Meatspace that lets this one's user operate it: its parts, as one of this one's own. */
-export function OperatedSpace({ link, name: on, space: id }: { link: string; name: string; space: string }) {
-  const { value, error, refresh } = usePolled(`/api/linked/${encodeURIComponent(link)}/api/spaces`, parse, POLL_MS);
-  const spaces = value?.map((s) => operated(link, s));
+export function OperatedSpace(props: {
+  link: string;
+  name: string;
+  space: string;
+  marks: boolean;
+  linkedChanged: () => void;
+  /** Opened for its tasks, not its chat. */
+  tasks: boolean;
+}) {
+  const { link, name: on, space: id, marks, linkedChanged, tasks } = props;
+  const { spaces, view, error, refresh, changed } = useOperatedSpaces(link);
   const space = spaces?.find((s) => s.id === linkedId(link, id));
   const unsent = useUnsent(link, id);
+  const [boardOpen, setBoardOpen] = useStoredFlag(`meatspace.boardOpen.${linkedId(link, id)}`);
+  const dropId = useId();
+  const needsYou = useNeedsYou(link, () => {
+    linkedChanged();
+    return refresh();
+  });
   const panel = useId();
-  const [tab, setTab] = useState<(typeof PARTS)[number]["value"]>("chat");
+  const [tab, setTab] = useState<(typeof PARTS)[number]["value"]>(tasks ? "tracker" : "chat");
+  // Led to its tasks while it's already open.
+  useEffect(() => {
+    if (tasks) setTab("tracker");
+  }, [tasks]);
+  /** Picking another tab leaves the tasks' address, or a reload would lead back to them. */
+  const show = (to: typeof tab) => {
+    setTab(to);
+    if (tasks && to !== "tracker") navigate(keepingNav({ view: "linked", link, space: id }), { replace: true });
+  };
   const [place, setPlace] = useState<FilesPlace>(FILES_START);
   const [terminal, setTerminal] = useState<string>();
   // Once opened, Files stays behind the chat: what's being written there isn't lost.
@@ -128,11 +134,11 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   if (tab === "files" && !filesOpened) setFilesOpened(true);
   // With a space already shown, the tabs stay, and Files with them: what's being written there isn't lost.
   const gone = unsent.reachable === false;
-  if ((gone && !space) || (!value && error)) return <LinkedSpaceView link={link} name={on} space={id} />;
+  if ((gone && !space) || (!spaces && error)) return <LinkedSpaceView link={link} name={on} space={id} />;
   if (!space)
     return (
       <section className="ms-space">
-        {error || value ? (
+        {error || spaces ? (
           <ErrorState message={error ?? `this space isn't there any more on ${on}`} />
         ) : (
           <LoadingState />
@@ -142,8 +148,8 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
   // Named by either id, as what's said there names its own.
   const spaceOf = (named: string) => spaces?.find((s) => s.id === named || linkedParts(s.id)?.space === named);
   const routeTo = (named: string): Route => ({ view: "linked", link, space: linkedParts(named)?.space ?? named });
-  const changed = async () => void (await refresh());
-  const all = viewOf(spaces as [Space, ...Space[]], undefined, changed, false);
+  const all = view as Spaces;
+  const dropped = boardOpen && tab !== "tracker";
   return (
     <section className="ms-space" aria-label={space.name}>
       <header className="ms-space-head ms-linked-head">
@@ -155,17 +161,44 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
             </h1>
             {gone ? <OfflineChip host={on} /> : <MachineChip space={{ host: on }} />}
           </div>
+          {marks && !gone && (
+            <Menu label="More" items={[needsYouItem(space.needsYou, (marked) => needsYou.set(id, marked))]} />
+          )}
         </div>
       </header>
       {error && !gone && <ErrorState message={error} />}
+      {needsYou.failed && <ErrorState message={needsYou.failed} onDismiss={needsYou.dismiss} />}
       {space.loggedOut && <ErrorState message={`Its agent CLI is logged out: log in on ${on}`} />}
       <div className="ms-space-tabrow">
-        <Tabs label="Space" tabs={PARTS} value={tab} onChange={setTab} panel={panel} />
+        <Tabs
+          label="Space"
+          tabs={PARTS}
+          value={tab}
+          onChange={show}
+          panel={panel}
+          actions={(t) =>
+            t === "tracker" &&
+            tab !== "tracker" && (
+              <BoardButton dropped={dropped} controls={dropId} onToggle={() => setBoardOpen(!dropped)} />
+            )
+          }
+        />
         {tab === "chat" && !gone && <ChatOptions />}
       </div>
       <ForeignText value>
+        {dropped && (
+          <BoardDrop
+            id={dropId}
+            spaces={all}
+            space={space.id}
+            overChat={tab === "chat"}
+            there={on}
+            onOwnChat={() => show("chat")}
+            unreachable={gone}
+          />
+        )}
         {/* A path in the chat opens in Files. */}
-        <OpenFileContext value={(_, file) => (setPlace({ view: "all", file }), setTab("files"))}>
+        <OpenFileContext value={(_, file) => (setPlace({ view: "all", file }), show("files"))}>
           <div className="ms-space-body" data-tab={tab} role="tabpanel" id={panel} aria-labelledby={tabId(panel, tab)}>
             {tab === "chat" &&
               (gone ? (
@@ -182,7 +215,7 @@ export function OperatedSpace({ link, name: on, space: id }: { link: string; nam
                   spaces={all}
                   space={space.id}
                   there={on}
-                  onOwnChat={() => setTab("chat")}
+                  onOwnChat={() => show("chat")}
                   unreachable={gone}
                 />
               </>

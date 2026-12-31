@@ -116,6 +116,7 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     openPin={openPin}
                     page={route.view === "tracker" || route.view === "daily" ? route.view : undefined}
                     linked={linked.value ?? []}
+                    linkedChanged={() => void linked.refresh()}
                     openedLinked={route.view === "linked" ? route : undefined}
                     nav={nav}
                     actions={actions}
@@ -128,7 +129,9 @@ export function Shell({ route, onError }: { route: Route; onError: (e: unknown) 
                     link={route.link}
                     info={linked.value?.find((l) => l.id === route.link)}
                     space={route.space}
+                    tasks={!!route.tasks}
                     loading={!linked.value && !linked.error}
+                    linkedChanged={() => void linked.refresh()}
                   />
                 ) : route.view === "tracker" ? (
                   <Tracker spaces={spaces} space={route.space} routeTo={nav.routeTo} />

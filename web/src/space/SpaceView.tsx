@@ -17,7 +17,7 @@ import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
-import { BoardDrop } from "../tracker/BoardDrop";
+import { BoardButton, BoardDrop } from "../tracker/BoardDrop";
 import { TasksTab } from "../tracker/TasksTab";
 import { IconButton } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -213,14 +213,7 @@ function SpaceView(props: Props & { space: Space }) {
               actions={(t) =>
                 t === "tracker" &&
                 tab !== "tracker" && (
-                  <IconButton
-                    name="down"
-                    label="Task board"
-                    className="ghost ms-board-button"
-                    aria-expanded={dropped}
-                    aria-controls={dropped ? dropId : undefined}
-                    onClick={() => setBoardOpen(!dropped)}
-                  />
+                  <BoardButton dropped={dropped} controls={dropId} onToggle={() => setBoardOpen(!dropped)} />
                 )
               }
             />

@@ -186,3 +186,23 @@ test("the tracker is asked only of a shown space, and a task of one that isn't i
   await expect(ops.call("l1", { method: "DELETE", path: "requests/r1" })).rejects.toThrow("no longer there");
   expect(asked).toEqual([]);
 });
+
+test("of a space's settings only its needs-you mark is changed, and nothing of the space comes back", async () => {
+  const change = (ops: Operated, settings: object, more: object = {}) =>
+    ops.call("l1", { method: "PATCH", path: "spaces/s1", body: JSON.stringify({ settings, ...more }) });
+  const { ops, asked } = operated();
+  for (const refused of [
+    change(ops, {}),
+    change(ops, { needsYou: false, permissionMode: "bypassPermissions" }),
+    change(ops, { needsYou: false }, { name: "Renamed" }),
+    change(ops, { folder: { kind: "auto" } }),
+    ops.call("l1", { method: "PATCH", path: "spaces/s1" }),
+    change(operated({ spaces: ["s2" as never] }).ops, { needsYou: false }),
+    change(operated({ level: "chat-only" }).ops, { needsYou: false }),
+  ])
+    await expect(refused).rejects.toThrow();
+  expect(asked).toEqual([]);
+  const answer = await change(ops, { needsYou: false });
+  expect([answer.status, await answer.text()]).toEqual([202, ""]);
+  expect(asked).toEqual([{ path: "/api/spaces/s1", body: '{"settings":{"needsYou":false}}' }]);
+});

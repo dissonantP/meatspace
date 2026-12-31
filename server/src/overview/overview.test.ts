@@ -88,6 +88,12 @@ test("asleep, offline and hosts without the client are never ticked as checked",
   });
 });
 
+test("every offline machine is named, however many", async () => {
+  const machines = ["a", "b", "c", "d"].map((name) => machine({ name, connected: false }));
+  const [line] = (await overview(facts({ machines })).list()).working;
+  expect(line?.detail).toBe("0 of 4 connected · a, b, c and d offline");
+});
+
 test("a plain SSH machine that stopped or failed is named as such, and isn't ticked", async () => {
   const plainHosts = [
     { name: "up", connected: true },

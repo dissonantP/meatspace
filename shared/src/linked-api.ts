@@ -35,6 +35,7 @@ export type LinkGuard =
   | "work"
   | "runs"
   | "write"
+  | "needs-you"
   | TerminalGuard
   | ScheduleGuard
   | TrackerGuard;
@@ -52,7 +53,7 @@ export const SCHEDULE_GUARDS = [
 ] as const;
 export type ScheduleGuard = (typeof SCHEDULE_GUARDS)[number];
 
-export const TRACKER_GUARDS = ["board", "add-task", "change-task", "remove-task", "aside"] as const;
+export const TRACKER_GUARDS = ["board", "boards", "add-task", "change-task", "remove-task", "aside"] as const;
 export type TrackerGuard = (typeof TRACKER_GUARDS)[number];
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -64,6 +65,8 @@ const AGENT = "spaces/:space/agent";
 
 const ROUTES: Route[] = [
   ["GET", "spaces", SpaceTree, "tree"],
+  // Of a space's settings, only its "needs you" mark.
+  ["PATCH", "spaces/:space", "nothing", "needs-you"],
   ["GET", AGENT, AgentSession.nullable(), "session"],
   ["GET", `${AGENT}/events`, "events"],
   ["GET", `${AGENT}/work`, SessionWork, "work"],
@@ -98,6 +101,8 @@ const ROUTES: Route[] = [
   ["GET", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
   ["HEAD", "spaces/:space/attachment/*name", "bytes", undefined, ["download"]],
   ["GET", "requests", TrackerBoard, "board", ["space", "older"]],
+  // All the shown spaces' at once. Its own path, so that a release from before says it needs an update.
+  ["GET", "requests/all", TrackerBoard, "boards", ["older"]],
   ["POST", "requests", z.object({ id: z.string() }), "add-task"],
   ["POST", "requests/aside", "nothing", "aside"],
   ["PATCH", "requests/:request", "nothing", "change-task"],
@@ -120,6 +125,9 @@ const ROUTES: Route[] = [
   ["POST", "terminals/:terminal/input", "nothing", "typed"],
   ["POST", "terminals/:terminal/size", "nothing", "typed"],
 ];
+
+/** All that can be changed of a space over a link. */
+export const LinkNeedsYou = z.strictObject({ settings: z.strictObject({ needsYou: z.boolean() }) });
 
 /** A part of a path: an id, never one that would climb out of its place or start a query. */
 const PART = "(?!\\.{1,2}(?:/|$))(?:[A-Za-z0-9._~:@!-]|%3A|%40|%20)+";

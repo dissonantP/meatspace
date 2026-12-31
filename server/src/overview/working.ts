@@ -2,9 +2,6 @@ import { isReady, type Need, type Working } from "@meatspace/shared";
 import type { Facts } from "./facts";
 import { listed, plural } from "./words";
 
-/** "a and b", or how many once that's too long to read. */
-const which = (names: string[]) => (names.length > 3 ? plural(names.length, "machine") : listed(names));
-
 /** How the machines are: a tick only when each is connected or asleep. Each one that isn't connected is named. */
 function machineLine({ machines, plainHosts }: Facts): Working | undefined {
   const all = [
@@ -22,11 +19,11 @@ function machineLine({ machines, plainHosts }: Facts): Working | undefined {
   const untested = named(rest.filter((m) => !m.client && !m.error));
   const detail = [
     `${all.filter((m) => m.connected).length} of ${all.length} connected`,
-    asleep.length && `${which(asleep)} asleep`,
-    offline.length && `${which(offline)} offline`,
-    stopped.length && `${which(stopped)} stopped`,
-    failed.length && `${which(failed)} failed to connect`,
-    untested.length && `${which(untested)} not tested`,
+    asleep.length && `${listed(asleep)} asleep`,
+    offline.length && `${listed(offline)} offline`,
+    stopped.length && `${listed(stopped)} stopped`,
+    failed.length && `${listed(failed)} failed to connect`,
+    untested.length && `${listed(untested)} not tested`,
   ].filter(Boolean);
   return { label: "Machines", detail: detail.join(" · "), ok: !rest.length };
 }

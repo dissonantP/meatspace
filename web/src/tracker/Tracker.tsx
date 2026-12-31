@@ -1,5 +1,5 @@
 import type { TrackerCard } from "@meatspace/shared";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, postJson } from "../api";
 import { Link } from "../Link";
 import { linkedId, linkedParts, ownId } from "../linked/address";
@@ -17,7 +17,9 @@ import { CardDialog, type Changing } from "./CardDialog";
 import { CompactBoard } from "./CompactBoard";
 import { cardMenu } from "./cardMenu";
 import { COLUMNS } from "./columns";
+import { LinkedCardDialog, linkNameOf, useLinkedBoards } from "./LinkedBoards";
 import { cardIn, useBoard } from "./lastBoard";
+import { mergeBoards } from "./mergeBoards";
 import { TaskDetails } from "./TaskDetails";
 import { requestsUrl } from "./where";
 import "./tracker.css";
@@ -99,7 +101,23 @@ export function Board({
   unreachable?: boolean;
 }) {
   const [older, setOlder] = useState(false);
-  const { board, isLast, error, refresh } = useBoard(space, older, POLL_MS);
+  const own = useBoard(space, older, POLL_MS);
+  const { isLast, error } = own;
+  // The board of all spaces has the linked Meatspaces' tasks too.
+  const linked = useLinkedBoards(!space, older, POLL_MS);
+  const board = useMemo(() => own.board && mergeBoards(own.board, linked.boards), [own.board, linked.boards]);
+  /** Reads again, waiting only for the board `card` is on: another Meatspace may take long to answer. */
+  const refresh = async (card?: TrackerCard) => {
+    const link = space ? undefined : card && linkedParts(card.space.id)?.link;
+    if (link !== undefined) {
+      void own.refresh();
+      await linked.refresh(link);
+      return;
+    }
+    void linked.refresh();
+    const now = await own.refresh();
+    return now && mergeBoards(now, linked.boards);
+  };
   const [failed, setFailed] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<Changing>();
@@ -110,29 +128,37 @@ export function Board({
   // Where the columns don't all fit, it starts at the first one with cards: again once the server answers, if that's another.
   const filled = useRef<HTMLElement>(null);
   const startedAt = useRef<string>(undefined);
+  // Once the user has had a hand on it, it stays where they have it, unless it was still the last one.
+  const touched = useRef(false);
+  const touch = () => {
+    if (!isLast) touched.current = true;
+  };
   const firstFilled = board && COLUMNS.find(({ list }) => board[list].length)?.list;
   const loaded = !!board;
+  // A linked Meatspace's cards come after this one's: it starts again with them.
+  const arrived = linked.boards.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: what fills or empties later doesn't move it.
   useLayoutEffect(() => {
-    if (!loaded || firstFilled === startedAt.current) return;
+    if (!loaded || touched.current || firstFilled === startedAt.current) return;
     startedAt.current = firstFilled;
     filled.current?.scrollIntoView({ block: "nearest", inline: "start" });
-  }, [loaded, isLast]);
+  }, [loaded, isLast, arrived]);
 
   /** Does something whose failure shows above the board. */
-  const act = async (what: () => Promise<unknown>) => {
+  const act = async (card: TrackerCard, what: () => Promise<unknown>) => {
     setFailed(undefined);
     try {
       await what();
     } catch (e) {
       setFailed(errorText(e));
     }
-    await refresh();
+    await refresh(card);
   };
   const edit = (shown: TrackerCard) =>
-    void act(async () => {
+    void act(shown, async () => {
       let card: TrackerCard | undefined = shown;
-      if (isLast) {
+      // Only own ones are kept from last time.
+      if (isLast && (space || !linkedParts(shown.space.id))) {
         // Its text may have changed since. A board that can't be read says so itself.
         const now = await refresh();
         if (!now) return;
@@ -151,20 +177,29 @@ export function Board({
       ? [{ label: "Feedback", icon: "chat" as const, onSelect: () => setChanging({ card, what: "feedback" }) }]
       : []),
     ...(cardMenu(card, {
-      act: (what) => void act(what),
+      act: (what) => void act(card, what),
       onEdit: () => edit(card),
       onRemove: () => setChanging({ card, what: "remove" }),
     }) ?? []),
   ];
   const places: Places = {
-    chatOf: (card) => places.chatIn(doingOf(card)),
+    chatOf: (card) => {
+      const to = doingOf(card);
+      return card.space.gone && to === card.space.id ? undefined : places.chatIn(to);
+    },
     chatIn: (to) => {
-      if (!spaces.space(to) || (chatShown && to === space)) return undefined;
       const linked = linkedParts(to);
+      // A linked one's board only names spaces its link shows.
+      if ((!linked && !spaces.space(to)) || (chatShown && to === space)) return undefined;
       return linked ? { view: "linked", ...linked } : { view: "space", space: to, tab: "chat" };
     },
-    // A linked Meatspace's space has its tasks on its own tab, at no address.
-    tasksOf: ({ space: { id, gone } }) => (gone || linkedParts(id) ? undefined : { view: "tracker", space: id }),
+    // A linked Meatspace's space has its tasks on its own tab: none leads there from that tab's own board.
+    tasksOf: ({ space: { id, gone } }) => {
+      if (gone) return undefined;
+      const linked = linkedParts(id);
+      if (!linked) return { view: "tracker", space: id };
+      return id === space ? undefined : { view: "linked", ...linked, tasks: true };
+    },
     followed: (to) => {
       if (to.view === "linked" && linkedId(to.link, to.space) === space) onOwnChat?.();
     },
@@ -198,11 +233,24 @@ export function Board({
       />
     );
   };
+  // Of a linked card among own ones, whose spaces aren't among this one's.
+  const over = changing && linkNameOf(changing.card);
+  const linkOf = changing && linkedParts(changing.card.space.id)?.link;
+  const changedOn = over && linkOf ? { link: linkOf, there: over } : undefined;
   const showOlder = board.older && !older ? () => setOlder(true) : undefined;
   return (
     <div className="ms-tracker-body ms-pane" {...content}>
       {isLast && readError && <ErrorState message={readError} onRetry={() => void refresh()} />}
+      {linked.errors.map((e) => (
+        <ErrorState key={e.link} message={e.message} onRetry={() => void linked.refresh(e.link)} />
+      ))}
+      {linked.cuts.map(({ link, name }) => (
+        <p key={link} className="ms-board-cut">
+          {name} has more tasks than are shown here: its spaces' Tasks tabs have them all.
+        </p>
+      ))}
       {failed && !details && <ErrorState message={failed} onDismiss={() => setFailed(undefined)} />}
+      {linked.reader}
       {compact ? (
         <CompactBoard
           board={board}
@@ -212,7 +260,8 @@ export function Board({
           older={!!older}
         />
       ) : (
-        <div className="ms-board">
+        // biome-ignore lint/a11y/noStaticElementInteractions: it only notices the user's hand on it, and does nothing.
+        <div className="ms-board" onPointerDown={touch} onWheel={touch} onTouchStart={touch} onKeyDown={touch}>
           {COLUMNS.map(({ list, label }) => (
             <section
               key={list}
@@ -260,12 +309,20 @@ export function Board({
           onClose={close}
         />
       )}
-      {changing && (
+      {changing && changedOn && (
+        <LinkedCardDialog
+          {...changing}
+          {...changedOn}
+          onDone={() => refresh(changing.card)}
+          onClose={() => setChanging(undefined)}
+        />
+      )}
+      {changing && !changedOn && (
         <CardDialog
           {...changing}
           spaces={spaces}
           there={there}
-          onDone={refresh}
+          onDone={() => refresh(changing.card)}
           onClose={() => setChanging(undefined)}
         />
       )}

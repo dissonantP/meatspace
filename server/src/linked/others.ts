@@ -51,7 +51,7 @@ export type OthersOptions = {
   /** Calls the other end of a link of its own, while it's connected. */
   peerFetch?: (id: string) => ((path: string, init: LinkRequest) => Promise<Response>) | undefined;
   links: Links;
-  machines: Pick<Machines, "ask" | "connected" | "fetch" | "has" | "wake" | "list" | "on">;
+  machines: Pick<Machines, "ask" | "connected" | "fetch" | "has" | "wake" | "asleep" | "list" | "on">;
   /** The connection of a link this side dials or the other does, while it's up. */
   peers: (link: string) => Channel | undefined;
   spaces: SpaceStore;
@@ -136,18 +136,28 @@ export class Others {
     }
   }
 
-  /** Calls the API of the other end of the link, for this one's user, who it lets operate it. */
-  async call(id: string, call: LinkApiCall, signal?: AbortSignal): Promise<{ answer: Response; name: string }> {
+  /**
+   * Calls the API of the other end of the link, for this one's user, who it lets operate it. `passive`: it's read now
+   * and then, for a page that only lists, which is no reason to wake a machine or keep one awake.
+   */
+  async call(
+    id: string,
+    call: LinkApiCall,
+    signal?: AbortSignal,
+    passive?: boolean,
+  ): Promise<{ answer: Response; name: string }> {
     const link = this.opts.links.must(id);
     const { name } = link;
     if (!link.operate) throw new LinkedError(`${name} doesn't let you operate its spaces`, 403);
-    await this.wake(link);
+    if (!passive) await this.wake(link);
+    else if (link.way.kind === "client" && this.opts.machines.asleep(link.way.machine))
+      throw new LinkedError(`${name} is asleep`, 503);
     const fetch = this.fetcher(link);
     const approval = needsApproval(link);
     // 503: the App asks again by itself for what didn't get there.
     if (!fetch) throw new LinkedError(approval ?? `${name} can't be reached`, approval ? 409 : 503);
     const { path, init } = callInit(call, signal);
-    const answer = await fetch(path, init).catch((e) => {
+    const answer = await fetch(path, { ...init, ...(passive && { passive }) }).catch((e) => {
       if (signal?.aborted) throw e;
       throw new LinkedError(`${name} can't be reached`, 503);
     });

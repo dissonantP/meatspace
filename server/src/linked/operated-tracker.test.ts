@@ -1,7 +1,7 @@
 import type { TrackerBoard, TrackerCard } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import type { StoredRequest } from "../requests/store";
-import { type BoardOf, guardTracker, shownBoard } from "./operated-tracker";
+import { type BoardOf, guardTracker, shownBoard, uncovered } from "./operated-tracker";
 
 const task = (id: string, home: string, more: Partial<StoredRequest> = {}) =>
   ({ id, home, title: id, homeName: home, createdAt: "2026-01-01T00:00:00.000Z", ...more }) as StoredRequest;
@@ -118,4 +118,45 @@ test("nor what a turn with another link asks or was told, or what an agent said 
   ).blocked;
   expect(other?.title).toBeUndefined();
   expect(other?.ask).toEqual({ kind: "question" });
+});
+
+test("on all spaces' board a shown part of a hidden task is listed by itself, an old finished one only if asked", () => {
+  const long = "2020-01-01T00:00:00.000Z";
+  const old = card("old", "shown", { status: "done", doneAt: long });
+  const board: TrackerBoard = {
+    blocked: [],
+    running: [
+      card("top", "hidden", {
+        status: "running",
+        title: "not shown",
+        subtasks: [
+          card("part", "shown", { status: "queued" }),
+          old,
+          card("deep", "hidden", { subtasks: [card("deeper", "shown")] }),
+        ],
+      }),
+    ],
+    queued: [],
+    sleeping: [],
+    done: [card("mine", "shown", { status: "done", doneAt: "2021-01-01T00:00:00.000Z" })],
+    older: true,
+  };
+  const keys = (older: boolean) => {
+    const { blocked, queued, done, running } = uncovered(board, of, older);
+    return [blocked, running, queued, done].map((list) => list.map((c) => c.key));
+  };
+  expect(keys(false)).toEqual([["deeper"], [], ["part"], []]);
+  expect(keys(true)).toEqual([["deeper"], [], ["part"], ["old", "mine"]]);
+  expect(uncovered(board, of, false).older).toBe(true);
+  expect(JSON.stringify(uncovered(board, of, true))).not.toContain("not shown");
+});
+
+test("that a hidden space has old finished tasks isn't said", () => {
+  const hidden = card("old", "hidden", { status: "done", doneAt: "2020-01-01T00:00:00.000Z" });
+  const board = { blocked: [], running: [], queued: [], sleeping: [], done: [hidden], older: true };
+  expect(uncovered(board, of, false).older).toBe(false);
+});
+
+test("all spaces' tasks are read over a link without naming a space", () => {
+  expect(() => guardTracker("boards", of, {}, null, undefined)).not.toThrow();
 });
