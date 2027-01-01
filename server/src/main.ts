@@ -281,6 +281,7 @@ const {
   across,
 } = agentsWithChain({
   dayEnd: new DayEndSetting(config.configDir),
+  holding: { claudeDir: config.claudeDir, codexHome: codexHomeDir },
   registry,
   projectsDir: join(config.claudeDir, "projects"),
   notices: (id) => readNotices(join(config.claudeDir, "projects"), id),

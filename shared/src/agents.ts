@@ -122,11 +122,6 @@ export const AgentSession = z.object({
    * while the session is loaded, and absent if the agent has no modes.
    */
   modes: acpValue<acp.SessionModeState>().optional(),
-  /**
-   * The Meatspace whose message has it in Ask mode until the user writes (or picks a mode), by the user's name for
-   * the link.
-   */
-  askFrom: z.string().optional(),
   /** The models the agent offers and the one it's on. Like `modes`, only known while it's loaded. */
   model: SessionModel.optional(),
   /** The thinking levels (effort) the model offers and the one it's on; absent for a model without them. */

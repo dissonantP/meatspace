@@ -1,6 +1,7 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import type { AgentCliId, SkillOverrides } from "@meatspace/shared";
 import type { TurnChange } from "../async-tasks";
+import type { Guard } from "../held";
 import type { SessionRole } from "../runtime";
 
 /** What a session is started or loaded with, beyond its folder. */
@@ -12,6 +13,8 @@ export type SessionSetup = {
   skillOverrides?: SkillOverrides | undefined;
   windowSize?: number | undefined;
   readable?: readonly string[] | undefined;
+  /** The hook before every tool call that can hold it, on Meatspace's own machine (see ../held.ts). */
+  guard?: Guard | undefined;
 };
 
 /** Marks a block of a prompt as Meatspace's context rather than what was said, so it isn't shown in the chat. */

@@ -1,5 +1,6 @@
 import type { SkillOverrides } from "@meatspace/shared";
 import { ASYNC_TASKS_CAPABILITY_META, turnChange } from "../async-tasks";
+import type { Guard } from "../held";
 import type { SessionRole } from "../runtime";
 import { type AgentCli, isContext } from "./cli";
 
@@ -45,6 +46,7 @@ const HOOK_TIMEOUT_S = 24 * 60 * 60;
  * - the skill overrides, as the SDK's `settings` option (its flag-settings layer, above the user's
  *   and project's settings), so Meatspace's own config decides which skills a session sees.
  * - `readable` as the SDK's `additionalDirectories`: folders the session may read without asking (the attachments).
+ * - with `guard`, a PreToolUse hook running it before every tool call (see ../held.ts).
  * - with `tools`, a Stop hook calling `turn_stopped`, which tells us a turn Claude Code started itself is over (and a
  *   StopFailure hook, which runs instead when the turn dies on an API error), and
  *   a UserPromptSubmit hook that calls the session's `pending_briefing` tool (an MCP tool hook, so it
@@ -59,6 +61,7 @@ export function sessionMeta(
   tools?: boolean,
   windowSize?: number,
   readable?: readonly string[],
+  guard?: Guard,
 ) {
   const env = {
     MEATSPACE: "1",
@@ -71,6 +74,9 @@ export function sessionMeta(
   });
   const hooks = tools
     ? {
+        // Every tool call, whatever the mode and the user's rules: what holds a session (see ../held.ts). It refuses
+        // if it can't run.
+        ...(guard && { PreToolUse: [{ hooks: [{ type: "command", ...guard, timeout: 30, onFailure: "block" }] }] }),
         UserPromptSubmit: [call("pending_briefing", { prompt: "${prompt}" })],
         SessionStart: [{ matcher: "compact", ...call("after_compaction") }],
         Stop: [call("turn_stopped")],
@@ -103,8 +109,8 @@ export const claudeCli: AgentCli = {
   clientCapabilities: { elicitation: { form: {} }, _meta: ASYNC_TASKS_CAPABILITY_META },
   // Its hooks bring a turn's context and tell of turns it starts itself.
   needsContext: false,
-  sessionParams: ({ role, skillOverrides, tools, windowSize, readable }) =>
-    sessionMeta(role, skillOverrides, tools, windowSize, readable),
+  sessionParams: ({ role, skillOverrides, tools, windowSize, readable, guard }) =>
+    sessionMeta(role, skillOverrides, tools, windowSize, readable, guard),
   promptText: (text) => text,
   roleModel: (role) => (role?.model === "inherit" ? undefined : role?.model),
   effortId: "effort",

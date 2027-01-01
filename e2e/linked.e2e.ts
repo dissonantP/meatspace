@@ -66,6 +66,23 @@ async function heard(server: Server, id: string): Promise<string> {
   return JSON.stringify((await json<{ events: unknown[] }>(res)).events);
 }
 
+/** An agent on another machine can't be held to only asking: the message waits there until its user sends it on. */
+async function sendOn(server: Server, id: string, text: string) {
+  const queue = `/api/spaces/${id}/agent/queue`;
+  let entry: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const waiting = await json<{ id: string; text: string }[]>(await server.api.get(queue));
+        entry = waiting.find((e) => e.text.includes(text))?.id;
+        return entry;
+      },
+      { timeout: 30_000 },
+    )
+    .toBeDefined();
+  expect((await server.api.post(`${queue}/${entry}/send-now`)).ok()).toBe(true);
+}
+
 const mcp = (to: string, text: string) => `mcp message_agent ${JSON.stringify({ spaceId: to, text })}`;
 
 test.beforeAll(async () => {
@@ -128,10 +145,11 @@ test("there, only a shared space can be messaged, and it hears it as from outsid
   await say("mcp list_spaces {}");
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain(`linked:${onB}:${shared}`);
   await say(mcp(`contact:${shared}`, "please improve the thing"));
+  await sendOn(a, shared, "please improve the thing");
   await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("please improve the thing");
   const told = await heard(a, shared);
   expect(told).toContain('A message from an agent of the Meatspace on the machine \\"box\\"');
-  expect(told).toContain("don't run commands, change files");
+  expect(told).toContain("sent it on to you");
   expect(told).toContain(`linked:${onA}:${support}`);
 
   // A's agent answers, and B's answers that.
@@ -140,6 +158,7 @@ test("there, only a shared space can be messaged, and it hears it as from outsid
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("done, have a look");
   const reply = new RegExp(`reply:${onB}:[0-9a-f-]{36}`).exec(await heard(b, support))?.[0] as string;
   await say(mcp(reply, "thank you, it works"));
+  await sendOn(a, shared, "thank you, it works");
   await expect.poll(() => heard(a, shared), { timeout: 30_000 }).toContain("thank you, it works");
 });
 

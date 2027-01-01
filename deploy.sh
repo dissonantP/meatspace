@@ -43,8 +43,7 @@ script_api() {
 
 # One deploy at a time. Until it restarts the server, the file names the one that has the lock and says whether it has
 # still to pull ("waiting") or not ("built"): --now takes over from either, and any other deploy leaves it to the first.
-# The lock's file stays, and tells the server that this install is updated by this script, not by its Update button
-# (server/src/updates).
+# The Update button's program takes the same lock (server/src/updates).
 mine=$conf/deploy-waiting
 exec 9>>"$conf/deploy.lock"
 told=''
@@ -59,7 +58,7 @@ until flock -n 9; do
     told=$other
     kill -USR1 "$other" || true
   elif [ -z "$told" ]; then
-    echo "Another deploy is finishing; this one follows it."
+    echo "Another deploy or update is finishing; this one follows it."
     told=yes
   fi
   sleep 1
@@ -136,7 +135,7 @@ rm -f "$mine"
 # Tell every open app first, then give them a poll or two to show it (they poll every 3s).
 # Best effort: a server that isn't running has nobody to tell.
 if script_api POST restarting; then sleep 7; else echo "Couldn't announce the restart to open apps." >&2; fi
-./install.sh apply service
+./install.sh apply service 9>&-
 trap - EXIT
-./install.sh check smoke
+./install.sh check smoke 9>&-
 

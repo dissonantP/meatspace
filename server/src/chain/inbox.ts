@@ -55,8 +55,8 @@ export class InboxStore {
   }
 
   /** The session's oldest entry waiting for delivery; briefings aren't, they wait for its next prompt (see `heldBriefings`). */
-  next(to: string): InboxEntry | undefined {
-    return this.entries.find((e) => e.to === to && deliverable(e));
+  next(to: string, passing?: (id: string) => boolean): InboxEntry | undefined {
+    return this.entries.find((e) => e.to === to && deliverable(e) && !passing?.(e.id));
   }
 
   /** The briefings waiting for `to`'s next prompt, oldest first: they never start a turn of their own. */

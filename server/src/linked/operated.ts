@@ -105,8 +105,6 @@ function offeredSession(cap: LoosestMode, all: AgentSession, hidden: () => boole
   const { modes } = session;
   return {
     ...session,
-    // Which other link it was isn't this one's to hear.
-    ...(session.askFrom !== undefined && { askFrom: "another Meatspace" }),
     ...(modes && { modes: { ...modes, availableModes: modes.availableModes.filter((m) => allowsMode(cap, m.id)) } }),
     ...(waiting && { waiting: { ...waiting, request: offered(cap, waiting.request) } }),
   };

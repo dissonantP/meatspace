@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { type RoleFields, RoleId } from "@meatspace/shared";
 import { parseRole } from "../../roles/format";
+import { HELD_REFUSAL, refusedWhileHeld } from "../held";
 
 /**
  * Claude Code's agents (`<claude>/agents/<id>.md`) as Codex's, so `spawn_agent` takes their names as `agent_type`.
@@ -137,13 +138,28 @@ const TIMEOUT_S = 30;
  * Run before every tool call; exit 2 refuses it. Only a subagent has an `agent_type`. `Bash` is Codex's shell and
  * `wait` its code mode's wait for a script; the others named change nothing.
  */
-const GUARD_SCRIPT = `import { readFileSync } from "node:fs";
+const guardScript = () => `import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-const { agent_type: agent, tool_name: tool } = JSON.parse(readFileSync(0, "utf8"));
+${refusedWhileHeld.toString()}
+const { agent_type: agent, tool_name: tool, tool_input: input, session_id: session } = JSON.parse(readFileSync(0, "utf8"));
+// A held session, and while any is, every subagent: whose it is can't be told.
+const flags = join(import.meta.dirname, "held");
+let files = [];
+try {
+  files = readdirSync(flags);
+} catch (e) {
+  if (e.code !== "ENOENT") throw e;
+}
+const own = session + ".json";
+const held = files.includes(own) ? JSON.parse(readFileSync(join(flags, own), "utf8")) : undefined;
+if (held ? refusedWhileHeld(held, tool, input) : agent && files.some((f) => f.endsWith(".json"))) {
+  console.error(${JSON.stringify(HELD_REFUSAL)});
+  process.exit(2);
+}
 const limits = JSON.parse(readFileSync(join(import.meta.dirname, "${LIMITS}"), "utf8"));
-const held = agent && (Object.hasOwn(limits, agent) ? limits[agent] : { mcp: [], none: true });
-if (held && held !== true) {
-  const { none, shell, edit, web, mcp } = held;
+const limited = agent && (Object.hasOwn(limits, agent) ? limits[agent] : { mcp: [], none: true });
+if (limited && limited !== true) {
+  const { none, shell, edit, web, mcp } = limited;
   const allowed = tool.startsWith("mcp__")
     ? mcp === true || mcp.some((m) => tool === m || tool.startsWith(m + "__"))
     : (!none && ["wait", "view_image", "update_plan"].includes(tool)) || (shell && tool === "Bash") || (edit && tool === "apply_patch") || (web && tool === "webrun");
@@ -160,7 +176,7 @@ if (held && held !== true) {
  */
 export function guardConfig(home: string): string[] {
   const script = join(home, GUARD);
-  put(home, script, GUARD_SCRIPT);
+  put(home, script, guardScript());
   // What running sessions are held to stays; a new folder refuses every subagent until its first session.
   if (!existsSync(join(home, LIMITS))) put(home, join(home, LIMITS), "{}");
   const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`;

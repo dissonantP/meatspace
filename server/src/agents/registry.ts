@@ -29,10 +29,23 @@ export const SessionRecord = AgentSession.pick({
   earlier: z.array(z.string()).optional(),
   /** The permission mode it was last in, restored when it's loaded. */
   mode: z.string().optional(),
-  /** The mode to go back to, while it's in Ask mode for a turn over a link. */
+  /**
+   * A message from another Meatspace came in and the user hasn't written since: it can only ask (see held.ts).
+   * `askedAt`: when the turn that message started ended. `inAsk`: an older version left its agent in Ask mode.
+   */
+  held: z
+    .object({
+      to: z.array(z.string()),
+      report: z.boolean().optional(),
+      askedAt: z.string().optional(),
+      heldAt: z.string().optional(),
+      inAsk: z.boolean().optional(),
+    })
+    .optional(),
+  /** What the hook that holds it was loaded with (see held.ts); without one it can't be held until reloaded. */
+  guard: z.string().optional(),
+  /** Only read from before 599: the mode to go back to from the Ask mode a turn over a link put it in. */
   modeBefore: z.string().optional(),
-  /** Whose message it was, while `modeBefore` is there (see AgentSession). */
-  askFrom: z.string().optional(),
   /** The model picked for it in the App, restored when it's loaded. */
   model: z.string().optional(),
   /** The thinking level picked for it in the App, restored when it's loaded. */
@@ -89,7 +102,10 @@ export class Registry {
   constructor(dataDir: string) {
     this.file = join(dataDir, "sessions.json");
     this.records = existsSync(this.file)
-      ? z.array(SessionRecord).parse(JSON.parse(readFileSync(this.file, "utf8")))
+      ? z
+          .array(SessionRecord)
+          .parse(JSON.parse(readFileSync(this.file, "utf8")))
+          .map(fromAsk)
       : [];
   }
 
@@ -126,8 +142,11 @@ export class Registry {
   handover(): SpaceState<SessionRecord[]> {
     return {
       schema: z.array(SessionRecord),
-      // `askFrom` is this side's name for a link of its own: no other Meatspace's to hear.
-      export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)).map(({ askFrom: _, ...r }) => r),
+      // Who may be answered is by this side's links: no other Meatspace's to hear.
+      export: ({ sessions }) =>
+        this.records
+          .filter((r) => sessions.has(r.id))
+          .map(({ guard: _, held, ...r }) => ({ ...r, ...(held && { held: { to: [], askedAt: held.askedAt } }) })),
       import: (part, { spaces, sessions, logs, mode, folder, lost, role: named }) => {
         for (const { id, role } of part) {
           if (!SESSION_ID.test(id)) throw new Error(`bad session id: ${id}`);
@@ -145,7 +164,7 @@ export class Registry {
               lost: ______,
               earlier,
               modeBefore,
-              askFrom: _______,
+              guard: _______,
               role,
               ...r
             }) => ({
@@ -155,8 +174,9 @@ export class Registry {
               ...(lost.has(r.id) && { lost: true }),
               // Only logs that came along, never one of this side's.
               ...(earlier && { earlier: earlier.filter((id) => logs.has(id)) }),
-              // One that was in Ask for a turn over a link is back to what it was in.
               mode: mode(modeBefore ?? r.mode),
+              // From before 599, held by being in Ask mode: it still is.
+              ...(modeBefore && { held: { to: [] } }),
               ...(role && {
                 role: {
                   ...role,
@@ -176,6 +196,10 @@ export class Registry {
     };
   }
 }
+
+/** One held by being put in Ask mode, before 599: held as now, with its own mode back once its agent has the hook. */
+const fromAsk = ({ modeBefore, ...record }: SessionRecord): SessionRecord =>
+  modeBefore ? { ...record, mode: modeBefore, held: { to: [], inAsk: true } } : record;
 
 export class FolderError extends Error {}
 

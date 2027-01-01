@@ -38,7 +38,7 @@ A new version is code that will run as your account, so this trusts the repo you
 
 - The server only fetches the branch the checkout follows, from the checkout's own remote. No request names a remote, a branch or a commit. The daily fetch sends what any `git fetch` sends; it can be switched off.
 - Only your login can see it, check, switch it off or start it; an agent's token is refused. That is a guard of the API, not of the machine: an agent with a shell on this machine can change the checkout itself.
-- The update runs in a unit of its own (`meatspace-update.service`), from a copy of the old version's `deploy/update.ts`. Fetched code first runs when it's built.
+- The update runs in a unit of its own (`meatspace-update.service`), from a copy of the old version's `deploy/update.ts`. Fetched code first runs when it's built. It holds `deploy.lock` in the config folder, as `deploy.sh` does, so the two never run at once.
 - It moves only forward (`git merge --ff-only`) and refuses a checkout with changes of its own.
 
 ## Across machines
@@ -128,7 +128,7 @@ A machine can run the Meatspace client (`server/src/client`), as a service of th
 
 A link joins two Meatspaces, and each side's user says what the other gets: at first nothing. **Which spaces** show in the other's sidebar, and can be read there. **What it can do in them**, at one of the four levels, for everything that comes over the link, whether a person or an agent there wrote it: nothing (Isolated), only answers to what was sent from here (Replies only), messages (Chat only), or all this Meatspace's user can, including [operating](#operating-over-a-link) (Full access). **What it can take**: items of this one's own, one by one, and the Claude login ([below](#taking-from-a-link)). Only the user makes and changes links (`/api/linked`, the user's login), on both sides.
 
-Meatspace itself enforces: which spaces show and can be written to; who is refused at Isolated and Replies only; operating (approvals, stop, settings, attachments) only at Full access; and that below Full access nothing from there is ever kept as this user's words, so it starts no agent. At Chat only, **that an agent asks the user in its own chat before it acts is an instruction to it, not a wall**: it's told so with each message, and a yes that comes over the link doesn't count. What limits it there is the agent's own permission mode.
+Meatspace itself enforces: which spaces show and can be written to; who is refused at Isolated and Replies only; operating (approvals, stop, settings, attachments) only at Full access; and that below Full access nothing from there is ever kept as this user's words, so it starts no agent. At Chat only, and below it, [a turn started by what comes over the link runs nothing](#held-turns).
 
 A link of its own (Admin › Links, `linked/`):
 
@@ -149,6 +149,16 @@ For either kind:
 - A machine that's set to Isolated has its Meatspace count for nothing, whatever the link gives.
 - **This holds for the link only.** An agent that Meatspace runs on the other's machine is that machine's account. If a machine has Full access, the Meatspace on it can reach the one that added it through those agents ([above](#a-spaces-own-level)).
 - Permission and question cards are answered in the App of the Meatspace whose agent asks.
+
+### Held turns
+
+A turn that a linked Meatspace's words start, below Full access, can run nothing (task 599, `agents/held.ts`). The agent says what it was messaged about and asks; it acts in the turn the user's answer starts, in the mode the user has set.
+
+- A hook before every tool call refuses it, reads included, whatever the permission mode and the user's allow rules, and also when the hook can't run. What still works: answering the sender, `report` for a worker the sender had started, `whoami`, clearing the "needs you" mark, and loading a tool's description. Permission requests and questions are declined without a card, and Meatspace refuses its own tools too.
+- It holds until the user writes, in a message written after that turn ended: also through reports, schedules, turns the agent starts itself, a restart and a change of mode. Background subagents of the user's earlier turn are refused meanwhile.
+- `@` in the sender's text is replaced, as Claude Code reads the file it names before any hook.
+- Where it can't be enforced, the message isn't given to the agent; it waits in the queue until the user presses Send now, which gives it to the agent to act on in its own mode. That's a space on a client or SSH machine, Claude Code with hooks switched off in its settings, and Codex with background work running (it can type into a terminal it left open without its hook).
+- What it doesn't cover: **after the user writes anything, not only a yes, it's the agent's judgement**, with the other's words in its context; what's already in the conversation can be told to the sender; and Codex's hosted web search isn't held by a hook.
 
 ### Operating over a link
 

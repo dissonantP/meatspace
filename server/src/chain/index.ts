@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { type AgentsAcross, plainReply, sentByUser } from "@meatspace/shared";
 import type { ActivityLog } from "../activity/log";
 import type { AppApi } from "../agent-api/call";
+import { HeldTurns } from "../agents/held";
 import { AgentManager, type AgentManagerOptions } from "../agents/manager";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import { DailyGoals, type DailyGoalsOptions } from "../daily/daily";
@@ -72,6 +73,11 @@ export function agentsWithChain(
     replies?: RepliesSetting;
     /** The links to other Meatspaces, made once the machines there are; left out by tests that don't use them. */
     linking?: () => Linking | undefined;
+    /**
+     * Claude Code's folder and Meatspace's Codex one, for holding a session to only asking (see agents/held.ts);
+     * left out by tests that don't use it, whose sessions can't be held.
+     */
+    holding?: { claudeDir: string; codexHome: string };
     /** See `TrackerOptions`. */
     linkRefuses?: TrackerOptions["linkRefuses"];
   },
@@ -114,12 +120,14 @@ export function agentsWithChain(
     replies,
     linking,
     linkRefuses,
+    holding,
     ...rest
   } = opts;
   const record = activity.record;
   const calls = new ToolCalls(dataDir);
   const agents: AgentManager = new AgentManager({
     ...rest,
+    ...(holding && { held: new HeldTurns({ ...holding, dataDir, registry: rest.registry }) }),
     ...(replies && { replySettings: () => replies.settings() }),
     onHold,
     heldSince,

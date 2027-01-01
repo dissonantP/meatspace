@@ -10,8 +10,8 @@ import { Checkout, FetchError } from "./checkout";
 
 const run = promisify(execFile);
 const UNIT = "meatspace-update.service";
-/** deploy.sh makes this in the config folder and leaves it there, so an install that has it is deployed by that. */
-export const DEPLOY_MARK = "deploy.lock";
+/** In the config folder: held by deploy.sh while it runs, and by an update, so only one of them changes the checkout. */
+export const DEPLOY_LOCK = "deploy.lock";
 /** How often it looks for a newer version, and how often it sees whether that's due. */
 const CHECK_MS = 24 * 3600_000;
 const DUE_MS = 3600_000;
@@ -84,13 +84,7 @@ export class Updates {
     writeJsonFile(this.file, { ...this.stored(), ...change });
   }
 
-  private async kind(): Promise<UpdateInfo["kind"]> {
-    const kind = await this.installKind();
-    // Looked at every time: the first deploy.sh may run while this server does.
-    return kind !== "none" && existsSync(join(this.opts.configDir, DEPLOY_MARK)) ? "developed" : kind;
-  }
-
-  private installKind() {
+  private kind() {
     this.known ??= this.findKind().catch((e) => {
       this.known = undefined;
       throw e;
@@ -107,7 +101,7 @@ export class Updates {
   async info({ blockers = false } = {}): Promise<UpdateInfo> {
     const [kind, running] = await Promise.all([this.kind(), this.running]);
     const { check, checkedAt, target, problem, said } = this.stored();
-    const offered = kind === "button" || kind === "by-hand";
+    const offered = kind !== "none";
     const newer =
       offered && target && (await this.checkout.isBehind(target)) ? await this.checkout.version(target) : undefined;
     const blocked = blockers && newer ? await this.checkout.blocker(target) : undefined;
@@ -133,7 +127,7 @@ export class Updates {
   /** Looks now. A failed look is kept, to be shown. */
   async check() {
     const kind = await this.kind();
-    if (kind !== "button" && kind !== "by-hand") return;
+    if (kind === "none") return;
     const checkedAt = new Date().toISOString();
     try {
       this.store({ checkedAt, target: await this.checkout.fetch(), problem: undefined, said: undefined });
@@ -203,6 +197,12 @@ export class Updates {
     const blocked = await this.checkout.blocker(target);
     if (blocked) throw new UpdateRefused(blocked);
     const { root, configDir } = this.opts;
+    const lock = join(configDir, DEPLOY_LOCK);
+    await run("flock", ["--nonblock", lock, "true"]).catch((e: { code?: unknown }) => {
+      // 1: someone holds it.
+      if (e.code !== 1) throw e;
+      throw new UpdateRefused("deploy.sh is running here. Update once it's done.");
+    });
     // Run from a copy, as the update replaces the original.
     const program = join(root, ".update/update.ts");
     mkdirSync(dirname(program), { recursive: true });
@@ -218,6 +218,11 @@ export class Updates {
       "--quiet",
       `--unit=${UNIT}`,
       `--setenv=PATH=${path}`,
+      // A deploy.sh started meanwhile follows the update.
+      "flock",
+      "--nonblock",
+      "--close",
+      lock,
       process.execPath,
       program,
       root,

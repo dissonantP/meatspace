@@ -3,7 +3,7 @@
 On the Pi it runs as the systemd user service `meatspace`, with the agents in one of their own, `meatspace-agents`. It's reached at `https://meatspace.<domain>` (the old `meatstick.<domain>` redirects there) through private Traefik and Authelia. `./install.sh` sets it up (the Pi installer's `meatspace` module calls it step by step; `./install.sh steps` lists them). The address it listens on, the one peer it serves (`MEATSPACE_ALLOWED_SOURCE`), the config folder and the projects folder are kept in the installed unit; [[docs/INSTALL|INSTALL]] says how to set them. An update, `./deploy.sh` included, keeps them, and stops before changing anything if it can't read them.
 
 
-Once `./deploy.sh` has run on an install (it leaves `deploy.lock` in the config folder), Admin offers no Update button there, which would skip its checks; other clones of this repo get the button.
+Admin's Update button works here too. It moves the checkout and restarts as it does on any install, without `./deploy.sh`'s smoke check and what follows it (marking merged tasks `awaiting-qa`, publishing), which the next deploy does. The two share a lock (`deploy.lock` in the config folder), so they never run at once.
 
 To deploy a new version: `./deploy.sh` (wait, pull, build, restart; dependencies are reinstalled into a staging folder and swapped in only when `package.json` or the lockfile changed, so running agents never lose their CLI). Terminals keep running, and so do agents, here and on other machines. Only those on machines without the client, or with a client from before release 9, end and are resumed from their transcripts.
 

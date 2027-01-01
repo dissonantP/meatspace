@@ -69,7 +69,8 @@ const before = { "agent started": z.toJSONSchema(Started), "agent state": z.toJS
 /** Whatever the server sends to another machine to start a session, built by its own code */
 function sent() {
   const role = { id: "r", name: "R", description: "", prompt: "p", tools: ["Read"], model: "opus" };
-  const setup: Required<SessionSetup> = {
+  // The hook that holds a session is only for the server's own machine.
+  const setup: Required<Omit<SessionSetup, "guard">> = {
     cwd: "/w",
     role,
     tools: {} as never,

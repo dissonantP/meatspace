@@ -239,7 +239,7 @@ test("a newer Meatspace is brought up only once the running one is a week old, a
   expect(await ids({ update: update("2029-12-20T00:00:00Z") })).toEqual(["update:meatspace"]);
   expect(await ids({ update: update("2029-12-30T00:00:00Z", { run: failed }) })).toEqual(["update:meatspace"]);
   expect(await ids({ update: update("2029-12-20T00:00:00Z", { run: { ...failed, state: "running" } }) })).toEqual([]);
-  expect(await ids({ update: update("2029-12-20T00:00:00Z", { kind: "developed" }) })).toEqual([]);
+  expect(await ids({ update: update("2029-12-20T00:00:00Z", { kind: "none" }) })).toEqual([]);
 });
 
 test("the files that differ are named, within their item where there's one, and a client that can show them is asked nothing", async () => {

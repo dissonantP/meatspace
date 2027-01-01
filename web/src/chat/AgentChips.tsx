@@ -3,18 +3,6 @@ import { spaceAgentApi } from "../agentApi";
 import { errorText } from "../api";
 import { Menu } from "../ui/Menu";
 
-/** Why a message of another Meatspace has the agent in its asking mode, over the mode's chip. */
-export function HeldMode({ session }: { session?: AgentSession }) {
-  const { modes, askFrom } = session ?? {};
-  const mode = modes?.availableModes.find((m) => m.id === modes.currentModeId);
-  if (!askFrom || mode?.id !== "default") return null;
-  return (
-    <p className="ms-held-mode">
-      {mode.name} until you write: message from {askFrom}
-    </p>
-  );
-}
-
 /**
  * Chips on the composer for the running agent's permission mode, model and thinking level, each a menu of what the
  * agent offers; picking one switches the session. Nothing shows for what isn't known (before the

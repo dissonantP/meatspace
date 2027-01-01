@@ -43,6 +43,23 @@ async function heard(server: Server, id: string): Promise<string> {
   return JSON.stringify((await json<{ events: unknown[] }>(res)).events);
 }
 
+/** An agent on another machine can't be held to only asking: the message waits there until its user sends it on. */
+async function sendOn(server: Server, id: string, text: string) {
+  const queue = `/api/spaces/${id}/agent/queue`;
+  let entry: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const waiting = await json<{ id: string; text: string }[]>(await server.api.get(queue));
+        entry = waiting.find((e) => e.text.includes(text))?.id;
+        return entry;
+      },
+      { timeout: 30_000 },
+    )
+    .toBeDefined();
+  expect((await server.api.post(`${queue}/${entry}/send-now`)).ok()).toBe(true);
+}
+
 const mcp = (to: string, text: string) => `mcp message_agent ${JSON.stringify({ spaceId: to, text })}`;
 const prompt = async (server: Server, id: string, text: string) =>
   expect((await server.api.post(`/api/spaces/${id}/agent/prompt`, { data: { text } })).ok()).toBe(true);
@@ -174,8 +191,9 @@ test("A's user chats with a space there in the App, and the agents message both 
   await page.screenshot({ path: `test-results/shots/links-chat-${info.project.name}.png` });
 
   await say(mcp(`linked:${onB}:${ours}`, "please improve the thing"));
+  await sendOn(a, ours, "please improve the thing");
   await expect.poll(() => heard(a, ours), { timeout: 30_000 }).toContain("please improve the thing");
-  expect(await heard(a, ours)).toContain("don't run commands, change files");
+  expect(await heard(a, ours)).toContain("sent it on to you");
   const reply = new RegExp(`reply:${onA}:[0-9a-f-]{36}`).exec(await heard(a, ours))?.[0] as string;
   await prompt(a, ours, mcp(reply, "done, have a look"));
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("done, have a look");
@@ -209,11 +227,16 @@ test("a second link to B keeps its words to itself", async () => {
     .poll(
       async () => {
         await prompt(c, theirs, mcp(`linked:${dialled.id}:${support}`, "secret of the third"));
-        return heard(b, support);
+        return (
+          (await heard(b, support)) +
+          JSON.stringify(await (await b.api.get(`/api/spaces/${support}/agent/queue`)).json())
+        );
       },
       { timeout: 30_000, intervals: [2000] },
     )
     .toContain("secret of the third");
+  await sendOn(b, support, "secret of the third");
+  await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("secret of the third");
   await expect
     .poll(async () => (await chatOfSupport()).items.map((i) => i.text).join("\n"), { timeout: 30_000 })
     .toContain("A turn with another Meatspace");

@@ -51,7 +51,6 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
       .finally(() => setBusy(false));
   };
   const updating = run?.state === "running";
-  const offered = kind !== "developed";
   const updated = run?.state === "done" && run.from !== undefined;
   return (
     <Panel title="Meatspace version">
@@ -59,7 +58,6 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
         <p>
           {updated ? `Updated on ${day(run.startedAt)}. ` : ""}Running <code>{running.commit}</code> from{" "}
           {day(running.date)}.
-          {kind === "developed" && " This install was set up with deploy.sh, so run that to update it."}
         </p>
         {updating && <p role="status">{run.step}… The page comes back by itself after the restart.</p>}
         {run?.state === "failed" && !need && <ErrorState message="The update didn't finish." />}
@@ -67,7 +65,7 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
           // The list's own entry for it has what went wrong in a sentence already.
           <RawDetails text={[!need && run.error, run.output].filter(Boolean).join("\n\n")} />
         )}
-        {offered && !updating && (
+        {!updating && (
           <>
             <p>
               {newer
@@ -84,7 +82,7 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
         {kind === "by-hand" && newer && (
           <ToCopy label="Run these in the checkout, then restart Meatspace" text={BY_HAND} />
         )}
-        {offered && !updating && (
+        {!updating && (
           <div className="ms-version-actions">
             {kind === "button" && newer && !need && <UpdateButton started={() => void refresh()} />}
             <button
@@ -97,13 +95,11 @@ export function VersionPanel({ update: { value, error, refresh }, need }: Props)
           </div>
         )}
         {failed && <ErrorState message={failed} />}
-        {offered && (
-          <Switch
-            label="Check for newer versions daily"
-            checked={check}
-            onChange={(on) => attempt(() => putJson("/api/updates/settings", { check: on }))}
-          />
-        )}
+        <Switch
+          label="Check for newer versions daily"
+          checked={check}
+          onChange={(on) => attempt(() => putJson("/api/updates/settings", { check: on }))}
+        />
       </div>
     </Panel>
   );

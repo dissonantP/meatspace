@@ -187,6 +187,7 @@ export function makeServer(
     agentsAcross: () => agentsAcross.get(),
     levels,
     dayEnd: new DayEndSetting(dirs.config),
+    holding: { claudeDir: join(dirs.config, "claude"), codexHome: join(dirs.config, "codex-home") },
     registry,
     roles,
     flows,

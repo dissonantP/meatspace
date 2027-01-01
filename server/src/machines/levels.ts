@@ -86,12 +86,6 @@ export class MachineLevels {
     return (origin && this.links?.named(origin)) || "another Meatspace";
   }
 
-  /** The user's name for the link a linked origin came over, as the App shows it. */
-  linkNameOf(host: string): string {
-    const origin = readLinkOrigin(host);
-    return (origin && this.links?.of(origin)?.name) || "another Meatspace";
-  }
-
   /**
    * The level of a space or session: the space's own on that machine, if it has one, else the machine's. Once the space
    * has left the machine, its own only holds if it allows less, so what it said there is never trusted more for that.

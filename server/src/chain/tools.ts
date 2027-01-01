@@ -14,6 +14,7 @@ import { InMemoryTransport, type JSONRPCMessage, McpServer } from "@modelcontext
 import { z } from "zod";
 import { ApiCall, type AppApi, callApi } from "../agent-api/call";
 import { withTimeLimit } from "../agent-api/time-limit";
+import { HELD_REFUSAL, refusedWhileHeld } from "../agents/held";
 import type { ToolsHandler } from "../agents/holder/client";
 import { currentCall, onceAnswered } from "../agents/holder/current-call";
 import type { AgentManager } from "../agents/manager";
@@ -47,6 +48,9 @@ import type { SpaceDescriptions } from "./space-descriptions";
 import type { BranchSummaries } from "./summaries";
 import type { ToolCalls } from "./tool-calls";
 import { HANDING_INSTRUCTIONS, TaskHanded, TRACKER_INSTRUCTIONS, trackerTools } from "./tracker-tool";
+
+/** Called by Meatspace's own hooks, not by the agent. */
+const HOOK_TOOLS = ["pending_briefing", "after_compaction", "turn_stopped"];
 
 /**
  * What a tool does when its call comes again, as it does if a server stopped before the answer got to the agent (see
@@ -238,6 +242,12 @@ export function makeTools(
       repeat?: Repeat | ((args: z.infer<z.ZodObject<A>>) => Repeat | undefined),
     ) =>
       s.registerTool(name, { description, inputSchema: z.object(args) }, async (input: z.infer<z.ZodObject<A>>) => {
+        // A held session's calls are refused by its hook (see agents/held.ts), and by us too, for what's ours.
+        const held = HOOK_TOOLS.includes(name) ? undefined : agents.heldOf(self());
+        if (held && refusedWhileHeld(held, `mcp__meatspace__${name}`, input))
+          return answer(() => {
+            throw new ChainError(HELD_REFUSAL);
+          });
         const how = typeof repeat === "function" ? repeat(input) : repeat;
         if (how === "freely") return answer(() => run(input));
         if (how === "by id") return answer(() => calls.working(() => run(input)));
@@ -420,6 +430,7 @@ export function makeTools(
       "Called by Meatspace's own hook when a turn starts, not by you: answers with what waits for this session (a briefing, news of the user's workflows, your space's tasks), as hook output.",
       { prompt: z.string().optional() },
       async ({ prompt = "" }) => {
+        if (agents.heldOf(self())) return {};
         // First: a slow one may outlast the hook, and the tasks must not count as told then.
         const briefing = await agents.autonomousBriefing(self(), onceAnswered);
         return hookContext("UserPromptSubmit", [context.prompt(self(), prompt, onceAnswered), briefing]);

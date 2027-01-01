@@ -144,7 +144,7 @@ npm run build
 
 then restart (`launchctl kickstart -k gui/$(id -u)/meatspace`, or stop and rerun `npm start`). That ends the agents, and a session you reopen afterwards resumes from its transcript.
 
-Don't use `./deploy.sh`: it's for developing Meatspace itself, and commits and pushes to the repo. An install it has run on gets no Update button, so that it's never updated past the script's checks; if you ran it by mistake, delete `<config>/deploy.lock` to get the button.
+Don't use `./deploy.sh`: it's for developing Meatspace itself, and commits and pushes to the repo.
 
 ## Conversation mode (optional)
 
