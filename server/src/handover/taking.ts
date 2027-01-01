@@ -590,7 +590,7 @@ export class HandoverTaker {
         : []),
       ...(unrun.length ? [`${names(unrun)}: a schedule's folder is gone`] : []),
       ...(capped.length ? [`${names(capped)}: permission mode lowered to ${MODE_NAMES[cap] ?? cap}`] : []),
-      ...bundle.lower.map((l) => `${name(l.space)}: no longer limited to ${LEVEL_NAMES[l.level]} toward other spaces`),
+      ...unlimitedNotes(bundle.lower, name),
       ...(sites.length ? [`${names(sites)}: Site pages run here with your full access`] : []),
       ...this.libraryNotes(got, library),
       ...(tasks.some((t) => t.enabled && !offBecause(t, library.names))
@@ -658,6 +658,14 @@ export class HandoverTaker {
 }
 
 const MODE_NAMES: Record<string, string> = { plan: "Plan", default: "Ask", acceptEdits: "Accept edits", auto: "Auto" };
+/** Which spaces a level held back there and not here: one line for each level, with names while they're few. */
+export const unlimitedNotes = (lower: Bundle["lower"], name: (id: string) => string) =>
+  [...new Set(lower.map((l) => l.level))].map((level) => {
+    const held = lower.filter((l) => l.level === level);
+    const who = held.length > 5 ? `${held.length} spaces` : held.map((l) => name(l.space)).join(", ");
+    return `${who}: no longer limited to ${LEVEL_NAMES[level]} toward other spaces`;
+  });
+
 const LEVEL_NAMES = { isolated: "Isolated", "replies-only": "Replies only", "chat-only": "Chat only", full: "Full" };
 
 /** Where what a handed Site's pages stored is kept for it opened here. */

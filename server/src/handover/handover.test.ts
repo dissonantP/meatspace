@@ -19,6 +19,7 @@ import { SpaceStore } from "../spaces/store";
 import { SpaceUpdates } from "../spaces/updates";
 import { Tasks } from "../tasks/tasks";
 import { type Arrival, arrivingOrigin, type Handed, type SpaceState } from "./state";
+import { unlimitedNotes } from "./taking";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -355,4 +356,13 @@ describe("where handed words came from", () => {
       expect(origin(kept, space)).toBe("~link.old");
     for (const kept of ["box", "box/b", "~link.x"]) expect(origin(kept, "a")).toBe("~link.old.limited");
   });
+});
+
+it("says in one line for each level which spaces it no longer limits, with names while they're few", () => {
+  const held = (n: number, level: "chat-only" | "isolated") =>
+    Array.from({ length: n }, (_, i) => ({ space: `${level}${i}`, level }));
+  expect(unlimitedNotes([...held(90, "chat-only"), ...held(2, "isolated")], (id) => id)).toEqual([
+    "90 spaces: no longer limited to Chat only toward other spaces",
+    "isolated0, isolated1: no longer limited to Isolated toward other spaces",
+  ]);
 });

@@ -9,7 +9,7 @@ import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Select, Switch } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
 import { handedText, removeLabel } from "./HandedStatus";
-import { cancelOffer, giveUpTaking, offerSpaces, pick, takeOver, useHandover, useOffer } from "./handover";
+import { cancelOffer, giveUpTaking, offerSpaces, pick, someNames, takeOver, useHandover, useOffer } from "./handover";
 import { RemoveOld } from "./RemoveOld";
 import "./handover.css";
 
@@ -120,7 +120,7 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
             <div>
               <div>{handedText(g)}</div>
               <div className="ms-handover-muted">
-                {counted(g.spaces.length)}: {names(g.spaces)}
+                {counted(g.spaces.length)}: {someNames(g.spaces)}
               </div>
               {g.state === "offered" && (
                 <div className="ms-handover-muted">Take it over in {link.name}'s Admin › Links</div>
@@ -192,7 +192,7 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
           onClose={() => setAsking(false)}
         >
           <p className="ms-dialog-text">
-            {names(picked.spaces)}. When {link.name} takes them, their agents and schedules stop here and the spaces
+            {someNames(picked.spaces)}. When {link.name} takes them, their agents and schedules stop here and the spaces
             become read-only. {link.name} gets copies of the workflows and roles they use. This can't be undone. The
             offer lasts an hour.
           </p>
@@ -260,7 +260,7 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
           <div className="ms-handover-row">
             <div role="status">
               <div>{taking.state === "done" ? "Taken over" : "Not finished, retrying"}</div>
-              <div className="ms-handover-muted">{names(taking.spaces)}</div>
+              <div className="ms-handover-muted">{someNames(taking.spaces)}</div>
               {taking.notes?.map((n) => (
                 <div key={n} className="ms-handover-muted">
                   {n}
@@ -328,8 +328,8 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
           onClose={() => setAsking(false)}
         >
           <p className="ms-dialog-text">
-            {names(offered.spaces)}. Their agents, role prompts, workflows and schedules then run here. Workflows that
-            could run there run here without being saved again, so read them first. Only do this if you trust{" "}
+            {someNames(offered.spaces)}. Their agents, role prompts, workflows and schedules then run here. Workflows
+            that could run there run here without being saved again, so read them first. Only do this if you trust{" "}
             {link.name} completely.
           </p>
         </Dialog>

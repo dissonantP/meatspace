@@ -1,6 +1,6 @@
 import type { HandoverGrant } from "@meatspace/shared";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
-import { removeOldCopies } from "./handover";
+import { removeOldCopies, someNames } from "./handover";
 
 /** Asks before removing what's left here of spaces that were handed over. */
 export function RemoveOld({ grant, onClose, onRemoved }: Props) {
@@ -8,7 +8,7 @@ export function RemoveOld({ grant, onClose, onRemoved }: Props) {
     <ConfirmDelete
       name={grant.spaces.length === 1 ? "the old copy" : `${grant.spaces.length} old copies`}
       verb="Remove"
-      what={`${grant.spaces.map((s) => s.name).join(", ")}. Removes their chats and settings here. Files, folders and worktrees stay.`}
+      what={`${someNames(grant.spaces)}. Removes their chats and settings here. Files, folders and worktrees stay. Other spaces under them stay too, and move up in the tree.`}
       onDelete={async () => {
         await removeOldCopies(grant.id);
         onRemoved();

@@ -16,6 +16,13 @@ const POLL_MS = 3000;
 const OFFER_MS = 20_000;
 const BASE = "/api/handover";
 
+/** The spaces by name, the first few of a long list. */
+export const someNames = (spaces: readonly { name: string }[]) => {
+  const names = spaces.slice(0, spaces.length > 6 ? 5 : 6).map((s) => s.name);
+  const more = spaces.length - names.length;
+  return more ? `${names.join(", ")} and ${more} more` : names.join(", ");
+};
+
 const parseStatus = (body: unknown) => HandoverStatus.parse(body);
 export const useHandover = () => usePolled(BASE, parseStatus, POLL_MS);
 
