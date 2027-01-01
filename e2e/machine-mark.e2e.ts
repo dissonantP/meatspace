@@ -32,6 +32,12 @@ test("a space on another machine is under it in the sidebar, and dragging it els
   // This machine's spaces have no part of their own: its row heads them.
   await expect(nav.getByRole("button", { name: here, exact: true })).toBeVisible();
   await expect(row(there).getByRole("img", { name: /^On / })).toHaveCount(0);
+  // The machine's name lines up with this machine's, and its caret follows it, as a space's does.
+  const local = await nav.getByRole("button", { name: "local", exact: true }).boundingBox();
+  const name = await part(FAKE_HOST).getByRole("button", { name: FAKE_HOST, exact: true }).boundingBox();
+  const caret = await nav.getByRole("button", { name: `Collapse ${FAKE_HOST}` }).boundingBox();
+  expect(name?.x).toBe(local?.x);
+  expect(caret?.x).toBeGreaterThanOrEqual((name?.x ?? 0) + (name?.width ?? 0) - 1);
   await page.screenshot({ path: info.outputPath("machine.png") });
 
   // Closed, a machine's part shows none of its spaces, also after a reload.

@@ -31,17 +31,21 @@ export function MachineHeader({
       onOpen={onToggle}
       expanded={space ? undefined : open}
       {...space}
-      icons={
-        <IconButton
-          name={open ? "down" : "right"}
-          label={`${open ? "Collapse" : "Expand"} ${name}`}
-          aria-expanded={open}
-          className="ghost"
-          tabIndex={-1}
-          onClick={onToggle}
-        />
+      // The state dot's slot, so the name lines up with a space's; the caret follows it, as a space's does.
+      icons={<span className="ms-icon" />}
+      actions={
+        <>
+          <IconButton
+            name={open ? "down" : "right"}
+            label={`${open ? "Collapse" : "Expand"} ${name}`}
+            aria-expanded={open}
+            className="ghost ms-nav-caret"
+            tabIndex={-1}
+            onClick={onToggle}
+          />
+          {actions}
+        </>
       }
-      actions={actions}
     >
       {name}
     </Row>

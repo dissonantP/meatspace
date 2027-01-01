@@ -208,9 +208,6 @@
 .ms-nav-tree section > .ms-row:not(.raised) {
   margin-left: calc(var(--depth, 0) * var(--tree-step) + var(--tree-gap) + var(--icon));
 }
-.ms-nav-tree section > .ms-row.raised {
-  margin-left: 0;
-}
 .ms-nav-error {
   position: sticky;
   top: 0;
@@ -606,8 +603,8 @@
   }
 }
 
-/* This machine's header is Home's row (task 576): as wide as the other machines', its slots where any root's are. */
-.ms-nav-tree > .ms-row.raised {
+/* A machine's header, this one's being Home's row (task 576): all as wide, their slots where any root's are. */
+.ms-nav-tree .ms-row.raised {
   margin-left: 0;
   padding-left: var(--tree-gap);
 }
