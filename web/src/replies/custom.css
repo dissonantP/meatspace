@@ -18,6 +18,10 @@
 :root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms-parts .ms-tile {
   border: 0 solid var(--line);
 }
+/* Without boxes, two cards side by side need room to read as two. */
+:root:is([data-reply-theme="none"], [data-reply-theme="custom"]) .ms .ms-parts {
+  column-gap: var(--sp-5);
+}
 /* Colors of its own: over every token a reply's text and parts read, on a ground of its own. */
 :root[data-rt-colors] .ms .ms-chat-turn > .ms-chat-answer.ms-chat-answer,
 :root[data-rt-colors] .ms .ms-parts {

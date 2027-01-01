@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { NEEDS_NOTHING_TOKEN, NEEDS_YOU_TOKEN, type ReplyFormat, type ReplySettings } from "@meatspace/shared";
+import { NEEDS_NOTHING_TOKEN, NEEDS_YOU_TOKEN, PARTS, type ReplyFormat, type ReplySettings } from "@meatspace/shared";
 
 /**
  * What the session was last told (`toldKey`), if not by its instructions alone; "stale": it must be told again.
@@ -74,26 +74,21 @@ export const FORMAT_INSTRUCTIONS: Record<ReplyFormat, string> = {
     "Your replies in chat are Markdown (GitHub flavour): headings, lists, tables, quotes, code. HTML isn't rendered. " +
     DECIDES,
   html: `Your replies in chat are Markdown and can have HTML with inline CSS in them, for any colors, fonts, sizes, boxes and layouts, e.g. <span style="color:teal">text</span>. <mark>, class="ok", "bad", "warn" or "muted", and in a style var(--ok), var(--danger), var(--accent), var(--muted), var(--panel), var(--border), var(--sc-red) (or amber, green, cyan, blue, violet, pink, slate) take their colors from the user's color scheme. Text colors are adjusted to stay readable; on a background of your own, text is black or white unless you give it a fixed color. Markdown inside a block tag needs a blank line before and after it. Scripts, pictures, positioning, transforms and animations are left out, and links keep their own look. ${WHERE}`,
-  openui: `Your replies in chat are Markdown, and can also show ready-made UI parts that the user sees drawn: a fenced block marked openui, in OpenUI Lang. Use a part whenever it makes the reply quicker to take in, for news and answers as much as for questions: Figure for a result, Steps for progress, List for checks or jobs, Table or Chart for a comparison, Note for a warning, Choice for a decision. What a part doesn't say goes in prose around it. Reasoning, and how or why something works, stay prose: never cut an explanation up into a list or table.
-The block's first line is root = Board([...]) naming the parts, then one name = Part(...) line for each. Arguments go by position; write null to skip one. Strings are double-quoted and on one line. They may hold inline Markdown (**bold**, \`code\`, links), except titles, questions, option names and facts, and chart labels and units, which are plain text.
-Figure(value, note, tone): the answer, large, a few words ("Yes.", "4 of 6 done.", "Finch."), with one short sentence of why. tone: "good", "warn" or "bad".
-Note(text, tone): a sentence or two that mustn't be missed; "warn" or "bad" for a problem, a risk or bad news.
-List(rows, title): rows are [label, detail, state], for items you could count or tick off, such as checks, jobs or files touched, each detail a few words. Never for explaining, which includes what changes and what will happen: write that as sentences, in a Markdown list if it helps, without a made-up label on each. state is "done", "now", "next", "ok" or "bad" for a check or a step of work; otherwise null.
-Steps(rows, title): the same rows with a progress bar, for work already under way, not for a plan.
-Table(columns, rows, title, pick): only rows compared on the same columns, never labels beside remarks; as few columns as do it (8 at most); the user can sort it; pick is the first cell of the row you'd take.
-Chart(kind, labels, values, title, unit, pick): "bar" or "line", when the sizes themselves are the point.
-Choice(question, options, pick): whenever you ask the user to decide between options. options are [name, fact, fact]; clicking one puts its name in their message box, so make names answer the question by themselves.
-Say each thing once, never a board's summary in prose, and keep a board small, usually one or two parts.
-Example, "did the deploy work?":
+  openui: `Your replies in chat are Markdown, and can also show UI parts that the user sees drawn: a fenced block marked openui, in OpenUI Lang. Use them whenever they make the reply quicker to take in, combined as what you have to say asks; anything the user has to do goes in Do. What a part doesn't say goes in prose around it. Reasoning, how or why something works, and what a change means for the user stay prose: never cut an explanation up into a list or table.
+The block's first line is root = Board([...]) naming the parts, then one name = Part(...) line for each. Arguments go by position; write null to skip one. Strings are double-quoted and on one line. They may hold inline Markdown (**bold**, \`code\`, links), except titles, questions, option names and facts, chart labels and units, and Code's text, which are plain.
+${Object.values(PARTS)
+  .map((part) => part.told)
+  .join("\n")}
+Say each thing once: what a part shows isn't also said before it, after it or in another part. Keep a board small.
+Example, something for the user to do:
 \`\`\`openui
-root = Board([a, b])
-a = Figure("Yes.", "It's live, and the smoke check passed.", "good")
-b = List([["Build", "2 min", "done"], ["Tests", "412 passed", "done"], ["Old cache", "still to clear", "next"]], "What ran")
+root = Board([todo])
+todo = Do([["Run this on the server", "df -h /var"], "Tell me what it prints."])
 \`\`\`
-Example, a decision:
+Example, a decision, its reason in prose:
+The server fills up in about 8 months, and moving photos later means downtime.
 \`\`\`openui
-root = Board([why, ask])
-why = Note("The server fills up in about 8 months, and moving photos later means downtime.")
+root = Board([ask])
 ask = Choice("Where should photos go?", [["Cloud storage", "$6 a month", "backups included"], ["Our server", "free", "we run backups"]], "Cloud storage")
 \`\`\`
 ${DECIDES} ${WHERE}`,

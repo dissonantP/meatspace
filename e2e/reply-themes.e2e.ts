@@ -83,6 +83,25 @@ test("parts are drawn, and picking an option fills the box without sending", asy
   await expect(board.locator(".ms-part-table tbody tr").first()).toContainText("Quarry");
 });
 
+test("a step to do, its command and a card of parts are drawn, and the command copies as written", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const source = [
+    "root = Board([todo, card])",
+    'todo = Do([["Mount the disk", "sudo mount /dev/sdb1 /mnt/backup"]])',
+    'card = Card([n, Code("df -h")], "Afterwards", "warn")',
+    'n = Note("Nothing is written until then.")',
+  ].join("\n");
+  await replied(page, fence(source));
+  const board = chat(page).locator(".ms-parts");
+  await expect(board.getByRole("heading", { name: "Do this now" })).toBeVisible();
+  await expect(board.locator(".ms-part-held").getByText("Nothing is written until then.")).toBeVisible();
+  await board.locator(".ms-tile-do").getByRole("button", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("sudo mount /dev/sdb1 /mnt/backup");
+});
+
 test("a block that can't be read stays readable", async ({ page }) => {
   await replied(page, fence('root = Board([a])\na = Image("https://example.com/a.png")'));
   await expect(chat(page).locator("pre")).toContainText("root = Board");

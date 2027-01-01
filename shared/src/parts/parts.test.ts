@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { asks, plainReply } from "../quiet";
 import { segments } from "./blocks";
 import { readParts } from "./read";
-import { partText } from "./text";
+import { fenced, partText } from "./schema";
 
 const fence = (body: string) => `\`\`\`openui\n${body}\n\`\`\``;
 const board = (...parts: string[]) =>
@@ -83,4 +83,44 @@ test("hostile source is refused at once: names naming names, a long fence line, 
   expect(performance.now() - started).toBeLessThan(500);
   for (const name of ['"/clear"', '"a\\nb"', `"${"a".repeat(81)}"`])
     expect(readParts(`root = Board([a])\na = Choice("Which?", [[${name}]])`)).toBeUndefined();
+});
+
+test("a card holds parts, written in place or named, and a step to do is said first", () => {
+  const source = [
+    "root = Board([d, c])",
+    'd = Do("Log in")',
+    'c = Card([Code("ssh box\\nsudo reboot"), n], "On the server", "warn")',
+    'n = Do(["Open it", ["Run this", "make"], ["Done", null]], "Then")',
+  ].join("\n");
+  const parts = readParts(source);
+  expect(parts?.map((p) => p.part)).toEqual(["Do", "Card"]);
+  expect(parts?.map(partText)).toEqual([
+    "**Do this now**\n\nLog in",
+    "**On the server**\n\n```\nssh box\nsudo reboot\n```\n\n**Then**\n\n1. Open it\n2. Run this\n\n   ```\n   make\n   ```\n3. Done",
+  ]);
+});
+
+test.each([
+  ["a card in a card", board('Card([Card([Note("x")])])')],
+  ["a part's name used twice", 'root = Board([c])\nc = Card([n, n])\nn = Note("x")'],
+  ["names going round", "root = Board([a])\na = Card([b])\nb = Card([a])"],
+  ["names going round off the board", `${board('Note("x")')}\na = Card([b])\nb = Card([a])`],
+  ["text in a card", board('Card(["x"])')],
+  ["too many parts in all", board(...Array(4).fill(`Card([${Array(6).fill('Note("x")').join(", ")}])`))],
+  ["hidden characters in what's copied", board('Code("ls \\u202e")')],
+  ["an escape in what's copied", board('Code("ls \\u001b[2J")')],
+  ["both kinds of fence in what's copied", board('Code("``` ~~~")')],
+  ["a direction character in a step's title", board('Do("x", "\\u202etitle")')],
+])("%s leaves the block readable", (_, source) => {
+  expect(readParts(source)).toBeUndefined();
+});
+
+test("what's to be copied stays whole in the plain form, fences and tags and all", () => {
+  const text = "```\n<b>not a tag</b>\n```";
+  expect(plainReply(fence(board(`Code(${JSON.stringify(text)})`)))).toBe(fenced(text));
+});
+
+test("a tile's tone given as a row's state reads as one", () => {
+  const [list] = readParts(board('List([["a", null, "good"], ["b", null, "warn"]])')) ?? [];
+  expect(list && partText(list)).toBe("- a (OK)\n- b (now)");
 });

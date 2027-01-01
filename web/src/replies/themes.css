@@ -305,7 +305,7 @@
   margin-left: -4ch;
   white-space: nowrap;
 }
-[data-reply-theme="terminal"] .ms-part-mark > :is(svg, i) {
+[data-reply-theme="terminal"] .ms .ms-parts .ms-part-mark > :is(svg, i) {
   display: none;
 }
 [data-reply-theme="terminal"] .ms-part-mark:is(.done, .ok)::before {

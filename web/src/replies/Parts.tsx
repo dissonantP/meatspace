@@ -1,4 +1,4 @@
-import type { Part } from "@meatspace/shared";
+import { fenced, PARTS, type Part } from "@meatspace/shared";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { Glyph } from "../ui/Icon";
 import { useChoice } from "./draft";
@@ -185,55 +185,87 @@ function Choice({ question, options, pick }: Of<"Choice">) {
   );
 }
 
-const WIDE = new Set<Part["part"]>(["Table", "Choice"]);
-
-function Body({ part, say }: { part: Part; say: Say }) {
-  switch (part.part) {
-    case "Figure":
-      return (
-        <>
-          <div className="ms-part-figure">{say(part.value)}</div>
-          {part.note && <div>{say(part.note)}</div>}
-        </>
-      );
-    case "Note":
-      return (
-        <div className="ms-part-note">
-          {part.tone && part.tone !== "good" && <Glyph name="alert" />}
-          <div>{say(part.text)}</div>
-        </div>
-      );
-    case "List":
-      return <List rows={part.rows} say={say} />;
-    case "Steps":
-      return <Steps rows={part.rows} say={say} />;
-    case "Table":
-      return <Table {...part} say={say} />;
-    case "Chart":
-      return <Chart {...part} />;
-    case "Choice":
-      return <Choice {...part} />;
-  }
+function Figure({ value, note, say }: Of<"Figure"> & { say: Say }) {
+  return (
+    <>
+      <div className="ms-part-figure">{say(value)}</div>
+      {note && <div>{say(note)}</div>}
+    </>
+  );
 }
 
-/** A reply's ready-made parts, each a tile of one board. The themes (themes.css) are only styles over this markup. */
+function Note({ text, tone, say }: Of<"Note"> & { say: Say }) {
+  return (
+    <div className="ms-part-note">
+      {tone && tone !== "good" && <Glyph name="alert" />}
+      <div>{say(text)}</div>
+    </div>
+  );
+}
+
+function Do({ steps, say }: Of<"Do"> & { say: Say }) {
+  const shown = steps.map(([words, command]) => (
+    <>
+      {say(words)}
+      {command && say(fenced(command))}
+    </>
+  ));
+  return steps.length === 1 ? (
+    <div className="ms-part-todo">{shown[0]}</div>
+  ) : (
+    <ol className="ms-part-todo">
+      {shown.map((step, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: as above
+        <li key={i}>{step}</li>
+      ))}
+    </ol>
+  );
+}
+
+/** How each part is drawn: one for every definition in shared/src/parts/schema.ts. */
+const DRAW: { [N in Part["part"]]: (part: Of<N> & { say: Say }) => ReactNode } = {
+  Do,
+  // Through the reply's own Markdown, whose code blocks have the button that copies them.
+  Code: ({ text, say }) => say(fenced(text)),
+  Figure,
+  Note,
+  List,
+  Steps,
+  Table,
+  Chart,
+  Choice,
+  Card: ({ parts, say }) => (
+    <div className="ms-part-held">
+      {parts.map((part, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: as above
+        <Tile key={i} part={part} say={say} />
+      ))}
+    </div>
+  ),
+};
+
+/** One part with its title. One in a card isn't a tile of its own: the card is the box. */
+function Tile({ part, say, on }: { part: Part; say: Say; on?: "board" }) {
+  const Draw = DRAW[part.part] as (p: Part & { say: Say }) => ReactNode;
+  const tone = "tone" in part ? (part.tone ?? "") : "";
+  const title = "title" in part ? part.title : undefined;
+  const wide = "wide" in PARTS[part.part] ? " wide" : "";
+  return (
+    <section className={`${on ? "ms-tile" : "ms-sub"} ms-tile-${part.part.toLowerCase()} ${tone}${wide}`}>
+      {title && <h4>{title}</h4>}
+      <Draw {...part} say={say} />
+    </section>
+  );
+}
+
+/** A reply's parts, each a tile of one board. The themes (themes.css) are only styles over this markup. */
 export function Parts({ parts, say }: { parts: Part[]; say: Say }) {
   return (
     <div className="ms-parts">
-      {parts.map((part, i) => {
-        const tone = "tone" in part ? (part.tone ?? "") : "";
-        const title = "title" in part ? part.title : undefined;
-        return (
-          <section
-            // biome-ignore lint/suspicious/noArrayIndexKey: as above
-            key={i}
-            className={`ms-tile ms-tile-${part.part.toLowerCase()} ${tone}${WIDE.has(part.part) ? " wide" : ""}`}
-          >
-            {title && <h4>{title}</h4>}
-            <Body part={part} say={say} />
-          </section>
-        );
-      })}
+      {parts.map((part, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: as above
+        <Tile key={i} part={part} say={say} on="board" />
+      ))}
     </div>
   );
 }

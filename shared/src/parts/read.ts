@@ -1,5 +1,5 @@
 import { createParser, type ElementNode, isElementNode } from "@openuidev/lang-core";
-import { MAX_PARTS, MAX_SOURCE, PARTS, type Part, type PartName } from "./schema";
+import { MAX_ALL_PARTS, MAX_PARTS, MAX_SOURCE, PARTS, type Part, type PartName } from "./schema";
 
 const ROOT = "Board";
 const parser = createParser(
@@ -7,7 +7,7 @@ const parser = createParser(
     $defs: Object.fromEntries(
       [
         [ROOT, ["parts"]] as const,
-        ...Object.entries(PARTS).map(([name, args]) => [name, Object.keys(args.shape)] as const),
+        ...Object.entries(PARTS).map(([name, { args }]) => [name, Object.keys(args.shape)] as const),
       ].map(([name, args]) => [name, { properties: Object.fromEntries(args.map((a) => [a, {}])), required: [] }]),
     ),
   },
@@ -26,10 +26,10 @@ const WORD = /[A-Za-z_]\w*/y;
 const LITERALS = new Set(["null", "true", "false"]);
 
 /**
- * Whether the block holds nothing but whole `name = Part(…)` statements of literals, each name once, and only the
- * `root` board naming others, each once. The parser skips what it can't read (a sentence among the statements, say),
- * which would silently lose what the agent wrote, and it copies what a name stands for wherever it's named, so names
- * naming names would grow without end.
+ * Whether the block holds nothing but whole `name = Part(…)` statements of literals, parts written in place and other
+ * statements' names, each name given once and named at most once. The parser skips what it can't read (a sentence
+ * among the statements, say), which would silently lose what the agent wrote, and it copies what a name stands for
+ * wherever it's named, so a name used twice over and over would grow without end.
  */
 function onlyStatements(source: string): boolean {
   const names = new Set<string>();
@@ -56,8 +56,9 @@ function onlyStatements(source: string): boolean {
       if (literal) i += literal.length;
       else if (word) {
         i += word.length;
-        if (LITERALS.has(word)) continue;
-        if (name !== "root" || word === "root" || named.has(word)) return false;
+        // A part written in place: its brackets are counted like the rest.
+        if (LITERALS.has(word) || (/^[A-Z]/.test(word) && at(/\s*(?=\()/y, source, i) !== undefined)) continue;
+        if (word === "root" || named.has(word)) return false;
         named.add(word);
       } else {
         const c = source[i++];
@@ -71,11 +72,18 @@ function onlyStatements(source: string): boolean {
   return true;
 }
 
-function partOf(node: unknown): Part | undefined {
+function partOf(node: unknown, inCard = false): Part | undefined {
   if (!isElementNode(node)) return undefined;
   const { typeName, props } = node as ElementNode;
   if (!Object.hasOwn(PARTS, typeName)) return undefined;
-  const read = PARTS[typeName as PartName].safeParse(props);
+  let given: Record<string, unknown> = props;
+  if (typeName === "Card") {
+    if (inCard || !Array.isArray(props.parts)) return undefined;
+    const held = props.parts.map((p) => partOf(p, true));
+    if (!held.every((p) => p !== undefined)) return undefined;
+    given = { ...props, parts: held };
+  }
+  const read = PARTS[typeName as PartName].args.safeParse(given);
   return read.success ? ({ part: typeName, ...read.data } as Part) : undefined;
 }
 
@@ -88,8 +96,10 @@ export function readParts(source: string): Part[] | undefined {
     if (meta.incomplete || meta.errors.length || meta.unresolved.length || meta.orphaned.length) return undefined;
     const children = root?.typeName === ROOT ? root.props.parts : undefined;
     if (!Array.isArray(children) || !children.length || children.length > MAX_PARTS) return undefined;
-    const parts = children.map(partOf);
-    return parts.every((p) => p !== undefined) ? (parts as Part[]) : undefined;
+    const parts = children.map((child) => partOf(child));
+    if (!parts.every((p) => p !== undefined)) return undefined;
+    const all = parts.reduce((n, p) => n + (p.part === "Card" ? 1 + p.parts.length : 1), 0);
+    return all <= MAX_ALL_PARTS ? parts : undefined;
   } catch {
     return undefined;
   }
