@@ -302,7 +302,7 @@ export class SpaceStore {
     return {
       schema: StoredSpaces,
       export: ({ spaces }) => this.spaces.filter((s) => spaces.has(s.id)),
-      import: (part, { spaces, under, mode, folder, gone }) => {
+      import: (part, { spaces, under, mode, folder, gone, role }) => {
         if (spaces.has(under)) throw new BadSpaceChangeError("a space can't be taken under one that's being taken");
         const arriving = part
           .filter((s) => spaces.has(s.id) && s.id !== HOME_SPACE_ID && !this.has(s.id))
@@ -320,6 +320,7 @@ export class SpaceStore {
                   : { kind: "existing", path: folder(settings.folder.path) },
               }),
               ...(permissionMode && { permissionMode: mode(permissionMode) }),
+              ...(settings.role && { role: role(settings.role) }),
             }),
           }));
         const before = this.spaces;

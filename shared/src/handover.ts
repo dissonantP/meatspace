@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { MachineLevel } from "./agents";
 import { SpaceId } from "./spaces";
 
 /**
@@ -84,6 +83,9 @@ export const HandoverPreflight = z.object({
 });
 export type HandoverPreflight = z.infer<typeof HandoverPreflight>;
 
+/** The offer over a link, without what's in it. */
+export const HandoverOffered = z.object({ grant: z.string().optional() });
+
 export const HandoverTake = z.object({
   link: z.string().min(1),
   grant: z.string().min(1),
@@ -91,7 +93,7 @@ export const HandoverTake = z.object({
   seen: z.string().min(1),
   /** The space here they go under. */
   under: SpaceId,
-  /** Also show them to the Meatspace they come from, at this level. */
-  show: MachineLevel.exclude(["full"]).optional(),
+  /** Also show them to the Meatspace they come from, at the level the link has. */
+  show: z.boolean().optional(),
 });
 export type HandoverTake = z.infer<typeof HandoverTake>;

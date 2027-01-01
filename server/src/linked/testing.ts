@@ -5,7 +5,9 @@ import { meatspaceHost } from "../agents/off-machine";
 import { makeServer, tmp } from "../chain/testing/server";
 import { ClaudeAccounts } from "../claude-accounts/accounts";
 import { claudePaths } from "../claude-accounts/paths";
+import { spaceReader } from "../flows/session";
 import { Giving } from "../handover/giving";
+import { Library, usedIn } from "../handover/library";
 import type { Stores } from "../handover/stores";
 import { HandoverTaker } from "../handover/taking";
 import { Sharing } from "../instructions/sharing";
@@ -84,6 +86,18 @@ export async function meatspace(made: { others: Others }[]) {
     },
   });
   const handoverStores: Stores = {
+    library: new Library({
+      flows: s.flows,
+      roles: s.roles,
+      usedBy: usedIn({
+        flows: s.flows,
+        spaces: s.spaces,
+        sessions: s.registry,
+        inbox: s.inbox,
+        tasks: () => s.tasks.list(),
+      }),
+      reader: (space) => spaceReader(s.levels, s.spaces, s.agents, space),
+    }),
     spaces: s.spaces,
     sessions: s.registry,
     activity: s.activity,
@@ -201,6 +215,7 @@ export async function meatspace(made: { others: Others }[]) {
     client,
     moving,
     takingSide,
+    handoverStores,
     get giving() {
       return giving;
     },

@@ -82,11 +82,28 @@ export class RoleStore {
     return role;
   }
 
+  /** The role's file as it is, if there is one. */
+  text(id: string): string | undefined {
+    if (!RoleId.safeParse(id).success) return undefined;
+    try {
+      return readFileSync(this.file(id), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw e;
+    }
+  }
+
   /** Never overwrites: an existing id fails with RoleExistsError. */
   create({ id, ...fields }: CreateRoleRequest): Role {
+    this.add(id, serializeRole(fields));
+    return this.loadMarked(id);
+  }
+
+  /** A new role file with this text. Never overwrites, as `create`. */
+  add(id: string, text: string) {
     // Owner-only, like the rest of the config folder.
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const tmp = this.writeTemp(serializeRole(fields));
+    const tmp = this.writeTemp(text);
     try {
       // link() fails if the name exists, where rename() would replace it.
       linkSync(tmp, this.file(id));
@@ -96,7 +113,6 @@ export class RoleStore {
     } finally {
       unlinkSync(tmp);
     }
-    return this.loadMarked(id);
   }
 
   /** Replaces the role's fields, keeping the rest of the file. A broken file can be overwritten. */

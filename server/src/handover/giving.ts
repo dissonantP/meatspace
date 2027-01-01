@@ -16,7 +16,7 @@ import { z } from "zod";
 import { hostOf, isMeatspaceHost } from "../agents/off-machine";
 import { writeJsonFile } from "../json-file";
 import { HOST_KEY, LinkedError, type Links } from "../linked/links";
-import { BUNDLE_VERSION, type Bundle, type HandoverAsk, MOST_BUNDLE } from "./bundle";
+import { BUNDLE_VERSION, type Bundle, type HandoverAsk, MOST_BUNDLE, timeZone } from "./bundle";
 import { handedWith, type Stores, statesOf } from "./stores";
 
 /** How long a grant is good for. */
@@ -295,6 +295,7 @@ export class Giving {
     return this.blockers(grant).then((blockers) => {
       const bundle = {
         version: BUNDLE_VERSION,
+        zone: timeZone(),
         grant: grant.id,
         spaces: grant.spaces,
         parts,

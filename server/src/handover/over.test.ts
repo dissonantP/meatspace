@@ -541,3 +541,191 @@ describe("a hand-over between two Meatspaces", () => {
     expect((await taker.preflight(m.to.onB)).offer?.blockers.join()).toMatch(/Child's agent has messages waiting/);
   });
 });
+
+describe("what a handed space runs", () => {
+  /** A workflow whose step a role runs. */
+  function workflow(m: Meatspace, name: string, role: string) {
+    const made = m.s.flows.create(name);
+    const step = {
+      id: "step",
+      type: "subAgent" as const,
+      name: "step",
+      position: { x: 200, y: 0 },
+      data: { description: "d", prompt: "Ship it.", commandFilePath: `role:${role}` },
+    };
+    const [start, end] = made.definition.nodes;
+    return m.s.flows.update(made.id, made.version, { ...made.definition, nodes: [start, step, end] as never });
+  }
+
+  /** On the old one: a role, a workflow of it, and schedules; on the new one a different workflow of that name. */
+  async function withSchedules() {
+    const m = await setUp();
+    const { old, box, top } = m;
+    old.s.roles.create({ id: "writer", name: "writer", description: "Writes", prompt: "Write well." });
+    const flow = workflow(old, "deploy", "writer");
+    box.s.flows.create("deploy");
+    const add = (name: string, action: object, enabled = true) =>
+      old.s.tasks.create({ name, spaceId: top.id, schedule: "0 0 1 1 *", action, enabled } as never);
+    const run = add("release", { kind: "workflow", workflow: flow.id });
+    const slash = add("slash", { kind: "prompt", text: "/deploy now" });
+    const paused = add("paused", { kind: "prompt", text: "later" }, false);
+    const command = add("sweep", { kind: "process", command: "true" });
+    // Saved for the old Meatspace's own machine, as one without a machine is.
+    const server = { ...command, id: randomUUID(), name: "server-sweep", machine: undefined };
+    old.s.tasks
+      .handover()
+      .import([server], { spaces: new Set([top.id]), words: (t: string) => t, folder: (p: string) => p } as never);
+    return { ...m, flow, run, slash, paused, command, server };
+  }
+
+  const ran = (m: Meatspace, task: string) => m.s.activity.events(`task-${task}`);
+
+  it("shows it all, then brings the workflow and its role, and leaves schedules on or off as they were", async () => {
+    const m = await withSchedules();
+    const { old, box, top, flow, run, slash, paused, command, server, to } = m;
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const { offer } = await taker.preflight(to.onB);
+    expect(offer?.blockers).toEqual([]);
+    const shown = (what: string) => offer?.runs.find((r) => r.what.startsWith(what))?.text;
+    expect(shown("Workflow deploy-2")).toContain("Ship it.");
+    expect(shown("Role file writer.md")).toContain("Write well.");
+    expect(shown("Schedule slash · 0 0 1 1 * · on")).toBe("/deploy-2 now");
+    expect(shown("Schedule paused · 0 0 1 1 * · off")).toBe("later");
+    expect(shown("Schedule server-sweep · 0 0 1 1 * · off")).toBe("true");
+    expect(offer?.notes.join("\n")).toMatch(/named deploy is already here, so theirs arrives as deploy-2/);
+    expect(offer?.notes.join("\n")).toMatch(/server-sweep runs its command on a machine that isn't coming/);
+    // Nothing is written by looking.
+    expect(box.s.flows.list().map((f) => f.name)).toEqual(["deploy"]);
+    expect(box.s.roles.text("writer")).toBeUndefined();
+
+    await taker.take({ link: to.onB, grant: grant.id, seen: offer?.seen as string, under: HOME_SPACE_ID });
+    const taken = box.s.flows.find("deploy-2");
+    expect(box.s.roles.text("writer")).toBe(old.s.roles.text("writer"));
+    const tasks = new Map(box.s.tasks.list().map((t) => [t.id, t]));
+    expect(tasks.get(run.id)).toMatchObject({ enabled: true, action: { workflow: taken.id } });
+    expect(tasks.get(slash.id)).toMatchObject({ enabled: true, action: { text: "/deploy-2 now" } });
+    expect(tasks.get(command.id)?.enabled).toBe(true);
+    expect(tasks.get(paused.id)?.enabled).toBe(false);
+    expect(tasks.get(server.id)?.enabled).toBe(false);
+    expect(box.s.flows.uses.of(top.id)).toEqual([]);
+    // The old side keeps its own, and runs nothing of theirs.
+    expect(old.s.flows.find("deploy").id).toBe(flow.id);
+    expect(old.s.tasks.list().filter((t) => t.enabled)).toEqual([]);
+    expect(box.s.tasks.get(run.id).nextRun).toBeDefined();
+    expect(ran(box, run.id)).toEqual([]);
+  });
+
+  it("runs once, on the new side, a time that passed during the move", async () => {
+    const m = await withSchedules();
+    const { old, box, run, slash, to } = m;
+    const twoYearsAgo = Date.now() - 2 * 365 * 24 * 60 * 60_000;
+    old.s.scheduler.since(`task:${run.id}`, twoYearsAgo);
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const seen = (await taker.preflight(to.onB)).offer?.seen as string;
+    await taker.take({ link: to.onB, grant: grant.id, seen, under: HOME_SPACE_ID });
+    const started = await until(
+      () => ran(box, run.id).find((e) => e.type === "task_run_ended"),
+      "the missed run on the new side",
+    );
+    expect(started).toMatchObject({ outcome: "ok" });
+    expect(ran(box, run.id).filter((e) => e.type === "task_run_started")).toHaveLength(1);
+    expect(ran(box, slash.id)).toEqual([]);
+    expect(ran(old, run.id)).toEqual([]);
+  });
+
+  it("runs nothing on the old side while it holds them", async () => {
+    const m = await withSchedules();
+    const { old, run } = m;
+    const { take } = await start(m);
+    breakAt(m, "commit", "asking");
+    await take().catch(() => undefined);
+    expect(state(m)).toEqual(["frozen"]);
+    old.s.tasks.runNow(run.id, { byUser: true });
+    const ended = await until(() => ran(old, run.id).find((e) => e.type === "task_run_ended"), "the refusal");
+    expect(ended).toMatchObject({ outcome: "failed", error: expect.stringMatching(/handed/) });
+  });
+
+  it("keeps a time that came while it held them, through a second pull", async () => {
+    const m = await withSchedules();
+    const { old, box, run, to } = m;
+    const twoYearsAgo = Date.now() - 2 * 365 * 24 * 60 * 60_000;
+    const { grant, take } = await start(m);
+    const mend = breakAt(m, "commit", "asking");
+    await take().catch(() => undefined);
+    // Due while held: refused there, and the clock stays.
+    old.s.scheduler.since(`task:${run.id}`, twoYearsAgo);
+    old.s.tasks.start();
+    await until(() => ran(old, run.id).find((e) => e.type === "task_run_ended"), "the refusal");
+    await until(() => old.s.scheduler.lastRun(`task:${run.id}`) === twoYearsAgo || undefined, "the clock put back");
+    mend();
+    old.giving.cancel(grant.id);
+    const again = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    await taker.resume();
+    const seen = (await taker.preflight(to.onB)).offer?.seen as string;
+    await taker.take({ link: to.onB, grant: again.id, seen, under: HOME_SPACE_ID });
+    await until(() => ran(box, run.id).find((e) => e.type === "task_run_ended"), "the run on the new side");
+  });
+
+  it("shows every file it writes, whatever the bundle says of who uses it, under the name it's written by", async () => {
+    const m = await withSchedules();
+    const { old, box, to } = m;
+    writeFileSync(
+      join(old.s.roles.dir, "writer.md"),
+      "---\nname: reviewer\ndescription: Writes\nhooks: {}\n---\nWrite well.\n",
+    );
+    const library = old.handoverStores.library;
+    const real = library.handover.bind(library);
+    library.handover = () => {
+      const state = real();
+      return {
+        ...state,
+        export: (handed) => {
+          const part = state.export(handed);
+          const bare = <T extends { spaces: string[] }>(all: T[]) => all.map((x) => ({ ...x, spaces: [] }));
+          return { flows: bare(part.flows), roles: bare(part.roles) };
+        },
+      };
+    };
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const { offer } = await taker.preflight(to.onB);
+    const shown = offer?.runs.map((r) => `${r.space} · ${r.what}`);
+    expect(shown).toContain("No space · Workflow deploy-2");
+    expect(shown).toContain("No space · Role file writer.md");
+    expect(offer?.notes).toContain("writer: runs commands of its own (hooks or mcpServers in its file)");
+    await taker.take({ link: to.onB, grant: grant.id, seen: offer?.seen as string, under: HOME_SPACE_ID });
+    expect(box.s.roles.load("writer").name).toBe("writer");
+  });
+
+  it("uses a workflow and role that are there already, and keeps a different role", async () => {
+    const m = await withSchedules();
+    const { old, box, run, to, flow } = m;
+    box.s.roles.create({ id: "writer", name: "writer", description: "Another", prompt: "Something else." });
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const { offer } = await taker.preflight(to.onB);
+    expect(offer?.notes).toContain("A different role writer is already here, so theirs arrives as writer-2");
+    await taker.take({ link: to.onB, grant: grant.id, seen: offer?.seen as string, under: HOME_SPACE_ID });
+    expect(box.s.roles.text("writer")).toContain("Something else.");
+    expect(box.s.roles.load("writer-2")).toMatchObject({ name: "writer-2", prompt: "Write well." });
+    const task = box.s.tasks.get(run.id);
+    const taken = box.s.flows.get(task.action.kind === "workflow" ? task.action.workflow : "");
+    expect(JSON.stringify(taken.definition)).toContain("role:writer-2");
+    expect(taken.id).not.toBe(flow.id);
+  });
+
+  it("shows them at the link's level, which taking never changes", async () => {
+    const m = await setUp();
+    const { old, box, to, top, child } = m;
+    const gives = () => box.links.must(to.onB).gives;
+    box.links.change(to.onB, { gives: { ...gives(), level: "full" } });
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const seen = (await taker.preflight(to.onB)).offer?.seen as string;
+    await taker.take({ link: to.onB, grant: grant.id, seen, under: HOME_SPACE_ID, show: true });
+    expect(gives()).toMatchObject({ level: "full", spaces: [top.id, child.id] });
+  });
+});

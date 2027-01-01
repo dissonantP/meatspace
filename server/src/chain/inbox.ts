@@ -181,7 +181,7 @@ export class InboxStore {
     return {
       schema: InboxEntryList,
       export: ({ sessions }) => this.entries.filter((e) => sessions.has(e.to)),
-      import: (part, { spaces, sessions, origin, from }) => {
+      import: (part, { spaces, sessions, origin, from, words }) => {
         const arriving = part
           .filter((e) => sessions.has(e.to) && !this.get(e.id))
           .map(({ fromHost: _, quotes, link: __, ...entry }) => {
@@ -198,6 +198,7 @@ export class InboxStore {
             const there = theirs ? (written ?? linkOrigin(from)) : written;
             return {
               ...entry,
+              ...("text" in entry && entry.text && { text: words(entry.text) }),
               ...(theirs && {
                 kind: "linked" as const,
                 person: true,

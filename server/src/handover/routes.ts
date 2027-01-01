@@ -33,5 +33,6 @@ export const handoverRoutes = ({ giving, taker }: { giving: Giving; taker: Hando
       await taker.giveUpNow();
       return c.body(null, 204);
     })
+    .get("/links/:link/offered", async (c) => c.json(await taker.offered(c.req.param("link"))))
     .get("/links/:link", async (c) => c.json(await taker.preflight(c.req.param("link"))))
     .post("/take", withBody(HandoverTake), async (c) => c.json((await taker.take(c.var.body)) ?? null));

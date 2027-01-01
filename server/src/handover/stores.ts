@@ -11,10 +11,12 @@ import type { PinsSetting } from "../spaces/pins";
 import type { SpaceStore } from "../spaces/store";
 import type { SpaceUpdates } from "../spaces/updates";
 import type { Tasks } from "../tasks/tasks";
+import type { Library } from "./library";
 import type { Handed, SpaceState } from "./state";
 
 /** Everything that keeps something of a space. */
 export type Stores = {
+  library: Library;
   spaces: SpaceStore;
   sessions: Registry;
   activity: ActivityLog;
@@ -36,9 +38,11 @@ export type Stores = {
 
 /**
  * In the order they're taken: the spaces first, which others need to be there, and the inboxes last, as what waits in
- * them is delivered.
+ * them is delivered. The library is here to be exported: the taker writes it before all of these (its import does
+ * nothing).
  */
 export const ORDER = [
+  "library",
   "spaces",
   "sessions",
   "activity",

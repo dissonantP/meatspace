@@ -47,6 +47,17 @@ export class Scheduler {
     if (this.started) this.arm(id);
   }
 
+  /** When the job last ran, or was first set (ms). */
+  lastRun(id: string): number | undefined {
+    return this.lastRuns[id];
+  }
+
+  /** Carries a job's clock from where it ran before: set after it, what came due since then runs. */
+  since(id: string, at: number) {
+    this.lastRuns[id] = Math.min(at, this.clock.now());
+    this.save();
+  }
+
   /** Stops the job and forgets its last run. */
   remove(id: string) {
     this.clear(id);
@@ -88,12 +99,17 @@ export class Scheduler {
     job.timer = this.clock.after(delay, () => {
       job.timer = undefined;
       if (this.clock.now() < due) return this.arm(id);
+      const before = this.lastRuns[id];
       this.mark(id);
       this.arm(id);
       if (job.running) return;
       job.running = true;
       void Promise.resolve()
         .then(job.run)
+        .then((ran) => {
+          // It couldn't run just now: still due, as at a start, and at its next time.
+          if (ran === false && before !== undefined && this.jobs.get(id) === job) this.since(id, before);
+        })
         .catch((e: Error) => console.error(`scheduled job ${id}:`, e))
         .finally(() => {
           job.running = false;

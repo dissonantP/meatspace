@@ -16,7 +16,8 @@ export type PastRecords = {
 };
 
 const RUN = /^# Workflow: ([a-z0-9_-]+)$/gm;
-const SLASH = /^\/([a-z0-9_-]+)(?:\s|$)/;
+/** `/name` at the start of a prompt or message. */
+export const SLASH = /^\/([a-z0-9_-]+)(?=\s|$)/;
 /** In a logged tool output, which is JSON as text and may be cut short. */
 const FETCHED = /# Workflow: ([a-z0-9_-]+)/;
 const CREATED = /status\\*": 201\b[\s\S]*?body\\*": \{[\s\S]*?id\\*": \\*"([a-z0-9_-]+)[\s\S]*?definition/;

@@ -125,7 +125,7 @@ export class Registry {
     return {
       schema: z.array(SessionRecord),
       export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)),
-      import: (part, { spaces, sessions, logs, mode, folder, lost }) => {
+      import: (part, { spaces, sessions, logs, mode, folder, lost, role: named }) => {
         for (const { id, role } of part) {
           if (!SESSION_ID.test(id)) throw new Error(`bad session id: ${id}`);
           if (role) RoleId.parse(role.id);
@@ -154,7 +154,11 @@ export class Registry {
               // One that was in Ask for a turn over a link is back to what it was in.
               mode: mode(modeBefore ?? r.mode),
               ...(role && {
-                role: { ...role, settings: { ...role.settings, permissionMode: mode(role.settings.permissionMode) } },
+                role: {
+                  ...role,
+                  id: named(role.id),
+                  settings: { ...role.settings, permissionMode: mode(role.settings.permissionMode) },
+                },
               }),
             }),
           );

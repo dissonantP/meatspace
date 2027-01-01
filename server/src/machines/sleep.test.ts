@@ -111,6 +111,11 @@ test.runIf(process.platform === "linux")("one that freezes when let go is woken 
   const box = await sleepingMachine();
   cleanups.push(box.stop);
   server.admin.save("box", { client: true, prefix: box.prefix, maySleep: true });
+  // Its client can take seconds to start on a busy computer, and the wait between tries would then outlast ours.
+  await waitFor(() => {
+    void server.machines.tryNow("box");
+    expect(server.machines.connected("box")).toBe(true);
+  });
   await server.up();
   const { id } = await server.agents.create(box.work, { host: "box" });
   await server.chat(id, "hello");

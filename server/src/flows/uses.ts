@@ -67,10 +67,10 @@ export class FlowUses {
     return {
       schema: Uses,
       export: ({ spaces }) => Object.fromEntries(Object.entries(this.bySpace).filter(([id]) => spaces.has(id))),
-      import: (part, { spaces }) =>
+      import: (part, { spaces, workflow }) =>
         this.fill(
           Object.entries(part).flatMap(([spaceId, flows]) =>
-            spaces.has(spaceId) ? flows.map((flowId) => ({ spaceId, flowId })) : [],
+            spaces.has(spaceId) ? flows.flatMap((id) => workflow(id) ?? []).map((flowId) => ({ spaceId, flowId })) : [],
           ),
         ),
       drop: ({ spaces }) => {

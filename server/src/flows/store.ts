@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ChangeFlowRequest,
@@ -70,6 +70,18 @@ export class FlowStore {
   find(idOrName: string): Flow {
     const named = this.list().find((f) => f.name === idOrName);
     return this.get(named?.id ?? idOrName);
+  }
+
+  /** Whether a file has the id, readable or not. */
+  taken(id: string): boolean {
+    return existsSync(this.file(id));
+  }
+
+  /** A flow as it comes, marks and all, under an id no file has: a handed space's. */
+  add(id: string, definition: FlowDefinition) {
+    if (this.taken(id)) return;
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    this.write(id, definition);
   }
 
   /** A new flow: just Start joined to End, or a copy of `from`. */

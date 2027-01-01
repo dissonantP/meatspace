@@ -9,11 +9,14 @@ import { json, linkFiles, linkNamed, linkUp, logIn, type Server, started } from 
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
 
 test.describe.configure({ mode: "serial" });
-test.setTimeout(120_000);
+test.setTimeout(300_000);
 
 let old: Server;
 let box: Server;
 let support: string;
+let schedule: string;
+/** When the moved schedule is next due: far enough on to be taken over first. */
+const due = () => new Date(Math.ceil((Date.now() + 90_000) / 60_000) * 60_000);
 let work: string;
 /** What the client on the taking machine keeps for its Sites. */
 let siteStorage: string;
@@ -43,6 +46,14 @@ test.beforeAll(async ({ browserName: _ }, info) => {
   const on = { host: "fake", folder: { kind: "existing", path: work } };
   support = await add({ name: "Support", settings: { ...on, preamble: "Answer briefly.", siteFolder: "site" } });
   await add({ name: "Refunds", parentId: support, settings: on });
+  // A workflow of the old one's, run by a schedule, and another of that name on the taking one.
+  const flow = await json<{ id: string }>(await old.api.post("/api/flows", { data: { name: "release" } }));
+  const theirs = { description: "Ships the week's changes" };
+  const etag = (await old.api.get(`/api/flows/${flow.id}`)).headers().etag as string;
+  expect((await old.api.patch(`/api/flows/${flow.id}`, { data: theirs, headers: { "if-match": etag } })).ok()).toBe(
+    true,
+  );
+  expect((await box.api.post("/api/flows", { data: { name: "release" } })).ok()).toBe(true);
   mkdirSync(siteStorage, { recursive: true });
   writeFileSync(join(siteStorage, `${support}.json`), '[["greeting","kept hello"],["mine","theirs"]]');
 });
@@ -57,6 +68,10 @@ const shooter = (page: Page, project: string) => (name: string) =>
 
 test("offered on one, taken on the other, and the old copy removed", async ({ page, browser }, info) => {
   const shot = shooter(page, info.project.name);
+  const at = due();
+  const action = { kind: "workflow", workflow: "release" };
+  const data = { name: "weekly", spaceId: support, schedule: `${at.getMinutes()} * * * *`, action };
+  schedule = (await json<{ id: string }>(await old.api.post("/api/tasks", { data }))).id;
   await logIn(page, old);
   await page.goto(`${old.base}/admin/links/box`);
   const give = page.getByRole("region", { name: "Hand spaces to box" });
@@ -73,6 +88,9 @@ test("offered on one, taken on the other, and the old copy removed", async ({ pa
   await page.goto(`${box.base}/admin/links/old`);
   const take = page.getByRole("region", { name: "Take spaces from old" });
   await expect(take.getByText("Answer briefly.")).toBeVisible();
+  await expect(take.getByText("This link won't show these to old.")).toBeVisible();
+  await expect(take.getByText("Support · Workflow release-2")).toBeVisible();
+  await expect(take.getByText(/theirs arrives as release-2/)).toBeVisible();
   // One this browser has already isn't overwritten.
   await page.evaluate(() => localStorage.setItem("mine", "own"));
   await take.screenshot({ path: `test-results/shots/handover-offer-${info.project.name}.png` });
@@ -80,6 +98,18 @@ test("offered on one, taken on the other, and the old copy removed", async ({ pa
   await page.getByRole("dialog").getByRole("button", { name: "Take over" }).click();
   await expect(take.getByText("Taken over")).toBeVisible({ timeout: 30_000 });
   await shot("taken");
+  type Task = { id: string; enabled: boolean; lastRun?: string; lastOutcome?: string; action: { workflow: string } };
+  const moved = async () =>
+    (await json<Task[]>(await box.api.get("/api/tasks"))).find((t) => t.id === schedule) as Task;
+  expect(await moved()).toMatchObject({ enabled: true, action: { workflow: "release-2" } });
+  // Waiting for its time takes minutes, so one size does.
+  // It runs at its time, here, and the agent is given the moved workflow. (That agent isn't logged in, so it answers
+  // nothing: server/src/handover/over.test.ts has a run through.)
+  if (info.project.name === "laptop") {
+    await expect.poll(async () => (await moved()).lastRun, { timeout: 200_000, intervals: [5000] }).toBeDefined();
+    expect(Date.parse((await moved()).lastRun as string)).toBeGreaterThanOrEqual(at.getTime() - 1000);
+    await expect.poll(async () => (await box.api.get("/api/agents/sessions")).text()).toContain("# Workflow: release-");
+  }
   const taken = JSON.stringify(await json(await box.api.get("/api/spaces")));
   expect(taken).toContain('"name":"Support"');
   expect(taken).toContain('"name":"Refunds"');

@@ -20,14 +20,17 @@ import { readKept } from "../client/site-messages";
 import { writeJsonFile } from "../json-file";
 import { LinkedError, type Links } from "../linked/links";
 import { readAnswer } from "../machines/link";
-import { BUNDLE_VERSION, Bundle, type HandoverAsk, MOST_BUNDLE, Offered, Stands } from "./bundle";
+import type { MovedTask } from "../tasks/tasks";
+import { BUNDLE_VERSION, Bundle, type HandoverAsk, MOST_BUNDLE, Offered, Stands, timeZone } from "./bundle";
+import { LibraryPart, Names, namedBy, type Placing, renamedIn, rolesOf, runsCommands } from "./library";
 import { type Arrival, arrivingOrigin, type Handed } from "./state";
 import { ofSpaces, type Stores, statesOf } from "./stores";
 
 const Job = HandoverTaking.omit({ state: true }).extend({
   grant: z.string(),
   under: z.string(),
-  show: MachineLevel.optional(),
+  /** A level, in a job kept from before taking them stopped choosing one. */
+  show: z.union([z.boolean(), MachineLevel]).optional(),
   seen: z.string(),
   /** `staged`: the bundle is kept here, nothing of it taken in. `committed`: the other side has given them up. */
   phase: z.enum(["staged", "committed", "taken", "done"]),
@@ -35,6 +38,8 @@ const Job = HandoverTaking.omit({ state: true }).extend({
   gone: z.array(z.string()).optional(),
   /** The log's position before anything was taken in. */
   mark: z.number().optional(),
+  /** Where the workflows and roles go, settled before the first is written. */
+  names: Names.optional(),
   /** The other side was asked to commit, so it may have. */
   asked: z.boolean().optional(),
   doneAt: z.number().optional(),
@@ -146,13 +151,19 @@ export class HandoverTaker {
     this.discard();
   }
 
-  async preflight(link: string): Promise<HandoverPreflight> {
+  /** The grant offered over the link, if any: a small answer, unlike what's offered. */
+  async offered(link: string): Promise<{ grant?: string }> {
     // One that can't be asked, or doesn't know of this yet, offers nothing.
     const offered = await this.ask(link, { verb: "offer" }).catch(() => ({}));
     const { grant } = Offered.parse(offered);
+    return grant ? { grant } : {};
+  }
+
+  async preflight(link: string): Promise<HandoverPreflight> {
+    const { grant } = await this.offered(link);
     if (!grant) return {};
     const bundle = await this.fetchBundle(link, { verb: "check", id: grant });
-    const { blockers, notes, runs, spaces, seen } = this.check(bundle);
+    const { blockers, notes, runs, spaces, seen } = this.check(bundle, link);
     return { offer: { grant, spaces, blockers, notes, runs, seen } };
   }
 
@@ -232,7 +243,7 @@ export class HandoverTaker {
 
   /** `check`, and against what the user saw; with a blocker it's given up, and nothing of it stays here. */
   private async allowed(bundle: Bundle, under: string, seen: string, link: string, grant: string) {
-    const checked = this.check(bundle, under);
+    const checked = this.check(bundle, link, under);
     const { blockers } = checked;
     if (checked.seen !== seen) blockers.unshift("What's offered changed since you looked: check it again");
     if (blockers.length) await this.giveUp(link, grant);
@@ -265,7 +276,10 @@ export class HandoverTaker {
     const under = stores.spaces.has(job.under) ? job.under : HOME_SPACE_ID;
     if (under !== job.under) notes.push("The place picked for them is gone: they're under Home");
     const lost = new Set(this.lost(got).map((r) => r.id));
-    const arrival = this.arrival(handed, job, under, lost, (path) => notes.push(`The folder ${path} isn't there`));
+    const names = this.takeLibrary(job, parts.library);
+    const arrival = this.arrival(handed, job, under, lost, names, (path) =>
+      notes.push(`The folder ${path} isn't there`),
+    );
     for (const [name, state] of statesOf(stores))
       if (parts[name] !== undefined) state.import(state.schema.parse(parts[name]), arrival);
     for (const { id, name } of spaces) {
@@ -282,8 +296,32 @@ export class HandoverTaker {
         notes.push("Some attached files or Site page data couldn't be copied");
       }
     }
-    if (job.show && links.get(job.link)) links.show(job.link, [...handed.spaces], job.show);
+    if (job.show && links.get(job.link)) links.show(job.link, [...handed.spaces]);
     return [...new Set(notes)];
+  }
+
+  private placing(from: string): Placing {
+    const cap = this.opts.loosestMode();
+    return {
+      from,
+      mode: (mode) => (keepsMode(cap, mode) ? mode : cap),
+      named: namedBy(this.opts.stores.tasks.list()),
+    };
+  }
+
+  /**
+   * Writes the workflows and roles that are new here, under names settled and kept first, so a cut-off take goes on with
+   * the same ones. A hand-over from before they were carried has none.
+   */
+  private takeLibrary(job: Job, raw: unknown): Names | undefined {
+    if (raw === undefined) return undefined;
+    const { library } = this.opts.stores;
+    const part = LibraryPart.parse(raw);
+    const placing = this.placing(job.link);
+    const names = job.names ?? library.names(part, placing);
+    if (!job.names) this.keep({ ...job, names });
+    library.take(part, names, placing);
+    return names;
   }
 
   /** What the client here kept of a space, copied: the originals stay, as chats name them. */
@@ -322,6 +360,7 @@ export class HandoverTaker {
     { link, gone = [] }: Job,
     under: string,
     lost: ReadonlySet<string>,
+    names: Names | undefined,
     missing: (path: string) => void,
   ): Arrival {
     const cap = this.opts.loosestMode();
@@ -336,6 +375,9 @@ export class HandoverTaker {
       under,
       from: link,
       origin: arrivingOrigin(handed.spaces, link),
+      workflow: (id) => (names ? names.flows[id]?.id : id),
+      role: (id) => names?.roles[id]?.id ?? id,
+      words: (text) => (names ? renamedIn(names, text) : text),
       mode: (mode) => (mode && keepsMode(cap, mode) ? mode : cap),
       // Checked before the commit. One gone since is kept as named: an agent's start refuses it (see the manager).
       folder: (path) => {
@@ -350,22 +392,26 @@ export class HandoverTaker {
   }
 
   /** What would stop it, and what the user is to know before they confirm. */
-  private check(bundle: Bundle, under: string = HOME_SPACE_ID) {
-    const { stores } = this.opts;
-    const unread = () => ({
-      blockers: ["Update both Meatspaces first"],
+  private check(bundle: Bundle, link: string, under: string = HOME_SPACE_ID) {
+    const { stores, links } = this.opts;
+    const unread = (blocker = "Update both Meatspaces first") => ({
+      blockers: [blocker],
       notes: [] as string[],
       runs: [] as Run[],
       spaces: bundle.spaces,
       seen: "",
       gone: [] as string[],
     });
-    if (bundle.version !== BUNDLE_VERSION) return unread();
+    if (bundle.version < BUNDLE_VERSION)
+      return unread(`Update ${links.get(link)?.name ?? "the other Meatspace"} first: it's an older version`);
+    if (bundle.version > BUNDLE_VERSION) return unread("Update this Meatspace first: it's the older version");
     let got: ReturnType<typeof read>;
+    let library: Placed;
     try {
       got = read(bundle);
       for (const [name, state] of statesOf(stores))
         if (got.parts[name] !== undefined) state.schema.parse(got.parts[name]);
+      library = this.place(got.parts.library, link);
     } catch (e) {
       console.error("a hand-over's bundle:", e);
       return unread();
@@ -411,8 +457,8 @@ export class HandoverTaker {
     for (const s of spaces) if (s.settings.folder?.path) folder(s.settings.folder.path, s.name);
     for (const t of tasks) if (t.action.kind === "process" && t.action.cwd) folder(t.action.cwd, name(t.spaceId));
     for (const r of sessions) if (r.cli !== "codex") folder(r.cwd, name(r.spaceId));
-    const notes = this.notes(bundle, got);
-    const shown = runs(got);
+    const notes = this.notes(bundle, got, library);
+    const shown = [...runs(got, library.names), ...this.libraryRuns(got, library)];
     const names = spaces.map(({ id, name, parentId }) => ({
       id,
       name,
@@ -432,6 +478,79 @@ export class HandoverTaker {
     };
   }
 
+  private place(raw: unknown, link: string) {
+    const { library } = this.opts.stores;
+    const part = LibraryPart.parse(raw);
+    const placing = this.placing(link);
+    return { part, placing, names: library.names(part, placing) };
+  }
+
+  /** Each arriving workflow as its agents get it, and the file of each role that's added, for each space using it. */
+  private libraryRuns({ spaces }: ReturnType<typeof read>, { part, placing, names }: Placed): Run[] {
+    const { library } = this.opts.stores;
+    const of = (ids: readonly string[], what: string, text: string) => {
+      const known = ids.flatMap((id) => spaces.find((s) => s.id === id)?.name ?? []);
+      return (known.length ? known : ["No space"]).map((space) => ({ space, what, text }));
+    };
+    return [
+      ...part.flows.flatMap((flow) =>
+        of(flow.spaces, `Workflow ${names.flows[flow.id]?.name}`, library.read(part, names, flow, placing)),
+      ),
+      ...part.roles.flatMap(({ id, spaces: by }) => {
+        const here = names.roles[id];
+        return here?.added ? of(by, `Role file ${here.id}.md`, library.roleText(part, names, id, placing)) : [];
+      }),
+    ];
+  }
+
+  /** What's different for the workflows, roles and schedules here. */
+  private libraryNotes({ spaces, tasks }: ReturnType<typeof read>, { part, names }: Placed): string[] {
+    const flows = Object.values(names.flows);
+    const roles = Object.entries(names.roles);
+    const list = (items: string[]) => [...new Set(items)].join(", ");
+    const added = part.flows.filter((f) => names.flows[f.id]?.added);
+    const auto = added.filter((f) => f.definition.autoStart !== false);
+    const unsaved = part.flows.filter((f) => !f.runs && f.definition.fromHost);
+    const here = (f: LibraryPart["flows"][number]) => names.flows[f.id]?.name ?? f.definition.name;
+    const name = (id: string) => spaces.find((s) => s.id === id)?.name ?? "?";
+    const newRoles = roles.flatMap(([, r]) => (r.added ? [r.id] : []));
+    const hooked = part.roles.flatMap((r) =>
+      names.roles[r.id]?.added && runsCommands(r.text) ? [names.roles[r.id]?.id as string] : [],
+    );
+    const theirs = added.filter((f) => f.runs && f.definition.fromHost);
+    const needed = [
+      ...spaces.flatMap((s) => (s.settings.role ? [s.settings.role] : [])),
+      ...part.flows.flatMap((f) => rolesOf(f.definition)),
+    ];
+    const missing = needed.filter((id) => !names.roles[id] && !this.opts.hasRole(id));
+    return [
+      ...flows
+        .filter((f) => f.name !== f.was)
+        .map(
+          (f) =>
+            `A different workflow named ${f.was} is already here, so theirs arrives as ${f.name}. Other mentions of ${f.was} may now mean the one here`,
+        ),
+      ...roles.flatMap(([id, r]) =>
+        r.id === id ? [] : [`A different role ${id} is already here, so theirs arrives as ${r.id}`],
+      ),
+      ...(newRoles.length
+        ? [`New Claude agents on this machine, usable by every session here: ${list(newRoles)}`]
+        : []),
+      ...(hooked.length ? [`${list(hooked)}: runs commands of its own (hooks or mcpServers in its file)`] : []),
+      ...(theirs.length
+        ? [`${list(theirs.map(here))}: written by an agent on another machine. Taking it makes it yours`]
+        : []),
+      ...(auto.length ? [`Any agent here may start these workflows by itself: ${list(auto.map(here))}`] : []),
+      ...(unsaved.length ? [`Open and save before they run, as on the old machine: ${list(unsaved.map(here))}`] : []),
+      ...(missing.length ? [`Missing role: ${list(missing)}. Copy it here first, or what uses it won't run`] : []),
+      ...tasks.flatMap((t) => {
+        if (!t.enabled) return [];
+        const why = offBecause(t, names);
+        return why ? [`${name(t.spaceId)}: schedule ${t.name} ${why}, so it arrives switched off`] : [];
+      }),
+    ];
+  }
+
   /** The sessions whose conversation can't go on here: their folder or their Claude transcript is gone. */
   private lost({ parts, spaces, sessions }: ReturnType<typeof read>): SessionRecord[] {
     const logs = parts.activity as Record<string, { type: string }[]> | undefined;
@@ -445,7 +564,7 @@ export class HandoverTaker {
     );
   }
 
-  private notes(bundle: Bundle, got: ReturnType<typeof read>): string[] {
+  private notes(bundle: Bundle, got: ReturnType<typeof read>, library: Placed): string[] {
     const { spaces, sessions, tasks, waiting, senders } = got;
     const cap = this.opts.loosestMode();
     const names = (list: string[]) => [...new Set(list)].join(", ");
@@ -457,9 +576,6 @@ export class HandoverTaker {
     ];
     const codex = sessions.filter((r) => r.cli === "codex").map((r) => name(r.spaceId));
     const sites = spaces.filter((s) => s.settings.siteFolder).map((s) => s.name);
-    const roles = spaces.flatMap((s) =>
-      s.settings.role && !this.opts.hasRole(s.settings.role) ? [s.settings.role] : [],
-    );
     const gone = spaces.filter((s) => s.settings.folder?.path && !existsSync(s.settings.folder.path));
     const fresh = this.lost(got).map((r) => name(r.spaceId));
     const unrun = tasks.flatMap((t) =>
@@ -476,9 +592,12 @@ export class HandoverTaker {
       ...(capped.length ? [`${names(capped)}: permission mode lowered to ${MODE_NAMES[cap] ?? cap}`] : []),
       ...bundle.lower.map((l) => `${name(l.space)}: no longer limited to ${LEVEL_NAMES[l.level]} toward other spaces`),
       ...(sites.length ? [`${names(sites)}: Site pages run here with your full access`] : []),
-      ...(roles.length ? [`Missing role: ${names(roles)}. Copy it first, or new agents can't start`] : []),
-      ...(tasks.length
-        ? [tasks.length === 1 ? "1 schedule arrives switched off" : `${tasks.length} schedules arrive switched off`]
+      ...this.libraryNotes(got, library),
+      ...(tasks.some((t) => t.enabled && !offBecause(t, library.names))
+        ? ["Schedules that are on stay on. A run due during the move happens once on arrival"]
+        : []),
+      ...(tasks.length && bundle.zone && bundle.zone !== timeZone()
+        ? [`Schedule times are by this machine's clock (${timeZone()}), not ${bundle.zone}`]
         : []),
       "Open tasks arrive stopped",
       ...(waiting.length ? ["Waiting messages are delivered on arrival"] : []),
@@ -564,7 +683,7 @@ function read(bundle: Bundle) {
   const spaces = Spaces.parse(bundle.parts.spaces);
   const ids = new Set(spaces.map((s) => z.uuid().parse(s.id)));
   const sessions = (bundle.parts.sessions as SessionRecord[]).filter((r) => r.spaceId && ids.has(r.spaceId));
-  const tasks = (bundle.parts.tasks as import("@meatspace/shared").Task[]).filter((t) => ids.has(t.spaceId));
+  const tasks = (bundle.parts.tasks as MovedTask[]).filter((t) => ids.has(t.spaceId));
   const logs = bundle.parts.activity as Record<string, { type: string; spaceId?: string }[]>;
   const mine = new Set([...sessions.map((r) => r.id), ...tasks.map((t) => `task-${t.id}`)]);
   for (const [id, events] of Object.entries(logs)) if (ofSpaces(events, ids)) mine.add(id);
@@ -581,8 +700,19 @@ function read(bundle: Bundle) {
 
 type Run = { space: string; what: string; text: string };
 
+/** The arriving workflows and roles, and where each goes. */
+type Placed = { part: LibraryPart; placing: Placing; names: Names };
+
+/** Why a schedule can't run here, if it can't. */
+function offBecause(task: MovedTask, names: Names): string | undefined {
+  if (task.elsewhere) return "runs its command on a machine that isn't coming";
+  if (task.action.kind === "workflow" && !names.flows[task.action.workflow])
+    return "runs a workflow that no longer exists";
+  return undefined;
+}
+
 /** What runs here on the other side's word, to be read before it's taken. */
-function runs({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>): Run[] {
+function runs({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>, names: Names): Run[] {
   const name = (id?: string) => spaces.find((s) => s.id === id)?.name ?? "?";
   const of = (session: string) => name(sessions.find((r) => r.id === session)?.spaceId);
   return [
@@ -609,30 +739,37 @@ function runs({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>): Ru
         : []),
       ...(handover ? [{ space: name(spaceId), what: "Carried into its conversation", text: handover }] : []),
     ]),
-    ...waiting.map((e) => ({ space: of(e.to), what: "Waiting message", text: e.text ?? "" })),
+    ...waiting.map((e) => ({ space: of(e.to), what: "Waiting message", text: renamedIn(names, e.text ?? "") })),
     ...tasks.map((t) => ({
       space: name(t.spaceId),
-      what: `Schedule ${t.name}`,
+      what: [
+        `Schedule ${t.name}`,
+        t.schedule,
+        t.enabled && !offBecause(t, names) ? "on" : "off",
+        ...(t.action.kind === "process" && t.action.cwd ? [`in ${t.action.cwd}`] : []),
+      ].join(" · "),
       text:
         t.action.kind === "process"
           ? t.action.command
           : t.action.kind === "prompt"
-            ? t.action.text
-            : `Workflow ${t.action.workflow}`,
+            ? renamedIn(names, t.action.text)
+            : `Workflow ${names.flows[t.action.workflow]?.name ?? t.action.workflow}`,
     })),
   ];
 }
 
 /** What was shown, and all of what's taken that decides what runs: a bundle that differs in it isn't the one read. */
 function fingerprint(
-  { spaces, sessions, tasks, waiting, senders }: ReturnType<typeof read>,
+  { parts, spaces, sessions, tasks, waiting, senders }: ReturnType<typeof read>,
   notes: string[],
   shown: Run[],
 ) {
   const of = [
     spaces.map(({ id, name, parentId, settings }) => [id, name, parentId, settings]),
     sessions.map((r) => [r.id, r.spaceId, r.cli, r.cwd, r.mode, r.model, r.role, r.handover]),
-    tasks,
+    // Not their clocks, which go on until the pull.
+    tasks.map(({ clock: _, ...t }) => t),
+    parts.library,
     waiting.map((e) => [e.to, e.kind, e.text]),
     senders,
     notes,

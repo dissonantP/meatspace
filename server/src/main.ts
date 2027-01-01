@@ -53,6 +53,7 @@ import { runnableWorkflow, spaceSession } from "./flows/run";
 import { spaceReader } from "./flows/session";
 import { FlowStore } from "./flows/store";
 import { Giving } from "./handover/giving";
+import { Library, usedIn } from "./handover/library";
 import type { Stores } from "./handover/stores";
 import { HandoverTaker } from "./handover/taking";
 import { lifecycle } from "./health/lifecycle";
@@ -365,6 +366,12 @@ levels.links = links;
 links.on("change", (id) => levels.tell(links.originOf(id)));
 // Spaces handed over between two of them (see handover/).
 const handoverStores: Stores = {
+  library: new Library({
+    flows,
+    roles,
+    usedBy: usedIn({ flows, spaces, sessions: registry, inbox, tasks: () => tasks.list() }),
+    reader: (space) => spaceReader(levels, spaces, agents, space),
+  }),
   spaces,
   sessions: registry,
   activity,

@@ -1,4 +1,4 @@
-import type { HandoverGrant, HandoverPicked, HandoverScope, HandoverTake, LinkInfo } from "@meatspace/shared";
+import type { HandoverGrant, HandoverPicked, HandoverScope, LinkInfo, MachineLevel } from "@meatspace/shared";
 import { HOME_SPACE_ID } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { Panel } from "../admin/Panel";
@@ -16,7 +16,13 @@ import "./handover.css";
 const names = (spaces: readonly { name: string }[]) => spaces.map((s) => s.name).join(", ");
 const counted = (n: number) => (n === 1 ? "1 space" : `${n} spaces`);
 
-type Shown = NonNullable<HandoverTake["show"]>;
+const LEVELS: Record<MachineLevel, string> = {
+  isolated: "Isolated",
+  "replies-only": "Replies only",
+  "chat-only": "Chat only",
+  full: "Full access",
+};
+
 type Offered = { id: string; name: string; parent?: string | undefined };
 
 type Run = { space: string; what: string; text: string };
@@ -186,8 +192,9 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
           onClose={() => setAsking(false)}
         >
           <p className="ms-dialog-text">
-            {names(picked.spaces)}. When {link.name} takes them, their agents are stopped, their schedules are switched
-            off and they become read-only here. This can't be undone. The offer lasts an hour.
+            {names(picked.spaces)}. When {link.name} takes them, their agents and schedules stop here and the spaces
+            become read-only. {link.name} gets copies of the workflows and roles they use. This can't be undone. The
+            offer lasts an hour.
           </p>
         </Dialog>
       )}
@@ -211,24 +218,24 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
   const offer = useOffer(link.id);
   const [under, setUnder] = useState<string>(HOME_SPACE_ID);
   const [show, setShow] = useState(false);
-  const [level, setLevel] = useState<Shown>("chat-only");
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [givingUp, setGivingUp] = useState(false);
   const taking = status.value?.taking?.link === link.id ? status.value.taking : undefined;
   // Out of reach it offers nothing, but how a hand-over stands still shows.
-  const offered = taking?.state === "waiting" || !link.reachable ? undefined : offer.value?.offer;
+  const offered = taking?.state === "waiting" || !link.reachable ? undefined : offer.offer;
   const unasked = link.reachable ? offer.error : undefined;
   if (!offered && !taking && !unasked) return null;
   const top = taking?.spaces[0];
+  const shared = link.gives.spaces === "all";
   const take = () => {
     if (!offered) return;
     setAsking(false);
     setBusy(true);
     setError(undefined);
     const { grant, seen } = offered;
-    takeOver({ link: link.id, grant, seen, under, ...(show && { show: level }) })
+    takeOver({ link: link.id, grant, seen, under, ...(show && !shared && { show }) })
       .catch((e) => setError(errorText(e)))
       .finally(() => {
         setBusy(false);
@@ -285,19 +292,13 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
               </ul>
             )}
             <Select label="Put them under" options={spaceOptions(data)} value={under} onChange={setUnder} />
-            <Switch label={`Also show them to ${link.name}`} checked={show} onChange={setShow} />
-            {show && (
-              <Select
-                label={`${link.name}'s level in every space shared with it`}
-                options={[
-                  { value: "isolated", label: "Isolated" },
-                  { value: "replies-only", label: "Replies only" },
-                  { value: "chat-only", label: "Chat only" },
-                ]}
-                value={level}
-                onChange={(v) => setLevel(v as Shown)}
-              />
-            )}
+            {!shared && <Switch label={`Also show them to ${link.name}`} checked={show} onChange={setShow} />}
+            <p className="ms-dialog-text">
+              {shared || show
+                ? `Over this link, ${link.name}'s level in these will be “${LEVELS[link.gives.level]}”. Change it`
+                : `This link won't show these to ${link.name}. Change what it shows`}{" "}
+              in Settings, above.
+            </p>
             {offered.blockers.map((b) => (
               <ErrorState key={b} message={b} />
             ))}
@@ -312,6 +313,11 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
           </>
         )}
         {(error ?? unasked) && <ErrorState message={error ?? (unasked as string)} />}
+        {(unasked || (offered && offered.blockers.length > 0)) && (
+          <button type="button" className="ms-handover-action" onClick={() => void offer.refresh()}>
+            Check again
+          </button>
+        )}
       </div>
       {asking && offered && (
         <Dialog
@@ -322,8 +328,9 @@ function Take({ link, data }: { link: LinkInfo; data: Spaces }) {
           onClose={() => setAsking(false)}
         >
           <p className="ms-dialog-text">
-            {names(offered.spaces)}. Their agents and role prompts then run here; schedules arrive switched off. Only do
-            this if you trust {link.name} completely.
+            {names(offered.spaces)}. Their agents, role prompts, workflows and schedules then run here. Workflows that
+            could run there run here without being saved again, so read them first. Only do this if you trust{" "}
+            {link.name} completely.
           </p>
         </Dialog>
       )}

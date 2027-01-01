@@ -2,7 +2,9 @@ import { HandoverName, MachineLevel, SpaceId } from "@meatspace/shared";
 import { z } from "zod";
 
 /** Counts up whenever a store's part gains something one before this can't keep: an older one refuses it whole. */
-export const BUNDLE_VERSION = 3;
+export const BUNDLE_VERSION = 4;
+
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The most a bundle may be, chat logs and all. */
 export const MOST_BUNDLE = 256 * 1024 * 1024;
@@ -10,6 +12,8 @@ export const MOST_BUNDLE = 256 * 1024 * 1024;
 /** What goes over the link: each store's part, and what only the giving side knows. */
 export const Bundle = z.object({
   version: z.number().int(),
+  /** The giving machine's time zone, which its schedules' times were by. */
+  zone: z.string().max(100).optional(),
   grant: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
   spaces: z.array(HandoverName),
   parts: z.record(z.string(), z.unknown()),

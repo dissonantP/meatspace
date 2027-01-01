@@ -366,11 +366,11 @@ export class Links extends EventEmitter<{
     this.save();
   }
 
-  /** Also shows these spaces over the link, at the level: the level is the link's, for all it shows. */
-  show(id: string, spaces: string[], level: MachineLevel) {
+  /** Also shows these spaces over the link. Its level, which is for all it shows, stays as it is. */
+  show(id: string, spaces: string[]) {
     const { gives } = this.must(id);
-    const shown =
-      gives.spaces === "all" ? gives.spaces : ([...new Set([...gives.spaces, ...spaces])] as typeof gives.spaces);
-    this.change(id, { gives: { ...gives, spaces: shown, level } });
+    if (gives.spaces === "all") return;
+    const shown = [...new Set([...gives.spaces, ...spaces])] as typeof gives.spaces;
+    this.change(id, { gives: { ...gives, spaces: shown } });
   }
 }

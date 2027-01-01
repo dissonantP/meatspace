@@ -1,5 +1,6 @@
 import {
   type HandoverGrantRequest,
+  HandoverOffered,
   type HandoverPick,
   HandoverPicked,
   HandoverPreflight,
@@ -7,10 +8,11 @@ import {
   type HandoverTake,
 } from "@meatspace/shared";
 import { api, postJson } from "../api";
+import { useList } from "../useList";
 import { usePolled } from "../usePolled";
 
 const POLL_MS = 3000;
-/** Looking at what's offered has the other side gather all of it, so it's not asked as often. */
+/** Asking over the link whether anything is offered. */
 const OFFER_MS = 20_000;
 const BASE = "/api/handover";
 
@@ -23,8 +25,16 @@ export function useHanded(space: string) {
   return value?.grants.find((g) => g.state !== "offered" && g.spaces.some((s) => s.id === space));
 }
 
+const parseOffered = (body: unknown) => HandoverOffered.parse(body);
 const parseOffer = (body: unknown) => HandoverPreflight.parse(body);
-export const useOffer = (link: string) => usePolled(`${BASE}/links/${encodeURIComponent(link)}`, parseOffer, OFFER_MS);
+/** What the link offers: all of it is read only when the offer is another one, and on `refresh`. */
+export function useOffer(link: string) {
+  const url = `${BASE}/links/${encodeURIComponent(link)}`;
+  const grant = usePolled(`${url}/offered`, parseOffered, OFFER_MS).value?.grant;
+  const { list, error, refresh } = useList(grant && `${url}?grant=${encodeURIComponent(grant)}`, parseOffer);
+  // With nothing offered any more, neither is the last look's error.
+  return { offer: list?.offer?.grant === grant ? list?.offer : undefined, error: grant && error, refresh };
+}
 
 export const pick = async (of: HandoverPick) => HandoverPicked.parse(await (await postJson(`${BASE}/pick`, of)).json());
 export const offerSpaces = (grant: HandoverGrantRequest) => postJson(`${BASE}/grants`, grant);

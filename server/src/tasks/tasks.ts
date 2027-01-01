@@ -26,7 +26,7 @@ import {
 import type { Chain } from "../chain/chain";
 import type { InboxStore } from "../chain/inbox";
 import type { RunnableWorkflow } from "../flows/run";
-import { addNew, type SpaceState } from "../handover/state";
+import { type Arrival, addNew, type SpaceState } from "../handover/state";
 import type { HostWork } from "../hosts/work";
 import { writeJsonFile } from "../json-file";
 import { AnswerError, DisconnectedError, plain } from "../machines/link";
@@ -117,6 +117,25 @@ function endInLog(log: readonly ActivityEvent[], session: string, entry: string)
 
 /** A run going: what stops its command, or how to end a prompt run's wait. */
 type Running = { stop?: AbortController; cancel?: (why: string) => void };
+
+/** A task as it's handed over. */
+export const MovedTask = Task.extend({
+  /** When its clock last ran, or was set (ms). */
+  clock: z.number().optional(),
+  /** Its command was saved for another machine than the one its space is on. */
+  elsewhere: z.boolean().optional(),
+});
+export type MovedTask = z.infer<typeof MovedTask>;
+
+/** What a handed task does here: its workflow's id and `/name` as they are here, its folder checked. */
+const arrivingAction = (
+  action: Task["action"],
+  { flow, folder, words }: { flow: string | undefined; folder: Arrival["folder"]; words: Arrival["words"] },
+): Task["action"] => {
+  if (action.kind === "workflow") return { ...action, workflow: flow ?? action.workflow };
+  if (action.kind === "prompt") return { ...action, text: words(action.text) };
+  return action.cwd ? { ...action, cwd: folder(action.cwd) } : action;
+};
 
 /** The machine a command was saved for. */
 export const savedFor = (task: Pick<Task, "machine">) => task.machine ?? meatspaceHost();
@@ -436,7 +455,11 @@ export class Tasks {
     if (!task.enabled) return scheduler.remove(jobId(task.id));
     scheduler.set(jobId(task.id), cronEvery(task.schedule), () => {
       const current = this.tasks.find((t) => t.id === task.id);
-      if (current) void this.run(current, "schedule");
+      if (!current) return;
+      const held = this.opts.spaces.held(current.spaceId);
+      void this.run(current, "schedule");
+      // Held for a hand-over, its clock stays: the time goes along, or runs here if that's given up.
+      return !held;
     });
   }
 
@@ -446,7 +469,8 @@ export class Tasks {
       this.record(task.id, { type: "task_run_ended", outcome: "skipped" });
       return;
     }
-    const refused = this.opts.linkRefuses?.(task);
+    // A space that's being handed over, or was, runs only where it went.
+    const refused = this.opts.spaces.held(task.spaceId) ?? this.opts.linkRefuses?.(task);
     if (refused) return this.refuse(task.id, trigger, refused);
     const running: Running = {};
     this.running.set(task.id, running);
@@ -643,28 +667,43 @@ export class Tasks {
     writeJsonFile(this.file, this.tasks);
   }
 
-  /** See handover/state.ts. They arrive switched off, and keep neither their clocks nor the machine they were saved for. */
-  handover(): SpaceState<Task[]> {
+  /** See handover/state.ts. They arrive on or off as they were, with their clocks, and are then this machine's. */
+  handover(): SpaceState<MovedTask[]> {
     return {
-      schema: z.array(Task),
-      export: ({ spaces }) => this.tasks.filter((t) => spaces.has(t.spaceId)),
-      import: (part, { spaces, origin, from, folder }) => {
+      schema: z.array(MovedTask),
+      export: ({ spaces }) =>
+        this.tasks
+          .filter((t) => spaces.has(t.spaceId))
+          .map((t) => {
+            const clock = this.opts.scheduler.lastRun(jobId(t.id));
+            // One saved for another machine than its space's doesn't run on the one that takes the space.
+            const elsewhere = t.action.kind === "process" && savedFor(t) !== this.machineOf(t.spaceId);
+            return { ...t, ...(clock !== undefined && { clock }), ...(elsewhere && { elsewhere }) };
+          }),
+      import: (part, { spaces, origin, from, folder, workflow, words }) => {
         const arriving = part
           .filter((t) => spaces.has(t.spaceId) && !this.tasks.some((kept) => kept.id === t.id))
-          .map(({ machine: _, link, request: __, fromHost, output, action, ...t }) => {
+          .map(({ machine: _, link, request: __, fromHost, output, action, clock, elsewhere, ...t }) => {
+            const flow = action.kind === "workflow" ? workflow(action.workflow) : undefined;
             const written = fromHost === undefined ? undefined : origin(fromHost, t.spaceId);
             const there = link ? linkOrigin(from, "user") : written;
             return {
               ...t,
-              action: action.kind === "process" && action.cwd ? { ...action, cwd: folder(action.cwd) } : action,
-              enabled: false,
+              action: arrivingAction(action, { flow, folder, words }),
+              // On stays on, but for one with nothing to run here.
+              enabled: t.enabled && !elsewhere && (action.kind !== "workflow" || flow !== undefined),
+              clock,
               ...(there && { fromHost: there }),
               ...(output && spaces.has(output.spaceId) && { output }),
             };
           });
-        this.tasks = addNew(this.tasks, arriving, (t) => t.id);
+        // The clocks first: cut off between the two, the next try sets them again.
+        for (const t of arriving)
+          if (t.enabled && t.clock !== undefined) this.opts.scheduler.since(jobId(t.id), t.clock);
+        const tasks = arriving.map(({ clock: _, ...t }) => t);
+        this.tasks = addNew(this.tasks, tasks, (t) => t.id);
         this.save();
-        for (const t of arriving) this.schedule(t);
+        for (const t of tasks) this.schedule(t);
       },
       drop: ({ spaces }) => {
         for (const t of this.tasks) if (spaces.has(t.spaceId)) this.opts.scheduler.remove(jobId(t.id));

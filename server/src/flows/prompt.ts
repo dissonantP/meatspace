@@ -26,7 +26,13 @@ export type FlowSession = { cli: AgentCliId; mode?: string | undefined };
 export const CLAUDE_SESSION: FlowSession = { cli: "claude" };
 
 /** What a session is given to follow `flow`: the rules, the chart, each step and who runs it. */
-export function flowPrompt(flow: FlowDefinition, roles: RoleStore, session = CLAUDE_SESSION): string {
+export function flowPrompt(
+  flow: FlowDefinition,
+  roles: Pick<RoleStore, "get" | "dir">,
+  session = CLAUDE_SESSION,
+  /** Without what's the same for every flow, for the user to read one. */
+  { bare = false } = {},
+): string {
   const { cli } = session;
   const { provider, steps, flowNames } = CLI_WORKFLOWS[cli];
   const roleSteps = flow.nodes.filter((n) => n.type === "subAgent");
@@ -35,7 +41,7 @@ export function flowPrompt(flow: FlowDefinition, roles: RoleStore, session = CLA
   return [
     `# Workflow: ${flow.name}`,
     flow.description,
-    rules(cli),
+    !bare && rules(cli),
     // Its concise labels are each step's own name; the detailed ones are a prompt's first words and "Conditional Branch".
     generateMermaidFlowchart({ ...studio, labelMode: "concise" }),
     steps(named(generateExecutionInstructions(studio, { provider, highlightEnabled: false }), flow)),
@@ -78,7 +84,7 @@ function named(instructions: string, flow: FlowDefinition) {
 }
 
 /** The role a step is linked to, if it is. Only a valid role id, as it names a file. */
-function roleIdOf(node: RoleStep) {
+export function roleIdOf(node: RoleStep) {
   const id = node.data.commandFilePath?.match(/^role:(.+)$/)?.[1];
   return id && RoleId.safeParse(id).success ? id : undefined;
 }
@@ -87,7 +93,7 @@ function roleIdOf(node: RoleStep) {
  * Who runs a step. A role's instructions are read now and included, since the session may be on a
  * machine that doesn't have the role; a role described in the flow is never written to a file.
  */
-function runner(node: RoleStep, roles: RoleStore, { cli, mode }: FlowSession) {
+function runner(node: RoleStep, roles: Pick<RoleStore, "get" | "dir">, { cli, mode }: FlowSession) {
   const heading = `### ${node.id}`;
   const { stepRunner, roleRunner } = CLI_WORKFLOWS[cli];
   const id = roleIdOf(node);

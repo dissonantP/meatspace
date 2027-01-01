@@ -32,7 +32,7 @@ const agents = { on: () => () => {}, get: () => undefined, list: () => [] };
 function open(dir: string, lastReply?: (spaceId: string) => string | undefined) {
   const spaces = new SpaceStore(dir, () => ({}));
   const activity = new ActivityLog(dir);
-  const scheduler = { set: () => {}, remove: () => {} };
+  const scheduler = { set: () => {}, remove: () => {}, since: () => {}, lastRun: () => undefined };
   const inbox = new InboxStore(dir);
   return {
     dir,
@@ -135,6 +135,7 @@ function madeUp() {
     m.tasks.handover().import([t], {
       spaces: new Set([t.spaceId]),
       origin: (o: string | undefined) => o,
+      words: (text: string) => text,
     } as unknown as Arrival);
   m.activity.record("task-t1", { type: "task_run_ended", outcome: "ok" });
   const sub = (id: string, watcher: string, spaceId: string) => ({
@@ -175,6 +176,9 @@ function arrival(handed: Handed): Arrival {
     folder: (path) => path,
     gone: () => false,
     lost: new Set(),
+    workflow: (id) => id,
+    role: (id) => id,
+    words: (text) => text,
   };
 }
 
@@ -219,7 +223,7 @@ describe("handing spaces over", () => {
     expect(after.inbox.of("s-moved").map((e) => e.origin?.at)).toEqual(["here", "~link.old"]);
     expect(after.inbox.of("s-stays")).toEqual([]);
     expect(after.requests.data.requests.map((r) => r.title)).toEqual(["do s-moved", "do s-child"]);
-    expect(after.tasks.list().map((t) => [t.id, t.enabled])).toEqual([["t1", false]]);
+    expect(after.tasks.list().map((t) => [t.id, t.enabled])).toEqual([["t1", true]]);
     expect(after.subscriptions.list().map((s) => s.id)).toContain("in");
     expect(after.subscriptions.list().map((s) => s.id)).not.toContain("across");
     expect(after.updates.has(moved.id)).toBe(true);

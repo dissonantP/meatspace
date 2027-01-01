@@ -22,6 +22,12 @@ export type Arrival = Handed & {
   from: string;
   /** An origin as the old Meatspace kept it, for words of the space `space`, as it's kept here (see arrivingOrigin). */
   origin(kept: string | undefined, space: string | undefined): string | undefined;
+  /** What a workflow of theirs is here; undefined for one that isn't coming. */
+  workflow(id: string): string | undefined;
+  /** What a role of theirs is here. */
+  role(id: string): string;
+  /** A message or prompt, its leading `/name` following a workflow that arrives under another name. */
+  words(text: string): string;
   /** The permission mode, no looser than one arriving may be; one is given for none. */
   mode(mode: string | undefined): string;
   /** The folder, if agents here may work in it; throws otherwise. */
