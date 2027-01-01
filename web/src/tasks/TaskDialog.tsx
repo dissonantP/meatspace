@@ -9,7 +9,6 @@ import {
 import { type ReactNode, useState } from "react";
 import { errorText } from "../api";
 import { useFlows } from "../flows/api";
-import { DiscardChanges } from "../flows/DiscardChanges";
 import { FlowLink } from "../flows/FlowLink";
 import { HostFolderBrowser } from "../folders/FolderBrowser";
 import { FolderField } from "../folders/FolderField";
@@ -23,6 +22,7 @@ import { RadioOptions, Select, Switch, TextArea, TextField } from "../ui/Field";
 import { InfoCard } from "../ui/InfoCard";
 import { SaveStatus } from "../ui/SaveStatus";
 import { ErrorState, LoadingState } from "../ui/StatePatterns";
+import { UnsavedDialog } from "../ui/UnsavedChanges";
 import { scheduleWords } from "./ScheduleText";
 import { TaskRuns } from "./TaskRuns";
 import { createTask, deleteTask, getTask, runTaskHere, saveTask } from "./tasks";
@@ -229,10 +229,10 @@ function EditTask({
     );
   if (leavingFor !== undefined)
     return (
-      <DiscardChanges
-        what="This schedule has changes that aren't saved."
+      <UnsavedDialog
+        what="Your last changes to this schedule couldn't be saved."
         onDiscard={() => goTo(leavingFor)}
-        onClose={() => setLeavingFor(undefined)}
+        onStay={() => setLeavingFor(undefined)}
       />
     );
   const footer = (

@@ -27,7 +27,7 @@ import { hostOf, isMeatspaceHost, isRemote, meatspaceHost, setMeatspaceHost } fr
 import { Registry } from "./agents/registry";
 import { type LostWork, RESUME_GAP_MS, resumeAfterTurn, resumePrompt } from "./agents/resume";
 import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
-import { readTranscript } from "./agents/transcripts";
+import { readNotices } from "./agents/transcripts";
 import { CLIENT_INSTALLER, createApp, endTerminals } from "./app";
 import { MayEmbed } from "./auth/embedding";
 import { ScriptToken } from "./auth/script-token";
@@ -281,7 +281,7 @@ const {
   dayEnd: new DayEndSetting(config.configDir),
   registry,
   projectsDir: join(config.claudeDir, "projects"),
-  transcript: (id) => readTranscript(join(config.claudeDir, "projects"), id),
+  notices: (id) => readNotices(join(config.claudeDir, "projects"), id),
   roles,
   flows,
   inbox,
@@ -602,7 +602,7 @@ await moves.recover();
 // Those that may have gone on without a server, on any machine: taken over or cut off once everything listens (goOn, below).
 const left = new Set(agents.left());
 // Another host's transcripts are there: a file here by a session id its agent chose would be someone else's.
-const localTranscript = (id: string) => readTranscript(join(config.claudeDir, "projects"), id);
+const localNotices = (id: string) => readNotices(join(config.claudeDir, "projects"), id);
 /** What the session is told of what it lost with its agent, once (the log gets a mark): undefined if that's nothing. */
 function lostBy(id: string, cutOffTurn: boolean, { lost: tasks, ended, wakeup }: LostWork) {
   for (const { taskId } of ended) activity.record(id, { type: "background_task", taskId, state: "completed" });
@@ -650,7 +650,7 @@ const isResuming = () => resumesLeft > 0 || [...deferred.keys()].some((id) => ag
 const resumer = new ResumeCutOff({
   log: (id) => activity.events(id),
   ended: async (id, host, taskIds) =>
-    isRemote({ host }) ? agents.recordsOn(host).endedTasks(id, taskIds) : endedAmong(taskIds, localTranscript(id)),
+    isRemote({ host }) ? agents.recordsOn(host).endedTasks(id, taskIds) : endedAmong(taskIds, await localNotices(id)),
   isAway: (e) => e instanceof DisconnectedError,
   resume: (id, cutOffTurn, work) => {
     const text = agents.get(id) && lostBy(id, cutOffTurn, work);

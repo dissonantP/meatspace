@@ -49,7 +49,7 @@ function makeServer(
   now?: () => number,
   skillOverrides?: () => SkillOverrides,
   autonomousGraceMs?: number,
-  transcript?: (id: string) => string,
+  notices?: (id: string) => Promise<string>,
 ) {
   const roles = new RoleStore(join(dirs.config, "claude", "agents"), dirs.config);
   const activity = new ActivityLog(dirs.config);
@@ -63,7 +63,7 @@ function makeServer(
     now,
     skillOverrides,
     autonomousGraceMs,
-    transcript,
+    notices,
   });
   const app = createApp({
     auth,
@@ -1117,13 +1117,19 @@ test("a subagent whose turn doesn't name it is ended at the turn's end by the no
   const notice =
     "<task-notification>\n<task-id>a5d64f4444bfcc4aa</task-id>\n<tool-use-id>agent1</tool-use-id>\n<status>completed</status>\n" +
     '<summary>Agent "Review it" finished</summary>\n</task-notification>';
-  let transcript = "";
-  const server = makeServer(undefined, undefined, undefined, undefined, () => transcript);
+  let notices = async () => "";
+  const server = makeServer(undefined, undefined, undefined, undefined, () => notices());
   const session = await createSession(server);
   const chat = await watch(server, session.id);
   await server.post(`/sessions/${session.id}/prompt`, { text: "subagent" });
   await chat.until((v) => texts(v).includes("agent: subagent") && idle(v) && v.session?.background === 1);
-  transcript = notice;
+  // A transcript that can't be read doesn't keep the turn from ending.
+  notices = async () => {
+    throw new Error("too long");
+  };
+  await server.post(`/sessions/${session.id}/prompt`, { text: "hello" });
+  await chat.until((v) => texts(v).includes("agent: echo: hello") && idle(v) && v.session?.background === 1);
+  notices = async () => notice;
   await server.post(`/sessions/${session.id}/prompt`, { text: "subagent ends unnamed" });
   await chat.until(
     (v) => texts(v).includes("agent: subagent ends unnamed") && idle(v) && v.session?.background === undefined,

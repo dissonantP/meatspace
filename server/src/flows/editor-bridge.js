@@ -39,6 +39,7 @@
   let saved;
   let saving;
   let dirty = false;
+  let sentSave = false;
 
   const drawn = () => {
     const canvas = document.querySelector(".react-flow");
@@ -83,7 +84,10 @@
   window.acquireVsCodeApi = () => ({
     // Replies that come before the editor listens are lost, so its "ready" waits until it has rendered.
     postMessage: (message) => {
-      if (message.type === "SAVE_WORKFLOW") saving = snapshot();
+      if (message.type === "SAVE_WORKFLOW") {
+        saving = snapshot();
+        sentSave = true;
+      }
       if (message.type === "WEBVIEW_READY") whenShown("#root > *", () => send(message));
       else send(message);
     },
@@ -143,6 +147,12 @@ body{margin:0;background:var(--vscode-editor-background);color:var(--vscode-fore
     if (data.type === "MEATSPACE_GONE") {
       const button = document.querySelector('[data-tour="save-button"]')?.closest("button");
       if (button) button.disabled = data.gone;
+    }
+    // The App's own Save, on the way out of the page: the editor's button, which may refuse what's drawn.
+    if (data.type === "MEATSPACE_SAVE") {
+      sentSave = false;
+      click('[data-tour="save-button"]');
+      setTimeout(() => sentSave || send({ type: "MEATSPACE_SAVE_REFUSED" }), 1000);
     }
     if (data.type === "SAVE_SUCCESS") {
       saved = saving;

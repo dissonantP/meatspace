@@ -106,6 +106,8 @@ A "Needs you" row is a one-line title, one muted line, and its actions in a colu
 
 One title style, the sections above, `wide` for long forms. Delete or Remove alone at the far left; at the right Cancel then the primary, or, in one that saves as you type, the save mark then Close (in Admin and elsewhere, as `Dialog` is shared). A choice between levels is one short line each, with a second only where there's a risk.
 
+A page that saves with a button keeps Save stuck to its bottom, with why it can't save beside it, and guards leaving with `useUnsavedGuard` and `UnsavedDialog` (`web/src/ui/UnsavedChanges.tsx`): Discard changes alone at the left, then Stay and Save.
+
 ### Copying
 
 There is no Sharing page. A machine and a link each have their own page (`/admin/<page>/<name>`) with their copy sections; a link's access settings stay behind its Save, and what acts at once stays apart from them.

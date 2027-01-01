@@ -160,14 +160,14 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   await expect(run).toBeHidden();
   await expect(page.getByText("Unsaved", { exact: true })).toBeVisible();
 
-  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  const discard = page.getByRole("dialog", { name: "Save changes?" });
   const back = page.getByRole("button", { name: "Back", exact: true });
   const leaves = [() => back.click(), () => page.goBack().then(() => {})];
   for (const leave of leaves) {
     await leave();
     await expect(discard).toBeVisible();
     await shot(page, info, "unsaved");
-    await discard.getByRole("button", { name: "Cancel" }).click();
+    await discard.getByRole("button", { name: "Stay" }).click();
     await expect(page).toHaveURL(inPane);
     await expect(nodes).toHaveCount(3);
   }
@@ -243,6 +243,42 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   await expect(tab.getByRole("button", { name: "New workflow" })).toBeVisible();
   expect((await stored()).nodes.length).toBe(3);
 
+  // A save from the question that fails says so there, with the editor out of sight behind another tab.
+  await tab.getByRole("button", { name, exact: true }).click();
+  await editor(page);
+  await page.waitForTimeout(1500);
+  await unfoldPalette(frame);
+  await frame.locator('[data-tour="add-prompt-button"]').click();
+  await expect(nodes).toHaveCount(4);
+  await expect(page.getByText("Unsaved", { exact: true })).toBeVisible();
+  await page.route(`**/api/flows/${name}`, (route) =>
+    route.request().method() === "GET"
+      ? route.fallback()
+      : route.fulfill({ status: 500, json: { error: "disk full" } }),
+  );
+  await page.getByRole("tablist", { name: "Space", exact: true }).getByRole("tab", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Admin", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Save changes?" });
+  await ask.getByRole("button", { name: "Save" }).click();
+  await expect(ask).toContainText("disk full");
+  await ask.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(/\/admin/);
+  await page.unroute(`**/api/flows/${name}`);
+  await page.goto(`/s/${space}/tasks`);
+
+  // Saving from the question saves, then goes where Back was going.
+  await tab.getByRole("button", { name, exact: true }).click();
+  await editor(page);
+  await page.waitForTimeout(1500);
+  await unfoldPalette(frame);
+  await frame.locator('[data-tour="add-prompt-button"]').click();
+  await expect(nodes).toHaveCount(4);
+  await page.waitForTimeout(1000);
+  await back.click();
+  await discard.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${space}/tasks$`));
+  await expect.poll(async () => (await stored()).nodes.length).toBe(4);
+
   // Deleting a scheduled workflow says what fails.
   await page.goto("/admin/workflows");
   const row = page.locator(".ms-row", { hasText: name });
@@ -252,7 +288,7 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   await shot(page, info, "delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(row).toHaveCount(0);
-  expect(unexpected(errors).filter((e) => !e.includes("412"))).toEqual([]);
+  expect(unexpected(errors).filter((e) => !e.includes("412") && !e.includes("500"))).toEqual([]);
 });
 
 // 480 is under the pane's least width, so it shows it at its narrowest.
@@ -291,10 +327,10 @@ for (const width of [700, 480]) {
     await main.getByRole("tab", { name: "Chat" }).click();
     await expect(nodes).toHaveCount(3);
 
-    const discard = page.getByRole("dialog", { name: "Discard changes?" });
+    const discard = page.getByRole("dialog", { name: "Save changes?" });
     await pane.getByRole("button", { name: "Back", exact: true }).click();
     await expect(discard).toBeVisible();
-    await discard.getByRole("button", { name: "Cancel" }).click();
+    await discard.getByRole("button", { name: "Stay" }).click();
     const other = unique("pantry");
     expect((await page.request.post("/api/spaces", { data: { name: other } })).status()).toBe(201);
     const picker = page.getByRole("combobox", { name: "Space in the pane" });
@@ -302,7 +338,7 @@ for (const width of [700, 480]) {
     await expect(page.getByRole("option", { name: other })).toBeVisible();
     await picker.press("Enter");
     await expect(discard).toBeVisible();
-    await discard.getByRole("button", { name: "Cancel" }).click();
+    await discard.getByRole("button", { name: "Stay" }).click();
     await expect(nodes).toHaveCount(3);
     await pane.getByRole("button", { name: "Back", exact: true }).click();
     await discard.getByRole("button", { name: "Discard changes" }).click();
@@ -336,11 +372,11 @@ test("with two editors unsaved, one discarded and one kept loses nothing unasked
   await pane.getByRole("button", { name: names[1], exact: true }).click();
   await change(pane);
 
-  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  const discard = page.getByRole("dialog", { name: "Save changes?" });
   await page.getByRole("button", { name: "Admin", exact: true }).click();
   await discard.getByRole("button", { name: "Discard changes" }).click();
   // The other editor's turn.
-  await discard.getByRole("button", { name: "Cancel" }).click();
+  await discard.getByRole("button", { name: "Stay" }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${space}/chat$`));
   await page.getByRole("button", { name: "Admin", exact: true }).click();
   await expect(discard).toBeVisible();

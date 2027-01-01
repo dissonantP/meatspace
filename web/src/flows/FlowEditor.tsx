@@ -1,14 +1,13 @@
 import type { FlowSummary } from "@meatspace/shared";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { guardLeave, type Route } from "../route";
+import type { Route } from "../route";
 import type { Spaces } from "../spaces/spaces";
-import { unstored } from "../ui/autosave";
 import { IconButton } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
 import { EmptyState, ErrorState, LoadingState } from "../ui/StatePatterns";
+import { type Asked, UnsavedDialog, useUnsavedGuard } from "../ui/UnsavedChanges";
 import { useFlows } from "./api";
-import { DiscardChanges } from "./DiscardChanges";
 import { useFlowActions } from "./FlowActions";
 import { appApi, editorHost } from "./host";
 import { editorTheme } from "./theme";
@@ -28,6 +27,8 @@ function EditorFrame({
   onSaved,
   onVersion,
   onRetry,
+  onRefused,
+  save,
 }: {
   id: string;
   /** The workflow has been deleted, so there's nothing to save to. */
@@ -38,6 +39,10 @@ function EditorFrame({
   /** Each version of the workflow the editor has read or written. */
   onVersion: (version: string) => void;
   onRetry: () => void;
+  /** The editor wouldn't save when asked to, and says why itself. */
+  onRefused: () => void;
+  /** Filled with what has the editor save, as its own button does. */
+  save: RefObject<(() => void) | undefined>;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const host = useMemo(() => {
@@ -68,12 +73,17 @@ function EditorFrame({
   }, [up, gone]);
 
   useEffect(() => {
+    save.current = () => frame.current?.contentWindow?.postMessage({ type: "MEATSPACE_SAVE" }, "*");
+  }, [save]);
+
+  useEffect(() => {
     loads.current = 0;
     const onMessage = async ({ source, data }: MessageEvent) => {
       const editor = frame.current;
       // Only the frame's own messages: its origin is opaque, so the source is what identifies it.
       if (!editor?.contentWindow || source !== editor.contentWindow || loads.current > 1) return;
       if (data.type === "MEATSPACE_DIRTY") return onDirty(data.dirty === true);
+      if (data.type === "MEATSPACE_SAVE_REFUSED") return onRefused();
       let replies = await host(data);
       if (data.type === "WEBVIEW_READY") replies.unshift(editorTheme(editor));
       const error = replies.find((r) => r.type === "ERROR")?.payload as { message: string } | undefined;
@@ -90,7 +100,7 @@ function EditorFrame({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [host, onDirty, onSaved]);
+  }, [host, onDirty, onSaved, onRefused]);
 
   return (
     <div className="ms-flow-body">
@@ -125,6 +135,7 @@ export function FlowEditor({
   actions,
   spaceId,
   notices,
+  closing,
 }: {
   id: string;
   spaces: Spaces;
@@ -141,35 +152,65 @@ export function FlowEditor({
   spaceId?: string;
   /** What those actions have to say, under the title band while the workflow is there. */
   notices?: ReactNode;
+  /** What holds this editor wants to close it, and it has unsaved changes. */
+  closing?: Asked & { stay: () => void };
 }) {
   const [attempt, setAttempt] = useState(0);
 
   // Whether the editor holds changes it hasn't saved, as its bridge says.
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string>();
-  const [leaving, setLeaving] = useState<{ proceed: () => void }>();
-  const release = useRef<() => void>(undefined);
-  const kept = useRef(keeps);
-  kept.current = keeps;
+  const guard = useUnsavedGuard(dirty, keeps);
   const report = useRef(onDirty);
   report.current = onDirty;
   useEffect(() => {
     if (!dirty) return;
     report.current?.(true);
-    const { current } = kept;
-    release.current = guardLeave((proceed) => setLeaving({ proceed }), current && ((to) => !!kept.current?.(to)));
-    const unload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", unload);
-    // Keeps the page from reloading itself for a new build (shell/serverNotice.ts).
-    const held = {};
-    unstored.add(held);
-    return () => {
-      unstored.delete(held);
-      report.current?.(false);
-      release.current?.();
-      window.removeEventListener("beforeunload", unload);
-    };
+    return () => report.current?.(false);
   }, [dirty]);
+
+  // The question, whoever is asking, and where to go once the save it was answered with goes through.
+  const asked = guard.asked ?? closing;
+  const save = useRef<() => void>(undefined);
+  // The question stays open until the editor answers, which may be out of sight behind it.
+  const afterSave = useRef<Asked>(undefined);
+  const [savingToLeave, setSavingToLeave] = useState(false);
+  const [notSaved, setNotSaved] = useState<string>();
+  /** Closes the question, and forgets a save that was to leave. */
+  const stay = () => {
+    afterSave.current = undefined;
+    setSavingToLeave(false);
+    setNotSaved(undefined);
+    guard.stay();
+    closing?.stay();
+  };
+  const saveAndLeave = () => {
+    afterSave.current = asked;
+    setSavingToLeave(true);
+    setNotSaved(undefined);
+    save.current?.();
+  };
+  const failed = useCallback((why: string) => {
+    if (!afterSave.current) return;
+    afterSave.current = undefined;
+    setSavingToLeave(false);
+    setNotSaved(why);
+  }, []);
+  const left = useRef(stay);
+  left.current = stay;
+  const onSaved = useCallback(
+    (error?: string) => {
+      setSaveError(error);
+      const to = afterSave.current;
+      if (error) return failed(`Not saved: ${error}.`);
+      if (!to) return;
+      left.current();
+      guard.release();
+      to.proceed();
+    },
+    [guard.release, failed],
+  );
+  const onRefused = useCallback(() => failed("Not saved. Stay, and press Save in the workflow to see why."), [failed]);
 
   const { list: flows, refresh } = useFlows();
   const flow = flows?.find((f) => f.id === id);
@@ -254,24 +295,36 @@ export function FlowEditor({
           id={id}
           gone={gone}
           onDirty={setDirty}
-          onSaved={setSaveError}
+          onSaved={onSaved}
+          onRefused={onRefused}
+          save={save}
           onVersion={onVersion}
           onRetry={reload}
         />
       )}
       {!hidden && menu.dialogs}
-      {leaving &&
+      {asked &&
         // Out of the editor, which may be hidden.
         createPortal(
-          <DiscardChanges
+          <UnsavedDialog
+            what={
+              gone
+                ? `${lastName.current ?? "This workflow"} was deleted, so your changes can't be saved.`
+                : changed
+                  ? `${lastName.current ?? "This workflow"} was changed elsewhere since you opened it, so your changes can't be saved.`
+                  : `Your changes to ${lastName.current ?? "this workflow"} aren't saved.`
+            }
+            onSave={gone || changed ? undefined : saveAndLeave}
+            saving={savingToLeave}
+            error={notSaved}
             onDiscard={() => {
-              setLeaving(undefined);
-              release.current?.();
+              stay();
+              guard.release();
               // Gone now, even if another editor's question then keeps this one on screen.
               reload();
-              leaving.proceed();
+              asked.proceed();
             }}
-            onClose={() => setLeaving(undefined)}
+            onStay={stay}
           />,
           // Still inside the App, whose styles it takes.
           document.querySelector(".ms") ?? document.body,

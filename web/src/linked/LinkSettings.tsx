@@ -1,5 +1,5 @@
 import { type LinkGives, type LinkInfo, LinkSitesAddress, LoosestMode, type MachineLevel } from "@meatspace/shared";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ToCopy } from "../admin/MachineStatus";
 import { Panel } from "../admin/Panel";
 import { useTaking } from "../admin/taking";
@@ -7,13 +7,13 @@ import { errorText } from "../api";
 import { HandoverPanels } from "../handover/HandoverPanels";
 import { Link } from "../Link";
 import { modeName } from "../roles";
-import { guardLeave } from "../route";
 import type { Spaces } from "../spaces/spaces";
 import { useTasks } from "../tasks/tasks";
 import { ConfirmDelete } from "../ui/ConfirmDelete";
 import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Select, Switch, TextField } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
+import { UnsavedDialog, useUnsavedGuard } from "../ui/UnsavedChanges";
 import { CopiedFrom } from "./CopiedFrom";
 import { approveLink, askToApprove, changeLink, removeLink, setUpByHand } from "./linked";
 import { OfferPick } from "./OfferPick";
@@ -228,6 +228,9 @@ function unsent({ gives, ...now }: Edit, sent: Edit): Edit {
   return { ...since(now, rest), ...(gives && { gives: since(gives, given) }) };
 }
 
+/** Whether `left` holds any change at all. */
+const changed = ({ gives, ...rest }: Edit) => Object.keys(rest).length + Object.keys(gives ?? {}).length > 0;
+
 /** One link: how it is, what the other end gets (saved by Save), what's copied from it, and removing it. */
 export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
   const [edit, setEdit] = useState<Edit>({});
@@ -247,16 +250,11 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
   /** What's still to be agreed to before saving, the first one asked now. */
   const [confirming, setConfirming] = useState<(keyof typeof ASKS)[]>([]);
   const [saving, setSaving] = useState(false);
-  const [leaving, setLeaving] = useState<{ proceed: () => void }>();
   const [error, setError] = useState<string>();
   const own = useTaking(60_000).value?.own;
-  const release = useRef<() => void>(undefined);
-  // Unsaved changes are asked about, as they're only kept by Save.
-  useEffect(() => {
-    if (!dirty) return;
-    release.current = guardLeave((proceed) => setLeaving({ proceed }));
-    return release.current;
-  }, [dirty]);
+  const leaving = useUnsavedGuard(dirty);
+  const latest = useRef(edit);
+  latest.current = edit;
   const act = (done: Promise<unknown>) => {
     setError(undefined);
     done.then(onChanged).catch((e) => setError(errorText(e)));
@@ -268,12 +266,17 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     try {
       await changeLink(link.id, { name, on, notify, sitesAddress: sitesAddress.trim(), gives });
       // Saved: a new name moves the address, which isn't leaving.
-      release.current?.();
+      leaving.release();
+      // Asked to save on the way out: on to there, unless more was changed meanwhile.
+      if (!changed(unsent(latest.current, sent))) leaving.leave();
       await onChanged();
       setEdit((now) => unsent(now, sent));
     } catch (e) {
+      // Stays, with the error by Save and the changes as they were.
+      leaving.stay();
       setError(errorText(e));
     }
+    leaving.rearm();
     setSaving(false);
   };
   // What lets the other side get commands run here is asked about first.
@@ -283,7 +286,18 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     ...(startsWorkers(gives) && !startsWorkers(link.gives) ? (["workers"] as const) : []),
     ...(gives.account && !link.gives.account ? (["account"] as const) : []),
   ];
-  const change = (of: Partial<LinkGives>) => setEdit((e) => ({ ...e, gives: { ...e.gives, ...of } }));
+  const unsavable = !name.trim()
+    ? "while the name is empty"
+    : badAddress
+      ? "until the address for its Sites is an https address without a path"
+      : undefined;
+  const askedToSave = () => (asks.length ? setConfirming(asks) : void save());
+  // What the last save said went wrong is about what was there then.
+  const retype = (next: Edit | ((e: Edit) => Edit)) => {
+    setError(undefined);
+    setEdit(next);
+  };
+  const change = (of: Partial<LinkGives>) => retype((e) => ({ ...e, gives: { ...e.gives, ...of } }));
   // Its user can only be let in where its Meatspace can ask this one.
   const itAsks = link.kind !== "client";
   const removable = link.kind === "dial" || link.kind === "accept";
@@ -305,13 +319,8 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
       <div>
         <Panel title="Settings">
           <div className="ms-page-settings">
-            <TextField
-              label="Name"
-              required
-              value={name}
-              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-            />
-            <Switch label="On" checked={on} onChange={(on) => setEdit({ ...edit, on })} />
+            <TextField label="Name" required value={name} onChange={(e) => retype({ ...edit, name: e.target.value })} />
+            <Switch label="On" checked={on} onChange={(on) => retype({ ...edit, on })} />
             {/* Where this side can't ask (`asked`), none of its spaces show here. */}
             {link.kind !== "asked" && (
               <Switch
@@ -322,7 +331,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                     : `When a space it shares with you is blocked, crashes or has new updates, as chosen in Admin › Notifications.`
                 }
                 checked={notify}
-                onChange={(notify) => setEdit({ ...edit, notify })}
+                onChange={(notify) => retype({ ...edit, notify })}
               />
             )}
             {/* Its spaces don't show here over an `asked` link, so neither do its Sites. */}
@@ -336,7 +345,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                 placeholder="https://meatspace.example.com"
                 value={sitesAddress}
                 error={badAddress ? "Enter an https address without a path." : undefined}
-                onChange={(e) => setEdit({ ...edit, sitesAddress: e.target.value })}
+                onChange={(e) => retype({ ...edit, sitesAddress: e.target.value })}
                 hint={`To open Sites of ${link.name}'s spaces here: the https address its Meatspace is reached at, without a path.`}
               />
             )}
@@ -405,18 +414,6 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
             />
           </Panel>
         )}
-        <div className="ms-link-save" data-dirty={dirty || undefined}>
-          {error && <ErrorState message={error} />}
-          {dirty && <span className="ms-row-detail">Not saved yet</span>}
-          <button
-            type="button"
-            className="primary"
-            disabled={!dirty || saving || !name.trim() || badAddress}
-            onClick={() => (asks.length ? setConfirming(asks) : void save())}
-          >
-            Save
-          </button>
-        </div>
       </div>
       <CopiedFrom link={link} />
       {removable && link.on && <HandoverPanels link={link} data={data} />}
@@ -425,6 +422,18 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           Remove
         </button>
       )}
+      {/* Last on the page, so it stays at the bottom of the window wherever the page is scrolled. */}
+      <div className="ms-link-save">
+        {error && <ErrorState message={error} />}
+        {unsavable ? (
+          <span className="ms-link-unsavable">{!name.trim() ? "Name is empty" : "Sites address isn't valid"}</span>
+        ) : (
+          dirty && !error && <span className="ms-row-detail">Not saved yet</span>
+        )}
+        <button type="button" className="primary" disabled={!dirty || saving || !!unsavable} onClick={askedToSave}>
+          Save
+        </button>
+      </div>
       {confirming[0] && (
         <Dialog
           title={ASKS[confirming[0]].title(link.name)}
@@ -434,7 +443,10 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
             setConfirming(confirming.slice(1));
             if (confirming.length === 1) void save();
           }}
-          onClose={() => setConfirming([])}
+          onClose={() => {
+            setConfirming([]);
+            leaving.stay();
+          }}
         >
           <p className="ms-dialog-text">
             {ASKS[confirming[0]].text(link.name, itAsks, gives)} Only do this if you trust them completely.
@@ -446,26 +458,21 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           link={link}
           onRemove={async () => {
             await removeLink(link.id);
-            release.current?.();
+            leaving.release();
             onRemoved();
           }}
           onClose={() => setRemoving(false)}
         />
       )}
-      {leaving && (
-        <Dialog
-          title="Leave without saving?"
-          narrow
-          danger
-          primary="Discard changes"
-          onPrimary={() => {
-            release.current?.();
-            leaving.proceed();
-          }}
-          onClose={() => setLeaving(undefined)}
-        >
-          <p className="ms-dialog-text">What you changed for {link.name} isn't saved.</p>
-        </Dialog>
+      {leaving.asked && !confirming[0] && (
+        <UnsavedDialog
+          what={`Your changes to ${link.name} ${unsavable ? `can't be saved ${unsavable}` : "aren't saved"}.`}
+          onSave={askedToSave}
+          saving={saving}
+          saveDisabled={!!unsavable}
+          onDiscard={leaving.leave}
+          onStay={leaving.stay}
+        />
       )}
     </>
   );

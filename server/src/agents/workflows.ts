@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionWork, SubagentRun, WorkflowAgent, WorkflowRun, WorkStatus } from "@meatspace/shared";
-import { transcriptPath } from "./transcripts";
+import { transcriptPath, wholeLines } from "./transcripts";
 
 /** An unfinished agent or run whose transcript was written to within this long is still going. */
 const QUIET_MS = 10 * 60_000;
@@ -76,7 +76,7 @@ export function scanRuns(text: string, runs: Map<string, RunNotes & { taskId: st
   }
 }
 
-/** Each transcript read so far, with how far: a session's transcript can be tens of MB, and only its end changes. */
+/** Each transcript read so far, with how far: a session's transcript can be hundreds of MB, and only its end changes. */
 const scanned = new Map<string, { offset: number; runs: Map<string, RunNotes & { taskId: string }> }>();
 
 /** The runs a session's transcript names, reading only what was added since it was last asked. */
@@ -85,18 +85,9 @@ function runNotes(file: string | undefined): Map<string, RunNotes & { taskId: st
   const state = scanned.get(file) ?? { offset: 0, runs: new Map() };
   const size = statSync(file).size;
   if (size < state.offset) Object.assign(state, { offset: 0, runs: new Map() });
-  if (size > state.offset) {
-    const buf = Buffer.alloc(size - state.offset);
-    const fd = openSync(file, "r");
-    try {
-      readSync(fd, buf, 0, buf.length, state.offset);
-    } finally {
-      closeSync(fd);
-    }
-    // Only whole lines: the last may be half written, and a character may be split across reads.
-    const end = buf.lastIndexOf(10) + 1;
-    scanRuns(buf.subarray(0, end).toString("utf8"), state.runs);
-    state.offset += end;
+  for (const { lines, end } of wholeLines(file, state.offset)) {
+    scanRuns(lines.toString("utf8"), state.runs);
+    state.offset = end;
   }
   scanned.set(file, state);
   return state.runs;

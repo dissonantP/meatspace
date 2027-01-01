@@ -3,7 +3,6 @@ import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
 import { Chat } from "../chat/Chat";
 import { ChatOptions } from "../chat/ChatOptions";
 import { Files } from "../files/Files";
-import { DiscardChanges } from "../flows/DiscardChanges";
 import { HandedStatus, handedText } from "../handover/HandedStatus";
 import { useHanded } from "../handover/handover";
 import { Link } from "../Link";
@@ -361,13 +360,6 @@ function SpaceView(props: Props & { space: Space }) {
             </section>
           )}
         </div>
-        {sideEditor.asking && (
-          <DiscardChanges
-            what="The workflow beside the chat has changes that aren't saved."
-            onDiscard={sideEditor.asking.proceed}
-            onClose={sideEditor.cancel}
-          />
-        )}
       </section>
     </OpenFileContext.Provider>
   );
@@ -555,6 +547,7 @@ function Side({
           onBack={editor.close}
           onOpen={editor.edit}
           onDirty={editor.onDirty}
+          closing={editor.asking && { ...editor.asking, stay: editor.cancel }}
         />
       )}
     </div>

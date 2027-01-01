@@ -166,7 +166,7 @@ export type AgentManagerOptions = {
   /** The clock idle time is measured by, in ms; tests pass a fake one. */
   now?: () => number;
   /** The text of a session's Claude transcript ("" if none): the complete record of which background work ended, read when a turn ends. */
-  transcript?: (sessionId: string) => string;
+  notices?: (sessionId: string) => Promise<string>;
   /** How long a turn Claude Code started may show no work before it counts as a bare notice and ends (default 60 s). */
   autonomousGraceMs?: number;
   /** Whether a turn the usage limit cuts off is marked, to be resumed after the reset (see ./limit.ts). */
@@ -1594,7 +1594,15 @@ export class AgentManager {
   private promptEnded(s: ManagedSession, loaded: Loaded, turn: PromptedTurn, end: PromptEnd) {
     void this.restoreEffort(s.id, loaded);
     if ("error" in end) this.turnFailed(s, loaded, turn, end.error);
-    else this.turnEnded(s, loaded, turn, end.stopReason);
+    else {
+      try {
+        this.turnEnded(s, loaded, turn, end.stopReason);
+      } catch (e) {
+        // It's over whatever went wrong here: left running, it could be neither stopped nor followed by another.
+        this.turnFailed(s, loaded, turn, e as Error);
+        throw e;
+      }
+    }
   }
 
   private turnEnded(s: ManagedSession, { live }: Loaded, turn: PromptedTurn, stopReason: acp.StopReason) {
@@ -3223,20 +3231,19 @@ export class AgentManager {
     const open = s.work.running;
     if (!open.length) return;
     // Another host's transcripts are there; a file here by its id would be someone else's.
-    if (!isRemote(live.session)) {
-      if (this.opts.transcript) this.endTasks(s, live, endedAmong(open, this.opts.transcript(id)).ended);
-      return;
-    }
-    // A machine that can't say now is asked again at the next turn's end, or by the sleep check.
-    void this.hosts
-      .get(hostOf(live.session))
-      ?.host.machine?.records.endedTasks(id, open)
-      .then(
-        ({ ended }) => {
-          if (s.loaded?.live === live) this.endTasks(s, live, ended);
-        },
-        () => undefined,
-      );
+    const asked = isRemote(live.session)
+      ? this.hosts.get(hostOf(live.session))?.host.machine?.records.endedTasks(id, open)
+      : this.opts.notices?.(id).then((notices) => endedAmong(open, notices));
+    // Not waited for, so it can't hold up the turn's end. What can't be told now is asked again at the next turn's end,
+    // or, of another machine, by the sleep check.
+    void asked?.then(
+      ({ ended }) => {
+        if (s.loaded?.live === live) this.endTasks(s, live, ended);
+      },
+      (e: Error) => {
+        if (!isRemote(live.session)) console.error(`agents: reading which tasks of ${id} ended:`, e.message);
+      },
+    );
   }
 
   /** Ends those of the session's open background tasks that are among `ended`. */

@@ -7,13 +7,13 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   readSync,
 } from "node:fs";
-import { cp, mkdir, readdir } from "node:fs/promises";
+import { cp, mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setImmediate } from "node:timers/promises";
 
 /** Where Claude Code keeps the transcripts of sessions started in `cwd`: it names the folder after the path. */
 export const projectName = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
@@ -104,32 +104,76 @@ export function transcriptPath(projectsDir: string, id: string): string | undefi
   return undefined;
 }
 
+const NOTICE = "<task-notification>";
+/** The notices read so far from each transcript, and up to which byte: a long one takes seconds to read whole. */
+const noticesRead = new Map<string, { at: number; notices: string[]; reading: Promise<unknown> }>();
+
 /**
- * The text of session `id`'s Claude Code transcript, or "" if there's none: the complete record of which
- * background agents ended, see `endedSubagentIds`.
+ * The `<task-notification>`s in session `id`'s Claude Code transcript, as written there: the complete record of which
+ * background agents ended, see `endedSubagentIds`. Read a piece at a time, as a transcript can be longer than a string,
+ * and only what was added since the last time.
  */
-export function readTranscript(projectsDir: string, id: string): string {
+export async function readNotices(projectsDir: string, id: string): Promise<string> {
   const file = transcriptPath(projectsDir, id);
-  return file ? readFileSync(file, "utf8") : "";
+  if (!file) return "";
+  const read = noticesRead.get(file) ?? { at: 0, notices: [], reading: Promise.resolve() };
+  noticesRead.set(file, read);
+  const reading = read.reading.then(() => readOn(file, read));
+  read.reading = reading.catch(() => undefined);
+  await reading;
+  return read.notices.join("\n");
 }
 
-/** The part of a transcript its first messages are usually in, with the folder it was started in. */
-const HEAD_BYTES = 1024 * 1024;
-
-/** The folder the session of the transcript `file` was started in, if it says. */
-export function startedIn(file: string): string | undefined {
-  // A long first message has it further on.
-  return cwdIn(headOf(file)) ?? cwdIn(readFileSync(file, "utf8"));
+async function readOn(file: string, read: { at: number; notices: string[] }) {
+  // Written anew.
+  if ((await stat(file)).size < read.at) Object.assign(read, { at: 0, notices: [] });
+  for (const { lines, end } of wholeLines(file, read.at)) {
+    if (lines.includes(NOTICE))
+      for (const [notice] of lines.toString("utf8").matchAll(/<task-notification>[\s\S]*?<\/task-notification>/g))
+        read.notices.push(notice);
+    read.at = end;
+    // Everything else goes on between two pieces.
+    await setImmediate();
+  }
 }
 
-function headOf(file: string): string {
-  const head = Buffer.alloc(HEAD_BYTES);
+const PIECE_BYTES = 1024 * 1024;
+
+/**
+ * The transcript's lines from byte `from` on, about a megabyte of them at a time, each with the byte it ends at: the
+ * whole can be longer than a string may be. Without a last line that's still being written.
+ */
+export function* wholeLines(file: string, from = 0): Generator<{ lines: Buffer; end: number }> {
   const fd = openSync(file, "r");
   try {
-    return head.toString("utf8", 0, readSync(fd, head, 0, HEAD_BYTES, 0));
+    let rest: Buffer[] = [];
+    let end = from;
+    for (let at = from; ; ) {
+      const piece = Buffer.allocUnsafe(PIECE_BYTES);
+      const size = readSync(fd, piece, 0, PIECE_BYTES, at);
+      if (!size) return;
+      at += size;
+      const cut = piece.subarray(0, size).lastIndexOf("\n") + 1;
+      if (cut) {
+        const lines = Buffer.concat([...rest, piece.subarray(0, cut)]);
+        rest = [];
+        end += lines.length;
+        yield { lines, end };
+      }
+      if (cut < size) rest.push(piece.subarray(cut, size));
+    }
   } finally {
     closeSync(fd);
   }
+}
+
+/** The folder the session of the transcript `file` was started in, if it says. It's in one of the first lines. */
+export function startedIn(file: string): string | undefined {
+  for (const { lines } of wholeLines(file)) {
+    const cwd = cwdIn(lines.toString("utf8"));
+    if (cwd !== undefined) return cwd;
+  }
+  return undefined;
 }
 
 function cwdIn(text: string): string | undefined {

@@ -2,7 +2,7 @@ import { endedAmong } from "../agents/async-tasks";
 import { backgroundCli } from "../agents/clis";
 import { resolveRemoteFolder } from "../agents/hosts";
 import { FolderError } from "../agents/registry";
-import { readTranscript, startedIn, transcriptPath } from "../agents/transcripts";
+import { readNotices, startedIn, transcriptPath } from "../agents/transcripts";
 import { readFinishedAgents, readSessionWork } from "../agents/workflows";
 import type { MachineRecords } from "../machines/work-api";
 import { CLAUDE_USAGE_COMMAND, readClaudeUsage } from "../usage/claude-usage";
@@ -52,7 +52,7 @@ export function recordsHere({ folders, projectsDir, codexHome, dir }: Options) {
   }
 
   const records: MachineRecords = {
-    endedTasks: async (id, taskIds) => endedAmong(taskIds, has(id) ? readTranscript(projectsDir, id) : ""),
+    endedTasks: async (id, taskIds) => endedAmong(taskIds, has(id) ? await readNotices(projectsDir, id) : ""),
     sessionWork: async (id) => (has(id) ? readSessionWork(projectsDir, id) : { workflows: [], subagents: [] }),
     finishedAgents: async (id, run) => (has(id) ? readFinishedAgents(projectsDir, id, run) : []),
     planUsage: async (cli) => (cli === "codex" ? codex() : claude()),

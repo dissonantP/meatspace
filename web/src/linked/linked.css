@@ -97,18 +97,25 @@
 .ms-link-state > .ms-field {
   align-self: stretch;
 }
+/* Down over the section's padding, so nothing shows under it. */
 .ms-link-save {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-4));
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: var(--sp-4);
+  margin-top: var(--sp-4);
   padding-block: var(--sp-3);
-  margin-bottom: var(--admin-gap);
-}
-.ms-link-save[data-dirty] {
-  position: sticky;
-  bottom: 0;
   background: var(--bg);
   border-top: var(--bw) solid var(--border);
+}
+.ms-link-unsavable {
+  color: var(--danger);
+}
+/* What's scrolled to for being typed in lands above it. */
+.ms-admin-section:has(> .ms-link-save) {
+  scroll-padding-bottom: calc(2 * var(--row-h));
 }

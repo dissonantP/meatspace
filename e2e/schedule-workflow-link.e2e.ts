@@ -88,7 +88,7 @@ for (const where of ["Admin", "a space"] as const) {
     const ask = page.getByRole("dialog", { name: "Discard changes" });
     await expect(ask).toBeVisible();
     await page.screenshot({ path: info.outputPath(`${where.replace("a ", "")}-discard.png`) });
-    await ask.getByRole("button", { name: "Cancel" }).click();
+    await ask.getByRole("button", { name: "Stay" }).click();
     await expect(open.getByRole("textbox", { name: "Schedule" })).toHaveValue("never");
     await expect(page).toHaveURL(new RegExp(`${list}$`));
     await open.getByRole("link", { name: "Go to workflow" }).click();
