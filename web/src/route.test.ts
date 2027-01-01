@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FilesPlace, href, parse, type Route, sitePageOf, siteRoute } from "./route";
+import { appRoute, type FilesPlace, href, parse, type Route, sitePageOf, siteRoute } from "./route";
 
 describe("routes", () => {
   const routes: Route[] = [
@@ -69,6 +69,16 @@ describe("routes", () => {
   it("send anything unknown home", () => {
     expect(parse("/nope")).toEqual({ view: "home" });
     expect(parse("/daily/2026-13-40")).toEqual({ view: "daily" });
+  });
+});
+
+describe("links in a chat", () => {
+  it("lead to the App's own places, and nowhere else in it", () => {
+    for (const link of ["/s/s1", "/linked/l1/s1", "/linked/l1/s1/tracker", "/tracker", "/daily/2026-01-02", "/admin"])
+      expect(href(appRoute(link) as Route), link).toBe(link);
+    expect(appRoute("/admin/links/other")).toEqual({ view: "admin", section: "links", item: "other" });
+    for (const link of ["/linked/l1", "/linked", "/administer", "/debug", "/home/a/file", "https://x.example/s/s1"])
+      expect(appRoute(link), link).toBeUndefined();
   });
 });
 

@@ -12,13 +12,13 @@ test("links open in a new tab; an unsafe one is plain text", () => {
 
 test("a link to a space is an in-app link; a path that isn't a known file is plain text, never a dead link", () => {
   expect(renderToStaticMarkup(<Markdown text="[Docs](/s/abc-123)" />)).toContain('<a href="/s/abc-123">Docs</a>');
-  expect(renderToStaticMarkup(<Markdown text="[x](/admin)" />)).toContain("<span>x</span>");
+  expect(renderToStaticMarkup(<Markdown text="[x](/a/file)" />)).toContain("<span>x</span>");
   expect(renderToStaticMarkup(<Markdown text="[topics.txt](topics.txt)" />)).toContain("<span>topics.txt</span>");
   expect(renderToStaticMarkup(<Markdown text="[x](//evil.com/s/a)" />)).toContain('target="_blank"');
 });
 
-test("a link to the tracker, or to one space's, is an in-app link; one that only starts like it is plain text", () => {
-  for (const href of ["/tracker", "/tracker/abc-123"])
+test("a link to another place in the App is an in-app link; one that only starts like it is plain text", () => {
+  for (const href of ["/tracker", "/tracker/abc-123", "/linked/l1/abc-123", "/admin/links/other"])
     expect(renderToStaticMarkup(<Markdown text={`[t](${href})`} />)).toContain(`<a href="${href}">t</a>`);
   expect(renderToStaticMarkup(<Markdown text="[t](/trackers)" />)).toContain("<span>t</span>");
 });

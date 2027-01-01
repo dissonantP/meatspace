@@ -27,19 +27,19 @@ import { rehypeKnownTags, rehypeLinks, rehypeShallow, rehypeStyles, SCHEMA, styl
 import "./markdown.css";
 
 /**
- * A link to a page of a space's Site (`/site/<spaceId>/…`) opens the space on its Site tab, on that page. One to a space (`/s/<spaceId>`) opens it in the App, without a reload and keeping the navigator as it is (one to a space that doesn't exist
- * shows the App's "doesn't exist" state), and so does one to the tracker (`/tracker`, `/tracker/<spaceId>`). Other web links open in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
+ * A link to a page of a space's Site (`/site/<spaceId>/…`) opens the space on its Site tab, on that page. One to another place in the App (see appRoute) opens it there, without a reload and keeping the navigator as it is (one to a space that doesn't exist
+ * shows the App's "doesn't exist" state). Other web links open in a new tab; images show as links. One that's a bare path (relative or absolute, not a known file) or whose address was dropped as unsafe (e.g. `javascript:`)
  * is plain text and does nothing, rather than opening the app itself.
  */
 function Anchor(props: ComponentProps<"a">) {
   const to = appRoute(props.href ?? "") ?? siteRoute(props.href ?? "");
-  if (to?.view === "space" || to?.view === "tracker")
+  if (to)
     return (
       <Link to={to} keepNav>
         {props.children}
       </Link>
     );
-  // A path (not a web address, a `#` anchor, a space, the tracker or a Site page) that isn't a known file would only open the app's own page, or nothing: plain text.
+  // A path (not a web address, a `#` anchor or a place in the App) that isn't a known file would only open the app's own page, or nothing: plain text.
   const dead = props.href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(props.href);
   return props.href && !dead ? <a {...props} target="_blank" rel="noreferrer" /> : <span>{props.children}</span>;
 }

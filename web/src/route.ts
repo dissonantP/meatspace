@@ -277,9 +277,13 @@ export function keepingNav(to: Route): Route {
   return nav && isShellRoute(to) && !to.nav ? { ...to, nav } : to;
 }
 
-/** Where a link to a space (`/s/<spaceId>`) the tracker (`/tracker`, `/tracker/<spaceId>`) or the daily goals (`/daily`, `/daily/<day>`) goes in the App. Undefined for any other. */
+/**
+ * Where a link to a space (`/s/<spaceId>`), one of a linked Meatspace (`/linked/<link>/<spaceId>`), the tracker
+ * (`/tracker`, `/tracker/<spaceId>`), the daily goals (`/daily`, `/daily/<day>`) or Admin (`/admin`, `/admin/<page>`)
+ * goes in the App. Undefined for any other.
+ */
 export const appRoute = (link: string): Route | undefined =>
-  /^\/(s\/|(tracker|daily)(?=[/?#]|$))/.test(link) ? parse(link) : undefined;
+  /^\/(s\/|linked\/[^/?#]+\/[^/?#]|(tracker|daily|admin)(?=[/?#]|$))/.test(link) ? parse(link) : undefined;
 
 /** A click that isn't asking the browser for a new tab or window. */
 export const isPlainClick = (e: {
