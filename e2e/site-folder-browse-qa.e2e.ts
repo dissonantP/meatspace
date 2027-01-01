@@ -124,38 +124,4 @@ for (const viewport of [
       page.frameLocator("iframe.ms-site-frame").getByRole("heading", { name: "a&b/c%20d/index.html" }),
     ).toBeVisible();
   });
-
-  test(`171 qa: Create site's Browse: a space folder with no subfolders but site/, a nested pick, typing on, created there (${viewport.width})`, async ({
-    page,
-  }, info) => {
-    await page.setViewportSize(viewport);
-    const { id } = await space(page, ["site/index.html", "web/public/"]);
-    await page.goto(`/s/${id}/site`);
-    await page.getByRole("button", { name: "Create site" }).click();
-    const create = page.getByRole("dialog", { name: "Create site" });
-    await expect(create).toBeVisible();
-
-    // Closing the picker keeps what was there.
-    const field = siteField(page).getByRole("textbox");
-    const before = await field.inputValue();
-    await siteField(page).getByRole("button", { name: "Browse…" }).click();
-    await picker(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(field).toHaveValue(before);
-
-    await siteField(page).getByRole("button", { name: "Browse…" }).click();
-    await picker(page).getByRole("button", { name: "Expand web" }).click();
-    await picker(page).getByRole("button", { name: "public", exact: true }).click();
-    await page.screenshot({ path: info.outputPath(`create-picker-${viewport.width}.png`) });
-    await picker(page).getByRole("button", { name: "Choose public" }).click();
-    await expect(field).toHaveValue("web/public");
-    await expect(create.getByText("A folder named web/public already exists")).toBeVisible();
-    await expect(create.getByRole("button", { name: "Create site" })).toBeDisabled();
-    await page.screenshot({ path: info.outputPath(`create-chosen-${viewport.width}.png`) });
-
-    await field.fill("web/public/site");
-    await expect(create.getByRole("button", { name: "Create site" })).toBeEnabled();
-    await create.getByRole("button", { name: "Create site" }).click();
-    await expect(create).toHaveCount(0);
-    expect(await savedSiteFolder(page, id)).toBe("web/public/site");
-  });
 }

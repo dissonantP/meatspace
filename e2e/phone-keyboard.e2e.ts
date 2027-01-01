@@ -9,7 +9,7 @@ test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server pl
 const KEYBOARD_OPEN = { width: 375, height: 300 };
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
-const send = (page: Page) => chat(page).getByRole("button", { name: "Send" });
+const send = (page: Page) => chat(page).getByRole("button", { name: "Send", exact: true });
 
 async function openSpace(page: Page) {
   const created = await page.request.post("/api/spaces", {
@@ -82,7 +82,7 @@ test("the composer is one row that grows line by line to about 8 lines", async (
   await openSpace(page);
   const row = chat(page).locator(".ms-message-box-row");
   const attach = chat(page).getByRole("button", { name: "Attach files" });
-  const send = chat(page).getByRole("button", { name: "Send" });
+  const send = chat(page).getByRole("button", { name: "Send", exact: true });
   const heightOf = async (el: Locator) => (await el.boundingBox())?.height ?? 0;
 
   // Empty: the paperclip, the text and Send on one line, the text as tall as the buttons.
@@ -142,7 +142,7 @@ test("an open queue gives way with the keyboard up, so the composer stays on it"
   await typeWithKeyboard(page, box(page), "and one more");
   await expectPinned(page, page.locator(".ms-topbar"), { top: 0 });
   await expectPinned(page, chat(page).locator(".ms-composer .ms-message-box"), { bottom: 20 });
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("queue-open.png") });
 });
 

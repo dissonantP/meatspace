@@ -80,7 +80,11 @@ test("Tab reaches each openable row and Enter opens it", async ({ page }) => {
 });
 
 const rowNamed = (page: Page, name: string) =>
-  page.locator(".ms-row").filter({ has: page.locator(".ms-row-text").getByText(name, { exact: true }) });
+  page
+    .locator(".cp-rows")
+    .first()
+    .locator(".ms-row")
+    .filter({ has: page.locator(".ms-row-text").getByText(name, { exact: true }) });
 
 test("Tab walks every openable row in order, skipping the disabled and plain ones, and Enter opens each", async ({
   page,
@@ -91,6 +95,7 @@ test("Tab walks every openable row in order, skipping the disabled and plain one
     ["Meatspace", "Meatspace"],
     ["Design", "Design"],
     ["Server", "Server"],
+    ["Projects", "Projects"],
     ["Meatspace server rewrite", "Meatspace server rewrite"],
     ["Landing page", "Landing page"],
     ["Notes on the reporting", "Notes"],

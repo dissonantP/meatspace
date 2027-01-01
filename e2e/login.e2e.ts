@@ -189,17 +189,17 @@ test("154 expired login: the space is blocked with Log in; after the login its m
   await page.goto(`${server.base}/s/${id}`);
   await composer(page).fill("hello");
   // A phone's Enter adds a line, so it's sent with the button.
-  await chat(page).getByRole("button", { name: "Send" }).click();
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   // The agent's reply: its session is up before the login goes.
   await expect(chat(page).locator(".ms-chat-agent").filter({ hasText: "hello" })).toHaveCount(1, { timeout: 15_000 });
 
   server.logOut();
   await composer(page).fill("first try");
-  await chat(page).getByRole("button", { name: "Send" }).click();
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   const card = chat(page).getByRole("alert").filter({ hasText: "Claude Code isn’t logged in" });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await composer(page).fill("then this");
-  await chat(page).getByRole("button", { name: "Send" }).click();
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   // It waits, dimmed, and hasn't failed.
   await expect(chat(page).locator(".ms-chat-pending[aria-busy=true]").filter({ hasText: "then this" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("1-blocked.png") });
@@ -225,7 +225,7 @@ test("564 a space's first message while logged out shows Log in, and is sent aft
   server.logOut();
   await page.goto(`${server.base}/s/${id}`);
   await composer(page).fill("first words");
-  await chat(page).getByRole("button", { name: "Send" }).click();
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   const card = chat(page).getByRole("alert").filter({ hasText: "Claude Code isn’t logged in" });
   await expect(card).toBeVisible({ timeout: 15_000 });
   // It waits in the queue.

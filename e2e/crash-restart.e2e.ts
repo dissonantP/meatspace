@@ -32,7 +32,7 @@ test("a crashed agent: the chat ends with its exit code and time and Restart, th
   await expect(chat(page).getByRole("button", { name: "Attach files" })).toBeDisabled();
   await page.getByRole("button", { name: "Pin Chat tab" }).click();
   const view = page.getByRole("region", { name, exact: true });
-  await expect(view.getByRole("heading", { name }).getByRole("img", { name: "crashed" })).toBeVisible();
+  await expect(view.locator("header").getByRole("img", { name: "crashed" })).toBeVisible();
   if (info.project.name !== "phone")
     await expect(pinRow(page).getByRole("img", { name: "crashed" }).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("crashed.png") });
@@ -57,7 +57,7 @@ test("a crashed agent: the chat ends with its exit code and time and Restart, th
   release();
   await expect(chat(page).getByRole("status").filter({ hasText: "Restarting" })).toBeHidden({ timeout: 15_000 });
   await expect(box(page)).toBeEnabled();
-  await expect(view.getByRole("heading", { name }).getByRole("img", { name: "idle" })).toBeVisible();
+  await expect(view.locator("header").getByRole("img", { name: "idle" })).toBeVisible();
   await expect(chat(page).locator(".ms-chat-agent").first()).toHaveText("echo: hi");
 
   await box(page).fill("again");
@@ -109,12 +109,12 @@ test("an adapter killed from outside: the card has the signal and time, the navi
 
   await expect(card(page)).toHaveText(/^Claude Code exited\s· (signal\sSIGKILL|code\s\d+)\s· \d{1,2}:\d{2}.*Restart$/);
   await expect(box(page)).toBeDisabled();
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   // The chips are gone or off.
   await expect(chat(page).locator(".ms-composer-bar button:enabled")).toHaveCount(0);
   await page.getByRole("button", { name: "Pin Chat tab" }).click();
   const view = page.getByRole("region", { name, exact: true });
-  await expect(view.getByRole("heading", { name }).getByRole("img", { name: "crashed" })).toBeVisible();
+  await expect(view.locator("header").getByRole("img", { name: "crashed" })).toBeVisible();
   if (info.project.name !== "phone") {
     await expect(pinRow(page).getByRole("img", { name: "crashed" }).first()).toBeVisible();
   }

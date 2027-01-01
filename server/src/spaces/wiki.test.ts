@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -46,4 +46,55 @@ test("a machine whose docs can't be read doesn't stop links being followed in ot
   expect(await wiki.linkedFrom(here.id, "one")).toEqual([expect.objectContaining({ space: here.id, doc: "two" })]);
   expect(said).toHaveBeenCalled();
   said.mockRestore();
+});
+
+test("a rename is seen by a call made while the folder is still being read again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wiki-"));
+  const store = new SpaceStore(dir, () => ({}));
+  const folders = new SpaceFolders(store, {
+    attachments: join(dir, "attachments"),
+    root: () => join(dir, "spaces"),
+    resolveFolder: (p: string) => p,
+    checkHost: () => {},
+    remote: () => {
+      throw new Error("no other host");
+    },
+  });
+  const here = store.create({ name: "Here" });
+  const folder = folders.ensure(here.id);
+  writeFileSync(join(folder, "one.md"), "");
+  writeFileSync(join(folder, "two.md"), "[[one]]");
+  const wiki = new Wiki(store, folders);
+  await wiki.index();
+  renameSync(join(folder, "one.md"), join(folder, "new.md"));
+  writeFileSync(join(folder, "two.md"), "[[new]]");
+  // The watcher has told of it.
+  await new Promise((r) => setTimeout(r, 100));
+  const [, linking] = await Promise.all([wiki.index(), wiki.linkedFrom(here.id, "new")]);
+  expect(linking).toEqual([expect.objectContaining({ doc: "two" })]);
+});
+
+test("a space renamed twice in a row leaves links on its last name", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wiki-"));
+  const store = new SpaceStore(dir, () => ({}));
+  const folders = new SpaceFolders(store, {
+    attachments: join(dir, "attachments"),
+    root: () => join(dir, "spaces"),
+    resolveFolder: (p: string) => p,
+    checkHost: () => {},
+    remote: () => {
+      throw new Error("no other host");
+    },
+  });
+  // The linking space comes first, so nothing is read between the first rewrite and the second read of it.
+  const other = store.create({ name: "Other" });
+  const named = store.create({ name: "First" });
+  writeFileSync(join(folders.ensure(named.id), "target.md"), "");
+  const linking = join(folders.ensure(other.id), "linking.md");
+  writeFileSync(linking, "[[First:target]]");
+  const wiki = new Wiki(store, folders);
+  await wiki.index();
+  // As two requests do: the second comes once the first is answered, with its links still being rewritten.
+  for (const name of ["Second", "Third"]) await wiki.keepLinksToSpaces(() => store.change(named.id, { name }));
+  await vi.waitFor(() => expect(readFileSync(linking, "utf8")).toBe("[[Third:target]]"));
 });

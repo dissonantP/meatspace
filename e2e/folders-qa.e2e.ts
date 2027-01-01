@@ -54,7 +54,7 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
   await page.goto("/");
   await showNavigator(page);
   await modeToggle(page).getByTitle("Folders", { exact: true }).click();
-  await expect(row(page, "local")).toBeVisible();
+  await expect(opener(page, "local")).toBeVisible();
   await expect(row(page, one)).toBeVisible();
 
   // Expand all four levels by keyboard.
@@ -110,6 +110,8 @@ test("QA: user flow by keyboard and mouse, four levels, Home/End, rows keep the 
 });
 
 test("QA: deep tree with long names, tree reacts to a new child and a delete", async ({ page }, info) => {
+  // Nine spaces and several loads: more than 30 seconds on a busy machine.
+  test.slow();
   const { names, ids } = await chain(page, 9, "A rather long space name to see clipping");
   await page.evaluate(
     (open) => localStorage.setItem("meatspace.navigatorExpanded", JSON.stringify(open)),
@@ -139,7 +141,7 @@ test("QA: corrupt saved expansion doesn't break the tree", async ({ page }) => {
     await page.evaluate((v) => localStorage.setItem("meatspace.navigatorExpanded", v), bad);
     await page.goto("/?mode=folders");
     await showNavigator(page);
-    await expect(row(page, "local")).toBeVisible();
+    await expect(opener(page, "local")).toBeVisible();
   }
 });
 

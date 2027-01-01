@@ -15,7 +15,10 @@ async function newSpace(page: Page, name: string, parentId?: string) {
     },
   });
   expect(res.ok()).toBe(true);
-  return (await res.json()) as { id: string };
+  const space = (await res.json()) as { id: string };
+  // The fake host counts as another machine, whose agents are "Chat only": they can't message or report by themselves.
+  expect((await page.request.put(`/api/space-levels/${space.id}`, { data: { level: "full" } })).ok()).toBe(true);
+  return space;
 }
 const stateOf = async (page: Page, id: string) =>
   ((await (await page.request.get(`/api/spaces/${id}`)).json()) as { state: string }).state;

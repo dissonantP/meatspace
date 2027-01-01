@@ -1,4 +1,5 @@
 import { expect, type FrameLocator, type Locator, type Page, type TestInfo, test } from "@playwright/test";
+import { unexpected } from "./editor-errors";
 
 const unique = (label: string) => `${label}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -29,6 +30,13 @@ test("a workflow is created, drawn, saved and found again after a reload", async
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // Other files' news pops up over the editor's buttons; dismissed as a user would.
+  await page.addLocatorHandler(
+    page.locator(".ms-toast").first(),
+    (toast) => toast.getByRole("button", { name: /^Dismiss / }).click(),
+    // Another one may be under it.
+    { noWaitAfter: true },
+  );
   const name = unique("flow");
   const role = unique("e2erole");
   const created = await page.request.post("/api/roles", {
@@ -112,7 +120,7 @@ test("a workflow is created, drawn, saved and found again after a reload", async
 
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-  expect(errors).toEqual([]);
+  expect(unexpected(errors)).toEqual([]);
 });
 
 test("a space's Workflows tab runs, schedules and edits workflows without losing changes", async ({ page }, info) => {
@@ -244,7 +252,7 @@ test("a space's Workflows tab runs, schedules and edits workflows without losing
   await shot(page, info, "delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(row).toHaveCount(0);
-  expect(errors.filter((e) => !e.includes("412"))).toEqual([]);
+  expect(unexpected(errors).filter((e) => !e.includes("412"))).toEqual([]);
 });
 
 // 480 is under the pane's least width, so it shows it at its narrowest.
@@ -528,7 +536,7 @@ for (const where of ["tab", "beside"] as const) {
     await back();
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(tab.getByRole("button", { name: "New workflow" })).toBeVisible();
-    expect(errors).toEqual([]);
+    expect(unexpected(errors)).toEqual([]);
   });
 }
 

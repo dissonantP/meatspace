@@ -18,7 +18,10 @@ async function createSpace(page: Page, name: string, parentId?: string) {
     },
   });
   expect(created.ok()).toBe(true);
-  return (await created.json()) as { id: string; name: string };
+  const space = (await created.json()) as { id: string; name: string };
+  // The fake host counts as another machine, whose agents are "Chat only": they can't message or report by themselves.
+  expect((await page.request.put(`/api/space-levels/${space.id}`, { data: { level: "full" } })).ok()).toBe(true);
+  return space;
 }
 
 const send = async (page: Page, text: string) => {
@@ -56,6 +59,9 @@ test("what waits for a busy agent is one Queued row with its count; it opens to 
   const rows = queued(page).locator(".ms-queue-entries > *");
   await expect(rows).toHaveText(["You: “first”", "You: “second”", `${child.name}: “tests pass”`]);
   await expect(rows.nth(2).getByRole("link", { name: child.name })).toBeVisible();
+  // Also on a phone, beside five buttons, the sender's name shows whole.
+  const from = rows.nth(2).locator(".ms-queue-from");
+  expect(await from.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 
   // Move the second up: it goes first; the first entry can't go up.
   await expect(rows.nth(0).getByRole("button", { name: "Move up" })).toBeDisabled();

@@ -122,7 +122,12 @@ test.describe("desktop", () => {
   test("a row's menu isn't clipped by its scrolling list, and its ⋯ stays shown while open", async ({ page }) => {
     await openComponents(page);
     const row = page.locator(".ms-row", { hasText: "Notes on the reporting" });
-    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    // Its list ends right under it, so the menu has to reach past the list.
+    await row.evaluate((el) => {
+      const list = el.parentElement as HTMLElement;
+      list.style.height = `${el.getBoundingClientRect().bottom - list.getBoundingClientRect().top}px`;
+      el.scrollIntoView({ block: "center" });
+    });
     await row.hover();
     const more = row.getByRole("button", { name: "More" });
     await more.click();

@@ -80,6 +80,7 @@ test("the top bar's search icon shows while the navigator is closed and opens it
   page,
 }) => {
   // Closed with the toggle, as a phone starts open and ignores the saved state.
+  await expect(page.getByRole("button", { name: "Toggle spaces sidebar" })).toBeVisible();
   if (await navigator(page).isVisible()) await page.getByRole("button", { name: "Toggle spaces sidebar" }).click();
   const icon = page.getByRole("button", { name: "Search spaces" });
   await expect(navigator(page)).toHaveCount(0);

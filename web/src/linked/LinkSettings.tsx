@@ -5,6 +5,7 @@ import { Panel } from "../admin/Panel";
 import { useTaking } from "../admin/taking";
 import { errorText } from "../api";
 import { HandoverPanels } from "../handover/HandoverPanels";
+import { Link } from "../Link";
 import { modeName } from "../roles";
 import { guardLeave } from "../route";
 import type { Spaces } from "../spaces/spaces";
@@ -126,6 +127,24 @@ function Asking({ link, onAsk, onByHand }: { link: LinkInfo; onAsk: () => void; 
         </button>
       )}
     </div>
+  );
+}
+
+/** Which side needs an update to work with the other, and how that's done. */
+function Behind({ link }: { link: LinkInfo }) {
+  if (link.behind === "us")
+    return (
+      <p className="ms-dialog-text" role="status">
+        This Meatspace needs an update to work with {link.name}.{" "}
+        <Link to={{ view: "admin", section: "overview" }}>Update this Meatspace</Link>
+      </p>
+    );
+  if (link.behind !== "them") return null;
+  return (
+    <p className="ms-dialog-text" role="status">
+      {link.name} needs an update to work with this Meatspace. Update it there, in Admin › Overview, or by hand if
+      there's no Update button.
+    </p>
   );
 }
 
@@ -273,6 +292,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     <>
       <div className="ms-link-state">
         <Status link={link} onApprove={() => act(approveLink(link.id))} />
+        <Behind link={link} />
         <Asking link={link} onAsk={() => act(askToApprove(link.id))} onByHand={() => act(setUpByHand(link.id))} />
         <Setup link={link} />
         {(link.joined || link.wroteLine) && gives.spaces.length === 0 && (

@@ -15,7 +15,7 @@ const reply = (page: Page, text: string) => page.getByRole("tabpanel", { name: "
 
 async function send(page: Page, text: string) {
   await page.getByRole("textbox", { name: /message/i }).fill(text);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(reply(page, text)).toBeVisible({ timeout: 90_000 });
 }
 
@@ -51,7 +51,8 @@ test("an idle machine is let go and shows as asleep, and a message wakes it", as
   machine.freeze();
   const chip = page.locator(".ms-offline-chip");
   await expect(chip).toHaveText(`${host}asleep`);
-  await expect(page.locator(".ms-offline:not(.ms-asleep)")).toHaveCount(0);
+  // Other files' machines may be offline in the same sidebar.
+  await expect(page.getByTitle(`${host} offline`)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("asleep.png") });
 
   await page.goto("/admin/hosts");

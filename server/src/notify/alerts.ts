@@ -1,4 +1,4 @@
-import { type AlertEvent, linkedId, type PushAlert } from "@meatspace/shared";
+import { type AlertEvent, type LinkBehind, linkedId, type PushAlert } from "@meatspace/shared";
 import type { AgentManager } from "../agents/manager";
 import { RateLimit } from "../agents/off-machine";
 import type { LinkNews } from "../linked/heard";
@@ -73,6 +73,22 @@ export function linkedAlerts({
     void notifier.notify({ title, body: SAYS[event], url });
   };
 }
+
+/**
+ * An alert that one side of a link needs an update to work with the other, which opens where that's done: on the other
+ * Meatspace if the user has typed its address, else the link's settings, which say how. The words are all this side's.
+ */
+export const behindAlerts =
+  (notifier: Notifier) =>
+  ({ name, sitesAddress }: { name: string; sitesAddress?: string | undefined }, side: LinkBehind) => {
+    const settings = `/admin/links/${encodeURIComponent(name)}`;
+    const update = side === "us" ? "/admin/overview" : sitesAddress && `${sitesAddress}/admin/overview`;
+    const body =
+      side === "them"
+        ? "Needs an update to work with this Meatspace"
+        : "This Meatspace needs an update to work with it";
+    void notifier.notify({ title: Array.from(name).slice(0, TITLE_MAX).join(""), body, url: update || settings });
+  };
 
 /** An alert about a space, which opens it when tapped. */
 const spaceAlert = (name: string, spaceId: string, body: string): PushAlert => ({

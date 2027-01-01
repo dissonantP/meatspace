@@ -142,7 +142,7 @@ test("New conversation while the agent works and a message waits: the turn stops
   // The old chat is gone; the message that waited is the new conversation's first.
   await expect(chat(page).locator(".ms-chat-user")).toHaveText(["queued one"]);
   await expect(replies(page)).toHaveText(["echo: queued one"]);
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeVisible();
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("after-new-conversation.png") });
 });
 

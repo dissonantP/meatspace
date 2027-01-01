@@ -38,7 +38,8 @@ const settle = (page: Page) =>
 const toBottom = (page: Page) =>
   page.evaluate(() => {
     const w = document.querySelector("iframe")?.contentWindow;
-    w?.scrollTo(0, w.document.documentElement.scrollHeight);
+    // Not the very bottom: a banner that comes or goes changes the frame's height, and so how far it scrolls.
+    w?.scrollTo(0, 1500);
     return w?.scrollY ?? 0;
   });
 /** Where the site is scrolled to (the frame's height can differ a little between visits, so not what's in view). */

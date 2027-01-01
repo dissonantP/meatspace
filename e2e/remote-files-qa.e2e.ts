@@ -40,7 +40,6 @@ const title = (page: Page) => page.getByRole("textbox", { name: "Doc name" });
 const editor = (page: Page) => page.locator(".ms-doc .ProseMirror");
 const picker = (page: Page) => page.getByRole("listbox", { name: "Docs" });
 const linkedFrom = (page: Page) => page.getByRole("region", { name: "Linked from" });
-const frame = (page: Page) => page.frameLocator("iframe.ms-site-frame");
 const toTree = async (page: Page) => {
   const back = page.getByRole("button", { name: "All docs" });
   if (await back.isVisible()) await back.click();
@@ -350,7 +349,7 @@ test.describe("170 links with a space on another host", () => {
     // The space renamed: the local link follows.
     const spaceRenamed = `${remoteName}-2`;
     expect((await page.request.patch(`/api/spaces/${remoteId}`, { data: { name: spaceRenamed } })).ok()).toBe(true);
-    expect(read(join(local, "README.md"))).toContain(`[[${spaceRenamed}:plans/plan v2]]`);
+    await expect.poll(() => read(join(local, "README.md"))).toContain(`[[${spaceRenamed}:plans/plan v2]]`);
     await page.goto(`/s/${localId}/files/d/README`);
     await editor(page).locator(".ms-wiki", { hasText: "plan v2" }).first().click();
     await expect(page).toHaveURL(new RegExp(`/s/${remoteId}/files/d/plans/plan%20v2(\\?|$)`));
@@ -431,190 +430,6 @@ test.describe("170 Files › All on another host", () => {
     await all.getByRole("button", { name: "README.md", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/s/${id}/files/d/README$`));
     await expect(editor(page)).toContainText("The readme.");
-  });
-});
-
-test.describe("170 the Site on another host", () => {
-  test("Create site, a reload, pages and sub-pages, the permalink in its own tab, Files › Site", async ({
-    page,
-  }, info) => {
-    const { id, real, path, name } = await remoteSpace(page, {});
-    await page.goto(`/s/${id}/site`);
-    await expect(page.getByText("No site")).toBeVisible();
-    await page.getByRole("button", { name: "Create site" }).click();
-    await expect(frame(page).getByRole("heading", { name })).toBeVisible();
-    expect(read(join(real, "site/index.html"))).toContain(name);
-    nothingHere(join(path, "site"));
-    await page.screenshot({ path: info.outputPath("site.png") });
-    await page.reload();
-    await expect(page.getByRole("link", { name: `/site/${id}/` })).toBeVisible();
-    await expect(frame(page).getByRole("heading", { name })).toBeVisible();
-
-    writeFileSync(
-      join(real, "site/index.html"),
-      `<h1>Home</h1><a href="notes/">Notes</a><img alt="logo" src="logo.png">`,
-    );
-    writeFileSync(join(real, "site/logo.png"), PNG);
-    mkdirSync(join(real, "site/notes"));
-    writeFileSync(
-      join(real, "site/notes/index.html"),
-      `<h1>Notes</h1><a href="../">Back</a><a href="more.html">More</a>`,
-    );
-    writeFileSync(join(real, "site/notes/more.html"), "<h1>More</h1>");
-    await page.getByRole("button", { name: "Reload" }).click();
-    await expect(frame(page).getByRole("heading", { name: "Home" })).toBeVisible();
-    await expect
-      .poll(() =>
-        frame(page)
-          .getByRole("img", { name: "logo" })
-          .evaluate((i: HTMLImageElement) => i.naturalWidth),
-      )
-      .toBe(2);
-    await frame(page).getByRole("link", { name: "Notes" }).click();
-    await frame(page).getByRole("link", { name: "More" }).click();
-    await expect(frame(page).getByRole("heading", { name: "More" })).toBeVisible();
-    const [tab] = await Promise.all([
-      page.context().waitForEvent("page"),
-      page.getByRole("button", { name: "Open full screen" }).click(),
-    ]);
-    await expect(tab).toHaveURL(new RegExp(`/site/${id}/notes/more.html$`));
-    await expect(tab.getByRole("heading", { name: "More" })).toBeVisible();
-    await tab.close();
-
-    for (const permalink of [`/site/${id}/`, `/site/${id}`]) {
-      await page.goto(permalink);
-      await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-      await page.getByRole("link", { name: "Notes" }).click();
-      await expect(page).toHaveURL(new RegExp(`/site/${id}/notes/$`));
-      await page.getByRole("link", { name: "Back" }).click();
-      await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-    }
-    expect((await page.request.get(`/site/${id}/nope.html`)).status()).toBe(404);
-
-    await page.goto(`/s/${id}/files/site`);
-    const files = filesTree(page);
-    await expect(files.getByText("index.html", { exact: true })).toBeVisible();
-    await expect(files.getByText("notes", { exact: true })).toBeVisible();
-  });
-
-  test("Create site refuses an existing folder, in the dialog and the API", async ({ page }, info) => {
-    const { id, real } = await remoteSpace(page, {
-      "site/index.html": "<p>mine</p>",
-      "docs/a.md": "# a",
-      web: "a file",
-    });
-    await page.goto(`/s/${id}/site`);
-    await page.getByRole("button", { name: "Create site" }).click();
-    const dialog = page.getByRole("dialog", { name: "Create site" });
-    const field = dialog.getByRole("textbox", { name: "Site folder" });
-    const create = dialog.getByRole("button", { name: "Create site" });
-    await expect(field).toHaveValue("site");
-    await expect(dialog.getByText("A folder named site already exists")).toBeVisible();
-    await page.screenshot({ path: info.outputPath("existing.png") });
-    for (const taken of ["docs", "web", "site"]) {
-      await field.fill(taken);
-      await expect(create).toBeDisabled();
-    }
-    for (const bad of ["../out", "/abs", ""]) {
-      await field.fill(bad);
-      await expect(create).toBeDisabled();
-    }
-    await field.fill("docs/site");
-    await expect(create).toBeEnabled();
-    await create.click();
-    await expect(page.getByRole("link", { name: `/site/${id}/` })).toBeVisible();
-    await expect(frame(page).getByRole("heading")).toBeVisible();
-    expect(read(join(real, "site/index.html"))).toBe("<p>mine</p>");
-    expect(read(join(real, "docs/a.md"))).toBe("# a");
-    expect(read(join(real, "docs/site/index.html"))).toContain("<h1>");
-    for (const folder of ["site", "web", "docs/site"]) {
-      const again = await page.request.post(`/api/spaces/${id}/site`, { data: { folder } });
-      expect(again.status(), folder).toBe(409);
-    }
-    expect(read(join(real, "site/index.html"))).toBe("<p>mine</p>");
-    expect(read(join(real, "web"))).toBe("a file");
-  });
-
-  test("a handler writes in the space's folder there, imports a helper, reads back; outside is refused", async ({
-    page,
-  }) => {
-    const { id, real, path } = await remoteSpace(page, { "data/count.txt": "1" });
-    const create = await page.request.post(`/api/spaces/${id}/site`, { data: { folder: "site" } });
-    expect(create.status(), await create.text()).toBe(201);
-    writeFileSync(
-      join(real, "site/index.html"),
-      `<input aria-label="Path"><button>Write</button><button>Count</button><output></output>
-<script>
-const out = (r) => r.text().then((t) => (document.querySelector("output").textContent = r.status + " " + t));
-document.querySelectorAll("button")[0].onclick = () =>
-  fetch("handlers/write", { method: "POST", body: document.querySelector("input").value }).then(out);
-document.querySelectorAll("button")[1].onclick = () => fetch("handlers/count", { method: "POST" }).then(out);
-</script>`,
-    );
-    mkdirSync(join(real, "site/handlers/lib"), { recursive: true });
-    writeFileSync(join(real, "site/handlers/lib/helper.js"), `export const bump = (n) => String(Number(n) + 1);`);
-    writeFileSync(
-      join(real, "site/handlers/count.js"),
-      `import { bump } from "./lib/helper.js";
-export default async ({ files }) => {
-  const next = bump(await files.read("data/count.txt"));
-  await files.write("data/count.txt", next);
-  return { count: next };
-};`,
-    );
-    writeFileSync(
-      join(real, "site/handlers/write.js"),
-      `export default async ({ request, files }) => {
-  const path = await request.text();
-  try { await files.write(path, "written"); return { wrote: path }; }
-  catch (e) { return new Response(e.message, { status: 403 }); }
-};`,
-    );
-    symlinkSync(HIDDEN, join(real, "out"));
-    await page.goto(`/s/${id}/site`);
-    const site = frame(page);
-    await site.getByRole("button", { name: "Count" }).click();
-    await expect(site.getByRole("status")).toHaveText(`200 {"count":"2"}`);
-    await site.getByRole("button", { name: "Count" }).click();
-    await expect(site.getByRole("status")).toHaveText(`200 {"count":"3"}`);
-    expect(read(join(real, "data/count.txt"))).toBe("3");
-
-    const write = async (p: string) => {
-      await site.getByRole("textbox", { name: "Path" }).fill(p);
-      await site.getByRole("button", { name: "Write" }).click();
-    };
-    await write("notes/out.txt");
-    await expect(site.getByRole("status")).toHaveText(`200 {"wrote":"notes/out.txt"}`);
-    expect(read(join(real, "notes/out.txt"))).toBe("written");
-    nothingHere(join(path, "notes"));
-    for (const outside of ["../escaped.txt", join(VIRT, "abs.txt"), "out/through-link.txt"]) {
-      await write(outside);
-      await expect(site.getByRole("status")).toHaveText(/^403 /);
-    }
-    for (const f of ["escaped.txt", "abs.txt", "through-link.txt"]) expect(existsSync(join(HIDDEN, f)), f).toBe(false);
-    // A helper changed there is what the next request runs.
-    writeFileSync(join(real, "site/handlers/lib/helper.js"), `export const bump = (n) => String(Number(n) + 10);`);
-    const next = await page.request.post(`/site/${id}/handlers/count`);
-    expect(await next.json()).toEqual({ count: "13" });
-    expect((await page.request.post(`/site/${id}/handlers/nope`)).status()).toBe(404);
-  });
-});
-
-test.describe("170 a remote site's handler and its agent", () => {
-  test("agent.send puts a message in the remote space's agent's queue; files.list lists there", async ({ page }) => {
-    const { id, real } = await remoteSpace(page, { "data/a.txt": "a", "data/b.txt": "b" });
-    expect((await page.request.post(`/api/spaces/${id}/site`, { data: { folder: "site" } })).status()).toBe(201);
-    const words = unique("hello from the site");
-    mkdirSync(join(real, "site/handlers"), { recursive: true });
-    writeFileSync(
-      join(real, "site/handlers/ping.js"),
-      `export default async ({ files, agent }) => { await agent.send(${JSON.stringify(words)}); return { list: await files.list("data") }; };`,
-    );
-    const res = await page.request.post(`/site/${id}/handlers/ping`);
-    expect(res.status(), await res.text()).toBe(200);
-    expect(JSON.stringify(await res.json())).toMatch(/a\.txt.*b\.txt/);
-    await page.goto(`/s/${id}`);
-    await expect(page.getByText(words).first()).toBeVisible({ timeout: 20_000 });
   });
 });
 

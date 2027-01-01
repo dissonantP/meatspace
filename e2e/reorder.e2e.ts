@@ -91,7 +91,8 @@ test("rows are re-ordered by a drop between them and from the keyboard", async (
 test("a finger held at the list's edge scrolls it, and releasing there keeps the parent", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "drags by touch");
   test.slow();
-  const top = await makeSpace(page, unique("Long"));
+  const long = unique("Long");
+  const top = await makeSpace(page, long);
   const first = unique("First");
   const dragged = await makeSpace(page, first, top);
   for (let i = 0; i < 30; i++) await makeSpace(page, unique(`Row ${i}`), top);
@@ -104,8 +105,8 @@ test("a finger held at the list's edge scrolls it, and releasing there keeps the
   const show = async () => {
     await page.goto(`/s/${top}`);
     if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-    const open = navigator.getByRole("button", { name: /^Expand Long / }).last();
-    await expect(navigator.getByRole("button", { name: /^(Expand|Collapse) Long / }).last()).toBeVisible();
+    const open = navigator.getByRole("button", { name: `Expand ${long}` });
+    await expect(open.or(navigator.getByRole("button", { name: `Collapse ${long}` }))).toBeVisible();
     if (await open.count()) await open.click();
   };
   const name = navigator.getByRole("button", { name: first, exact: true });

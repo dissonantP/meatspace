@@ -49,6 +49,10 @@ test("a row's ⋯ New subspace makes a child, and the navigator shows the parent
   ).toBeVisible();
 
   await showNavigator(page);
+  // Every tree starts closed (task 555).
+  await navigator(page)
+    .getByRole("button", { name: `Expand ${parent}` })
+    .click();
   for (const name of [parent, sibling, child])
     await expect(navigator(page).getByRole("button", { name, exact: true })).toBeVisible();
 });

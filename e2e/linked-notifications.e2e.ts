@@ -184,3 +184,30 @@ test("with the other side off or restarted, or this one restarted, each thing no
   await prompt("after");
   await expect.poll(alerts, { timeout: 60_000 }).toHaveLength(1);
 });
+
+test("the link's settings say which side needs an update, until it's level", async ({ page }, info) => {
+  // Kept as this side last heard it, with the other off so nothing corrects it.
+  const file = join(a.config, "data", "links.json");
+  const said = async (level: number) => {
+    await a.stop();
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    kept.links[0].level = level;
+    writeFileSync(file, JSON.stringify(kept));
+    await a.start();
+    await page.goto(`${a.base}/admin/links/server`);
+  };
+  await b.stop();
+  await logIn(page, a);
+  await said(0);
+  await expect(page.getByText("server needs an update to work with this Meatspace.")).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/linked-behind-them-${info.project.name}.png` });
+  await said(99);
+  await expect(page.getByText("This Meatspace needs an update to work with server.")).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/linked-behind-us-${info.project.name}.png` });
+  await page.getByRole("link", { name: "Update this Meatspace" }).click();
+  await expect(page).toHaveURL(`${a.base}/admin/overview`);
+  // Level again, it's gone.
+  await b.start();
+  await page.goto(`${a.base}/admin/links/server`);
+  await expect(page.getByText("needs an update")).toBeHidden({ timeout: 60_000 });
+});

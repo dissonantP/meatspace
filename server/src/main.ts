@@ -93,7 +93,7 @@ import { linkRoutes, listenLinkSocket } from "./net/link-socket";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
-import { linkedAlerts, sendAlerts } from "./notify/alerts";
+import { behindAlerts, linkedAlerts, sendAlerts } from "./notify/alerts";
 import { RepliesSetting } from "./replies";
 import { statusesOf } from "./requests/board";
 import { importOldTracker, stoppedAt } from "./requests/import";
@@ -486,6 +486,7 @@ const peers: Peers = new Peers({
   onHold,
 });
 const notifications = notificationsFor(config.configDir);
+links.on("behind", behindAlerts(notifications.notifier));
 const others = new Others({
   workers: linkedWorkers,
   news: linkedAlerts(notifications),

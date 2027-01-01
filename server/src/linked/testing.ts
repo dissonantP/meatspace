@@ -11,7 +11,7 @@ import { HandoverTaker } from "../handover/taking";
 import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
 import { askedRoutes, linkRoutes } from "../net/link-socket";
-import { linkedAlerts } from "../notify/alerts";
+import { behindAlerts, linkedAlerts } from "../notify/alerts";
 import { statusesOf } from "../requests/board";
 import { Sites } from "../site/sites";
 import { deleteSpace } from "../spaces/routes";
@@ -56,6 +56,7 @@ export async function meatspace(made: { others: Others }[]) {
   const links = new Links(dataDir);
   s.levels.links = links;
   links.on("change", (id) => s.levels.tell(links.originOf(id)));
+  links.on("behind", behindAlerts(s.notifications.notifier));
   const claudeDir = tmp();
   const home = tmp();
   const accounts = () => new ClaudeAccounts(claudePaths({}, home, claudeDir));

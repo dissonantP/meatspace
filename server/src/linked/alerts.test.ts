@@ -1,4 +1,4 @@
-import { linkApiRoute, type PushAlert } from "@meatspace/shared";
+import { LINK_LEVEL, linkApiRoute, type PushAlert } from "@meatspace/shared";
 import { Hono } from "hono";
 import { afterEach, expect, test, vi } from "vitest";
 import { stopServers, until } from "../chain/testing/server";
@@ -235,4 +235,45 @@ test("only the user turns a link's notifications on", async () => {
   expect(changed).toEqual([{ notify: true }]);
   // Nor is it among what another Meatspace's user reaches of this one.
   expect(linkApiRoute("PATCH", "linked/l1")).toBeUndefined();
+});
+
+test("a side that's behind is told of once, on both, until this one's level changes", async () => {
+  const { a, b, onA, onB, sync, alerts } = await linked();
+  const view = () => new Set([a.others.view(a.links.must(onA)).behind, b.others.view(b.links.must(onB)).behind]);
+  await sync();
+  expect(alerts()).toEqual([]);
+  expect(view()).toEqual(new Set([undefined]));
+
+  const url = "/admin/links/server";
+  a.links.heardLevel(onA, 0);
+  a.links.heardLevel(onA, 0);
+  expect(alerts()).toEqual([{ title: "server", body: "Needs an update to work with this Meatspace", url }]);
+  a.s.alerts.length = 0;
+
+  // Whatever it says from then on, it isn't told again; the other side of the gap is its own.
+  await sync();
+  a.links.heardLevel(onA, 0);
+  expect(alerts()).toEqual([]);
+  a.links.heardLevel(onA, LINK_LEVEL + 1);
+  a.links.heardLevel(onA, LINK_LEVEL + 2);
+  const us = { title: "server", body: "This Meatspace needs an update to work with it", url: "/admin/overview" };
+  expect(alerts()).toEqual([us]);
+
+  await sync();
+  expect(view()).toEqual(new Set([undefined]));
+});
+
+test("with the other's address typed, the notification opens its update page", async () => {
+  const { a, onA, alerts } = await linked();
+  a.links.change(onA, { sitesAddress: "https://other.example" });
+  a.links.heardLevel(onA, 0);
+  expect(alerts().map((alert) => alert.url)).toEqual(["https://other.example/admin/overview"]);
+});
+
+test("saying it's another Meatspace doesn't get the other side told of again", async () => {
+  const { a, onA, alerts } = await linked();
+  a.links.heardLevel(onA, 0);
+  a.links.replaced(onA, "someone-else");
+  a.links.heardLevel(onA, 0);
+  expect(alerts()).toHaveLength(1);
 });

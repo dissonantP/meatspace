@@ -69,7 +69,7 @@ test("a kind is set up, a space gets a new environment of it, and both are delet
   await expect(page.locator(".ms-env")).toHaveCount(0);
 
   await page.getByRole("textbox", { name: /message/i }).fill("hello");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("tabpanel", { name: "Chat" }).getByText("echo: hello")).toBeVisible({ timeout: 60_000 });
 
   await page.goto("/admin/hosts");

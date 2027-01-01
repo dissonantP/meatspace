@@ -41,7 +41,7 @@ test("one question: pick an option and send; the answer shows as your message an
   ]);
   await expect(card(page).getByText("Which database?")).toBeVisible();
   await expect(card(page).getByText("Relational, runs as a server")).toBeVisible();
-  const send = card(page).getByRole("button", { name: "Send" });
+  const send = card(page).getByRole("button", { name: "Send", exact: true });
   await expect(send).toBeDisabled();
   await card(page)
     .getByRole("radio", { name: /SQLite/ })
@@ -75,7 +75,7 @@ test("two questions, one multi-select: both must be answered, Other with text in
     card(page).getByRole("group", { name: /Which database/ }),
     card(page).getByRole("group", { name: /Which extras/ }),
   ];
-  const send = card(page).getByRole("button", { name: "Send" });
+  const send = card(page).getByRole("button", { name: "Send", exact: true });
   // A card taller than the log (on a phone) opens at its top.
   await expect(db.getByText("Which database?")).toBeInViewport();
   await expect(extras.getByRole("checkbox")).toHaveCount(3);

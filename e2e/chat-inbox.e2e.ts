@@ -161,7 +161,7 @@ test("clicking the briefing chip shows the briefing: being written, then its tex
 });
 
 test("a blocked subspace's permission is answered from the parent's chat", async ({ page }, info) => {
-  const { parent, child } = await family(page);
+  const { parent, child } = await family(page, "full");
   // From the parent's agent, as a worker's turns are, so its end gives the child no new updates.
   const fromParent = (text: string) =>
     prompt(page, parent.id, `mcp message_agent ${JSON.stringify({ spaceId: child.id, text })}`);

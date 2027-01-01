@@ -34,7 +34,7 @@ const operates = async () => (await json<{ operate: boolean }[]>(await a.api.get
 async function say(page: Page, text: string) {
   const box = page.getByRole("textbox", { name: "Message" });
   await box.fill(text);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 }
 
 /** A new server's notifications reach nobody, and the pop-up saying so takes a row on a phone. */

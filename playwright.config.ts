@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { cleanEnv } from "./scripts/clean-env";
@@ -12,6 +12,12 @@ cleanEnv();
 // The run's temp root (vitest.tmp.ts), made once: workers load this file again and inherit it.
 process.env.MEATSPACE_E2E_TMP ??= makeRoot();
 process.env.TMPDIR = process.env.MEATSPACE_E2E_TMP;
+// A home of the run's own, for the server and the tests: attachments, logins and the rest of what's
+// kept under ~ never touch the user's. The browsers stay where they're installed.
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(homedir(), ".cache", "ms-playwright");
+process.env.HOME = join(process.env.MEATSPACE_E2E_TMP, "home");
+// With a folder in it, for the folder browser (e2e/admin-allowed-folders.e2e.ts).
+mkdirSync(join(process.env.HOME, "code", "example"), { recursive: true });
 // Runs against MEATSPACE_E2E_URL if set (its password in MEATSPACE_E2E_PASSWORD), otherwise against
 // the built server (`npm run build` first), started on its own port with a fresh config folder.
 const external = process.env.MEATSPACE_E2E_URL;
@@ -105,6 +111,8 @@ const width = (name: string, w: number) => ({
 export default defineConfig({
   testDir: "e2e",
   testMatch: "*.e2e.ts",
+  // One server holds every test's pins, news and needs-you: side by side, files undo and cover each other's.
+  workers: 1,
   globalTeardown: "./e2e/teardown.ts",
   use: { baseURL: external ?? `http://127.0.0.1:${port}`, screenshot: "only-on-failure" },
   projects: [

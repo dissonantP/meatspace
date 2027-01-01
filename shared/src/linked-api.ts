@@ -65,7 +65,7 @@ type Route = [method: Method, path: string, answer: LinkAnswer, guard?: LinkGuar
 
 const AGENT = "spaces/:space/agent";
 
-const ROUTES: Route[] = [
+export const ROUTES: Route[] = [
   ["GET", "spaces", SpaceTree, "tree"],
   // Of a space's settings, only its "needs you" mark.
   ["PATCH", "spaces/:space", "nothing", "needs-you"],

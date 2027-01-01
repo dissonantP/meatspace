@@ -114,14 +114,13 @@ test.describe("122 All and the plain file viewer", () => {
     await all.getByRole("button", { name: "empty.txt", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "empty.txt" })).toHaveText("");
 
-    // A symlink out of the folder isn't followed.
+    // A symlink that is the file itself is followed, wherever it leads (docs/SECURITY.md); a path out of the folder isn't.
     await toFiles(page);
     await all.getByRole("button", { name: "link.txt", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/s/${id}/files/all/link.txt$`));
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-    await expect(page.getByText("top secret")).toHaveCount(0);
-    for (const path of ["link.txt", `src/..%2f..%2f${outside.split("/").pop()}%2fsecret.txt`])
-      expect((await page.request.get(`/api/spaces/${id}/file/${path}`)).ok()).toBe(false);
+    await expect(page.getByRole("textbox", { name: "link.txt" })).toContainText("top secret");
+    const climb = `src/..%2f..%2f${outside.split("/").pop()}%2fsecret.txt`;
+    expect((await page.request.get(`/api/spaces/${id}/file/${climb}`)).ok()).toBe(false);
 
     // A markdown doc opens in Docs, in the editor.
     await toFiles(page);
@@ -265,22 +264,23 @@ test.describe("121 Linked from and links to other spaces", () => {
     // The target space's own local link.
     writeFileSync(join(target, "Index.md"), "See [[notes/plan]].\n");
 
+    // A space's rename or move rewrites links after it has answered.
     const renamed = unique("A2");
     expect((await page.request.patch(`/api/spaces/${aId}`, { data: { name: renamed } })).ok()).toBe(true);
-    expect(read(join(source, "README.md"))).toBe(
-      `Go [[${renamed}/${child}:notes/plan#Top|the plan]] or [[${renamed}/${child}:notes/plan]].\n`,
-    );
+    await expect
+      .poll(() => read(join(source, "README.md")))
+      .toBe(`Go [[${renamed}/${child}:notes/plan#Top|the plan]] or [[${renamed}/${child}:notes/plan]].\n`);
     expect((await page.request.post(`/api/spaces/${childId}/move`, { data: { parentId: bId } })).ok()).toBe(true);
-    expect(read(join(source, "README.md"))).toBe(
-      `Go [[${b}/${child}:notes/plan#Top|the plan]] or [[${b}/${child}:notes/plan]].\n`,
-    );
+    await expect
+      .poll(() => read(join(source, "README.md")))
+      .toBe(`Go [[${b}/${child}:notes/plan#Top|the plan]] or [[${b}/${child}:notes/plan]].\n`);
     const moved = await page.request.post(`/api/spaces/${childId}/move-doc-folder`, {
       data: { from: "notes", to: "plans" },
     });
     expect(moved.ok()).toBe(true);
-    expect(read(join(source, "README.md"))).toBe(
-      `Go [[${b}/${child}:plans/plan#Top|the plan]] or [[${b}/${child}:plans/plan]].\n`,
-    );
+    await expect
+      .poll(() => read(join(source, "README.md")))
+      .toBe(`Go [[${b}/${child}:plans/plan#Top|the plan]] or [[${b}/${child}:plans/plan]].\n`);
     expect(read(join(target, "Index.md"))).toBe("See [[plans/plan]].\n");
 
     // Still followed in the app.

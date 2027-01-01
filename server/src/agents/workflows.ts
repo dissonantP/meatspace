@@ -17,6 +17,24 @@ const json = (text: string): Record<string, unknown> => {
 };
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
+/** Whether the user interrupted the agent: Claude Code says so in the transcript's last line, and never marks it finished. */
+function interrupted(file: string): boolean {
+  const size = statSync(file).size;
+  const buf = Buffer.alloc(Math.min(size, 4096));
+  const fd = openSync(file, "r");
+  try {
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+  } finally {
+    closeSync(fd);
+  }
+  const { message } = json(buf.toString("utf8").trimEnd().split("\n").at(-1) ?? "") as {
+    message?: { content?: { text?: string }[] | string };
+  };
+  const content = message?.content;
+  const text = typeof content === "string" ? content : content?.[0]?.text;
+  return !!text?.startsWith("[Request interrupted by user");
+}
+
 const statusOf = (finished: boolean, lastWrite: number, now: number): WorkStatus =>
   finished ? "done" : now - lastWrite < QUIET_MS ? "running" : "stalled";
 
@@ -183,7 +201,7 @@ function subagents(dir: string, now: number): (SubagentRun & { at: number })[] {
     runs.push({
       id,
       description: str(meta.description) ?? id,
-      status: statusOf(meta.finished === true, at, now),
+      status: interrupted(join(dir, file)) ? "stopped" : statusOf(meta.finished === true, at, now),
       ...(toolUseId && { toolUseId }),
       at,
     });

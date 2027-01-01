@@ -29,7 +29,8 @@ test("a space on another machine is under it in the sidebar, and dragging it els
   // Each is under the machine it runs on, which says it for the row.
   const part = (host: string) => nav.getByRole("region", { name: `Spaces on ${host}` });
   await expect(part(FAKE_HOST).getByRole("button", { name: there, exact: true })).toBeVisible();
-  await expect(part("local").getByRole("button", { name: here, exact: true })).toBeVisible();
+  // This machine's spaces have no part of their own: its row heads them.
+  await expect(nav.getByRole("button", { name: here, exact: true })).toBeVisible();
   await expect(row(there).getByRole("img", { name: /^On / })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("machine.png") });
 

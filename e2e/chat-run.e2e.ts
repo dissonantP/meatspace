@@ -22,6 +22,8 @@ async function newSpace(page: Page, name: string, parentId?: string) {
   });
   expect(res.ok()).toBe(true);
   const space = (await res.json()) as { id: string; name: string };
+  // The fake host counts as another machine, whose agents are "Chat only": they can't message or report by themselves.
+  expect((await page.request.put(`/api/space-levels/${space.id}`, { data: { level: "full" } })).ok()).toBe(true);
   made.push(space.id);
   return space;
 }

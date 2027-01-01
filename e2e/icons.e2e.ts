@@ -40,7 +40,8 @@ const mark = (el: Locator) =>
     const s = getComputedStyle(e, "::before");
     const r = e.getBoundingClientRect();
     return {
-      color: s.backgroundColor,
+      // Working is a ring: its color is the bright arc, the disc is the background.
+      color: s.animationName === "ms-spin" ? s.borderTopColor : s.backgroundColor,
       radius: s.borderTopLeftRadius,
       width: Number.parseFloat(s.width),
       height: Number.parseFloat(s.height),

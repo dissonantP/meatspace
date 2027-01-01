@@ -81,6 +81,9 @@ test("the Tasks tab shows the space's tasks, all tasks from there, and Back retu
     await page.mouse.up();
     return x;
   };
+  // Room for both drags: at a phone's height the banners over the space leave the board less than they ask for.
+  const size = page.viewportSize();
+  if (size && size.width <= 700) await page.setViewportSize({ width: size.width, height: 1100 });
   await grab.click();
   expect(await saved()).toBeNull();
   // Further than its cards need.

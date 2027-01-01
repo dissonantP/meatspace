@@ -62,6 +62,8 @@ export class Wiki {
   private readonly cache = new Map<string, { stamp: string; links: Link[] }>();
   /** Folders here that are watched: until something in one changes, its docs and their links are as last read. */
   private readonly watched = new Map<string, Watched>();
+  /** The rewriting of links after spaces' renames and moves, done in the order they were made. */
+  private renaming = Promise.resolve();
 
   constructor(
     private readonly spaces: SpaceStore,
@@ -130,23 +132,21 @@ export class Wiki {
     const was = this.layout();
     const result = await change();
     const now = this.layout();
-    // Reads in chunks, yielding to the event loop, so the response and other requests aren't held up.
-    this.inBackground(
-      this.snapshot().then((after) => {
+    // Reads in chunks, yielding to the event loop, so the response and other requests aren't held up. One rename's
+    // links at a time: the next one reads them as this one leaves them.
+    this.renaming = this.renaming
+      .then(async () => {
+        const after = await this.snapshot();
         const before = { ...after, index: after.index.map((s) => ({ ...s, ...was.get(s.id) })) };
-        return this.rewriteLinks(
+        await this.rewriteLinks(
           before,
           () => undefined,
           () => after.index.map((s) => ({ ...s, ...now.get(s.id) })),
           { localOnly, within },
         );
-      }),
-    );
+      })
+      .catch((e) => console.error("keeping links after a change:", e));
     return result;
-  }
-
-  private inBackground(done: Promise<void>) {
-    void done.catch((e) => console.error("keeping links after a change:", e));
   }
 
   /** Every space's name and path as they are now. */
@@ -198,7 +198,11 @@ export class Wiki {
         return [[l.target, linkText(want.space, want.doc, d.space, after)] as const];
       });
       const doc = moved(d.space, d.doc) ?? d.doc;
-      if (edits.length && (!may || (await may(d.space, doc)))) await rewrite(d.files, doc, new Map(edits));
+      if (edits.length && (!may || (await may(d.space, doc)))) {
+        await rewrite(d.files, doc, new Map(edits));
+        // Not left to the watcher, which may not have told of it by the next read.
+        for (const w of this.watched.values()) w.dirty = true;
+      }
     }
   }
 
@@ -264,8 +268,12 @@ export class Wiki {
       return { docs: w.seen.docs, folders: [] };
     }
     const walk = w && ++w.walks;
-    // Before the walk, so a change during it counts.
-    if (w) w.dirty = false;
+    if (w) {
+      // Before the walk, so a change during it counts.
+      w.dirty = false;
+      // What was read is out of date: a call made during this walk walks too, rather than take it for current.
+      w.seen = undefined;
+    }
     try {
       const tree = await s.files.docTree();
       // Only the latest walk is kept; an older one that finished later is out of date.

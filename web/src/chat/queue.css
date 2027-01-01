@@ -43,3 +43,15 @@
 .ms-queue .ms-message-box {
   margin: var(--sp-1) 0;
 }
+/* A narrow screen has no room for another's name beside the buttons: name and message take a line of their own, above. */
+@media (max-width: 700px) {
+  .ms-queue-entries > .ms-row:has(.ms-queue-from a) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .ms-queue-entries > .ms-row:has(.ms-queue-from a) > .ms-row-text {
+    order: -1;
+    flex-basis: 100%;
+    line-height: var(--row-h);
+  }
+}

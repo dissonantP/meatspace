@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  LINK_LEVEL,
   LINK_LIMITS,
   LINK_PATH,
   type LinkApiCall,
@@ -30,6 +31,7 @@ import type { Tracker } from "../requests/tracker";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
 import { heardNews, type LinkNews } from "./heard";
+import { behind, levelSaid } from "./level";
 import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import { callInit } from "./operate";
 import { freeName } from "./served";
@@ -218,7 +220,15 @@ export class Others {
     if ((this.later.get(key) ?? 0) > Date.now()) return;
     this.discovering.add(machine);
     try {
-      const body: LinkSync = { id: this.opts.links.self, contacts: [], ack: [], refused: [], holding: [], track: [] };
+      const body: LinkSync = {
+        id: this.opts.links.self,
+        contacts: [],
+        ack: [],
+        refused: [],
+        holding: [],
+        track: [],
+        level: LINK_LEVEL,
+      };
       const channel: Channel = (path, schema, init, limits) =>
         this.opts.machines.ask(machine, `/linked${path}`, schema, init, limits ?? ANSWER);
       const synced = await this.post(channel, "/sync", LinkSynced, body);
@@ -279,6 +289,7 @@ export class Others {
       ack: link.ack.slice(0, 100),
       refused: link.refused.slice(0, 100),
       holding: this.holding(id),
+      level: LINK_LEVEL,
       track: link.sent
         .filter((s) => ["queued", "delivered"].includes(s.state) && !s.start && s.remove === undefined)
         .slice(-100)
@@ -299,6 +310,7 @@ export class Others {
       this.opts.links.replaced(id, synced.id, NOTHING);
     }
     link.peer = synced.id;
+    this.opts.links.heardLevel(id, levelSaid(synced));
     link.ack = link.ack.filter((m) => !body.ack.includes(m));
     link.refused = link.refused.filter((m) => !body.ack.includes(m));
     link.spaces = synced.spaces;
@@ -543,12 +555,20 @@ export class Others {
   }
 
   /** What the App is shown of the link's other end. */
-  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate" | "writes" | "cannotNotify"> {
+  view(link: LinkRecord): Pick<LinkInfo, "spaces" | "waiting" | "operate" | "writes" | "cannotNotify" | "behind"> {
     const waiting = link.sent.filter((s) => s.state === "waiting").length + link.outbox.length;
     const spaces = link.spaces.map((s) => ({ ...s, unread: (s.repliedAt ?? "") > (link.seen[s.id] ?? "") }));
     // Known only once it has answered.
     const cannotNotify = this.reachable(link) && link.heard === undefined;
-    return { waiting, spaces, operate: link.operate, writes: link.writes, ...(cannotNotify && { cannotNotify }) };
+    const side = this.opts.links.live(link) && link.level !== undefined ? behind(link.level) : undefined;
+    return {
+      waiting,
+      spaces,
+      operate: link.operate,
+      writes: link.writes,
+      ...(cannotNotify && { cannotNotify }),
+      ...(side && { behind: side }),
+    };
   }
 
   /** The chat of a space there, which the user now has seen, with what was sent that isn't in it yet. */

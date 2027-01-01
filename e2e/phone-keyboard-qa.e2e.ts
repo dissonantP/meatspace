@@ -111,7 +111,7 @@ test("desktop: the composer is one row (attach, text, chips, send) and grows lin
     box(page),
     chat(page).getByRole("button", { name: /^Permission mode: / }),
     chat(page).getByRole("button", { name: /^Model: / }),
-    chat(page).getByRole("button", { name: "Send" }),
+    chat(page).getByRole("button", { name: "Send", exact: true }),
   ];
   const at = await Promise.all(parts.map((p) => p.boundingBox()));
   const one = at[1]?.height ?? 0;
@@ -165,7 +165,7 @@ test("chat: typing several lines keeps the bar, header and composer put, the log
     await type(page, `${n > 1 ? "\n" : ""}line ${n} of a message I am typing on my phone`);
     await expectStill(page, header);
     await expectOnKeyboard(page, composer);
-    await expect(chat(page).getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+    await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: 1 });
     heights.push(await log.evaluate((el) => el.clientHeight));
     // The log keeps its newest message in sight as it shrinks (from its resize, before the frame is painted).
     await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
@@ -212,7 +212,7 @@ test("chat: an empty composer on the keyboard is one row, and sending clears it 
   const header = page.getByRole("heading", { level: 1, name: space.name });
   await openKeyboard(page, box(page));
   const one = (await box(page).boundingBox())?.height ?? 0;
-  const send = await chat(page).getByRole("button", { name: "Send" }).boundingBox();
+  const send = await chat(page).getByRole("button", { name: "Send", exact: true }).boundingBox();
   const attach = await chat(page).getByRole("button", { name: "Attach files" }).boundingBox();
   expect(Math.abs(one - (send?.height ?? 0))).toBeLessThan(1);
   expect(attach?.y).toBeCloseTo(send?.y ?? -1, 0);
@@ -223,8 +223,9 @@ test("chat: an empty composer on the keyboard is one row, and sending clears it 
   await expect(box(page)).toHaveValue("");
   await expect(chat(page).locator(".ms-chat-user").last()).toContainText("third");
   expect(Math.abs(((await box(page).boundingBox())?.height ?? 0) - one)).toBeLessThan(1);
+  // On a touch screen a sent message closes the keyboard.
+  await expect(box(page)).not.toBeFocused();
   await expectStill(page, header);
-  await expectOnKeyboard(page, chat(page).locator(".ms-composer"));
   await page.screenshot({ path: info.outputPath("chat-sent.png") });
 });
 
@@ -416,6 +417,6 @@ test("chat: in a very short window (a big keyboard) the bar, header and composer
   await type(page, Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n"));
   await expectStill(page, page.getByRole("heading", { level: 1, name: space.name }));
   await expectOnKeyboard(page, chat(page).locator(".ms-composer"));
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("short-window.png") });
 });

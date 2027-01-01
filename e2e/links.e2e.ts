@@ -165,7 +165,7 @@ test("A's user chats with a space there in the App, and the agents message both 
   await page.goto(`${a.base}/linked/${onA}/${support}`);
   await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("written in the App");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("written in the App").first()).toBeVisible();
   // Its reply to this message, not to an earlier one: what's sent next must find the agent done.
   await expect

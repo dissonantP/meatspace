@@ -1,6 +1,7 @@
 import { createServer, request } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
+import { unexpected } from "./editor-errors";
 
 /**
  * The App behind a stand-in for a login proxy (Traefik with Authelia): a request without the proxy's
@@ -96,7 +97,7 @@ test("the editor works behind a login proxy, asking for nothing after its page",
     await page.waitForTimeout(1500);
     await page.screenshot({ path: info.outputPath("editor-pane-behind-proxy.png") });
     expect(frameRequests).toEqual(Array(3).fill(`${proxy.url}/flow-editor/`));
-    expect(errors).toEqual([]);
+    expect(unexpected(errors)).toEqual([]);
   } finally {
     proxy.close();
   }

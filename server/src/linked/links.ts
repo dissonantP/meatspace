@@ -3,6 +3,8 @@ import { realpathSync } from "node:fs";
 import { relative, sep } from "node:path";
 import {
   type AlertEvent,
+  LINK_LEVEL,
+  type LinkBehind,
   type LinkChange,
   type LinkGives,
   type LinkHappened,
@@ -11,6 +13,7 @@ import {
 } from "@meatspace/shared";
 import type { LinkOrigin } from "../agents/off-machine";
 import { linkOrigin } from "../agents/off-machine";
+import { behind } from "./level";
 import { type LinkRecord, LinkStore, NOTHING, newRecord, nothingYet } from "./store";
 
 /** A public key without its comment. */
@@ -64,6 +67,7 @@ export class Links extends EventEmitter<{
   removed: [link: LinkRecord];
   approved: [link: LinkRecord];
   replaced: [link: LinkRecord];
+  behind: [link: LinkRecord, side: LinkBehind];
 }> {
   private readonly store: LinkStore;
   private readonly keeping: ((id: string) => string | undefined)[] = [];
@@ -244,6 +248,21 @@ export class Links extends EventEmitter<{
       return false;
     }
     return true;
+  }
+
+  /**
+   * Keeps the other side's level, and emits `behind` when a side is first found behind the other. Again only once this
+   * one has changed its level, whatever the other says meanwhile. No `change`, which would ask it again at once.
+   */
+  heardLevel(id: string, level: number) {
+    const link = this.must(id);
+    const side = behind(level);
+    const news = side && link.told?.[side] !== LINK_LEVEL ? side : undefined;
+    if (link.level === level && !news) return;
+    link.level = level;
+    if (news) link.told = { ...link.told, [news]: LINK_LEVEL };
+    this.store.save();
+    if (news) this.emit("behind", link, news);
   }
 
   /** What a link is has been changed in place. */

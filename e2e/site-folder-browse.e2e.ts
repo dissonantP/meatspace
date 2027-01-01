@@ -66,20 +66,3 @@ test("space settings: Browse starts in the space's folder, which can't itself be
   await page.keyboard.press("Escape");
   await expect(page.frameLocator("iframe.ms-site-frame").getByRole("heading", { name: "Web" })).toBeVisible();
 });
-
-test("Create site, with site/ taken: Browse picks a folder, typing goes on from there", async ({ page }) => {
-  const { id } = await space(page, { "site/index.html": "<p>mine</p>", "docs/readme.md": "hi" });
-  await page.goto(`/s/${id}/site`);
-  await page.getByRole("button", { name: "Create site" }).click();
-  const create = page.getByRole("dialog", { name: "Create site" });
-  await siteField(page).getByRole("button", { name: "Browse…" }).click();
-  await picker(page).getByRole("button", { name: "docs", exact: true }).click();
-  await picker(page).getByRole("button", { name: "Choose docs" }).click();
-  await expect(picker(page)).toHaveCount(0);
-  const field = siteField(page).getByRole("textbox");
-  await expect(field).toHaveValue("docs");
-  await expect(create.getByText("A folder named docs already exists")).toBeVisible();
-  await field.fill("docs/site");
-  await create.getByRole("button", { name: "Create site" }).click();
-  await expect(page.getByRole("link", { name: `/site/${id}/` })).toBeVisible();
-});

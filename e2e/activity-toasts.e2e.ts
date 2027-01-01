@@ -24,8 +24,8 @@ test("news in a space you aren't looking at pops up; a click opens that space", 
 
   await page.goto(`/s/${here}`);
   await expect(page.getByRole("heading", { name: names.here })).toBeVisible();
-  // News from before the page loaded is no pop-up.
-  await expect(page.locator(".ms-toast")).toHaveCount(0);
+  // News from before the page loaded is no pop-up. Other files' spaces may have news by now, so only these.
+  for (const name of Object.values(names)) await expect(toast(page, name)).toHaveCount(0);
 
   await prompt(page, done, "hello");
   await prompt(page, stuck, "tool");

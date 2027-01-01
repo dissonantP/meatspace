@@ -163,6 +163,10 @@ const Kept = z.object({
   workers: z.array(Asked).default([]),
   /** Whether it takes workers from here, as it last said. */
   takesWorkers: z.boolean().default(false),
+  /** The other side's level, as it last said (see level.ts). */
+  level: z.number().optional(),
+  /** For each side that was found behind, this one's level when the user was told, so they're told once. */
+  told: z.object({ them: z.number(), us: z.number() }).partial().optional(),
 });
 export const LinkRecord = z.preprocess(fromPeopleAndAgents, Kept);
 export type LinkRecord = z.infer<typeof Kept>;
@@ -187,6 +191,8 @@ export const nothingYet = () => ({
   made: [],
   workers: [],
   takesWorkers: false,
+  // Not `told`: the other end can have this reset by saying it's another Meatspace, and mustn't be told of again.
+  level: undefined,
 });
 
 /** A Meatspace waiting for the user to approve a link from it. */

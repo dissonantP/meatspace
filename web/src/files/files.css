@@ -449,3 +449,8 @@ input.ms-name-input[aria-invalid="true"] {
   vertical-align: middle;
   cursor: pointer;
 }
+
+/* A press that puts the caret in a link opens the picker: out of the way until it's let go, so the click reaches the link. */
+.ms-doc:has(.ProseMirror:active) .ms-wiki-picker {
+  visibility: hidden;
+}

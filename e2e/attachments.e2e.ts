@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -78,7 +78,7 @@ test("files from the paperclip, a paste and a drop are chips; one removed, the m
 
   // The agent got each file's path, and can read it.
   const paths = await sent.getByRole("listitem").evaluateAll((lis) => lis.map((li) => li.getAttribute("title")));
-  expect(paths[0]).toMatch(/\/data\/attachments\/[^/]+\/notes\.txt$/);
+  expect(paths[0]).toMatch(/\/\.meatspace\/attachments\/[^/]+\/notes\.txt$/);
   for (const [path, text] of [
     [paths[0], "the notes"],
     [paths[1], "%PDF-1.4 the report"],
@@ -91,7 +91,7 @@ test("files from the paperclip, a paste and a drop are chips; one removed, the m
 
 test("a message can be just attachments", async ({ page }) => {
   await openSpace(page);
-  const send = chat(page).getByRole("button", { name: "Send" });
+  const send = chat(page).getByRole("button", { name: "Send", exact: true });
   await expect(send).toBeDisabled();
   await pasteImage(page);
   await expect(chips(page).locator("[data-saving]")).toHaveCount(0);
@@ -110,7 +110,9 @@ const PNG = Buffer.from(
 test("an attached image is a thumbnail that opens full size; paths the agent writes and images it read open the same pop-up", async ({
   page,
 }, info) => {
-  await openSpace(page);
+  const folder = await openSpace(page);
+  mkdirSync(join(folder, "pics"));
+  writeFileSync(join(folder, "pics/red.png"), PNG);
   await chat(page).locator("input[type=file]").setInputFiles({ name: "red.png", mimeType: "image/png", buffer: PNG });
   await expect(chips(page).locator("[data-saving]")).toHaveCount(0);
   await box(page).fill("look");
@@ -134,7 +136,7 @@ test("an attached image is a thumbnail that opens full size; paths the agent wri
   await expect(lightbox).toHaveCount(0);
 
   // The agent's text: a path in backticks and one in plain text, both from the space's folder, open it.
-  await box(page).fill("see `.attachments/red.png` and ./.attachments/red.png");
+  await box(page).fill("see `pics/red.png` and ./pics/red.png");
   await box(page).press("Control+Enter");
   const links = chat(page).locator(".ms-chat-agent").last().locator("button.ms-imagelink");
   await expect(links).toHaveCount(2);
@@ -153,7 +155,7 @@ test("an attached image is a thumbnail that opens full size; paths the agent wri
   await page.keyboard.press("Escape");
 
   // An image the agent read has a button on its row.
-  await box(page).fill("read image .attachments/red.png");
+  await box(page).fill("read image pics/red.png");
   await box(page).press("Control+Enter");
   await chat(page).getByRole("button", { name: "Open red.png" }).last().click();
   await expect(lightbox.locator("img")).toHaveJSProperty("naturalWidth", 2);

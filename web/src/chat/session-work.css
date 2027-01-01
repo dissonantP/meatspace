@@ -11,6 +11,18 @@
   max-height: none;
   overflow-y: visible;
 }
+/* Why nothing can be read is a sentence, so it wraps. */
+.ms-work-unavailable .ms-row {
+  height: auto;
+  min-height: var(--row-h);
+}
+.ms-work-unavailable .ms-row-text {
+  padding-block: var(--sp-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* A wrapped line is prose, not a row's height apart. */
+  line-height: normal;
+}
 .ms-work-running {
   color: var(--accent);
 }

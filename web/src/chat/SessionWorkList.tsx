@@ -146,7 +146,12 @@ export function SessionWorkList({
   const [error, setError] = useState<string>();
   const unread = readError && <ErrorState message="Couldn’t read the running agents." onRetry={() => void refresh()} />;
   if (!work) return unread ? <div className="ms-work">{unread}</div> : null;
-  if (work.unavailable) return <div className="ms-work">{<Row muted>{work.unavailable}</Row>}</div>;
+  if (work.unavailable)
+    return (
+      <div className="ms-work ms-work-unavailable">
+        <Row muted>{work.unavailable}</Row>
+      </div>
+    );
   const runs = work.workflows;
   const subagents = unlisted(work.subagents, session);
   if (!runs.length && !subagents.length && !unread) return null;

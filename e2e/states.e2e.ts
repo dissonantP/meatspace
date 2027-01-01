@@ -40,7 +40,7 @@ test("Components shows the empty, loading and error patterns, and their actions 
 
   // Error: the server's message, with Retry only where the screen passes a handler.
   const alerts = states.and(root.getByRole("alert"));
-  await expect(alerts).toHaveCount(2);
+  await expect(alerts).toHaveCount(3);
   const retryable = alerts.filter({ hasText: "ENOENT: no such file or directory" });
   await expect(retryable).toBeVisible();
   const retry = retryable.getByRole("button", { name: "Retry" });

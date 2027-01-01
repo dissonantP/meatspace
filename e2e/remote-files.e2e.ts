@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_HOST, projectsFixture } from "../playwright.config";
@@ -47,6 +47,8 @@ test("Files on another host: the docs tree, a doc with its links, edits saved th
   await expect.poll(() => readFileSync(join(path, "docs/SPEC.md"), "utf8")).toContain("It sticks.");
 
   await page.goto(`/s/${id}/files/all`);
+  // /files/all with nothing open is the tab's start, which opens where it was left.
+  await page.getByRole("radiogroup", { name: "Files" }).getByText("All", { exact: true }).click();
   const all = page.getByRole("navigation", { name: "Files" });
   await all.getByRole("button", { name: "src", exact: true }).click();
   await all.getByRole("button", { name: "App.tsx", exact: true }).click();
@@ -67,31 +69,4 @@ test("a new doc in a space on another host is made in its folder there", async (
   expect(readFileSync(join(path, "notes/plan.md"), "utf8")).toBe("# Plan\n");
   await page.goto(`/s/${id}/files/docs`);
   await expect(tree(page).getByRole("button", { name: "notes", exact: true })).toBeVisible();
-});
-
-test("the Site on another host: Create site, its pages and a handler writing in the space's folder", async ({
-  page,
-}) => {
-  const { id, path } = await remoteSpace(page, {});
-  await page.goto(`/s/${id}/site`);
-  await page.getByRole("button", { name: "Create site" }).click();
-  const frame = page.frameLocator("iframe.ms-site-frame");
-  await expect(frame.getByRole("heading")).toBeVisible();
-  expect(existsSync(join(path, "site/index.html"))).toBe(true);
-
-  writeFileSync(
-    join(path, "site/index.html"),
-    `<button onclick="fetch('handlers/save',{method:'POST',body:'saved'}).then(r=>r.json()).then(j=>document.body.append(j.text))">Save</button>`,
-  );
-  mkdirSync(join(path, "site/handlers"));
-  writeFileSync(join(path, "site/handlers/text.js"), `export const text = (t) => ({ text: t });`);
-  writeFileSync(
-    join(path, "site/handlers/save.js"),
-    `import { text } from "./text.js";
-    export default async ({ request, files }) => { await files.write("out.txt", await request.text()); return text(await files.read("out.txt")); };`,
-  );
-  await page.getByRole("button", { name: "Reload" }).click();
-  await frame.getByRole("button", { name: "Save" }).click();
-  await expect(frame.getByText("saved")).toBeVisible();
-  expect(readFileSync(join(path, "out.txt"), "utf8")).toBe("saved");
 });

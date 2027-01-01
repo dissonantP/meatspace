@@ -79,6 +79,8 @@ test.describe("127 Admin › Hosts", () => {
   test("add a host with a command and a root: error, then connected; edit its roots; they survive a reload", async ({
     page,
   }, info) => {
+    // A long flow, over several connections to the host.
+    test.slow();
     const shot = (n: string) => page.screenshot({ path: info.outputPath(`${n}.png`), fullPage: true });
     const name = unique("qa");
     await openSection(page, "Ephemeral environments");

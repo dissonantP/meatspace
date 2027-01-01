@@ -222,7 +222,10 @@ test("a long parent is cut before a pin's own name, and hovering a narrow row ke
     if (!label || !own || !its) throw new Error("not shown");
     expect(its.y).toBe(own.y);
     expect(label.x + label.width - (its.x + its.width)).toBeLessThan(1);
-    expect(await open.locator(".ms-pin-parent").evaluate(cut)).toBe(false);
+    // Cut only if the pin already takes all of the strip, which the top bar's counts can leave very narrow.
+    const [pin, strip] = await Promise.all([open.boundingBox(), pinRow(page).boundingBox()]);
+    if ((pin?.width ?? 0) < (strip?.width ?? 0) - 3)
+      expect(await open.locator(".ms-pin-parent").evaluate(cut)).toBe(false);
   }
   await page.screenshot({ path: info.outputPath("short.png") });
   const empty = (open: Element) => {

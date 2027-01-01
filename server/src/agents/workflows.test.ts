@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -95,6 +95,21 @@ test("plain subagents are listed with their description and whether they finishe
     { id: "bbb", description: "Still going", status: "running" },
   ]);
   expect(readSessionWork(projects, "other")).toEqual({ workflows: [], subagents: [] });
+});
+
+test("a subagent the user interrupted isn't running, until it's resumed", () => {
+  const { projects, subagents } = session();
+  const file = join(subagents, "agent-aaa.jsonl");
+  const said = (text: string) => jsonl({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
+  const running = () => readSessionWork(projects, "s1").subagents.map((s) => s.id);
+  writeFileSync(join(subagents, "agent-aaa.meta.json"), JSON.stringify({ description: "Look it up" }));
+  // The line before it is longer than what's read of the end.
+  writeFileSync(file, said("x".repeat(10_000)));
+  expect(running()).toEqual(["aaa"]);
+  appendFileSync(file, said("[Request interrupted by user]"));
+  expect(running()).toEqual([]);
+  appendFileSync(file, said("Go on"));
+  expect(running()).toEqual(["aaa"]);
 });
 
 test("a run is done once the transcript has its completion notice, and stopped if it failed", () => {

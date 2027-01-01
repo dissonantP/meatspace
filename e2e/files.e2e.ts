@@ -76,11 +76,11 @@ test("Files shows a repo's docs in folders, opens one beside the tree, and All l
     await page.screenshot({ path: info.outputPath("doc.png") });
   }
 
-  // All is the Files tab's default.
+  // Back on the tab, it opens where it was left; All is picked there.
   await page.getByRole("tab", { name: "Chat" }).click();
   await page.getByRole("tablist", { name: "Space", exact: true }).getByRole("tab", { name: "Files" }).click();
-  await expect(page).toHaveURL(new RegExp(`/s/${id}/files$`));
-  await expect(page.getByRole("radiogroup", { name: "Files" }).getByRole("radio", { name: "All" })).toBeChecked();
+  await expect(page).toHaveURL(new RegExp(`/s/${id}/files/(docs|d/docs/SPEC)$`));
+  await page.getByRole("radiogroup", { name: "Files" }).getByText("All", { exact: true }).click();
   const all = page.getByRole("navigation", { name: "Files" });
   for (const name of ["docs", "src", "package.json", "README.md"])
     await expect(all.getByText(name, { exact: true })).toBeVisible();
@@ -127,7 +127,9 @@ test("All previews an image with its size, and a binary file or a markdown file 
   await expect(page.getByText("Not text or an image · 4 B")).toBeVisible();
   if (await all.isHidden()) await page.getByRole("button", { name: "All files" }).click();
   await all.getByRole("button", { name: "Odd #1.md", exact: true }).click();
-  await expect(page.locator(".ms-code .ProseMirror")).toHaveText("# not a doc");
+  await expect(
+    page.getByRole("textbox", { name: "Odd #1.md" }).getByRole("heading", { name: "not a doc" }),
+  ).toBeVisible();
   // The crumbs lead back to the top of the folder.
   await page.locator(".ms-doc-crumbs").getByRole("button").first().click();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/files$`));
@@ -219,9 +221,10 @@ test("a link leads to a doc in another space, which lists what links to it, and 
   const picker = page.getByRole("listbox", { name: "Docs" });
   await picker.getByRole("option", { name: new RegExp(`SPEC.*${toName}`) }).click();
   await expect.poll(() => readFileSync(join(from.repo, "README.md"), "utf8")).toContain(`[[${toName}:docs/SPEC]]`);
-  await editor(page)
-    .locator(".ms-wiki", { hasText: `${toName}:docs/SPEC` })
-    .click();
+  // Dimmed until the docs are loaded again, and a click then doesn't follow it.
+  const link = editor(page).locator(".ms-wiki", { hasText: `${toName}:docs/SPEC` });
+  await expect(link).not.toHaveClass(/missing/);
+  await link.click();
   await expect(page).toHaveURL(new RegExp(`/s/${to.id}/files/d/docs/SPEC(\\?|$)`));
   const linkedFrom = page.getByRole("region", { name: "Linked from" });
   // Its own README links to it too; the other space's says where it is.
@@ -243,6 +246,29 @@ test("a link leads to a doc in another space, which lists what links to it, and 
   await expect(renamedLink).not.toHaveClass(/missing/);
   await renamedLink.click();
   await expect(title(page)).toHaveValue("Spec renamed");
+});
+
+test("on a touch screen a tap follows a wiki link, and a tap beside it lets its text be edited", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "phone", "needs touch");
+  const { id, repo } = await repoSpace(page);
+  await page.goto(`/s/${id}/files/d/README`);
+  const link = editor(page).locator(".ms-wiki", { hasText: "SPEC" });
+  await expect(link).not.toHaveClass(/missing/);
+  await link.tap();
+  await expect(page).toHaveURL(new RegExp(`/s/${id}/files/d/docs/SPEC(\\?|$)`));
+
+  await page.goto(`/s/${id}/files/d/README`);
+  await expect(link).not.toHaveClass(/missing/);
+  // Just past the link: the caret is at its end, so its brackets show, and a tap in it now moves the caret.
+  const box = (await link.boundingBox()) as { x: number; y: number; width: number; height: number };
+  await page.touchscreen.tap(box.x + box.width + 1, box.y + box.height / 2);
+  await expect(editor(page)).toBeFocused();
+  await link.getByText("SPEC").tap();
+  await page.keyboard.type("x");
+  await expect.poll(() => readFileSync(join(repo, "README.md"), "utf8")).toMatch(/\[\[[SPEC]*x[SPEC]*\]\]/);
+  await expect(page).toHaveURL(new RegExp(`/s/${id}/files/d/README(\\?|$)`));
 });
 
 test("an Auto space with no folder yet shows No docs with New doc", async ({ page }) => {

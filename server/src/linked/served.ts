@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ActivityEvent,
   type InboxEntry,
+  LINK_LEVEL,
   LINK_LIMITS,
   type LinkApiCall,
   type LinkChat,
@@ -35,6 +36,7 @@ import type { MachineLevels } from "../machines/levels";
 import type { Tracker } from "../requests/tracker";
 import type { SpaceAgents } from "../spaces/agent";
 import type { SpaceStore } from "../spaces/store";
+import { levelSaid } from "./level";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
 import { Operated, type OperatedOptions } from "./operated";
@@ -216,12 +218,14 @@ export class Served {
     link.outbox = outbox;
     link.contacts = contacts;
     if (changed) this.opts.links.save();
+    this.opts.links.heardLevel(id, levelSaid(asked));
     const shown = this.opts.spaces
       .list()
       .filter((s) => this.opts.links.shows(link, s.id))
       .slice(0, LINK_LIMITS.spaces);
     return {
       id: this.opts.links.self,
+      level: LINK_LEVEL,
       spaces: shown.map((s) => this.shown(s)),
       alerts: Object.fromEntries(shown.map((s) => [s.id, this.opts.links.happenedIn(s.id)])),
       contacts: this.contactsFor(link),

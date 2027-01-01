@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FAKE_FOLDER, FAKE_HOST } from "../playwright.config";
 
-// A turn another agent's message starts shows as working while it runs, and as done after (task 248). Such turns give no new updates (06_FLOW_DECISIONS).
+// A turn another agent's message starts shows as working while it runs, and as done after (task 248). Such turns are news (06_FLOW_DECISIONS).
 test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server playwright.config.ts starts");
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
@@ -49,5 +49,5 @@ test("an agent's message to a sleeping agent shows it working, then idle again",
   expect((await page.request.post(`/api/spaces/${to.id}/agent/cancel`)).ok()).toBe(true);
   await expect(chat(page).getByRole("status")).toHaveCount(0);
   await expect.poll(async () => (await read(page, to.id)).state).toBe("idle");
-  expect((await read(page, to.id)).newUpdates).toBe(false);
+  expect((await read(page, to.id)).newUpdates).toBe(true);
 });

@@ -6,7 +6,7 @@ test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server pl
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const card = (page: Page) => chat(page).locator(".ms-ask");
-const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
+const send = (page: Page) => card(page).getByRole("button", { name: "Send", exact: true });
 const lastUser = (page: Page) => chat(page).locator(".ms-chat-user").last();
 const lastAgent = (page: Page) => chat(page).locator(".ms-chat-agent").last();
 

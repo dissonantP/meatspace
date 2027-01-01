@@ -170,9 +170,13 @@ test("181 every language highlighted, edits saved and kept on reload; Markdown d
 
   // README.md in All opens the doc editor, not the code editor.
   await page.goto(`/s/${id}/files/all`);
-  // A phone comes back to the file last open, its list behind the arrow.
-  if ((page.viewportSize()?.width ?? 0) <= 700) await page.getByRole("button", { name: "All files" }).click();
+  // /files/all with nothing open is the tab's start, which opens where it was left.
+  await page.getByRole("radiogroup", { name: "Files" }).getByText("All", { exact: true }).click();
   const all = page.getByRole("navigation", { name: "Files" });
+  // A narrow pane comes back to the file last open, its list behind the arrow.
+  const back = page.getByRole("button", { name: "All files" });
+  await expect(back.or(all).first()).toBeVisible();
+  if (await back.isVisible()) await back.click();
   await all.getByRole("button", { name: "README.md", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/files/d/README$`));
   await expect(page.locator(".ms-doc .ProseMirror")).toContainText("Hello.");

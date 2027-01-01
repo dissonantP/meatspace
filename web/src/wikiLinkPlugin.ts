@@ -25,10 +25,13 @@ export const redrawWikiLinks = (view: EditorView) => view.dispatch(view.state.tr
 /**
  * Wiki links in the editor, left as the text they are in the Markdown: each shows as a link (dimmed if
  * it leads to no doc) with its brackets (and target, if it has a label) hidden unless the caret is in it.
- * A click follows it. Typing `[[` reports what follows it, for a picker.
+ * A click or tap follows it, but a tap on the link the caret is at moves the caret, to edit it. Typing
+ * `[[` reports what follows it, for a picker.
  */
 export function wikiLinkPlugin(links: { current: WikiLinks }) {
   let typed: string | undefined;
+  let touch = false;
+  let tapped: Found | undefined;
   return new Plugin({
     key,
     props: {
@@ -38,6 +41,26 @@ export function wikiLinkPlugin(links: { current: WikiLinks }) {
         if (!link) return false;
         links.current.follow(link.target);
         return true;
+      },
+      // ProseMirror leaves a touch to the browser, which would put the caret in the link: handleClick never hears of it.
+      handleDOMEvents: {
+        pointerdown: (_, e) => {
+          touch = e.pointerType !== "mouse";
+          tapped = undefined;
+          return false;
+        },
+        // A tap's mousedown: stopping it keeps the caret where it was.
+        mousedown: (view, e) => {
+          tapped = touch ? tappedLink(view, e) : undefined;
+          if (tapped) e.preventDefault();
+          return !!tapped;
+        },
+        // Followed only now, so the click doesn't land on whatever following shows.
+        click: () => {
+          if (!tapped) return false;
+          links.current.follow(tapped.target);
+          return true;
+        },
       },
       handleKeyDown: (_, e) => typed !== undefined && links.current.key(e),
     },
@@ -84,8 +107,18 @@ function linksIn(doc: Node): Found[] {
 
 const linkAt = (doc: Node, pos: number) => linksIn(doc).find((l) => pos > l.from && pos < l.to);
 
+/** The link a tap is on, unless the caret is already at it: then it's being edited. */
+function tappedLink(view: EditorView, e: MouseEvent): Found | undefined {
+  if (!(e.target as Element).closest(".ms-wiki")) return undefined;
+  const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+  const link = at && linkAt(view.state.doc, at.pos);
+  if (!link || (view.hasFocus() && touches(view.state.selection, link))) return undefined;
+  return link;
+}
+
+const touches = ({ from, to }: { from: number; to: number }, l: Found) => to >= l.from && from <= l.to;
+
 function decorate(state: EditorState, links: WikiLinks): Decoration[] {
-  const { from: selFrom, to: selTo } = state.selection;
   return linksIn(state.doc).flatMap((l) => {
     const missing = !links.exists(l.target);
     const decos = [
@@ -94,7 +127,7 @@ function decorate(state: EditorState, links: WikiLinks): Decoration[] {
         title: missing ? `Create ${l.target}` : l.target,
       }),
     ];
-    if (selTo >= l.from && selFrom <= l.to) return decos;
+    if (touches(state.selection, l)) return decos;
     // Away from the caret: just the label, or the target.
     const bar = l.inner.indexOf("|");
     const lead = l.from + 2 + (bar < 0 ? 0 : bar + 1);

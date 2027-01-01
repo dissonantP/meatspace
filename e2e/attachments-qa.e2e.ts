@@ -11,7 +11,7 @@ const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
 const chips = (page: Page) => chat(page).locator(".ms-composer").getByRole("list", { name: "Attached" });
 const sentFiles = (page: Page) => chat(page).locator(".ms-chat-user").last().getByRole("listitem");
-const send = (page: Page) => chat(page).getByRole("button", { name: "Send" });
+const send = (page: Page) => chat(page).getByRole("button", { name: "Send", exact: true });
 const lastReply = (page: Page) => chat(page).locator(".ms-chat-agent").last();
 
 async function openSpace(page: Page) {
@@ -66,7 +66,7 @@ test("two files of one name, and names with folders, spaces and accents: each sa
   expect(new Set(paths).size).toBe(3);
   // Saved in Meatspace's own folder, not in the space's folder (often a git repo).
   for (const p of paths) {
-    expect(p).toMatch(/\/data\/attachments\/[^/]+\/[^/]+$/);
+    expect(p).toMatch(/\/\.meatspace\/attachments\/[^/]+\/[^/]+$/);
     expect(p.startsWith(`${folder}/`)).toBe(false);
   }
 
@@ -83,7 +83,7 @@ test("a name with a path in it stays in the attachments folder", async ({ page }
   });
   expect(res.status()).toBe(201);
   const { path } = (await res.json()) as { path: string };
-  expect(path).toMatch(/\/data\/attachments\/[^/]+\/escape\.txt$/);
+  expect(path).toMatch(/\/\.meatspace\/attachments\/[^/]+\/escape\.txt$/);
 });
 
 test("a chip removed while it uploads stays gone, and Send waits for uploads", async ({ page }) => {

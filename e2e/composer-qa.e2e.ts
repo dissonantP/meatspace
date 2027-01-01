@@ -7,7 +7,7 @@ test.skip(!!process.env.MEATSPACE_E2E_URL, "needs the fake host of the server pl
 
 const chat = (page: Page) => page.getByRole("tabpanel", { name: "Chat" });
 const box = (page: Page) => chat(page).getByRole("textbox", { name: "Message" });
-const send = (page: Page) => chat(page).getByRole("button", { name: "Send" });
+const send = (page: Page) => chat(page).getByRole("button", { name: "Send", exact: true });
 const stop = (page: Page) => chat(page).getByRole("button", { name: "Stop" });
 const agentState = async (page: Page, id: string) =>
   ((await (await page.request.get(`/api/spaces/${id}/agent`)).json()) as { state: string } | null)?.state ?? null;

@@ -182,7 +182,7 @@ test("the App lists the spaces there apart, and its chat can be read and written
   await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
   await expect(page.getByText("hello from the other side").first()).toBeVisible();
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("written in the App");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("written in the App").first()).toBeVisible();
   await page.screenshot({ path: `test-results/shots/linked-chat-${info.project.name}.png` });
 
@@ -207,7 +207,7 @@ test("the App lists the spaces there apart, and its chat can be read and written
   const box = page.getByRole("textbox", { name: "Message Support" });
   await expect(async () => {
     await page.goto(`${a.base}/linked/${onA}/${support}`);
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Attach files" })).toHaveCount(0, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await box.evaluate((el) => {
@@ -220,7 +220,7 @@ test("the App lists the spaces there apart, and its chat can be read and written
   // A failed request says so plainly, without its address, and keeps the text.
   await page.route("**/messages", (route) => route.fulfill({ status: 500 }));
   await box.fill("never sent");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const unsent = page.getByRole("alert").filter({ hasText: "Your message wasn’t sent." });
   await unsent.getByText("Details").click();
   await expect(unsent).toContainText("The server couldn’t do that.");

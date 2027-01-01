@@ -27,7 +27,7 @@ test("a new space shows just the composer; Ctrl-Enter sends the first message, w
   await openSpace(page);
   await expect(box(page)).toBeVisible();
   await expect(chat(page).locator(".ms-chat-user, .ms-chat-agent, .ms-state")).toHaveCount(0);
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   await box(page).fill("   ");
   await box(page).press("Control+Enter");
@@ -74,7 +74,7 @@ test("while the agent works, Stop is beside Send, with text in the box too, and 
   await expect(stop).toHaveText("Stop");
   await box(page).fill("queued");
   await expect(stop).toBeVisible();
-  await chat(page).getByRole("button", { name: "Send" }).click();
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(box(page)).toHaveValue("");
   await expect(chat(page).locator(".ms-chat-user")).toHaveCount(1);
 
@@ -86,7 +86,7 @@ test("while the agent works, Stop is beside Send, with text in the box too, and 
   await expect(chat(page).locator(".ms-chat-agent").last()).toContainText("queued");
   await box(page).fill("");
   await expect(stop).toBeHidden();
-  await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(chat(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 });
 
 test("Stop shows in a turn the agent started by itself, and ends it", async ({ page }) => {
@@ -228,7 +228,7 @@ test("wrapped or multi-line text takes the full width, the buttons under it; sho
 }) => {
   await openSpace(page);
   const row = chat(page).locator(".ms-message-box-row");
-  const send = chat(page).getByRole("button", { name: "Send" });
+  const send = chat(page).getByRole("button", { name: "Send", exact: true });
   await box(page).fill("short");
   await expect(row).not.toHaveAttribute("data-multi");
   const one = (await box(page).boundingBox())?.y ?? 0;

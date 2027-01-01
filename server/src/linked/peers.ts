@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { LINK_LEVEL } from "@meatspace/shared";
 import { endsWithServer } from "../machines/dial";
 import { answer, Link, type LinkRequest, plain, socketOver, type Wire } from "../machines/link";
 import {
@@ -242,8 +243,11 @@ export class Peers {
         if (HOST_KEY_WRONG.test(said)) this.opts.links.hostChanged(record.id);
         throw new Error(whyNot(said, code));
       }
-      if (hello.protocol !== LINK_PROTOCOL)
+      if (hello.protocol !== LINK_PROTOCOL) {
+        // No sync will say its level, so its protocol says which side is behind.
+        this.opts.links.heardLevel(record.id, hello.protocol < LINK_PROTOCOL ? 0 : LINK_LEVEL + 1);
         throw new Error("update needed: the other Meatspace speaks another version");
+      }
       if (!this.opts.links.pin(record.id, hello.id))
         throw new Error("another Meatspace than before is there: approve it to go on");
       sayDialer(stdin, this.opts.links.self, pipe);

@@ -35,7 +35,7 @@ test("Segmented control: switch with mouse and keyboard, the selected segment fi
   const segment = (name: string) => mode.locator("label", { hasText: name });
   const filled = await root.evaluate((el) => {
     const probe = el.appendChild(document.createElement("i"));
-    probe.style.color = "var(--fg)";
+    probe.style.color = "var(--hl)";
     const c = getComputedStyle(probe).color;
     probe.remove();
     return c;
@@ -86,7 +86,8 @@ test("Table: rows open, the trailing action fires alone, and nothing is cut off"
   // Icon columns are square slots, so every row is as tall as a slot is wide.
   for (const slot of await table.locator("td.ms-tcol-slot").all()) {
     const box = await slot.boundingBox();
-    expect(Math.abs((box?.width ?? 0) - (box?.height ?? 0))).toBeLessThan(1);
+    // The row's hairline is the one pixel between them.
+    expect(Math.abs((box?.width ?? 0) - (box?.height ?? 0))).toBeLessThanOrEqual(1);
   }
 
   await row.getByText("Nightly backup").click();

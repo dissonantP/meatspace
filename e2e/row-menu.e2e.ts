@@ -18,6 +18,8 @@ async function touchFlow(page: Page) {
   const name = await makeSpace(page);
   const other = await makeSpace(page);
   await page.goto("/");
+  // The toggle and the sidebar come in one render: asked before it, the sidebar looks closed and the tap closes it.
+  await expect(page.getByRole("button", { name: "Toggle spaces sidebar" })).toBeVisible();
   if (!(await navigator(page).isVisible())) await page.getByRole("button", { name: "Toggle spaces sidebar" }).tap();
   await rowOf(page, name).getByRole("button", { name, exact: true }).tap();
   // On a phone opening a space closes the sidebar.

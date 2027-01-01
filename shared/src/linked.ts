@@ -21,6 +21,18 @@ export const LINK_PATH = "/v1";
 /** A space of a linked Meatspace as this one and its App know it, by both ids: `<link>~<space>`. */
 export const linkedId = (link: string, space: string) => `${link}~${space}`;
 
+/**
+ * What can be done over a link. It goes up when both sides need a change for it to work, never for an ordinary new
+ * version: each side says its own when they sync, and whichever says less is told to update (server/src/linked/level.ts).
+ */
+export const LINK_LEVEL = 1;
+
+const saidLevel = z.number().int().min(0).max(1_000_000).optional().catch(undefined);
+
+/** Which of a link's two sides needs an update to work with the other. */
+export const LinkBehind = z.enum(["them", "us"]);
+export type LinkBehind = z.infer<typeof LinkBehind>;
+
 export const LINK_LIMITS = {
   name: 200,
   description: 1000,
@@ -172,6 +184,7 @@ export const LinkSync = z.object({
   /** Whether it takes workers from the side it asks, and how those it was asked for stand. */
   workers: z.boolean().optional().catch(undefined),
   made: madeByOrder,
+  level: saidLevel,
 });
 export type LinkSync = z.input<typeof LinkSync>;
 
@@ -206,6 +219,7 @@ export const LinkSynced = z.object({
   /** As `LinkSync`'s, the other way round; a release from before says neither, and takes no workers. */
   workers: z.boolean().optional().catch(undefined),
   made: madeByOrder,
+  level: saidLevel,
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -368,6 +382,7 @@ export const LinkInfo = z.object({
   sitesAddress: z.string().optional(),
   /** Its release doesn't say what happens there, so nothing of it can alert. */
   cannotNotify: z.boolean().optional(),
+  behind: LinkBehind.optional(),
   /** The names of the spaces its agents made here, which stay if it's removed. */
   made: z.array(z.string()).default([]),
   /** How many messages wait to go there. */
