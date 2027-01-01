@@ -65,7 +65,6 @@ export class Links extends EventEmitter<{
   change: [id: string];
   removed: [link: LinkRecord];
   approved: [link: LinkRecord];
-  replaced: [link: LinkRecord];
   behind: [link: LinkRecord, side: LinkBehind];
 }> {
   private readonly store: LinkStore;
@@ -127,14 +126,6 @@ export class Links extends EventEmitter<{
     const link = this.get(id);
     if (!link) throw new LinkedError("there's no such link", 404);
     return link;
-  }
-
-  ofMachine(machine: string): LinkRecord | undefined {
-    return this.all().find((l) => l.way.kind === "client" && l.way.machine === machine);
-  }
-
-  asked(): LinkRecord | undefined {
-    return this.all().find((l) => l.way.kind === "asked");
   }
 
   /** Whether it gives and takes anything just now. */
@@ -220,18 +211,6 @@ export class Links extends EventEmitter<{
     this.store.save();
     this.emit("removed", link);
     this.emit("change", id);
-  }
-
-  /**
-   * Another Meatspace than before is at the other end, on a link nothing has to be approved for: nothing of the one
-   * before is its, and with `gives`, it isn't given what that one was.
-   */
-  replaced(id: string, peer: string, gives?: LinkGives) {
-    const link = this.must(id);
-    Object.assign(link, { ...(gives && { gives }), ...nothingYet(), peer });
-    link.sitesEpoch += 1;
-    this.emit("replaced", link);
-    this.changed(id);
   }
 
   /** Keeps which Meatspace is at the other end; false if it's another than before, which the user then has to approve. */
@@ -325,8 +304,7 @@ export class Links extends EventEmitter<{
 
   /** The link an origin names, if it's still there. */
   of(origin: LinkOrigin): LinkRecord | undefined {
-    if ("machine" in origin) return this.ofMachine(origin.machine);
-    return "link" in origin ? this.get(origin.link) : this.asked();
+    return this.get(origin.link);
   }
 
   /**
@@ -334,21 +312,15 @@ export class Links extends EventEmitter<{
    */
   level(origin: LinkOrigin): MachineLevel {
     const link = this.of(origin);
-    // A machine's words with no link kept of it are as before there were any: chat only, at most.
-    if (!link) return "machine" in origin ? "chat-only" : "isolated";
+    if (!link) return "isolated";
     if (!this.live(link)) return "isolated";
-    return "kind" in origin && origin.kind === "limited" ? atMostChatOnly(link.gives.level) : link.gives.level;
+    return origin.kind === "limited" ? atMostChatOnly(link.gives.level) : link.gives.level;
   }
 
   /** How an agent is told whose words these are. */
   named(origin: LinkOrigin): string {
     const link = this.of(origin);
-    if ("machine" in origin || link?.way.kind === "client") {
-      const machine = link?.way.kind === "client" ? link.way.machine : "machine" in origin ? origin.machine : "";
-      return `the Meatspace on the machine "${machine}"`;
-    }
-    if (!link || link.way.kind === "asked") return "the Meatspace linked to this one";
-    return `the Meatspace "${link.name}"`;
+    return link ? `the Meatspace "${link.name}"` : "a Meatspace that was linked to this one";
   }
 
   /** The origin under which what comes over the link is kept. */

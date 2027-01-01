@@ -9,8 +9,7 @@ import { SpaceFolderChoice, SpaceId } from "./spaces";
 
 /**
  * Links between Meatspaces. Each side asks the other the same things: over two pipes one side dials (see
- * server/src/linked), or, for a link made by adding a machine, over the connection to that machine's client, on which
- * only the side that added it asks, so what the other one's agents write waits there until it's collected. The path
+ * server/src/linked). The path
  * carries the version of what's asked (`/v1`); fields and kinds may be added, and what isn't known is skipped. A
  * restriction is always enforced by the side asked, from its own settings.
  *
@@ -43,9 +42,6 @@ export const LINK_LIMITS = {
   spaces: 500,
   /** How many tasks, parts among them, one link puts on this one's board of all spaces. */
   cards: 200,
-  /** How much of what waits is collected at once, and the most of it there is. */
-  collect: 20,
-  waiting: 200,
 };
 
 /** Without control and format characters (bidirectional overrides among them), but for newlines and tabs. */
@@ -143,28 +139,6 @@ export const LinkMade = z.object({
 export type LinkMade = z.infer<typeof LinkMade>;
 const madeByOrder = z.record(z.string(), LinkMade.catch({})).optional().catch(undefined);
 
-/** What waits for the other side: a message to a shared space (`to`), or an answer to one it sent (`replyTo`). */
-export const LinkOutgoing = z.object({
-  id: LinkId,
-  to: SpaceId.optional(),
-  replyTo: LinkId.optional(),
-  /** `limited` as below; a release from before doesn't say, and then it's taken as limited. */
-  from: z.object({ space: SpaceId, name: peerLine(LINK_LIMITS.name), limited: z.boolean().optional() }),
-  text: peerText(LINK_LIMITS.text),
-  /**
-   * A worker to start, briefed with `text`, or one to delete. Neither names `to` nor `replyTo`, so a release from
-   * before, which drops these, refuses it rather than deliver it as a message.
-   */
-  start: LinkStart.optional(),
-  remove: SpaceId.optional(),
-});
-export type LinkOutgoing = z.infer<typeof LinkOutgoing>;
-
-/** One of a newer kind than is understood here: only its id, so it can be refused rather than block what's behind it. */
-const LinkUnknown = z.object({ id: LinkId }).transform(({ id }) => ({ id, unknown: true as const }));
-const LinkWaiting = z.union([LinkOutgoing, LinkUnknown]);
-export type LinkWaiting = z.infer<typeof LinkWaiting>;
-
 /** How a message sent to the other side stands: `waiting` to get there, `failed` to, or what that side says. */
 export const LinkSentState = z.enum(["waiting", "queued", "delivered", "answered", "failed"]);
 export type LinkSentState = z.infer<typeof LinkSentState>;
@@ -172,13 +146,6 @@ export type LinkSentState = z.infer<typeof LinkSentState>;
 export const LinkSync = z.object({
   /** Which Meatspace asks, always the same one. */
   id: LinkId,
-  contacts: known(LinkContact, LINK_LIMITS.spaces),
-  /** What was taken from the outbox, to be dropped there. */
-  ack: known(LinkId, 100),
-  /** Of those, what wasn't taken and never will be: whoever wrote it is told. */
-  refused: known(LinkId, 100),
-  /** What waits there that can't be taken yet, so it isn't offered in place of what can. */
-  holding: known(LinkId, LINK_LIMITS.waiting),
   /** Messages sent earlier whose state is wanted. */
   track: known(LinkId, 100),
   /** Whether it takes workers from the side it asks, and how those it was asked for stand. */
@@ -201,12 +168,8 @@ export const LinkSynced = z.object({
   /** Which Meatspace answered, always the same one. */
   id: LinkId,
   spaces: known(LinkedSpace, LINK_LIMITS.spaces),
-  outbox: known(LinkWaiting, LINK_LIMITS.collect),
-  /**
-   * The spaces the asker's agents may message there. A release from before links of their own doesn't say: then all
-   * of `spaces`.
-   */
-  contacts: known(LinkContact, LINK_LIMITS.spaces).optional(),
+  /** The spaces the asker's agents may message there. */
+  contacts: known(LinkContact, LINK_LIMITS.spaces),
   states: z.record(z.string(), LinkSentState.optional().catch(undefined)).catch({}),
   /**
    * Whether the asker's user may operate the spaces. A release from before may say no and still list them, as it had a
@@ -305,11 +268,8 @@ export const LinkItemFiles = z.object({ files: z.array(SharedFile).max(SHARED_LI
 
 // What the App is given of the links.
 
-/**
- * How a link is made: this side dials the other, the other dials this one, or it's one a machine gave (`client`: this
- * one added the other's machine; `asked`: the other added this one's).
- */
-export const LinkKind = z.enum(["dial", "accept", "client", "asked"]);
+/** How a link is made: this side dials the other, or the other dials this one. */
+export const LinkKind = z.enum(["dial", "accept"]);
 export type LinkKind = z.infer<typeof LinkKind>;
 
 /** Whether a link at this level lets the agents at the other end start messaging spaces here. */

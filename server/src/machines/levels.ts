@@ -27,7 +27,7 @@ export class MachineLevels {
   /** What the links between Meatspaces say (see linked/links.ts), where there are any. */
   links:
     | {
-        of: (origin: LinkOrigin) => { name: string; way: { kind: string; machine?: string } } | undefined;
+        of: (origin: LinkOrigin) => { name: string; way: { kind: string } } | undefined;
         level: (origin: LinkOrigin) => MachineLevel;
         named: (origin: LinkOrigin) => string;
       }
@@ -67,16 +67,10 @@ export class MachineLevels {
     return Object.hasOwn(this.levels, host) ? (this.levels[host] as MachineLevel) : "isolated";
   }
 
-  /**
-   * The level of a linked Meatspace's words is its link's; one that was added as a machine counts for nothing while
-   * that machine is isolated.
-   */
+  /** The level of a linked Meatspace's words is its link's. */
   private ofLinked(host: string): MachineLevel {
     const origin = readLinkOrigin(host);
     if (!origin || !this.links) return "isolated";
-    const way = this.links.of(origin)?.way;
-    const machine = way?.kind === "client" ? way.machine : "machine" in origin ? origin.machine : undefined;
-    if (machine !== undefined && this.ofMachine(machine) === "isolated") return "isolated";
     return this.links.level(origin);
   }
 

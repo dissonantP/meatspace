@@ -5,6 +5,7 @@ import type { Usage } from "@meatspace/shared";
 import { afterEach, expect, test, vi } from "vitest";
 import { ActivityLog } from "../activity/log";
 import { RoleStore } from "../roles/store";
+import { HeldTurns } from "./held";
 import { HostError } from "./host-exec";
 import { LIMIT_RESUME_PROMPT, LimitResumer, ResumeAfterLimitSetting } from "./limit";
 import { AgentManager } from "./manager";
@@ -24,8 +25,12 @@ const HOUR = 3600_000;
 function makeServer(dirs = { config: tmp(), transcripts: tmp(), projects: tmp() }, clock = { now: 1_800_000_000_000 }) {
   const activity = new ActivityLog(dirs.config);
   const state = { enabled: true, usage: {} as Usage };
+  const registry = new Registry(dirs.config);
+  const claudeDir = join(dirs.config, "claude");
+  const held = new HeldTurns({ dataDir: dirs.config, registry, claudeDir, codexHome: join(dirs.config, "cx") });
   const agents = new AgentManager({
-    registry: new Registry(dirs.config),
+    registry,
+    held,
     roles: new RoleStore(join(dirs.config, "claude", "agents"), dirs.config),
     roots: [dirs.projects],
     command: fakeAgentCommand(dirs.transcripts),
@@ -54,7 +59,7 @@ function makeServer(dirs = { config: tmp(), transcripts: tmp(), projects: tmp() 
     await vi.waitFor(() => expect(agents.get(id)?.state).toBe("idle"));
   };
   const create = async () => (await agents.create(dirs.projects)).id;
-  return { dirs, clock, state, agents, resumer, resumed, turn, create };
+  return { dirs, clock, state, agents, held, resumer, resumed, turn, create };
 }
 
 test("a turn the limit cut off is resumed once, after the reset", async () => {
@@ -69,6 +74,22 @@ test("a turn the limit cut off is resumed once, after the reset", async () => {
   await vi.waitFor(() => expect(s.agents.get(cut)?.state).toBe("idle"));
   await s.resumer.tick();
   expect([s.resumed(cut), s.resumed(fine)]).toEqual([1, 0]);
+});
+
+test("a held turn the limit cut off isn't held until it's carried on", async () => {
+  const s = makeServer();
+  const id = await s.create();
+  const carried = vi.spyOn(s.held, "carryOn");
+  // This server serves no tools, without which nothing counts as holdable.
+  vi.spyOn(s.agents as unknown as { holdable: () => Promise<boolean> }, "holdable").mockResolvedValue(true);
+  await s.agents.prompt(id, `limit ${at(s.clock.now + HOUR)}`, { hold: { to: ["reply:x"] } });
+  await vi.waitFor(() => expect(s.agents.get(id)?.state).toBe("idle"));
+  expect(s.held.of(id)).toBeUndefined();
+  s.clock.now += HOUR + 1;
+  await s.resumer.tick();
+  await vi.waitFor(() => expect(carried).toHaveBeenCalledWith(id, { to: ["reply:x"] }));
+  await vi.waitFor(() => expect(s.agents.get(id)?.state).toBe("idle"));
+  expect(s.held.carried(id)).toBeUndefined();
 });
 
 test("survives a restart and sleep, and waits for a weekly limit that's still used up", async () => {

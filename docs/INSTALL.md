@@ -277,14 +277,7 @@ Where asking can't get through, or the command isn't `ssh` (Add link › Other w
 
 The line holds where this install is. After moving it, remove the link and add it again.
 
-A machine you've already added that runs a Meatspace of its own by the same account is linked to it too, through the client ([Security](SECURITY.md#linked-meatspaces)):
-
-- Both need this version or the one before, and the one on the machine has to be running. Adding it doesn't switch its Claude login. If its client was already on the shared account, it stays there until you turn it off under Other machines in Admin › Agent CLIs, or run `meatspace-client claude-accounts off` there.
-- The client finds it by its service's `MEATSPACE_CONFIG`, else `~/.config/meatspace`. Elsewhere, or in a container that keeps its config folder on the machine, run `~/.local/bin/meatspace-client meatspace <config folder>` there. `meatspace-client status` says whether it can be linked to.
-- `meatspace-client meatspace <config folder>` also leaves Claude there on its own login.
-- The link socket is only its owner's, so the client has to run as the same user. Where a container runs the Meatspace as another one, or its socket can't be reached from outside it, run the client in the container too.
-- One Meatspace is linked to it this way at a time. A second is refused until the first hasn't asked for two minutes.
-- `meatspace-client meatspace-link off` on the machine stops it.
+A machine you've added that runs a Meatspace of its own isn't linked by having added it: add a link as above. Its client leaves Claude there on its own login. The client finds that Meatspace by its service's `MEATSPACE_CONFIG`, else `~/.config/meatspace`; elsewhere, or in a container that keeps its config folder on the machine, run `~/.local/bin/meatspace-client meatspace <config folder>` there.
 
 #### Open its Sites
 

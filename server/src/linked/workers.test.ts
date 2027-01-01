@@ -171,63 +171,6 @@ test("while the other side can't be reached the ask waits, and its agent hears h
   expect(a.links.must(onA).workers).toHaveLength(1);
 });
 
-test("over a machine's link, both ways, including the side that's only asked", async () => {
-  const a = await meatspace(made);
-  const b = await meatspace(made);
-  const support = await b.s.createSpace("Support");
-  const builder = await b.s.startSpace(support);
-  const ours = await a.s.createSpace("Meatspace");
-  const lead = await a.s.startSpace(ours);
-  await a.addBox(() => b.asked());
-  await a.others.discover("box");
-  const onA = a.links.ofMachine("box")?.id as string;
-  const onB = b.links.asked()?.id as string;
-  const sync = () => a.others.sync(onA);
-  b.links.change(onB, { gives: gives({ spaces: ids(support.id), level: "full", workers: true }) });
-  a.links.change(onA, { gives: gives({ spaces: ids(ours.id), level: "full", workers: true }) });
-  await sync();
-  await sync();
-
-  const there = await a.s.result(lead, "start_worker", {
-    name: "There",
-    brief: "one",
-    under: `linked:${onA}:${support.id}`,
-  });
-  expect(there.spaceId).toContain(`linked:${onA}:`);
-
-  // The side that can't ask: its ask is collected, and the answer goes with the next one.
-  await b.s.result(builder, "tracker", { action: "add", title: "Look after it" });
-  await b.s.idle(builder);
-  const asked = await b.s.result(builder, "start_worker", {
-    name: "Here",
-    brief: "two",
-    under: `linked:${onB}:${ours.id}`,
-  });
-  expect(asked.status).toBe("starting");
-  const heard = (text: string) => async () => {
-    await sync();
-    return (await b.inbox(builder)).find((e) => e.text.includes(text));
-  };
-  const ready = await until(heard("is ready"), "ready");
-  const here = a.s.spaces.list().find((s) => s.name === "Here");
-  expect(here?.parentId).toBe(ours.id);
-  expect(ready.text).toContain(`linked:${onB}:${here?.id}`);
-
-  const worker = a.s.spaceAgents.of(here?.id as string)?.id as string;
-  await a.s.idle(worker);
-  await a.s.result(worker, "report", { text: "done two" });
-  const report = await until(heard("done two"), "the report");
-  // Collected, it's about the task it's about, as one that's sent is.
-  expect(report).toMatchObject({ kind: "linked", answers: true, request: expect.any(String) });
-
-  await b.s.idle(builder);
-  await b.s.result(builder, "delete_space", { spaceId: `linked:${onB}:${here?.id}` });
-  await sync();
-  await sync();
-  expect(a.s.spaces.list().find((s) => s.name === "Here")).toBeUndefined();
-  expect(b.links.must(onB).workers).toEqual([]);
-});
-
 test("it takes the link's own switch, off at first, which only the user turns on", async () => {
   const { a, b, support, onB, given, sync, text, start, fixer } = await linked("full", { workers: false });
   expect(NOTHING.workers).toBe(false);
@@ -286,46 +229,6 @@ test("switched off while its folder is made, it isn't started and nothing is lef
     }),
   ).rejects.toThrow("start workers");
   expect(b.s.spaces.list().some((s) => s.name === "Fixer")).toBe(false);
-});
-
-test("a folder still being made holds up no sync", async () => {
-  const m = await meatspace(made);
-  const n = await meatspace(made);
-  const support = await n.s.createSpace("Support");
-  const mine = await m.s.createSpace("Mine");
-  await m.s.startSpace(mine);
-  await m.addBox(() => n.asked());
-  await m.others.discover("box");
-  const onM = m.links.ofMachine("box")?.id as string;
-  const onN = n.links.asked()?.id as string;
-  n.links.change(onN, { gives: gives({ spaces: ids(support.id), level: "full", workers: true }) });
-  m.links.change(onM, { gives: gives({ spaces: ids(mine.id), level: "full", workers: true }) });
-  await m.others.sync(onM);
-  await m.others.sync(onM);
-  await n.s.result(await n.s.startSpace(support), "list_spaces", {});
-  let finish = () => {};
-  const create = m.s.folders.create.bind(m.s.folders);
-  vi.spyOn(m.s.folders, "create").mockImplementation(async (asked) => {
-    const space = await create(asked);
-    await new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    return space;
-  });
-  const nAgent = n.s.spaceAgents.of(support.id)?.id as string;
-  await n.s.idle(nAgent);
-  await n.s.result(nAgent, "start_worker", { name: "Slow", brief: "x", under: `linked:${onN}:${mine.id}` });
-  // It returns though the folder isn't done.
-  await m.others.sync(onM);
-  await m.others.sync(onM);
-  const link = m.links.must(onM);
-  expect(link.ack).toEqual([]);
-  expect(Object.values(n.links.must(onN).workers).map((w) => w.space)).toEqual([undefined]);
-  finish();
-  await until(async () => {
-    await m.others.sync(onM);
-    return n.links.must(onN).workers[0]?.space;
-  }, "the space");
 });
 
 test("a worker isn't heard of as there before it has its brief", async () => {

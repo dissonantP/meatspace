@@ -29,29 +29,26 @@ const MODE_ABOUTS: Record<LoosestMode, string> = {
 };
 const MODES = LoosestMode.options.map((value) => ({ value, label: modeName(value) }));
 
-/** `itAsks`: its people see and use spaces here; one made to a machine only has its agents' messages. */
-const levels = (name: string, itAsks: boolean): { value: MachineLevel; label: string; about: string }[] => [
+const levels = (name: string): { value: MachineLevel; label: string; about: string }[] => [
   {
     value: "isolated",
     label: "Isolated",
-    about: itAsks ? `${name} can read their chats, but can't send anything.` : `Agents on ${name} can't send anything.`,
+    about: `${name} can read their chats, but can't send anything.`,
   },
   {
     value: "replies-only",
     label: "Replies only",
-    about: `${itAsks ? name : `Agents on ${name}`} can only answer messages sent from here. Agents here handle those answers in Ask mode.`,
+    about: `${name} can only answer messages sent from here. The turn an answer starts here can't run anything.`,
   },
   {
     value: "chat-only",
     label: "Chat only",
-    about: `${itAsks ? name : `Agents on ${name}`} can send messages, marked as from ${name}. Agents here are told to check with you, on this Meatspace, before acting on one, and run in Ask mode until you write there or change the mode. Agents here can still read files, which ${name} may see in the reply, and do what you've already allowed.`,
+    about: `${name} can send messages, marked as from ${name}. The turn a message starts can't run anything, only answer. From the next turn on, only the agent's judgement keeps it from doing what the message asked, or from sending ${name} what it can read. Agents here are told to check with you first, on this Meatspace.`,
   },
   {
     value: "full",
     label: "Full access",
-    about: itAsks
-      ? `${name} can write as you in them, answer what agents ask, stop agents or change their settings, and open their Sites. If ${name} gets hacked, this machine is too.`
-      : `Agents here act on their messages as if from each other. If ${name} gets hacked, this machine is too.`,
+    about: `${name} can write as you in them, answer what agents ask, stop agents or change their settings, and open their Sites. If ${name} gets hacked, this machine is too.`,
   },
 ];
 
@@ -60,10 +57,8 @@ const ASKS = {
   full: {
     title: (name: string) => `Give ${name} full access?`,
     primary: "Give full access",
-    text: (name: string, itAsks: boolean, { terminals, workers }: LinkGives) =>
-      itAsks
-        ? `${name} can do everything you can do here: write as you, approve what agents ask to do, stop agents or change their settings, and open their Sites, running the commands a Site lists. So it can run commands on this machine. It can't change a Site's files itself, but agents here still do when it asks them, and so can a terminal it opens here while terminals are switched on.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`}${workers ? "" : ` Its agents can't start agents here unless you also turn on “Let agents on ${name} start agents here”.`} If ${name} gets hacked, this machine is too.`
-        : `Agents here will act on messages from agents on ${name} as if from each other.${workers ? "" : ` Those agents can't start agents here unless you also turn on “Let agents on ${name} start agents here”.`}`,
+    text: (name: string, { terminals, workers }: LinkGives) =>
+      `${name} can do everything you can do here: write as you, approve what agents ask to do, stop agents or change their settings, and open their Sites, running the commands a Site lists. So it can run commands on this machine. It can't change a Site's files itself, but agents here still do when it asks them, and so can a terminal it opens here while terminals are switched on.${terminals ? "" : ` It can't open terminals here unless you also turn on “Let ${name} open terminals here”.`}${workers ? "" : ` Its agents can't start agents here unless you also turn on “Let agents on ${name} start agents here”.`} If ${name} gets hacked, this machine is too.`,
   },
   terminals: {
     title: (name: string) => `Let ${name} open terminals here?`,
@@ -311,9 +306,6 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
     setEdit(next);
   };
   const change = (of: Partial<LinkGives>) => retype((e) => ({ ...e, gives: { ...e.gives, ...of } }));
-  // Its user can only be let in where its Meatspace can ask this one.
-  const itAsks = link.kind !== "client";
-  const removable = link.kind === "dial" || link.kind === "accept";
   const offered = own?.filter((i) => gives.items.includes(i.id)).length;
   return (
     <>
@@ -334,53 +326,43 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           <div className="ms-page-settings">
             <TextField label="Name" required value={name} onChange={(e) => retype({ ...edit, name: e.target.value })} />
             <Switch label="On" checked={on} onChange={(on) => retype({ ...edit, on })} />
-            {/* Where this side can't ask (`asked`), none of its spaces show here. */}
-            {link.kind !== "asked" && (
-              <Switch
-                label={`Notify me about ${link.name}'s spaces`}
-                hint={
-                  link.cannotNotify
-                    ? `${link.name} needs a Meatspace update before it can notify you.`
-                    : `When a space it shares with you is blocked, crashes or has new updates, as chosen in Admin › Notifications.`
-                }
-                checked={notify}
-                onChange={(notify) => retype({ ...edit, notify })}
-              />
-            )}
-            {/* Its spaces don't show here over an `asked` link, so neither do its Sites. */}
-            {link.kind !== "asked" && (
-              <TextField
-                label={`Address for ${link.name}'s Sites`}
-                type="url"
-                inputMode="url"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder={link.saidAddress ?? "https://meatspace.example.com"}
-                value={sitesAddress}
-                error={badAddress ? "Enter an https address without a path." : undefined}
-                onChange={(e) => retype({ ...edit, sitesAddress: e.target.value })}
-                hint={sitesHint(link, !!sitesAddress.trim())}
-              />
-            )}
+            <Switch
+              label={`Notify me about ${link.name}'s spaces`}
+              hint={
+                link.cannotNotify
+                  ? `${link.name} needs a Meatspace update before it can notify you.`
+                  : `When a space it shares with you is blocked, crashes or has new updates, as chosen in Admin › Notifications.`
+              }
+              checked={notify}
+              onChange={(notify) => retype({ ...edit, notify })}
+            />
+            <TextField
+              label={`Address for ${link.name}'s Sites`}
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={link.saidAddress ?? "https://meatspace.example.com"}
+              value={sitesAddress}
+              error={badAddress ? "Enter an https address without a path." : undefined}
+              onChange={(e) => retype({ ...edit, sitesAddress: e.target.value })}
+              hint={sitesHint(link, !!sitesAddress.trim())}
+            />
             <div className="ms-linked-who">
               <SpacePick
-                label={
-                  itAsks
-                    ? `Which spaces show up in ${link.name}'s sidebar`
-                    : `Which spaces agents on ${link.name} can reach`
-                }
+                label={`Which spaces show up in ${link.name}'s sidebar`}
                 data={data}
                 spaces={gives.spaces}
                 onChange={(spaces) => change({ spaces })}
               />
               <RadioOptions
                 label={`What ${link.name} can do in those spaces`}
-                options={levels(link.name, itAsks)}
+                options={levels(link.name)}
                 value={gives.level}
                 onChange={(level) => change({ level: level as MachineLevel })}
                 stacked
               />
-              {itAsks && gives.level === "full" && (
+              {gives.level === "full" && (
                 <Switch
                   label={`Let ${link.name} open terminals here`}
                   hint={`From ${link.name}, you can open a terminal in the spaces shared with it. What's typed there runs on this machine without asking.`}
@@ -396,45 +378,39 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                   onChange={(workers) => change({ workers })}
                 />
               )}
-              {itAsks && (
-                <Select
-                  label="Loosest permission mode it can reach"
-                  hint={MODE_ABOUTS[gives.loosestMode]}
-                  options={MODES}
-                  value={gives.loosestMode}
-                  onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
-                />
-              )}
+              <Select
+                label="Loosest permission mode it can reach"
+                hint={MODE_ABOUTS[gives.loosestMode]}
+                options={MODES}
+                value={gives.loosestMode}
+                onChange={(loosestMode) => change({ loosestMode: loosestMode as LoosestMode })}
+              />
             </div>
           </div>
         </Panel>
-        {itAsks && (
-          <Panel
-            title={`${link.name} may copy`}
-            about={`Tick what ${link.name} is allowed to copy. It then picks what it wants under its own Admin › Links. What it got from you isn't offered back to you.`}
-          >
-            {own && (
-              <p className="ms-copied-line">
-                {offered} of {own.length} allowed; things you add later start unticked
-              </p>
-            )}
-            {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
-            <Switch
-              label="Can use this machine's Claude login"
-              hint={`Agents on ${link.name} then use your Claude account and its limits.`}
-              checked={gives.account}
-              onChange={(account) => change({ account })}
-            />
-          </Panel>
-        )}
+        <Panel
+          title={`${link.name} may copy`}
+          about={`Tick what ${link.name} is allowed to copy. It then picks what it wants under its own Admin › Links. What it got from you isn't offered back to you.`}
+        >
+          {own && (
+            <p className="ms-copied-line">
+              {offered} of {own.length} allowed; things you add later start unticked
+            </p>
+          )}
+          {own && <OfferPick own={own} picked={gives.items} onChange={(items) => change({ items })} />}
+          <Switch
+            label="Can use this machine's Claude login"
+            hint={`Agents on ${link.name} then use your Claude account and its limits.`}
+            checked={gives.account}
+            onChange={(account) => change({ account })}
+          />
+        </Panel>
       </div>
       <CopiedFrom link={link} />
-      {removable && link.on && <HandoverPanels link={link} data={data} />}
-      {removable && (
-        <button type="button" className="ms-delete" onClick={() => setRemoving(true)}>
-          Remove
-        </button>
-      )}
+      {link.on && <HandoverPanels link={link} data={data} />}
+      <button type="button" className="ms-delete" onClick={() => setRemoving(true)}>
+        Remove
+      </button>
       {/* Last on the page, so it stays at the bottom of the window wherever the page is scrolled. */}
       <div className="ms-link-save">
         {error && <ErrorState message={error} />}
@@ -462,7 +438,7 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
           }}
         >
           <p className="ms-dialog-text">
-            {ASKS[confirming[0]].text(link.name, itAsks, gives)} Only do this if you trust them completely.
+            {ASKS[confirming[0]].text(link.name, gives)} Only do this if you trust them completely.
           </p>
         </Dialog>
       )}

@@ -494,9 +494,16 @@ export class AgentManager {
         message: `the turn waiting for the login failed: ${(e as Error).message}`,
       });
     }
+    if (retry.held && !(await this.holdable(id)))
+      return this.opts.record(id, {
+        type: "error",
+        message: `the turn waiting for the login didn't run: ${CANT_HOLD}`,
+      });
     const s = this.managed(id);
     const { loaded } = s;
     if (loaded?.live.session.state === "idle") {
+      this.opts.held?.setAside(id);
+      if (retry.held) this.opts.held?.hold(id, retry.held);
       // The turn that failed never got its context through, so it's all told again.
       if (this.cliFor(loaded.cli).needsContext) {
         this.workflowsTold(id).set(undefined);
@@ -924,7 +931,6 @@ export class AgentManager {
     this.refuseDisconnected(host);
     this.touch(id);
     await this.applyMode(live, runtime, modeId);
-    this.opts.held?.modeSet(id);
   }
 
   /**
@@ -940,7 +946,6 @@ export class AgentManager {
     if (!offered) throw new ConflictError(`session is not loaded and its ${what}s aren't known yet`);
     if (!offered.includes(value)) throw new SessionOptionError(`no ${what} ${value}`);
     this.opts.registry.update(id, { [what]: value });
-    if (what === "mode") this.opts.held?.modeSet(id);
     this.refreshShown(id);
     return true;
   }
@@ -1199,7 +1204,6 @@ export class AgentManager {
       entry,
       hold,
       unheld,
-      writtenAt,
     }: {
       fromUser?: boolean;
       update?: boolean;
@@ -1220,13 +1224,11 @@ export class AgentManager {
       /** The inbox entry it delivers. */
       entry?: string;
       /**
-       * This turn, and those after it until the user writes, can run nothing (see ./held.ts); CannotHoldError for an
+       * This turn can run nothing (see ./held.ts); CannotHoldError for an
        * agent that can't be held so, unless the user sent the message on to it: then it gets `unheld` instead.
        */
       hold?: Held | undefined;
       unheld?: string | undefined;
-      /** When the user wrote it, if not just now. */
-      writtenAt?: string | undefined;
     } = {},
   ) {
     const update = news ?? fromUser;
@@ -1248,8 +1250,11 @@ export class AgentManager {
       text = unheld;
     }
     const s = this.managed(id);
-    // A held session's turns that aren't the user's get no news of other spaces, which it could pass on.
-    const quiet = !!holding || (!!this.opts.held?.of(id) && !(sentByUser ?? fromUser));
+    // One that carries on a held turn that was cut off is held too.
+    const again = continues ? this.opts.held?.carried(id) : undefined;
+    if (again && !(await this.holdable(id))) throw new CannotHoldError(CANT_HOLD);
+    // A held turn gets no news of other spaces, which it could pass on.
+    const quiet = !!holding || !!again;
     const brief = !skipBriefing && !quiet && !this.isCommand(id, text);
     const idle = () => {
       this.refuseStopping();
@@ -1289,12 +1294,11 @@ export class AgentManager {
     // No await between the state check and `running`, so a second prompt is refused.
     const loaded = idle();
     // Nothing is awaited between holding or letting go and the prompt being on its way.
-    let wasInAsk = false;
-    if (holding) this.opts.held?.hold(id, holding, new Date(this.now()).toISOString());
-    else if ((sentByUser ?? fromUser) && !continues)
-      wasInAsk = !!this.opts.held?.release(id, writtenAt ?? new Date(this.now()).toISOString());
+    if (!continues) this.opts.held?.setAside(id);
+    if (holding) this.opts.held?.hold(id, holding);
+    else if (again) this.opts.held?.carryOn(id, again);
     const context = [
-      ...(quiet ? [] : this.contextFor(loaded, id, text)),
+      ...this.contextFor(loaded, id, text),
       ...conversationBlocks(conversation),
       ...(this.isCommand(id, text) ? [] : this.holdBlocks(id, continues, fromLastRun)),
     ];
@@ -1342,7 +1346,6 @@ export class AgentManager {
         command,
         sent,
         about: about ?? (goesOn ? undefined : {}),
-        backFromAsk: wasInAsk,
       },
     );
   }
@@ -1389,7 +1392,7 @@ export class AgentManager {
    */
   private contextFor(loaded: Loaded, id: string, text: string): acp.ContentBlock[] {
     const { live, cli, context } = loaded;
-    if (!this.cliFor(cli).needsContext) return [];
+    if (!this.cliFor(cli).needsContext || this.opts.held?.of(id)) return [];
     const command = /^\/(\S+)/.exec(text)?.[1];
     if (command && live.commands.some((c) => c.name === command)) return [];
     loaded.context = undefined;
@@ -1556,12 +1559,7 @@ export class AgentManager {
     prompt: acp.ContentBlock[],
     what: PromptedFor,
     repliesTo: RepliesTo,
-    {
-      command,
-      sent,
-      about,
-      backFromAsk,
-    }: { command: string; sent?: () => void; about?: TurnAbout | undefined; backFromAsk?: boolean },
+    { command, sent, about }: { command: string; sent?: () => void; about?: TurnAbout | undefined },
   ) {
     const { id } = s;
     const { live, runtime } = loaded;
@@ -1576,24 +1574,15 @@ export class AgentManager {
       runtime.prompt(id, prompt, done, command);
       sent?.();
     };
-    if (!turn.fast && !loaded.lowered && !backFromAsk) return send();
-    void (backFromAsk ? this.backFromAsk(id, loaded) : Promise.resolve())
-      .then(() => this.setTurnEffort(id, loaded, turn))
-      .then(
-        () => {
-          // Stopped before the prompt went, when the agent had no turn yet to stop.
-          if (turn.stopped) done({ stopReason: "cancelled" });
-          else send();
-        },
-        (error: Error) => done({ error }),
-      );
-  }
-
-  /** Puts a session an older version left in Ask mode back in its own. */
-  private async backFromAsk(id: string, { live, runtime }: Loaded) {
-    const mode = this.opts.registry.get(id)?.mode;
-    if (mode && live.session.modes?.currentModeId === SAFE_MODE)
-      await this.applyMode(live, runtime, mode).catch((e: Error) => live.addError(e.message));
+    if (!turn.fast && !loaded.lowered) return send();
+    void this.setTurnEffort(id, loaded, turn).then(
+      () => {
+        // Stopped before the prompt went, when the agent had no turn yet to stop.
+        if (turn.stopped) done({ stopReason: "cancelled" });
+        else send();
+      },
+      (error: Error) => done({ error }),
+    );
   }
 
   /** Whether the loaded session can be held; one loaded without the hook is loaded again, if nothing goes on in it. */
@@ -1628,7 +1617,12 @@ export class AgentManager {
   /** Within the event of the turn's end, so the log has all that comes of it with that event. */
   private promptEnded(s: ManagedSession, loaded: Loaded, turn: PromptedTurn, end: PromptEnd) {
     void this.restoreEffort(s.id, loaded);
-    this.opts.held?.turnEnded(s.id, new Date(this.now()).toISOString());
+    // Before anything hears of the end, which may start the next held turn. A failed one is `turnFailed`'s.
+    if (!("error" in end) && s.turn.current === turn) {
+      // A held turn can count as the user's (a task's output shown in What's new), and leaves what was kept.
+      if (turn.fromUser && !this.opts.held?.of(s.id)) this.opts.held?.forgetCutOff(s.id);
+      this.opts.held?.release(s.id);
+    }
     if ("error" in end) this.turnFailed(s, loaded, turn, end.error);
     else {
       try {
@@ -1666,16 +1660,20 @@ export class AgentManager {
     const { live } = loaded;
     // A dead process has already marked the session dead.
     if (s.turn.current !== turn) return;
+    // Its hold is over with it, unless it's carried on: after a login, a limit's reset or a crash.
+    const held = this.opts.held?.of(id);
+    const limit = limitError(e);
+    if (limit || isCliGone(e)) this.opts.held?.setAside(id);
+    else this.opts.held?.release(id);
     // This turn is over; its prompt runs again, as a new one, once the CLI is logged in.
     if (isAuthRequired(e)) {
       this.opts.record(id, { type: "turn_over" });
       s.turn.end();
       this.setState(live, "idle");
-      return this.waitForLogin(id, { text, fromUser, update });
+      return this.waitForLogin(id, { text, fromUser, update, held });
     }
     if (isCliGone(e)) return void this.crash(s, loaded, "the session's agent process died");
     live.addError(e.message);
-    const limit = limitError(e);
     this.opts.record(id, { type: "turn_over" });
     live.endTurn("error", s.turn.end());
     this.setState(live, "idle");
@@ -2383,11 +2381,7 @@ export class AgentManager {
       this.touch(id);
       // The agent restores a mode only from the last prompt, so put back the one we recorded.
       // Sessions from before modes were recorded start in the default.
-      // Held, and no longer holdable: it asks before anything until the user writes.
-      const asks = !!this.opts.registry.get(id)?.held && !this.opts.held?.canHold(id, { host, cwd, background: false });
-      await this.startIn(live, runtime, asks ? SAFE_MODE : (record.mode ?? DEFAULT_MODE));
-      if (asks) this.opts.held?.leftInAsk(id);
-      else this.opts.held?.modeSet(id);
+      await this.startIn(live, runtime, record.mode ?? DEFAULT_MODE);
       // Likewise the model picked in the App, over the role's.
       if (record.model) await this.startOn(live, runtime, record.model);
       if (record.effort) await this.startEffort(live, runtime, record.effort);
@@ -3173,8 +3167,6 @@ export class AgentManager {
       if (turn?.kind === "own" && !turn.worked) this.endIfBare(s, live, turn);
       if (!s.turn.current) void this.restoreEffort(id, loaded);
       // Picked just as the server stopped.
-      // One an older version left in Ask stays there until it has the hook.
-      if (record.held?.inAsk) return;
       const mode = record.mode ?? DEFAULT_MODE;
       const changed = left.some((e) => e.type === "update" && e.update.update.sessionUpdate === "current_mode_update");
       if (!changed && this.cliOn(host, cli).agentModeId(mode) !== session.mode)
@@ -3541,7 +3533,6 @@ function toSession(
     limitResumedAt: ____,
     held: _____,
     guard: ______,
-    modeBefore: _______,
     ...record
   }: SessionRecord,
   state: SessionState,

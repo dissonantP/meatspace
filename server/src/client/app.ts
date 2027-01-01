@@ -27,7 +27,7 @@ import { type Commands, commandRoutes } from "./commands";
 import { type ClientConfig, loadClientConfig } from "./config";
 import { type HeldAgents, heldRoutes } from "./held-agents";
 import { checkHooks } from "./hook-check";
-import { linkedRoutes, meatspaceFolder, meatspaceHere } from "./local-meatspace";
+import { meatspaceFolder } from "./local-meatspace";
 import { recordsHere } from "./records";
 import { RELEASE } from "./release";
 import { applyShared, ownFiles } from "./shared-instructions";
@@ -84,7 +84,8 @@ export const clientApp = (
 ) =>
   new Hono()
     .get("/status", async (c) => {
-      const meatspace = await meatspaceHere(config);
+      // It's only said that one runs here: nothing links to it through the client.
+      const meatspace = meatspaceFolder(config.meatspace) && ("unreachable" as const);
       return c.json({
         release: RELEASE,
         platform: `${platform()} ${release()} ${arch()}`,
@@ -101,7 +102,6 @@ export const clientApp = (
         ...(meatspace && { meatspace }),
       } satisfies ClientStatus);
     })
-    .route("/linked", linkedRoutes(config))
     .put("/instructions", cappedBody(SharedSet, SHARED_BODY_BYTES), async (c) => {
       // As it is now: its owner may have just turned it off, and `config` is looked at only now and then.
       const now = loadClientConfig(dir);

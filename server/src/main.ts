@@ -66,6 +66,7 @@ import { Sharing } from "./instructions/sharing";
 import { InstructionsStore } from "./instructions/store";
 import { LinkAdmin, linkFolder } from "./linked/admin";
 import { clientHere } from "./linked/client-here";
+import { linkRoutes } from "./linked/link-routes";
 import { Linking } from "./linked/linking";
 import { Links } from "./linked/links";
 import { handlerMayWrite, linkMayFor } from "./linked/not-written";
@@ -91,7 +92,6 @@ import { MachineSites } from "./machines/sites";
 import { spaceLevelsOf } from "./machines/space-levels";
 import { systemReading } from "./machines/system";
 import { TerminalsEverywhere } from "./machines/terminals";
-import { linkRoutes, listenLinkSocket } from "./net/link-socket";
 import { listenScriptSocket } from "./net/script-socket";
 import { guardSource } from "./net/source-guard";
 import { notificationsFor } from "./notify";
@@ -505,7 +505,6 @@ const others = new Others({
   workers: linkedWorkers,
   news: linkedAlerts(notifications),
   links,
-  machines,
   peers: (link) => peers.channel(link),
   peerFetch: (link) => peers.fetcher(link),
   spaces,
@@ -513,12 +512,10 @@ const others = new Others({
   inbox,
   descriptions,
   onHold,
-  tracker,
 });
 const linking: Linking = new Linking({
   links,
   others,
-  served,
   inbox,
   levels,
   workers: { linked: linkedWorkers, tracker, spaces, setting: () => agentsAcross.get() },
@@ -544,8 +541,7 @@ const serveCommand = (link: string) =>
 const linkRequests = new LinkRequests({ links, folder: linkFiles, serveCommand, home: homedir(), onHold });
 const linkSites = new LinkSites({
   links,
-  // One that comes with a machine only asks, every few seconds: silent this long, it's off, gone or cut off.
-  connected: ({ id, way }) => (way.kind === "asked" ? served.collecting(id, 15_000) : peers.connected(id)),
+  connected: ({ id }) => peers.connected(id),
   full: (link) => levels.ofOrigin(links.originOf(link)) === "full",
   sites,
   handlerMayWrite: (space, path) => handlerMayWrite(sites.around(space), space, path),
@@ -560,7 +556,6 @@ const linkAdmin = new LinkAdmin({
   home: homedir(),
   links,
   others,
-  served,
   peers,
   folder: linkFiles,
   serveCommand,
@@ -1118,4 +1113,3 @@ const terminalSockets = attachTerminalSockets(
 );
 if (config.allowedSource) guardSource(server, config.allowedSource);
 listenScriptSocket(config.configDir, scriptToken, spaceAgents, restartWait);
-listenLinkSocket(config.configDir, served, () => links.asked()?.id);

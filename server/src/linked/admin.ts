@@ -6,14 +6,12 @@ import { HOST_KEY, LinkedError, type Links, unapproved } from "./links";
 import type { Others } from "./others";
 import type { Peers } from "./peers";
 import { type LinkRequests, linkCode } from "./requests";
-import type { Served } from "./served";
 import { authorizedKeysLine, canAsk, keyFile, linkKey } from "./ssh";
 import { type LinkRecord, newLinkId } from "./store";
 
 export type LinkAdminOptions = {
   links: Links;
   others: Others;
-  served: Served;
   peers: Pick<Peers, "connected" | "error">;
   /** Where each link keeps its key and the host's. */
   folder: (link: string) => string;
@@ -62,18 +60,14 @@ export class LinkAdmin {
   }
 
   private shown(link: LinkRecord): LinkInfo {
-    const { others, served, peers, serveCommand } = this.opts;
+    const { others, peers, serveCommand } = this.opts;
     const { id, name, way, off, gives, changed } = link;
-    const dialled = way.kind === "dial" || way.kind === "accept";
-    const reachable =
-      way.kind === "asked"
-        ? !off && served.collecting(id)
-        : (!dialled || peers.connected(id)) && others.reachable(link);
+    const reachable = peers.connected(id) && others.reachable(link);
     const error = unapproved(link) ?? (reachable || off ? undefined : peers.error(id));
     return {
       id,
       name,
-      kind: way.kind,
+      kind: way.kind === "dial" ? "dial" : "accept",
       on: !off,
       reachable,
       joined: link.peer !== undefined,
@@ -123,14 +117,12 @@ export class LinkAdmin {
     return this.shown(links.must(id));
   }
 
-  async change(id: string, change: LinkChange) {
+  change(id: string, change: LinkChange) {
     const { links, others } = this.opts;
     const link = links.must(id);
     // What happened while it couldn't be asked is from before they were on: it isn't alerted when it's back.
     if (change.notify && !link.notify && !others.reachable(link)) link.heard = undefined;
     links.change(id, change);
-    // What's collected from is told by being asked, so it knows before this returns.
-    if (change.gives && links.get(id)?.way.kind === "client") await others.fresh(id);
   }
 
   approve(id: string) {
@@ -158,11 +150,7 @@ export class LinkAdmin {
     this.opts.requests.reject(id);
   }
 
-  /** One made by adding a machine lasts as long as the machine does: it can only be turned off. */
   remove(id: string) {
-    const { way } = this.opts.links.must(id);
-    if (way.kind === "client" || way.kind === "asked")
-      throw new LinkedError("this link comes with a machine: turn it off instead");
     this.opts.links.remove(id);
   }
 }

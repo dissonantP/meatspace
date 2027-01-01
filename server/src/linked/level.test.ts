@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { LINK_LEVEL, ROUTES as LINK_ROUTES, LinkSync, LinkSynced } from "@meatspace/shared";
 import { expect, test } from "vitest";
-import { linkRoutes } from "../net/link-socket";
 import { behind, levelSaid } from "./level";
+import { linkRoutes } from "./link-routes";
 
 test("what can be asked over a link changes only with its level", () => {
   const asks = [
@@ -17,7 +17,7 @@ test("what can be asked over a link changes only with its level", () => {
     .slice(0, 16);
   // If the other side needs this change for something to work, raise LINK_LEVEL (shared/src/linked.ts). Then put
   // the new pair here.
-  expect([LINK_LEVEL, hash]).toEqual([2, "601790e906cdbf9c"]);
+  expect([LINK_LEVEL, hash]).toEqual([2, "243bf22c29795825"]);
 });
 
 test("a release from before levels is level with this one only if it takes workers", () => {

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   type ActivityEvent,
   type InboxEntry,
@@ -40,15 +39,8 @@ import { levelSaid } from "./level";
 import { LinkedError, type Links } from "./links";
 import type { Offering } from "./offering";
 import { Operated, type OperatedOptions } from "./operated";
-import type { LinkRecord, Waiting } from "./store";
+import type { LinkRecord } from "./store";
 import { answerTo, linkedEntry as entryId, type LinkedWorkers } from "./workers";
-
-/** The most of what waits to be collected, and of the calls remembered so that none is sent twice. */
-const MOST_WAITING = LINK_LIMITS.waiting;
-/** How many of agents' messages keep where their answers go. */
-const ANSWERABLE = 5000;
-/** It asks every few seconds: silent for this long, it isn't collecting. */
-const SILENT_MS = 2 * 60_000;
 
 export type ServedOptions = {
   links: Links;
@@ -80,12 +72,10 @@ export type ServedOptions = {
 
 /**
  * What this Meatspace gives the one at the other end of a link, by what the link gives: its spaces and their chats,
- * messages to them, and, where it can't ask (the Meatspace that added this one's machine), what agents here wrote for
- * it, which waits until it's collected. Every limit is enforced here, whatever the asker says.
+ * and messages to them. Every limit is enforced here, whatever the asker says.
  */
 export class Served {
   private readonly taking = new Map<string, Promise<unknown>>();
-  private readonly askedAt = new Map<string, number>();
   private readonly limit = new RateLimit(60);
   /** What's asked about what may be taken reads the whole Claude folder, or takes Claude's locks. */
   private readonly shareLimit = new RateLimit(120);
@@ -109,9 +99,6 @@ export class Served {
         anotherTurn: (link, space) => this.anotherTurn(link, space),
       });
     opts.levels.onChange(() => this.operated?.levelsChanged());
-    const asked = opts.links.asked();
-    // Whoever asked before a restart still has this one's turn to ask.
-    if (asked?.peer !== undefined) this.askedAt.set(asked.id, Date.now());
     opts.agents.on((e) => {
       if (e.type !== "turn_end" || !opts.agents.lastMessage(e.id)) return;
       const space = opts.agents.get(e.id)?.spaceId;
@@ -137,32 +124,6 @@ export class Served {
   operate(link: string, call: LinkApiCall, gone?: AbortSignal): Promise<Response> {
     if (!this.operated) throw new LinkedError("nothing here can be operated", 403);
     return this.operated.call(link, call, gone);
-  }
-
-  /** Whether the other end of a link that can't be asked has asked for what waits lately. */
-  collecting(link: string, within = SILENT_MS): boolean {
-    return Date.now() - (this.askedAt.get(link) ?? 0) < within;
-  }
-
-  /** The link of the Meatspace that added this one's machine, made when it first asks; one at a time. */
-  askedBy(asker: string): LinkRecord {
-    const { links } = this.opts;
-    const link =
-      links.asked() ??
-      links.add({
-        name: freeName(links, "Linked Meatspace"),
-        way: { kind: "asked" },
-      });
-    if (link.peer !== undefined && link.peer !== asker) {
-      if (this.collecting(link.id)) throw new LinkedError("another Meatspace is linked to this one", 409);
-      // Another one than before: what was shared by that one, and written for it, isn't this one's.
-      links.replaced(link.id, asker);
-    }
-    if (link.peer === undefined) {
-      link.peer = asker;
-      links.save();
-    }
-    return link;
   }
 
   private open(id: string): LinkRecord {
@@ -206,20 +167,8 @@ export class Served {
 
   sync(id: string, asked: z.output<typeof LinkSync>): LinkSynced {
     const link = this.open(id);
-    this.askedAt.set(id, Date.now());
-    const collects = link.way.kind === "asked";
-    const acked = new Set(asked.ack);
     const { workers } = this.opts;
-    if (collects) link.takesWorkers = asked.workers === true;
     workers?.heard(link, asked.made);
-    for (const m of link.outbox) this.answeredOrder(link, m, asked);
-    const outbox = link.outbox.filter((m) => !acked.has(m.id));
-    // Only one that's collected from is told what its agents may message by what it asks.
-    const contacts = collects ? asked.contacts : link.contacts;
-    const changed = outbox.length !== link.outbox.length || JSON.stringify(contacts) !== JSON.stringify(link.contacts);
-    link.outbox = outbox;
-    link.contacts = contacts;
-    if (changed) this.opts.links.save();
     this.opts.links.heardLevel(id, levelSaid(asked));
     const shown = this.opts.spaces
       .list()
@@ -233,43 +182,12 @@ export class Served {
       contacts: this.contactsFor(link),
       // Where its Sites are, for who may open them; null: never reached over https.
       ...(this.levelOf(link.id) === "full" && this.opts.address && { address: this.opts.address() ?? null }),
-      // A release from before looks here for whether to operate.
       operate: this.levelOf(link.id) === "full",
       writes: opensSpaces(this.levelOf(link.id)),
-      outbox: outbox
-        .filter((m) => !asked.holding.includes(m.id))
-        .slice(0, LINK_LIMITS.collect)
-        .map(({ call: _, ...m }) => m),
       ...(workers && { workers: workers.takes(link), made: workers.report(link) }),
       // What's asked about was taken once: with no entry left, it was taken out here before the agent got it.
       states: Object.fromEntries(asked.track.map((sent) => [sent, this.stateOf(id, sent)[0] ?? "failed"])),
     };
-  }
-
-  /** What the other side said of one that waited for it: an ack, or that it won't take it. */
-  private answeredOrder(link: LinkRecord, m: Waiting, { ack, refused, made }: z.output<typeof LinkSync>) {
-    if (m.start) {
-      const asked = link.workers.find((w) => w.order === m.id);
-      // A release from before refuses it, and says nothing of it.
-      if (asked && refused.includes(m.id) && !made?.[m.id])
-        this.opts.workers?.failed(link, asked, "it needs a Meatspace update");
-    } else if (m.remove !== undefined) {
-      if (!ack.includes(m.id)) return;
-      const error = made?.[m.id]?.error ?? (refused.includes(m.id) ? "it needs a Meatspace update" : undefined);
-      if (error) this.opts.workers?.kept(link, m.from.space, m.id, m.remove, error);
-      else this.opts.workers?.removed(link, m.remove);
-    } else if (refused.includes(m.id)) this.tellRefused(m);
-  }
-
-  /** An agent here was told its message waits to be collected: it's told that it won't be. */
-  private tellRefused({ id, from }: Waiting) {
-    const { spaceAgents, inbox } = this.opts;
-    const entry = `linked.refused.${id}`;
-    if (!spaceAgents.of(from.space) || inbox.get(entry)) return;
-    const text = "Your message to another Meatspace wasn't taken there: it isn't open to it any more.";
-    void spaceAgents
-      .post(from.space, { id: entry, from: null, kind: "linked", sender: "Meatspace", text })
-      .catch((e) => console.error(`telling ${from.space} its message was refused:`, (e as Error).message));
   }
 
   private shown({ id, parentId, name, settings }: Space): LinkedSpace {
@@ -372,7 +290,7 @@ export class Served {
     // As here: an agent's message starts no agent there may be no leave to start.
     if (spaces.has(target) && !spaceAgents.of(target))
       throw new ChainError("that space has no agent yet: only the user can start it");
-    const name = link.way.kind === "asked" ? "linked Meatspace" : link.name;
+    const { name } = link;
     const posted = await spaceAgents.post(target, {
       id: entry,
       from: null,
@@ -400,48 +318,6 @@ export class Served {
   private must(space: string | undefined): string {
     if (space === undefined) throw new LinkedError("the message it answers isn't known there", 404);
     return space;
-  }
-
-  /**
-   * Queues what the agent of the space `from` writes for a link that collects: to a space open to it there, or in
-   * answer to a message from there. It waits until it's collected. `call`: the tool call, which sends it once.
-   */
-  queue(
-    from: string,
-    linkId: string,
-    to: { space: string } | { replyTo: string },
-    text: string,
-    call?: string,
-    limited = true,
-    ordered: Pick<Waiting, "start" | "remove"> & { id?: string } = {},
-  ): string {
-    const link = this.open(linkId);
-    const before = link.calls.find(([c]) => c === call)?.[1];
-    if (before) return before;
-    if ("space" in to && !link.contacts.some((c) => c.id === to.space))
-      throw new ChainError(`no space ${to.space} open to you there: list_spaces has those there are`);
-    if ("replyTo" in to && this.kept(linkId, to.replyTo)?.kind !== "linked")
-      throw new ChainError(`there's no message ${to.replyTo} to answer`);
-    if (link.outbox.length >= MOST_WAITING)
-      throw new ChainError("too much is waiting for the linked Meatspace already");
-    const id = ordered.id ?? randomUUID();
-    link.outbox.push({
-      ...ordered,
-      id,
-      ...("space" in to ? { to: to.space as Waiting["to"] } : { replyTo: to.replyTo }),
-      from: {
-        space: from as Waiting["from"]["space"],
-        name: this.opts.spaces.get(from).name.slice(0, LINK_LIMITS.name),
-        limited,
-      },
-      text: text.slice(0, LINK_LIMITS.text),
-      ...(call && { call }),
-    });
-    if (call) link.calls = [...link.calls, [call, id] as [string, string]].slice(-MOST_WAITING);
-    // Where its answer goes, whatever this link lets the other side's agents start.
-    if (ordered.remove === undefined) link.askers = [...link.askers, [id, from] as [string, string]].slice(-ANSWERABLE);
-    this.opts.links.save();
-    return id;
   }
 
   /** The chat of the space's agent, the newest of it, for the user at the other end. */
@@ -508,11 +384,7 @@ export class Served {
     const at = saidElsewhere(entry);
     if (!at || !isLinkedOrigin(at)) return false;
     const origin = readLinkOrigin(at);
-    const link = this.opts.links.get(linkId);
-    if (!origin) return true;
-    if ("link" in origin) return origin.link !== linkId;
-    if ("machine" in origin) return !(link?.way.kind === "client" && link.way.machine === origin.machine);
-    return link?.way.kind !== "asked";
+    return origin?.link !== linkId;
   }
 
   private prompted(e: { entry?: string | undefined; text: string; wrote?: string | undefined; byAgent?: boolean }) {
@@ -531,14 +403,6 @@ export class Served {
     return (sender ?? space ?? taskName ?? kind).slice(0, LINK_LIMITS.name);
   }
 }
-
-export const freeName = (links: Links, name: string) => {
-  const taken = new Set(links.all().map((l) => l.name));
-  for (let i = 1; ; i++) {
-    const free = i === 1 ? name : `${name} ${i}`;
-    if (!taken.has(free)) return free;
-  }
-};
 
 const asked = (waiting: WaitingRequest) =>
   waiting.kind === "question" ? waiting.message : (waiting.toolCall.title ?? "a permission");

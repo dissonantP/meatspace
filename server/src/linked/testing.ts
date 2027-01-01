@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import type { MachineLevel } from "@meatspace/shared";
 import type { z } from "zod";
 import { meatspaceHost } from "../agents/off-machine";
@@ -12,15 +11,15 @@ import type { Stores } from "../handover/stores";
 import { HandoverTaker } from "../handover/taking";
 import { Sharing } from "../instructions/sharing";
 import { AnswerError } from "../machines/link";
-import { askedRoutes, linkRoutes } from "../net/link-socket";
 import { behindAlerts, linkedAlerts } from "../notify/alerts";
 import { statusesOf } from "../requests/board";
 import { Sites } from "../site/sites";
 import { deleteSpace } from "../spaces/routes";
+import { linkRoutes } from "./link-routes";
 import { Linking } from "./linking";
 import { Links } from "./links";
 import { Offering } from "./offering";
-import { type Channel, Others, type OthersOptions } from "./others";
+import { type Channel, Others } from "./others";
 import { refusedRun } from "./scheduled";
 import { Served } from "./served";
 import { Taking } from "./taking";
@@ -45,7 +44,7 @@ export const channelTo =
     return (schema as z.ZodType).parse(body) as never;
   };
 
-/** A server with its links, and a machine "box" that can be given a client. */
+/** A server with its links, which can be given a machine "box". */
 export async function meatspace(made: { others: Others }[]) {
   let linking: Linking | undefined;
   const s = makeServer(undefined, undefined, undefined, undefined, {
@@ -158,32 +157,20 @@ export async function meatspace(made: { others: Others }[]) {
   });
   /** What answers over each link to another Meatspace, while it's connected. */
   const channels = new Map<string, () => App | undefined>();
-  let box: (() => App | undefined) | undefined;
-  const machines: OthersOptions["machines"] = Object.assign(new EventEmitter(), {
-    has: (name: string) => name === "box" && !!box,
-    connected: (name: string) => name === "box" && !!box,
-    wake: () => undefined,
-    list: () => (box ? [{ name: "box", connected: true }] : []),
-    ask: (_: string, path: string, schema: z.ZodType, init: object = {}) =>
-      channelTo(box as () => App)(path.replace("/linked", ""), schema, init),
-  }) as never;
   const others = new Others({
     workers,
     links,
-    machines,
     peers: (id) => (channels.get(id)?.() ? channelTo(channels.get(id) as () => App) : undefined),
     spaces: s.spaces,
     spaceAgents: s.spaceAgents,
     inbox: s.inbox,
     descriptions: s.descriptions,
     everyMs: 100_000,
-    tracker: s.tracker,
     news: linkedAlerts(s.notifications),
   });
   linking = new Linking({
     links,
     others,
-    served,
     inbox: s.inbox,
     levels: s.levels,
     answered: (id) => s.chain.answeredOverLink(id),
@@ -241,15 +228,12 @@ export async function meatspace(made: { others: Others }[]) {
     claudeDir,
     accounts,
     channels,
-    /** What another Meatspace's requests over its client reach here. */
-    asked: () => askedRoutes(served, () => links.asked()?.id),
-    /** Gives the machine "box" a client, on which `app`'s Meatspace answers. */
-    async addBox(app: () => App | undefined, level: MachineLevel = "full") {
+    /** Adds the machine "box". */
+    async addBox(level: MachineLevel = "full") {
       const command = tmp();
       const host = { command: ["true"], prefix: ["env"], roots: [command], level: "full" };
       await s.call("/hosts/box", { method: "PUT", body: host });
       await s.call("/hosts/box/level", { method: "PUT", body: { level } });
-      box = app;
     },
     inbox: async (session: string) => (await s.inboxOf(session)).filter((e) => e.kind !== "briefing"),
   };

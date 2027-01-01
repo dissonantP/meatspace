@@ -170,8 +170,8 @@ function Link({
   );
 }
 
-/** Whether there's anything of it to list: its spaces, or, for one that came with a machine, which of this one's it gets. */
-export const listed = (link: LinkInfo) => link.on && (link.spaces.length > 0 || link.kind === "client");
+/** Whether there's anything of it to list. */
+export const listed = (link: LinkInfo) => link.on && link.spaces.length > 0;
 
 /** The parts of the tree for the Meatspaces this one is linked to, by link. */
 export function LinkedList({

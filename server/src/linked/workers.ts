@@ -258,7 +258,7 @@ export class LinkedWorkers {
       made.request = tracker.add(space, task, { host: origin, link: link.id }).id;
       links.save();
     }
-    const name = link.way.kind === "asked" ? "linked Meatspace" : link.name;
+    const { name } = link;
     try {
       await spaceAgents.post(space, {
         id: linkedEntry(link.id, made.order),
@@ -401,7 +401,7 @@ export class LinkedWorkers {
       links.save();
     }
     // One being deleted from here isn't waited for.
-    const deleting = [...link.outbox, ...link.sent.filter((s) => s.state !== "failed" && s.state !== "delivered")];
+    const deleting = link.sent.filter((s) => s.state !== "failed" && s.state !== "delivered");
     if (!(ended || gone) || asked.settled || deleting.some((d) => d.remove !== undefined && d.remove === asked.space))
       return;
     asked.settled = true;

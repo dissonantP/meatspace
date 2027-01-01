@@ -23,7 +23,7 @@ const AT = "2026-01-01T00:00:00.000Z";
 async function setUp() {
   const old = await meatspace(made);
   const box = await meatspace(made);
-  await old.addBox(() => undefined);
+  await old.addBox();
   const to = link(old, box, "Box", "Old");
   const folder = join(box.s.dirs.projects, "work");
   mkdirSync(folder);
@@ -308,7 +308,8 @@ describe("a hand-over between two Meatspaces", () => {
   it("takes the offer back when another Meatspace turns up on the link", async () => {
     const m = await setUp();
     await m.old.giving.grant(m.picked);
-    m.old.links.replaced(m.to.onA, "another");
+    m.old.links.pin(m.to.onA, "another");
+    m.old.links.approve(m.to.onA);
     expect(m.old.giving.list()).toEqual([]);
   });
 

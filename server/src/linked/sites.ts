@@ -55,7 +55,6 @@ export class LinkSites {
     links.on("removed", ({ id }) => this.forget(id));
     // Another Meatspace starts with nothing: not with what the one before left in a page's storage either.
     links.on("approved", (link) => link.changed !== HOST_KEY && this.forget(link.id));
-    links.on("replaced", ({ id }) => this.forget(id));
   }
 
   /** The link, if it lets its user reach the space's Site just now, and is connected. */

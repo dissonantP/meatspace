@@ -328,16 +328,6 @@ test("a request whose body comes in after access is lowered does nothing", async
   expect((await served.request(base)).status).toBe(403);
 });
 
-test("another Meatspace turning up on a link nothing is approved for starts with nothing", async () => {
-  const { link, links, address, served, status, data } = await makeSite();
-  const base = address();
-  const body = JSON.stringify({ page: "a", seq: 1, clear: false, changes: [["k", "v"]] });
-  await served.request(`${base}.meatspace/storage`, { method: "POST", body });
-  links.replaced(link.id, "another");
-  expect(await status(base)).toBe(403);
-  expect(existsSync(join(data, "link-site-storage", link.id))).toBe(false);
-});
-
 test("a body over the limit isn't taken", async () => {
   const { put, address, served } = await makeSite();
   put("site/commands.json", '{ "say": { "run": ["cat"] } }');

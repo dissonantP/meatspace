@@ -49,7 +49,7 @@ const copied = (items: TakenItem[]) => {
 };
 
 /** A link's page: what it offers this Meatspace, to take or leave, and its Claude login. Each acts at once. */
-export function CopiedFrom({ link: { id, name, kind } }: { link: LinkInfo }) {
+export function CopiedFrom({ link: { id, name } }: { link: LinkInfo }) {
   const { value, error, refresh } = useTaking(SHARING_POLL_MS.page);
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -68,8 +68,6 @@ export function CopiedFrom({ link: { id, name, kind } }: { link: LinkInfo }) {
     return <Panel title={title}>{error ? <ErrorState message={error} onRetry={refresh} /> : <LoadingState />}</Panel>;
   const items = link?.items ?? [];
   const { waiting } = takenTally(items);
-  // One made to a machine has nothing of its own to give, as a rule.
-  if (kind === "client" && !items.length && !link?.lends && !link?.account) return null;
   return (
     <Panel
       title={title}

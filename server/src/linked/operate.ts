@@ -117,9 +117,8 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh
     const body = bare ? undefined : await c.req.text();
     const ifMatch = c.req.header("if-match");
     const call = { method, path: `${path}${url.search}`, ...(body && { body }), ...(ifMatch && { ifMatch }) };
-    // The board of all spaces is read for as long as the Tracker is open, whatever its machines are doing.
     const boards = route.guard === "boards";
-    const { answer, name } = await others.call(id, call, c.req.raw.signal, boards);
+    const { answer, name } = await others.call(id, call, c.req.raw.signal);
     const entry = method === "DELETE" && answer.ok ? route.params.entry : undefined;
     if (entry) others.withdrawn(id, decodeURIComponent(entry));
     // The mark is in the list of its spaces, which is read now and then: read again, so it shows at once.

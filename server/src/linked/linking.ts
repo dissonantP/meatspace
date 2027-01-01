@@ -15,22 +15,18 @@ import type { Tracker } from "../requests/tracker";
 import type { SpaceStore } from "../spaces/store";
 import type { Links } from "./links";
 import type { Others, Target } from "./others";
-import type { Served } from "./served";
 import type { Asked, LinkRecord } from "./store";
 import { type Ended, type LinkedWorkers, theirReason } from "./workers";
 
 /**
  * The addresses message_agent takes besides space ids: a space of a linked Meatspace (`linked:<link>:<space>`) and an
- * answer to a message from there (`reply:<link>:<message>`). Before links had ids an agent may have been told
- * `linked:<machine>:<space>`, `contact:<space>` or `reply:<message>`.
+ * answer to a message from there (`reply:<link>:<message>`).
  */
-export const LINK_ADDRESS =
-  /^(?:linked:[a-z0-9-]+:[A-Za-z0-9_-]{1,64}|contact:[A-Za-z0-9_-]{1,64}|reply:(?:[a-z0-9]+:)?[A-Za-z0-9-]{1,64})$/;
+export const LINK_ADDRESS = /^(?:linked:[a-z0-9-]+:[A-Za-z0-9_-]{1,64}|reply:[a-z0-9]+:[A-Za-z0-9-]{1,64})$/;
 
 export type LinkingOptions = {
   links: Links;
   others: Others;
-  served: Served;
   inbox: InboxStore;
   levels: MachineLevels;
   /** `caller` has answered the other Meatspace that had it made, so it owes that one nothing more. */
@@ -131,7 +127,7 @@ export class Linking {
    */
   async startWorker(caller: AgentSession, req: LinkedWorker, call?: string): Promise<LinkedStart> {
     const { linked, tracker, spaces, by } = this.across(caller);
-    const { others, served } = this.opts;
+    const { others } = this.opts;
     const { link, space: under } = this.there(req.under);
     if (req.brief.length > LINK_LIMITS.text)
       throw new ChainError(`too long for another Meatspace: ${LINK_LIMITS.text} characters at most`);
@@ -165,11 +161,8 @@ export class Linking {
       ...(part && { task: part.title }),
     } as LinkStart;
     try {
-      if (link.way.kind === "asked") served.queue(by, link.id, { space: under }, req.brief, call, false, { id, start });
-      else {
-        const sent = await others.send(link.id, { space: under }, req.brief, agentOf(by), call, { id, start });
-        if (sent.state === "failed") throw new ChainError(refusedThere(sent.error));
-      }
+      const sent = await others.send(link.id, { space: under }, req.brief, agentOf(by), call, { id, start });
+      if (sent.state === "failed") throw new ChainError(refusedThere(sent.error));
     } catch (e) {
       linked.failed(link, asked, (e as Error).message);
       throw e;
@@ -191,7 +184,7 @@ export class Linking {
   /** Deletes a worker `caller`'s space, or one below it, had made on another Meatspace. */
   async removeWorker(caller: AgentSession, address: string): Promise<{ deleted: true } | { note: string }> {
     const { spaces, by } = this.across(caller);
-    const { others, served } = this.opts;
+    const { others } = this.opts;
     const { link, space } = this.there(address);
     const made = link.workers.find((w) => w.space === space);
     if (!made || !spaces.has(made.by) || !spaces.subtree(by).has(made.by))
@@ -200,10 +193,6 @@ export class Linking {
       );
     const id = randomUUID();
     const queued = { note: `It's deleted once ${link.name} can be reached, if it lets it be.` };
-    if (link.way.kind === "asked") {
-      served.queue(by, link.id, { space }, "delete", undefined, false, { id, remove: space });
-      return queued;
-    }
     const sent = await others.send(link.id, { space }, "delete", agentOf(by), undefined, { id, remove: space });
     if (sent.state === "failed") throw new ChainError(refusedThere(sent.error));
     return sent.state === "delivered" ? { deleted: true } : queued;
@@ -243,17 +232,14 @@ export class Linking {
   }
 
   private lookUp(address: string): { link: LinkRecord | undefined; to: Target } {
-    const { links, inbox } = this.opts;
-    const [kind, first = "", second] = address.split(":");
-    const found = (link: LinkRecord | undefined, to: Target) => ({ link, to });
-    if (kind === "linked") return found(links.get(first) ?? links.ofMachine(first), { space: second ?? "" });
-    if (kind === "contact") return found(links.asked(), { space: first });
-    if (second !== undefined) return found(links.get(first), { replyTo: second });
-    return found(inbox.get(`linked.${first}`) ? links.asked() : undefined, { replyTo: first });
+    const { links } = this.opts;
+    const [kind, first = "", second = ""] = address.split(":");
+    const to: Target = kind === "linked" ? { space: second } : { replyTo: second };
+    return { link: links.get(first), to };
   }
 
   async send(caller: AgentSession, address: string, text: string, call?: string) {
-    const { levels, others, served } = this.opts;
+    const { levels, others } = this.opts;
     if (!caller.spaceId) throw new ChainError("you aren't a space's agent");
     const level = levels.of(caller);
     const whose = `the user's setting for ${levels.whose(caller)} is "${LEVEL_NAMES[level]}"`;
@@ -265,21 +251,10 @@ export class Linking {
     if (text.length > LINK_LIMITS.text)
       throw new ChainError(`too long for another Meatspace: ${LINK_LIMITS.text} characters at most`);
     const { link, to } = this.resolve(address);
-    if (link.way.kind === "asked") {
-      const entryId = served.queue(caller.spaceId, link.id, to, text, call, level !== "full");
-      const note = served.collecting(link.id)
-        ? "It waits until the other Meatspace collects it."
-        : "The other Meatspace hasn't asked lately: it may be off, or not linked any more. It waits until it's collected.";
-      this.replied(caller, address);
-      return { entryId, note };
-    }
-    // What a machine's Meatspace wrote was collected with no address of its own to answer, so the answer says which
-    // message it's to. One from before reads the space alone.
-    const answered = link.way.kind === "client" && "space" in to ? this.answered(caller, address) : undefined;
-    if ("space" in to && !answered && !link.contacts.some((c) => c.id === to.space))
+    if ("space" in to && !link.contacts.some((c) => c.id === to.space))
       throw new ChainError(`no space ${to.space} open to you there: list_spaces has those there are`);
     const by = { kind: "agent" as const, space: caller.spaceId, limited: level !== "full" };
-    const sent = await others.send(link.id, answered ? { ...to, replyTo: answered } : to, text, by, call);
+    const sent = await others.send(link.id, to, text, by, call);
     if (sent.state === "failed") throw new ChainError(sent.error ?? "the other Meatspace refused it");
     this.replied(caller, address);
     return {
@@ -295,11 +270,6 @@ export class Linking {
   /** Whether a message answered by `address` has reached `caller`. */
   private messaged(caller: AgentSession, address: string): boolean {
     return this.heard(caller, address) !== undefined;
-  }
-
-  /** The other side's id of the newest message answered by `address` that has reached `caller`. */
-  private answered(caller: AgentSession, address: string): string | undefined {
-    return this.heard(caller, address)?.id.split(".").at(-1);
   }
 
   private heard(caller: AgentSession, address: string) {

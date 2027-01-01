@@ -33,7 +33,7 @@ test("a held session's hook refuses all but answering the sender", () => {
   const call = (tool_name: string, tool_input: object = {}) => run(args, { tool_name, tool_input });
   expect(call("Bash", { command: "true" })).toBe(0);
 
-  turns.hold("s", { to: ["reply:abc"] }, "2027-01-01T08:00:00.000Z");
+  turns.hold("s", { to: ["reply:abc"] });
   for (const tool of ["Bash", "Read", "Write", "Task", "Skill", "AskUserQuestion", "mcp__other__do"])
     expect(call(tool), tool).toBe(2);
   for (const tool of ["app_api", "list_spaces", "start_worker", "report"])
@@ -43,10 +43,7 @@ test("a held session's hook refuses all but answering the sender", () => {
   expect(call("mcp__meatspace__message_agent", { spaceId: "reply:abc", text: "x", steer: true })).toBe(2);
   expect(call("mcp__meatspace__message_agent", { spaceId: "elsewhere", text: "x" })).toBe(2);
 
-  turns.turnEnded("s", "2027-01-01T10:00:00.000Z");
-  expect(turns.release("s", "2027-01-01T09:00:00.000Z")).toBe(false);
-  expect(call("Bash")).toBe(2);
-  turns.release("s", "2027-01-01T11:00:00.000Z");
+  turns.release("s");
   expect(turns.of("s")).toBeUndefined();
   expect(call("Bash")).toBe(0);
 });
@@ -60,16 +57,10 @@ test("Codex's hook refuses a held session, and any subagent while one is held", 
   const call = (session_id: string, more: object = {}) =>
     run([join(home, "agent-guard.mjs")], { session_id, tool_name: "Bash", tool_input: {}, ...more });
   expect(call("s")).toBe(0);
-  turns.hold("s", { to: [] }, "2027-01-01T08:00:00.000Z");
+  turns.hold("s", { to: [] });
   expect(call("s")).toBe(2);
   expect(call("other")).toBe(0);
   expect(call("other", { agent_type: "default" })).toBe(2);
-});
-
-test("a session an older version held in Ask stays held, with its own mode", () => {
-  const { dir, registry, turns } = setup([{ ...record("s"), mode: "default", modeBefore: "auto" }]);
-  expect(registry.get("s")).toMatchObject({ mode: "auto", held: { inAsk: true } });
-  expect(turns.canHold("s", { host: "local", cwd: dir, background: false })).toBe(false);
 });
 
 test("only a session with a hook that runs can be held", () => {
@@ -83,4 +74,18 @@ test("only a session with a hook that runs can be held", () => {
   writeFileSync(join(dir, ".claude/settings.local.json"), '{"disableAllHooks":true}');
   expect(hooksOff(join(dir, "claude"), dir)).toBe(true);
   expect(turns.canHold("s", here)).toBe(false);
+});
+
+test("a held turn cut off before another began is held when it's carried on", () => {
+  const { turns } = setup([record("s", { guard: "k" })]);
+  turns.hold("s", { to: ["reply:abc"] });
+  turns.setAside("s");
+  expect(turns.of("s")).toBeUndefined();
+  // Another held turn in between doesn't use up what was kept.
+  turns.hold("s", { to: ["reply:def"] });
+  turns.release("s");
+  expect(turns.carried("s")).toEqual({ to: ["reply:abc"] });
+  turns.carryOn("s", { to: ["reply:abc"] });
+  turns.release("s");
+  expect(turns.carried("s")).toBeUndefined();
 });

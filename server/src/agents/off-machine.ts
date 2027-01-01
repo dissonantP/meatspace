@@ -52,19 +52,10 @@ export const readOrigin = (origin: string): { host: string; spaceId: string | un
 
 export const linkOrigin = (link: string, kind?: "user" | "limited") => `~link.${link}${kind ? `.${kind}` : ""}`;
 
-/**
- * What an origin names: a link, or as kept before links had ids, the Meatspace that added this one's machine (`over`)
- * or the one on the machine `machine`.
- */
-export type LinkOrigin =
-  | { link: string; kind?: "user" | "limited" | undefined }
-  | { over: true; kind?: "limited" | undefined }
-  | { machine: string };
+/** What an origin names: a link. */
+export type LinkOrigin = { link: string; kind?: "user" | "limited" | undefined };
 
 export const readLinkOrigin = (host: string): LinkOrigin | undefined => {
-  if (host.startsWith("~at.")) return { machine: host.slice("~at.".length) };
-  if (host === "~over") return { over: true };
-  if (host === "~over.limited") return { over: true, kind: "limited" };
   const [, link, kind] = /^~link\.([a-z0-9]+)(?:\.(user|limited))?$/.exec(host) ?? [];
   return link ? { link, kind: kind as "user" | "limited" | undefined } : undefined;
 };

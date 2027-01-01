@@ -35,8 +35,8 @@ export const linkedRoutes = (admin: LinkAdmin, others: Others) =>
       return c.body(null, 204);
     })
     .post("/", withBody(NewLink), async (c) => c.json(await admin.add(c.var.body), 201))
-    .patch("/:id", withBody(LinkChange), async (c) => {
-      await admin.change(c.req.param("id"), c.var.body);
+    .patch("/:id", withBody(LinkChange), (c) => {
+      admin.change(c.req.param("id"), c.var.body);
       return c.body(null, 204);
     })
     .post("/:id/approve", (c) => {

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   LinkAsk,
@@ -8,10 +8,8 @@ import {
   LinkGives,
   LinkHappened,
   LinkMade,
-  LinkOutgoing,
   LinkSentState,
   LinkStart,
-  MachineLevel,
 } from "@meatspace/shared";
 import { z } from "zod";
 import { writeJsonFile } from "../json-file";
@@ -27,8 +25,6 @@ const Way = z.discriminatedUnion("kind", [
   }),
   /** `line`: the authorized_keys line, where approving the link wrote it. */
   z.object({ kind: z.literal("accept"), key: z.string(), line: z.string().optional() }),
-  z.object({ kind: z.literal("client"), machine: z.string() }),
-  z.object({ kind: z.literal("asked") }),
 ]);
 export type Way = z.infer<typeof Way>;
 
@@ -55,33 +51,6 @@ export const Sent = z.object({
   remove: z.string().optional(),
 });
 export type Sent = z.infer<typeof Sent>;
-
-export const Waiting = LinkOutgoing.extend({ call: z.string().optional() });
-export type Waiting = z.infer<typeof Waiting>;
-
-/**
- * A link kept from before it had one level, when its user (`user`, and `operate` to approve and change things too) was
- * set apart from its agents (`level`, `spaces`): where the two differ, the stricter of them. One made to a machine never
- * had a user to set, so it keeps what its agents got.
- */
-function fromPeopleAndAgents(kept: unknown): unknown {
-  const { way, gives } = (kept ?? {}) as { way?: { kind?: string }; gives?: Record<string, unknown> };
-  if (!gives || !("user" in gives)) return kept;
-  const { user, operate, loosestMode, ...rest } = gives;
-  if (way?.kind === "client") return { ...(kept as object), gives: { ...rest, loosestMode } };
-  const agents = MachineLevel.options.indexOf(rest.level as MachineLevel);
-  const people = MachineLevel.options.indexOf(user === true && operate === true ? "full" : "chat-only");
-  return {
-    ...(kept as object),
-    gives: {
-      ...rest,
-      level: MachineLevel.options[Math.min(agents, people)],
-      ...(user !== true && { spaces: [] }),
-      // With operating off the loosest mode wasn't shown: one chosen earlier doesn't come into force unseen.
-      loosestMode: operate === false && loosestMode === "bypassPermissions" ? "auto" : loosestMode,
-    },
-  };
-}
 
 /** A worker the other side's agents had made here: the space, under `under`, or why none. */
 export const Made = z.object({
@@ -153,14 +122,6 @@ const Kept = z.object({
   sent: z.array(Sent).default([]),
   /** For agents' messages, which space's: the id of each, and where its answers go. */
   askers: z.array(z.tuple([z.string(), z.string()])).default([]),
-  /** What was collected from it, so it's taken once. `ack`: what it has yet to be told of. */
-  taken: z.array(z.string()).default([]),
-  ack: z.array(z.string()).default([]),
-  /** Of `ack`, what wasn't delivered. */
-  refused: z.array(z.string()).default([]),
-  /** Where it can't ask (`asked`): what waits for it to collect, and the tool calls that queued it. */
-  outbox: z.array(Waiting).default([]),
-  calls: z.array(z.tuple([z.string(), z.string()])).default([]),
   made: z.array(Made).default([]),
   workers: z.array(Asked).default([]),
   /** Whether it takes workers from here, as it last said. */
@@ -170,7 +131,7 @@ const Kept = z.object({
   /** For each side that was found behind, this one's level when the user was told, so they're told once. */
   told: z.object({ them: z.number(), us: z.number() }).partial().optional(),
 });
-export const LinkRecord = z.preprocess(fromPeopleAndAgents, Kept);
+export const LinkRecord = Kept;
 export type LinkRecord = z.infer<typeof Kept>;
 
 /** All a link keeps of the Meatspace at its other end, as it is before there's anything: another one starts so. */
@@ -186,11 +147,6 @@ export const nothingYet = () => ({
   seen: {},
   sent: [],
   askers: [],
-  taken: [],
-  ack: [],
-  refused: [],
-  outbox: [],
-  calls: [],
   made: [],
   workers: [],
   takesWorkers: false,
@@ -208,10 +164,21 @@ export const LinkRequest = z.object({
 });
 export type LinkRequest = z.infer<typeof LinkRequest>;
 
+/**
+ * A link of a kind or shape there's no more is left out rather than stop the start, or be read as giving more than was
+ * chosen: one that came with a machine, or with people and agents set apart.
+ */
+function isKnownShape(link: unknown): boolean {
+  const { way, gives } = (link ?? {}) as { way?: { kind?: string }; gives?: object };
+  const gone = way?.kind === "client" || way?.kind === "asked" || (gives !== undefined && "user" in gives);
+  if (gone) console.warn(`a link of a kind there's no more is left out: ${(link as { id?: string }).id}`);
+  return !gone;
+}
+
 const State = z.object({
   /** This Meatspace, always the same one: what the other sides know it by. */
   self: z.string(),
-  links: z.array(LinkRecord),
+  links: z.preprocess((all) => (Array.isArray(all) ? all.filter(isKnownShape) : all), z.array(LinkRecord)),
   requests: z.array(LinkRequest).default([]),
   /** When each space's agent last finished a reply. */
   repliedAt: z.record(z.string(), z.string()),
@@ -236,60 +203,6 @@ export const NOTHING: LinkGives = {
 export const newRecord = (of: Pick<LinkRecord, "name" | "way"> & Partial<LinkRecord>): LinkRecord =>
   LinkRecord.parse({ id: newLinkId(), gives: NOTHING, ...of });
 
-// What was kept before there were links of their own (task 527): one file for the side that was added as a machine,
-// one for the side that added. Read once; they're left as they are, for a build that goes back to them.
-
-const OldServed = z.object({
-  id: z.string(),
-  by: z.string().optional(),
-  contacts: z.array(LinkContact).default([]),
-  outbox: z.array(Waiting).default([]),
-  calls: z.array(z.tuple([z.string(), z.string()])).default([]),
-  repliedAt: z.record(z.string(), z.string()).default({}),
-});
-
-const OldPeer = Kept.pick({ seen: true, askers: true, taken: true, ack: true, refused: true }).extend({
-  id: z.string().optional(),
-  shared: z.array(z.string()).default([]),
-  spaces: z.array(LinkedSpace).default([]),
-  sent: z.array(Sent).default([]),
-});
-const OldOthers = z.object({ machines: z.record(z.string(), OldPeer) });
-
-const read = <T>(file: string, schema: z.ZodType<T>): T | undefined =>
-  existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, "utf8"))) : undefined;
-
-function fromBefore(dataDir: string): State {
-  const served = read(join(dataDir, "linked-served.json"), OldServed);
-  const others = read(join(dataDir, "linked.json"), OldOthers);
-  const links: LinkRecord[] = [];
-  // Whoever added this one's machine had full control of it.
-  if (served?.by !== undefined) {
-    const { by: peer, contacts, outbox, calls } = served;
-    // It had full control of the agents' side, and none of the user's approvals to give.
-    const gives: LinkGives = { ...NOTHING, spaces: "all", level: "chat-only" };
-    links.push(
-      newRecord({
-        name: "Linked Meatspace",
-        way: { kind: "asked" },
-        peer,
-        gives,
-        contacts,
-        outbox,
-        calls,
-      }),
-    );
-  }
-  for (const [machine, { id: peer, shared, spaces, ...kept }] of Object.entries(others?.machines ?? {})) {
-    const gives: LinkGives = { ...NOTHING, spaces: shared as LinkRecord["spaces"][number]["id"][] };
-    // Its agents' messages went to any of them.
-    const contacts = spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
-    links.push(newRecord({ name: machine, way: { kind: "client", machine }, peer, gives, spaces, contacts, ...kept }));
-  }
-  const repliedAt = served?.repliedAt ?? {};
-  return { self: served?.id ?? randomUUID(), links, requests: [], repliedAt, happened: {} };
-}
-
 /** `<data>/links.json`, read once and written at every change. */
 export class LinkStore {
   private readonly file: string;
@@ -297,11 +210,8 @@ export class LinkStore {
 
   constructor(dataDir: string) {
     this.file = join(dataDir, "links.json");
-    // A build from before can't read what this one writes: what it had is left beside it, once.
-    const before = `${this.file}.before-552`;
-    if (existsSync(this.file) && !existsSync(before)) copyFileSync(this.file, before);
-    const kept = read(this.file, State);
-    this.value = kept ?? fromBefore(dataDir);
+    const kept = existsSync(this.file) ? State.parse(JSON.parse(readFileSync(this.file, "utf8"))) : undefined;
+    this.value = kept ?? { self: randomUUID(), links: [], requests: [], repliedAt: {}, happened: {} };
     // The id is what the other sides know this one by, from the first it's asked.
     if (!kept) this.save();
   }

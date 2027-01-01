@@ -22,7 +22,7 @@ import {
 } from "./config";
 import { agentsStarter, hasNoServiceManager, isInstalled, startClient, takeStartEnv } from "./detached";
 import { removeOldVersions, uninstall } from "./install";
-import { meatspaceFolder, meatspaceHere } from "./local-meatspace";
+import { meatspaceFolder } from "./local-meatspace";
 import { moveSource } from "./move-source";
 import { RELEASE } from "./release";
 import { run } from "./run";
@@ -45,9 +45,6 @@ const USAGE = `meatspace-client: lets a Meatspace on another machine work on thi
                       off puts it back. Claude sessions you start yourself here use that account too
   meatspace [<config folder>]
                       where a Meatspace on this machine keeps its settings, if not in the usual place
-  meatspace-link on|off
-                      let the Meatspace this machine belongs to see that one's spaces and message their agents (on at
-                      first; terminals off keeps it out too)
   loosest-mode ask|accept-edits|auto|bypass
                       the loosest permission mode agents here may be put in (auto at first);
                       changing it ends the agents running here, whose sessions go on when next used
@@ -180,8 +177,8 @@ async function main(argv: string[]) {
       console.log(`folders:   ${config.folders.join(", ")}`);
       console.log(`terminals: ${config.terminals ? "on" : "off"}`);
       console.log(`loosest:   ${nameOfMode(config.loosestMode)}`);
-      const here = await meatspaceHere(config);
-      if (here) console.log(`Meatspace: ${linkState(config, here)}`);
+      const here = meatspaceFolder(config.meatspace);
+      if (here) console.log(`Meatspace: one runs here (${here})`);
       console.log(`accounts:  ${config.claudeAccounts ? "set by Meatspace" : "off"}`);
       console.log(`sharing:   ${config.sharedInstructions ? "instructions, skills, roles and output styles" : "off"}`);
       console.log(`code:      ${config.sharedCode ? "hooks and workflows too" : "no hooks or workflows"}`);
@@ -208,8 +205,6 @@ async function main(argv: string[]) {
       if (folder && config.claudeAccounts) await giveBackLogin();
       return console.log(meatspaceFolder(folder ?? config.meatspace) ?? "no Meatspace found on this machine");
     }
-    case "meatspace-link":
-      return saveClientConfig(dir, { ...settings(dir), meatspaceLink: isOn(command, args[0]) });
     case "loosest-mode": {
       const loosestMode = MODES[args[0] ?? ""];
       if (!loosestMode) throw new Error(`loosest-mode ${Object.keys(MODES).join(", ")}`);
@@ -299,15 +294,6 @@ async function main(argv: string[]) {
     default:
       throw new Error(`no command ${command}\n\n${USAGE}`);
   }
-}
-
-/** How the Meatspace on this machine stands to the one this client works for, and why if it can't be linked to. */
-function linkState({ meatspace, meatspaceLink, terminals }: ClientConfig, here: "reachable" | "unreachable") {
-  const folder = meatspaceFolder(meatspace);
-  if (here === "reachable") return `one runs here (${folder}), and can be linked to`;
-  if (!meatspaceLink) return "one runs here; linking is off (meatspace-link on)";
-  if (!terminals) return "one runs here; linking is off while terminals are";
-  return `one runs here, but doesn't answer at ${folder}: it has to be running, and up to date`;
 }
 
 /** Claude here back on this machine's own login, if Meatspace gave it another. */

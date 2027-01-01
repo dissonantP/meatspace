@@ -82,7 +82,6 @@ export class Giving {
     });
     opts.links.on("removed", ({ id }) => this.withdraw(id, "offered"));
     // Another Meatspace at the other end: what was offered to the one before, and not yet committed, isn't its to take.
-    opts.links.on("replaced", ({ id }) => this.withdraw(id, "offered", "frozen"));
     opts.links.on("approved", (link) => link.changed !== HOST_KEY && this.withdraw(link.id, "offered", "frozen"));
   }
 
@@ -430,8 +429,6 @@ export class Giving {
 
   private linked(id: string) {
     const link = this.opts.links.must(id);
-    if (link.way.kind !== "dial" && link.way.kind !== "accept")
-      throw new LinkedError("this needs a link with its own key, not the one that came with a machine", 409);
     if (!this.opts.links.live(link)) throw new LinkedError("this link is off", 403);
     return link;
   }

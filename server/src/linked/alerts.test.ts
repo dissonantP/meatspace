@@ -198,7 +198,7 @@ test("turned on while the other side can't be reached, nothing from before alert
 });
 
 test("an id of the other side's that names what every object has is only an id, and a long name is cut", () => {
-  const record = newRecord({ name: "server", way: { kind: "client", machine: "box" }, notify: true, heard: {} });
+  const record = newRecord({ name: "server", way: { kind: "accept", key: "k" }, notify: true, heard: {} });
   const spaces = ["constructor", "toString"].map((id) => ({ id, name: id, state: "idle" as const }));
   expect(heardNews(record, { spaces, alerts: {} })).toEqual([]);
   expect(record.heard).toEqual({ constructor: {}, toString: {} });
@@ -215,7 +215,7 @@ test("an id of the other side's that names what every object has is only an id, 
 });
 
 test("what a peer says is limited, and an older one says nothing", () => {
-  const record = newRecord({ name: "server", way: { kind: "client", machine: "box" }, notify: true });
+  const record = newRecord({ name: "server", way: { kind: "accept", key: "k" }, notify: true });
   const space = { id: "s1", name: "Support", state: "idle" as const };
   const at = (n: number) => ({ s1: { updates: new Date(n * 1000).toISOString() } });
   expect(heardNews(record, { spaces: [space], alerts: at(1) })).toEqual([]);
@@ -304,7 +304,8 @@ test("with the other's address typed, the notification opens its update page", a
 test("saying it's another Meatspace doesn't get the other side told of again", async () => {
   const { a, onA, alerts } = await linked();
   a.links.heardLevel(onA, 0);
-  a.links.replaced(onA, "someone-else");
+  a.links.pin(onA, "someone-else");
+  a.links.approve(onA);
   a.links.heardLevel(onA, 0);
   expect(alerts()).toHaveLength(1);
 });

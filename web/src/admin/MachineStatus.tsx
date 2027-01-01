@@ -57,8 +57,7 @@ type FactsProps = {
  * itself.
  */
 export function MachineStatus({ host, machine, installer, beforeCheck, level, children }: FactsProps) {
-  const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode, meatspace } =
-    machine;
+  const { name, connected, error, needs, updateAvailable, lastSeen, folders, terminals, loosestMode } = machine;
   // Only what's known now: the host was read when the dialog opened.
   const { error: _, ...known } = host;
   const prefix = host.prefix ?? [];
@@ -80,7 +79,6 @@ export function MachineStatus({ host, machine, installer, beforeCheck, level, ch
     !connected && lastSeen && ["Last connected", when(lastSeen)],
     terminals !== undefined && ["Terminals", terminals ? "On" : "Off"],
     loosestMode && ["Loosest permission mode", modeName(loosestMode)],
-    meatspace && ["Its Meatspace", meatspace === "reachable" ? "Reachable" : "Can't be reached"],
   ].filter((fact) => !!fact);
   return (
     <>
