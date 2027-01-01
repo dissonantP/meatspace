@@ -9,8 +9,9 @@ export type PushSend = (
   vapid: { subject: string; publicKey: string; privateKey: string },
 ) => Promise<unknown>;
 
+/** At high urgency: a phone that's asleep holds anything less until it's used again. */
 const webPushSend: PushSend = (device, payload, vapidDetails) =>
-  sendNotification(device, payload, { vapidDetails, TTL: 24 * 60 * 60 });
+  sendNotification(device, payload, { vapidDetails, TTL: 24 * 60 * 60, urgency: "high" });
 
 /** A push that didn't go, with the HTTP status that says why. */
 export class PushError extends Error {
