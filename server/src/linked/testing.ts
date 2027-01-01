@@ -52,7 +52,7 @@ export async function meatspace(made: { others: Others }[]) {
     describeIdle: false,
     linking: () => linking,
     linkRefuses: (task) => refusedRun(links, s.levels, task),
-    happened: (space, event) => links.happened(space, event),
+    happened: (space, ...events) => links.happened(space, ...events),
   });
   const dataDir = tmp();
   const links = new Links(dataDir);
@@ -111,10 +111,13 @@ export async function meatspace(made: { others: Others }[]) {
     descriptions: s.descriptions,
     summaries: s.spaceSummaries,
     senders: s.notifications.store,
+    chats: { handover: () => s.notifications.store.chatsHandover() },
     needsYou: s.needsYou,
     pins: s.pins,
     inbox: s.inbox,
   };
+  /** The terminals open here, as the hand-over is told. */
+  const terminals: { id: string; spaceId: string }[] = [];
   /** The spaces a machine move is at, as the hand-over is told. */
   const moving = new Set<string>();
   /** As main.ts makes the side that hands spaces over; again is a restart of it. */
@@ -124,7 +127,10 @@ export async function meatspace(made: { others: Others }[]) {
       links,
       stores: handoverStores,
       agents: s.agents,
-      terminals: async () => [],
+      terminals: async () => terminals,
+      closeTerminal: async (id) => {
+        terminals.splice(0, terminals.length, ...terminals.filter((t) => t.id !== id));
+      },
       connected: () => true,
       levelOf: (host) => s.levels.ofMachine(host),
       moving: (id) => moving.has(id),
@@ -214,6 +220,7 @@ export async function meatspace(made: { others: Others }[]) {
   const me = {
     client,
     moving,
+    terminals,
     takingSide,
     handoverStores,
     get giving() {

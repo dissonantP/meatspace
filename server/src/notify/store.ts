@@ -20,6 +20,7 @@ const Stored = z.object({
   /** The spaces whose agents may send their own notifications. */
   senders: z.array(z.string()).default([]),
   sendMode: SendMode.default("some"),
+  chats: z.array(z.string()).default([]),
   /** The App's address as the browser last saving these saw it, so a Pushover alert can link to a space. */
   appUrl: z.string().optional(),
   /** The VAPID key pair push alerts are signed with, made on first use. */
@@ -48,7 +49,7 @@ export class NotificationStore {
 
   /** The settings as the API shows them, keys masked. Every event is on unless switched off. */
   settings(): NotificationSettings {
-    const { notifier, events, pushover, devices, senders, sendMode } = this.stored;
+    const { notifier, events, pushover, devices, senders, sendMode, chats } = this.stored;
     return {
       notifier,
       events: Object.fromEntries(AlertEvent.options.map((e) => [e, events[e] ?? true])) as Record<AlertEvent, boolean>,
@@ -56,11 +57,12 @@ export class NotificationStore {
       pushDevices: devices.length,
       senders,
       sendMode,
+      chats,
     };
   }
 
   change(
-    { notifier, events, pushover, senders, sendMode }: NotificationSettingsChange,
+    { notifier, events, pushover, senders, sendMode, chat }: NotificationSettingsChange,
     appUrl?: string,
   ): NotificationSettings {
     this.save((s) => {
@@ -72,9 +74,33 @@ export class NotificationStore {
       }
       if (senders) s.senders = [...new Set(senders)];
       if (sendMode) s.sendMode = sendMode;
+      if (chat) s.chats = [...s.chats.filter((c) => c !== chat.key), ...(chat.on ? [chat.key] : [])];
       if (appUrl) s.appUrl = appUrl;
     });
     return this.settings();
+  }
+
+  /** Whether the user is told of each reply and question of this chat. */
+  watches(chat: string): boolean {
+    return this.stored.chats.includes(chat);
+  }
+
+  /** See handover/state.ts: which of the spaces' chats notify. */
+  chatsHandover(): SpaceState<string[]> {
+    return {
+      schema: z.array(z.string()),
+      export: ({ spaces }) => this.stored.chats.filter((id) => spaces.has(id)),
+      import: (part, { spaces }) => {
+        this.save((s) => {
+          s.chats = [...new Set([...s.chats, ...part.filter((id) => spaces.has(id))])];
+        });
+      },
+      drop: ({ spaces }) => {
+        this.save((s) => {
+          s.chats = s.chats.filter((id) => !spaces.has(id));
+        });
+      },
+    };
   }
 
   get sendMode(): SendMode {

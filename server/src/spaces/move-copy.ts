@@ -118,7 +118,9 @@ export async function copyPart(
       relayed.output.destroy();
       throw error;
     });
-  const script = `umask 077; mkdir -p -- ${quote(to)} && cd -- ${quote(to)} && tar -xpof -`;
+  // Said with the folder: some mkdirs (uutils', on Ubuntu 26.04) leave it out.
+  const make = `said=$(mkdir -p -- "$to" 2>&1) || { printf "can't make the folder (%s): %s\\n" "\${said##*: }" "$to" >&2; exit 1; }`;
+  const script = `umask 077; to=${quote(to)}; ${make}; cd -- "$to" && tar -xpof -`;
   const [, , sent] = await Promise.allSettled([
     watched(tar.done),
     watched(

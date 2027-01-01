@@ -26,8 +26,8 @@ export const linkFiles = (folder: string, name: string) => ({
   down: join(folder, `${name}.down`),
 });
 
-export async function started(port: number): Promise<Server> {
-  const server = ownServer(port, { home: true, level: "full" });
+export async function started(port: number, { hc = "" } = {}): Promise<Server> {
+  const server = ownServer(port, { home: true, level: "full", hc });
   server.logIn();
   await server.start();
   const token = new URL(server.setupLink() as string).searchParams.get("setup");

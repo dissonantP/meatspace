@@ -95,3 +95,11 @@
 .ms-briefing-chip[data-skipped] .ms-attached-name {
   color: var(--muted);
 }
+/* Why the mode is what it is (AgentChips.tsx), at the end of the frame, over the mode's chip. */
+.ms-held-mode {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  text-align: right;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}

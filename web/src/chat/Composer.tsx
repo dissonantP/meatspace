@@ -7,7 +7,7 @@ import { type DraftStore, useDraftText } from "../replies/draft";
 import { Glyph, IconButton } from "../ui/Icon";
 import { usePhone } from "../ui/phone";
 import { ErrorState } from "../ui/StatePatterns";
-import { AgentChips } from "./AgentChips";
+import { AgentChips, HeldMode } from "./AgentChips";
 import { AttachedFiles } from "./AttachedFiles";
 import { withAttachments } from "./attachments";
 import { BriefingChip, BriefingDialog, usePendingBriefing } from "./BriefingChip";
@@ -176,6 +176,7 @@ export function Composer({
               />
             )}
             <AttachedFiles attachments={attachments} />
+            <HeldMode session={session} />
           </>
         }
         start={

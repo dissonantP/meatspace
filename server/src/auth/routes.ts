@@ -58,6 +58,8 @@ export type AuthRouteOptions = {
   setupToken?: string;
   /** Whether an agent CLI Meatspace can run is ready, which first run's Start needs. */
   cliReady?: () => Promise<boolean>;
+  /** Told of each sign-in with the password, for what it says of the address. */
+  onSignIn?: (c: Context) => void;
 };
 
 /**
@@ -67,7 +69,7 @@ export type AuthRouteOptions = {
  */
 export function authRoutes(
   auth: Auth,
-  { onLogout = () => {}, setupToken, cliReady = async () => true }: AuthRouteOptions,
+  { onLogout = () => {}, setupToken, cliReady = async () => true, onSignIn = () => {} }: AuthRouteOptions,
 ) {
   const checkPassword = passwordChecker(auth);
   let token = setupToken;
@@ -80,6 +82,7 @@ export function authRoutes(
       if (result === "busy") return c.json({ error: "too many attempts, try again in a second" }, 429);
       if (result === "wrong") return c.json({ error: "wrong password" }, 401);
       await startSession(c, auth.secret);
+      onSignIn(c);
       return c.body(null, 204);
     })
     .get("/setup", (c) => c.json({ firstRun: auth.firstRun(), passwordSet: auth.hasPassword() } satisfies SetupStatus))
@@ -92,6 +95,7 @@ export function authRoutes(
       token = undefined;
       await auth.setPassword(body.data.password, { setupPending: true });
       await startSession(c, auth.secret);
+      onSignIn(c);
       return c.body(null, 204);
     });
 

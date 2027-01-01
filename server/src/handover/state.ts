@@ -52,11 +52,15 @@ export type SpaceState<T> = {
 /**
  * What a handed space's words were is kept as said here (undefined). All else, including an origin that's missing or
  * unknown, is the old Meatspace's, over the link `from`: never taken for this one's. What another machine than the old
- * one said counts no freer than a limited agent's there, as its level isn't known here.
+ * one said counts no freer than a limited agent's there, as its level isn't known here. `machine`: the one the spaces
+ * are on (see Bundle), whose agents' words in them are this machine's own, also where they were kept before they named
+ * the space.
  */
-export const arrivingOrigin = (moved: ReadonlySet<string>, from: string): Arrival["origin"] => {
+export const arrivingOrigin = (moved: ReadonlySet<string>, from: string, machine?: string): Arrival["origin"] => {
   return (kept, space) => {
-    if (kept === undefined) return space && moved.has(space) ? undefined : linkOrigin(from);
+    const own = !!space && moved.has(space);
+    if (kept === undefined) return own ? undefined : linkOrigin(from);
+    if (own && kept === machine) return undefined;
     const there = isLinkedOrigin(kept) ? undefined : readOrigin(kept).spaceId;
     return there && moved.has(there) ? undefined : linkOrigin(from, "limited");
   };

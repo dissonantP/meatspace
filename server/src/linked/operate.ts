@@ -130,7 +130,7 @@ export const operateRoutes = (others: Pick<Others, "call" | "withdrawn" | "fresh
     // Asked even without the user's address: one that can't be opened at all says so, not to type an address.
     const address = others.sitesAddress(id);
     if (!address) return c.json({});
-    // The other side says the path alone, checked to be one; where it is, the user here said.
+    // The other side says the path, checked to be one, and where it is unless the user here typed that.
     const { path: there } = LinkSite.parse(await given.json());
     if (there.split("/")[3] !== decodeURIComponent(route.params.space ?? ""))
       throw new LinkedError(`${name} answered for another space`, 409);

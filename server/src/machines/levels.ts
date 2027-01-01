@@ -27,7 +27,7 @@ export class MachineLevels {
   /** What the links between Meatspaces say (see linked/links.ts), where there are any. */
   links:
     | {
-        of: (origin: LinkOrigin) => { way: { kind: string; machine?: string } } | undefined;
+        of: (origin: LinkOrigin) => { name: string; way: { kind: string; machine?: string } } | undefined;
         level: (origin: LinkOrigin) => MachineLevel;
         named: (origin: LinkOrigin) => string;
       }
@@ -84,6 +84,12 @@ export class MachineLevels {
   linkedName(host: string): string {
     const origin = readLinkOrigin(host);
     return (origin && this.links?.named(origin)) || "another Meatspace";
+  }
+
+  /** The user's name for the link a linked origin came over, as the App shows it. */
+  linkNameOf(host: string): string {
+    const origin = readLinkOrigin(host);
+    return (origin && this.links?.of(origin)?.name) || "another Meatspace";
   }
 
   /**

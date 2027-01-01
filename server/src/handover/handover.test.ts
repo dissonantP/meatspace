@@ -56,6 +56,7 @@ function open(dir: string, lastReply?: (spaceId: string) => string | undefined) 
     descriptions: new SpaceDescriptions({ dataDir: dir } as never),
     summaries: new SpaceSummaries({ dataDir: dir, activity, spaces } as never),
     senders: new NotificationStore(dir),
+    chats: { handover: () => new NotificationStore(dir).chatsHandover() },
     needsYou: new NeedsYou(dir, spaces, agents as never, undefined, lastReply),
     pins: new PinsSetting(dir),
   };
@@ -355,6 +356,17 @@ describe("where handed words came from", () => {
     ])
       expect(origin(kept, space)).toBe("~link.old");
     for (const kept of ["box", "box/b", "~link.x"]) expect(origin(kept, "a")).toBe("~link.old.limited");
+  });
+  it("is here for the words of the machine the spaces are on, kept before they named the space", () => {
+    const onBox = arrivingOrigin(new Set(["a"]), "old", "box");
+    expect([onBox("box", "a"), onBox(undefined, "a")]).toEqual([undefined, undefined]);
+    for (const [kept, space] of [
+      ["box", "b"],
+      ["box", undefined],
+      ["box/b", "a"],
+      ["hub", "a"],
+    ])
+      expect(onBox(kept, space)).toBe("~link.old.limited");
   });
 });
 

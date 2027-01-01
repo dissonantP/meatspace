@@ -78,9 +78,10 @@ function snapshot(dir: string, at = dir): Record<string, string> {
   const files: Record<string, string> = {};
   for (const name of readdirSync(at)) {
     const path = join(at, name);
-    const stat = statSync(path);
-    if (stat.isDirectory()) Object.assign(files, snapshot(dir, path));
-    else if (stat.isFile()) files[relative(dir, path)] = readFileSync(path, "base64");
+    // Codex's login is a link to nothing on a machine that has none.
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) Object.assign(files, snapshot(dir, path));
+    else if (stat?.isFile()) files[relative(dir, path)] = readFileSync(path, "base64");
   }
   return files;
 }

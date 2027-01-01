@@ -14,6 +14,8 @@ export const Bundle = z.object({
   version: z.number().int(),
   /** The giving machine's time zone, which its schedules' times were by. */
   zone: z.string().max(100).optional(),
+  /** The machine the spaces are on, which is the one taking them, if its agents may do all on the giving side. */
+  machine: z.string().max(100).optional(),
   grant: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
   spaces: z.array(HandoverName),
   parts: z.record(z.string(), z.unknown()),

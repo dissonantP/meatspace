@@ -25,7 +25,7 @@ export const linkedId = (link: string, space: string) => `${link}~${space}`;
  * What can be done over a link. It goes up when both sides need a change for it to work, never for an ordinary new
  * version: each side says its own when they sync, and whichever says less is told to update (server/src/linked/level.ts).
  */
-export const LINK_LEVEL = 1;
+export const LINK_LEVEL = 2;
 
 const saidLevel = z.number().int().min(0).max(1_000_000).optional().catch(undefined);
 
@@ -75,14 +75,14 @@ export const LinkId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
 /**
  * Where the other side serves a space's Site over this link: the path alone, which holds the key, and nothing that
- * could lead elsewhere once it's put after the address the user here typed.
+ * could lead elsewhere once it's put after the address (the one typed here, else the one it says).
  */
 export const LinkSite = z.object({
   path: z.string().regex(/^\/linked-site\/[a-z0-9]{1,32}\/[A-Za-z0-9_-]{1,64}\/\d{1,16}-[0-9a-f]{64}\/$/),
 });
 export type LinkSite = z.infer<typeof LinkSite>;
 
-/** Where this Meatspace's App opens a linked space's Site; without `url`, the user hasn't said where its Sites are. */
+/** Where this Meatspace's App opens a linked space's Site; without `url`, where its Sites are isn't known. */
 export const LinkedSite = z.object({ url: z.string().optional() });
 export type LinkedSite = z.infer<typeof LinkedSite>;
 
@@ -191,9 +191,10 @@ export type LinkSync = z.input<typeof LinkSync>;
 const heardAt = z.iso.datetime().optional().catch(undefined);
 /**
  * When a space last had each event that alerts: its agent became blocked, crashed, or finished a turn of the user's
- * with news (the events of notifications.ts; one of a newer kind is skipped).
+ * with news (the events of notifications.ts; one of a newer kind is skipped). `replied`: finished any turn with news,
+ * for a chat the asking user is told of each reply in; a release from before doesn't say it.
  */
-export const LinkHappened = z.object({ blocked: heardAt, crashed: heardAt, updates: heardAt });
+export const LinkHappened = z.object({ blocked: heardAt, crashed: heardAt, updates: heardAt, replied: heardAt });
 export type LinkHappened = z.infer<typeof LinkHappened>;
 
 export const LinkSynced = z.object({
@@ -220,6 +221,11 @@ export const LinkSynced = z.object({
   workers: z.boolean().optional().catch(undefined),
   made: madeByOrder,
   level: saidLevel,
+  /**
+   * The https address the answerer is reached at, for its Sites; null if it hasn't been reached over https. Said only
+   * to a link with full access, and not by a release from before.
+   */
+  address: z.string().max(300).pipe(HttpsOrigin).nullable().optional().catch(undefined),
 });
 export type LinkSynced = z.infer<typeof LinkSynced>;
 
@@ -362,6 +368,8 @@ export const LinkInfo = z.object({
   reachable: z.boolean(),
   /** Whether the other end has ever connected: until it has, the link is still being set up. */
   joined: z.boolean(),
+  /** Which Meatspace is at the other end, from the first it said: two links can lead to the same one. */
+  peer: z.string().optional(),
   error: z.string().optional(),
   /** Another Meatspace than before is at the other end: it gets nothing until the user approves it. */
   changed: z.boolean(),
@@ -378,8 +386,10 @@ export const LinkInfo = z.object({
   writes: z.boolean(),
   /** Whether what happens in its spaces alerts the user here; off until they turn it on. */
   notify: z.boolean(),
-  /** The https address the user typed for the other side's Sites. */
+  /** The https address the user typed for the other side's Sites, which wins over the one it says. */
   sitesAddress: z.string().optional(),
+  /** The one the other side says; null: it hasn't been reached over https; absent: it hasn't said. */
+  saidAddress: z.string().nullable().optional(),
   /** Its release doesn't say what happens there, so nothing of it can alert. */
   cannotNotify: z.boolean().optional(),
   behind: LinkBehind.optional(),
@@ -437,7 +447,7 @@ export const NewLink = z.discriminatedUnion("kind", [
 ]);
 export type NewLink = z.infer<typeof NewLink>;
 
-/** Typed by the user, never taken from what the other side says; empty takes it away. */
+/** Typed by the user; empty takes it away, leaving the one the other side says. */
 // An origin has nothing that case changes: `HTTPS://Host` is taken as it's meant.
 export const LinkSitesAddress = z.union([z.literal(""), z.string().trim().toLowerCase().pipe(HttpsOrigin)]);
 

@@ -13,15 +13,15 @@ import type { ClientConfig } from "./config";
 // link socket (../net/link-socket.ts) is passed on, and nothing else of it.
 
 /** Its config folder: the one the owner named, else its service's, else where an install keeps it by default. */
-export function meatspaceFolder(named?: string, home = homedir()): string | undefined {
+export function meatspaceFolder(named?: string, home = homedir(), env = process.env): string | undefined {
   if (named) return named;
-  const config = process.env.XDG_CONFIG_HOME ?? join(home, ".config");
+  const config = env.XDG_CONFIG_HOME || join(home, ".config");
   const unit = join(config, "systemd", "user", "meatspace.service");
   if (existsSync(unit)) {
     const set = readFileSync(unit, "utf8").match(/^Environment="?MEATSPACE_CONFIG=([^"\n]+)"?$/m)?.[1];
     if (set) return set;
   }
-  const usual = join(home, ".config", "meatspace");
+  const usual = join(config, "meatspace");
   return existsSync(join(usual, "settings.json")) || existsSync(linkSocketPath(usual)) ? usual : undefined;
 }
 

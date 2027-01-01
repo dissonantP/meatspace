@@ -4,7 +4,9 @@ import { join } from "node:path";
 import {
   type ActivityEvent,
   type ActivityPayload,
+  asks,
   CreateTaskRequest,
+  type Marker,
   Task,
   type TaskView,
   taskLog,
@@ -93,18 +95,30 @@ export type Saving = {
 /** A run that the server's end cut off. */
 const CUT_OFF: Outcome = { outcome: "failed", error: "Meatspace restarted during the run" };
 
-function turnOutcome(prompted: string, stopReason: string, output?: string): Outcome {
-  const ok = stopReason === "end_turn";
+/** Why a run isn't done though its turn ended: its prompt wasn't to be acted on, and the agent asked the user. */
+const HELD =
+  "the agent asked you instead of doing it, because the prompt's author may only chat here. Edit the prompt to make it yours";
+
+/** `held`: whether the agent was told not to act on the prompt. `needs`: what its reply said of needing the user. */
+function turnOutcome(
+  prompted: string,
+  stopReason: string,
+  output?: string,
+  { held, needs }: { held?: boolean; needs?: Marker | undefined } = {},
+): Outcome {
+  // Without a marker, a question at the end is all there is to go by.
+  const declined = stopReason === "end_turn" && held && (needs === "you" || (!needs && !!output && asks(output)));
+  const ok = stopReason === "end_turn" && !declined;
   return {
     outcome: ok ? "ok" : "failed",
     prompted,
     ...(output ? { output: withoutMarkers(output) } : {}),
-    ...(ok ? {} : { error: `the turn stopped: ${stopReason}` }),
+    ...(ok ? {} : { error: declined ? HELD : `the turn stopped: ${stopReason}` }),
   };
 }
 
 /** How the turn that delivered the inbox entry ended, if the session's log has its end. */
-function endInLog(log: readonly ActivityEvent[], session: string, entry: string): Outcome | undefined {
+function endInLog(log: readonly ActivityEvent[], session: string, entry: string, held: boolean): Outcome | undefined {
   const from = log.findIndex((e) => e.type === "prompt" && e.entry === entry);
   if (from < 0) return undefined;
   const turn = log.slice(from);
@@ -112,7 +126,10 @@ function endInLog(log: readonly ActivityEvent[], session: string, entry: string)
   const end = turn[i];
   if (end?.type !== "turn_telling") return undefined;
   const said = turn.slice(0, i).findLast((e) => e.type === "message" && e.role === "agent");
-  return turnOutcome(session, end.stopReason, said?.type === "message" ? said.text : undefined);
+  return turnOutcome(session, end.stopReason, said?.type === "message" ? said.text : undefined, {
+    held,
+    needs: end.needs,
+  });
 }
 
 /** A run going: what stops its command, or how to end a prompt run's wait. */
@@ -224,7 +241,9 @@ export class Tasks {
     const sent = inbox.get(entry);
     const session = sent && agents.get(sent.to);
     if (!session) return this.ended(task.id, CUT_OFF);
-    let result = sent.deliveredAt ? endInLog(activity.events(sent.to), sent.to, entry) : undefined;
+    let result = sent.deliveredAt
+      ? endInLog(activity.events(sent.to), sent.to, entry, this.opts.chain.heldTo(entry, sent.to))
+      : undefined;
     if (!result && sent.deliveredAt && session.state !== "running") result = CUT_OFF;
     if (!result) {
       const running: Running = {};
@@ -615,8 +634,10 @@ export class Tasks {
         if (e.type === "ended")
           return resolve({ outcome: "failed", prompted: sessionId, error: "the agent was ended" });
         if (!delivered()) return;
-        if (e.type === "turn_end") resolve(turnOutcome(sessionId, e.stopReason, agents.lastMessage(sessionId)));
-        else if (e.type === "crashed")
+        if (e.type === "turn_end") {
+          const held = this.opts.chain.heldTo(entryId as string, sessionId);
+          resolve(turnOutcome(sessionId, e.stopReason, agents.lastMessage(sessionId), { held, needs: e.needs }));
+        } else if (e.type === "crashed")
           resolve({ outcome: "failed", prompted: sessionId, error: `the session crashed: ${e.reason}` });
       });
     });

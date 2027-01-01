@@ -9,7 +9,7 @@ import type { HostWork } from "../hosts/work";
 import { withBody, withQuery } from "../http";
 import type { SpaceFolders } from "../spaces/folders";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
-import { type SpawnOptions, type TerminalBackend, TerminalRequestError } from "./backend";
+import { type SpawnOptions, type TerminalBackend, TerminalRequestError, TerminalsUnavailableError } from "./backend";
 
 /** What a terminal on another host needs from the hosts (the agent manager has them). */
 export type TerminalHosts = {
@@ -59,7 +59,7 @@ export const terminalRoutes = (
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
       // A space folder that can't be used (gone, or on a host out of reach).
       if (e instanceof TerminalRequestError || e instanceof FolderError) return c.json({ error: e.message }, 400);
-      if (e instanceof HostError) return c.json({ error: e.message }, 503);
+      if (e instanceof HostError || e instanceof TerminalsUnavailableError) return c.json({ error: e.message }, 503);
       if (e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
       // herdr-core isn't running (its socket is missing or refuses).
       const code = (e as NodeJS.ErrnoException).code;

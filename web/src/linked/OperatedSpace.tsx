@@ -3,6 +3,7 @@ import { linkedId } from "@meatspace/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorText } from "../api";
 import { Chat } from "../chat/Chat";
+import { ChatBell } from "../chat/ChatBell";
 import { ChatOptions } from "../chat/ChatOptions";
 import { arrived } from "../chat/pendingMessages";
 import { Files } from "../files/Files";
@@ -195,7 +196,12 @@ export function OperatedSpace(props: {
             )
           }
         />
-        {tab === "chat" && !gone && <ChatOptions />}
+        {tab === "chat" && !gone && (
+          <>
+            <ChatBell key={linkedId(link, id)} chat={linkedId(link, id)} />
+            <ChatOptions />
+          </>
+        )}
       </div>
       <ForeignText value>
         {dropped && (

@@ -45,6 +45,8 @@ export function useOffer(link: string) {
 
 export const pick = async (of: HandoverPick) => HandoverPicked.parse(await (await postJson(`${BASE}/pick`, of)).json());
 export const offerSpaces = (grant: HandoverGrantRequest) => postJson(`${BASE}/grants`, grant);
+export const closeTerminals = (id: string) =>
+  api(`${BASE}/grants/${encodeURIComponent(id)}/close-terminals`, { method: "POST" });
 export const cancelOffer = (id: string) => api(`${BASE}/grants/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const removeOldCopies = (id: string) => postJson(`${BASE}/grants/${encodeURIComponent(id)}/remove`, {});
 export const takeOver = (take: HandoverTake) => postJson(`${BASE}/take`, take);

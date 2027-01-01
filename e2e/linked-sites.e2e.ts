@@ -8,14 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { projectsFixture } from "../playwright.config";
-import { json, linkNamed, linkUp, logIn, type Server, started } from "./linked-servers";
+import { json, linkNamed, linkUp, logIn, password, type Server, started } from "./linked-servers";
 
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
-// The proxy's certificate is its own.
-test.use({ ignoreHTTPSErrors: true });
+// The proxy's certificate is its own. Its names aren't this machine's own, which Meatspace wouldn't tell another.
+test.use({
+  ignoreHTTPSErrors: true,
+  launchOptions: { args: ["--host-resolver-rules=MAP *.test 127.0.0.1"] },
+});
 
 let a: Server;
 let b: Server;
@@ -92,7 +95,7 @@ test.beforeAll(async () => {
   a = await started(port);
   b = await started(port + 1);
   proxy = await signIn(folder, port + 2, port + 1);
-  address = `https://127.0.0.1:${port + 2}`;
+  address = `https://meatspace.test:${port + 2}`;
   // On B's own machine, which is what B serves Sites of. No agent is started there.
   const data = { name: "Support", settings: { folder: { kind: "existing", path: at } } };
   support = (await json<{ id: string }>(await b.api.post("/api/spaces", { data }))).id;
@@ -117,27 +120,72 @@ const openTab = async (page: Page) => {
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/shots/linked-site-${name}-${test.info().project.name}.png` });
 
-test("a Site on a space there is a tab, which says where to give its address", async ({ page }) => {
+const saidTo = async () =>
+  (await json<{ saidAddress?: string | null }[]>(await a.api.get("/api/linked")))[0]?.saidAddress;
+
+/** B's user signs in to it in their browser, past the proxy's own sign-in, at `at`. */
+async function signInThere(page: Page, at: string) {
+  await page.context().addCookies([{ name: "proxy", value: "in", url: at }]);
+  await page.goto(at);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("button", { name: /Toggle spaces sidebar/ })).toBeVisible();
+}
+
+test("a Meatspace that hasn't been reached over https says so, here and in the link's settings", async ({ page }) => {
   await give({});
   await expect.poll(async () => (await linkNamed(a, "server")).spaces.length, { timeout: 30_000 }).toBeGreaterThan(0);
   await logIn(page, a);
   await openTab(page);
   await expect(
-    page.getByText("To open server's Sites, enter their https address in Admin › Links › server."),
+    page.getByText("server hasn't said an https address for its Sites. See Admin › Links › server."),
   ).toBeVisible();
   await expect(page.locator("iframe[title='Support site']")).toHaveCount(0);
   await shot(page, "no-address");
   await page.getByRole("link", { name: "Admin › Links › server" }).click();
+  await expect(page.getByText("server hasn't been reached over https")).toBeVisible();
+});
+
+test("its user signing in over https is enough: the link gets the address, with nothing typed", async ({ page }) => {
+  await signInThere(page, address);
+  await expect.poll(saidTo, { timeout: 30_000 }).toBe(address);
+  await logIn(page, a);
+  await page.goto(`${a.base}/admin/links/server`);
   const box = page.getByRole("textbox", { name: "Address for server's Sites" });
+  await expect(box).toHaveValue("");
+  await expect(box).toHaveAttribute("placeholder", address);
+  await expect(page.getByText(`server says it's at ${address}`)).toBeVisible();
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, "address");
+});
+
+test("a typed address wins, an emptied one leaves what's said, and a new one follows a sign-in", async ({ page }) => {
+  await logIn(page, a);
+  await page.goto(`${a.base}/admin/links/server`);
+  const box = page.getByRole("textbox", { name: "Address for server's Sites" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
   await box.fill("http://127.0.0.1:1");
   await expect(page.getByText("Enter an https address without a path.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await box.fill(`${address}/`);
-  await shot(page, "address");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect
-    .poll(async () => (await json<{ sitesAddress?: string }[]>(await a.api.get("/api/linked")))[0]?.sitesAddress)
-    .toBe(address);
+  await expect(save).toBeDisabled();
+  await box.fill("https://typed.test/");
+  await save.click();
+  const typed = async () => (await json<{ sitesAddress?: string }[]>(await a.api.get("/api/linked")))[0]?.sitesAddress;
+  await expect.poll(typed).toBe("https://typed.test");
+
+  const moved = address.replace("meatspace.test", "moved.test");
+  await page.context().clearCookies();
+  await signInThere(page, moved);
+  await expect.poll(saidTo, { timeout: 30_000 }).toBe(moved);
+  expect(await typed()).toBe("https://typed.test");
+  await page.context().clearCookies();
+  await signInThere(page, address);
+  await expect.poll(saidTo, { timeout: 30_000 }).toBe(address);
+
+  await logIn(page, a);
+  await page.goto(`${a.base}/admin/links/server`);
+  await box.fill("");
+  await save.click();
+  await expect.poll(typed).toBeUndefined();
 });
 
 test("behind a sign-in that doesn't let the path through, the tab says what to check", async ({ page }) => {

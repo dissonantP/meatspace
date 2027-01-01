@@ -41,7 +41,7 @@ A link joins two Meatspaces (`linked/`). What each side may do is in [[docs/SECU
 - **Workers** (`linked/workers.ts`): `start_worker` with a linked space as `under` sends an order, which the other side makes as a space of its own tree, with a task there linked to the part here. Reports and how the task stands come back with what a link already carries. An order has an id, so one sent again makes nothing more.
 - **Taking** (`linked/taking.ts`): each side offers its own items (`linked/offering.ts`) and the other asks what's offered every half minute. What's followed is kept in `<config>/taking.json` and `<config>/taking/`, and written by the client's applier with a manifest there; review uses the choices of `instructions/sharing.ts`.
 - Who said what is an entry's `origin` (`chain/origin.ts`): the user, an agent or Meatspace, and here or which link.
-- **Sites** are the one thing that doesn't cross the link: the link gives the path of a keyed address (`linked/sites.ts`), and the user's browser gets the Site straight from its own Meatspace at the https address typed in the link's settings. Its pages are served as a machine's Sites are, by `site/keyed.ts`, which the client shares.
+- **Sites** are the one thing that doesn't cross the link: the link gives the path of a keyed address (`linked/sites.ts`), and the user's browser gets the Site straight from its own Meatspace at the https address typed in the link's settings, or else the one that side says. Its pages are served as a machine's Sites are, by `site/keyed.ts`, which the client shares.
 
 ## Scheduled commands
 
@@ -116,7 +116,7 @@ Each page's `next` is the `after` for the events after it, including ones writte
 
 ## Notifications
 
-Alerts go out when a space becomes blocked, crashes or gets new updates (`server/src/notify/`), each with its own switch in Admin › Notifications, through the default notifier: Pushover, or Web Push to every device that turned push on there. Push needs HTTPS (or localhost); the service worker is `web/public/sw.js`, and a tapped alert opens its space. The settings, the Pushover keys, the push signing key and the devices are in `<config>/notifications.json` (owner-only); the API never returns the keys.
+Alerts go out when a space becomes blocked, crashes or gets new updates (`server/src/notify/`), each with its own switch in Admin › Notifications; the updates alert is only for turns the user began. A chat whose bell is on alerts for every question, crash and reply with news, whatever the switches say, with the start of the question or reply. Nothing is sent while someone is looking at the space (the App visible and focused). Alerts go through the default notifier: Pushover, or Web Push to every device that turned push on there. Push needs HTTPS (or localhost); the service worker is `web/public/sw.js`, and a tapped alert opens its space. The settings, the Pushover keys, the push signing key and the devices are in `<config>/notifications.json` (owner-only); the API never returns the keys.
 
 ## Usage and the task manager
 

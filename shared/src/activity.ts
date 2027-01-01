@@ -107,6 +107,7 @@ export const ActivityPayload = z.discriminatedUnion("type", [
     update: z.boolean(),
     quiet: z.literal(true).optional(),
     by: z.enum(["user", "agent"]).optional(),
+    needs: z.enum(["you", "nothing"]).optional(),
     replied: z.boolean().optional(),
   }),
   z.object({ type: z.literal("turn_told") }),

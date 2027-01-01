@@ -25,13 +25,19 @@ export const HandoverGrant = z.object({
   spaces: z.array(HandoverName),
   state: HandoverState,
   expiresAt: z.iso.datetime(),
+  /** The space of each terminal open in them now, which keeps them from being taken. */
+  terminals: z.array(HandoverName).optional(),
 });
 export type HandoverGrant = z.infer<typeof HandoverGrant>;
 
 export const HandoverPick = z.object({ space: SpaceId, scope: HandoverScope });
 export type HandoverPick = z.infer<typeof HandoverPick>;
 
-export const HandoverGrantRequest = HandoverPick.extend({ link: z.string().min(1) });
+export const HandoverGrantRequest = HandoverPick.extend({
+  link: z.string().min(1),
+  /** End the terminals open in the spaces, as an open one keeps them from being taken. */
+  closeTerminals: z.boolean().optional(),
+});
 export type HandoverGrantRequest = z.infer<typeof HandoverGrantRequest>;
 
 /** What the pick would hand over, and why it can't be, if it can't. */
@@ -40,6 +46,8 @@ export const HandoverPicked = z.object({
   /** The machine they're on, unless that's this one. */
   machine: z.string().optional(),
   problems: z.array(z.string()),
+  /** The space of each terminal open in them. */
+  terminals: z.array(HandoverName),
 });
 export type HandoverPicked = z.infer<typeof HandoverPicked>;
 

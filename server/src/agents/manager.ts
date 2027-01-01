@@ -98,6 +98,7 @@ export class SessionOptionError extends Error {}
 
 /** Where a session goes when it can't get the mode it should start in: the agent asks first. */
 const SAFE_MODE = "default";
+const NOT_ASKING = "it couldn't be put in Ask mode, so the message wasn't given to it";
 
 /** The mode a session is put back in: Ask if a turn over a link may still have it there (see setTurnMode). */
 const modeOf = ({ mode, modeBefore }: SessionRecord) => (modeBefore ? SAFE_MODE : (mode ?? DEFAULT_MODE));
@@ -918,7 +919,12 @@ export class AgentManager {
     this.touch(id);
     await this.applyMode(live, runtime, modeId);
     // What was picked stays: nothing goes back to the mode from before.
-    this.opts.registry.update(id, { modeBefore: undefined });
+    this.forgetModeBefore(id, live);
+  }
+
+  private forgetModeBefore(id: string, live: LiveSession) {
+    this.opts.registry.update(id, { modeBefore: undefined, askFrom: undefined });
+    if (live.session.askFrom !== undefined) live.setSession({ ...live.session, askFrom: undefined });
   }
 
   /**
@@ -933,7 +939,10 @@ export class AgentManager {
       what === "mode" ? session.modes?.availableModes.map((m) => m.id) : session[what]?.options.map((o) => o.value);
     if (!offered) throw new ConflictError(`session is not loaded and its ${what}s aren't known yet`);
     if (!offered.includes(value)) throw new SessionOptionError(`no ${what} ${value}`);
-    this.opts.registry.update(id, { [what]: value, ...(what === "mode" && { modeBefore: undefined }) });
+    this.opts.registry.update(id, {
+      [what]: value,
+      ...(what === "mode" && { modeBefore: undefined, askFrom: undefined }),
+    });
     this.refreshShown(id);
     return true;
   }
@@ -957,8 +966,8 @@ export class AgentManager {
     const shown = s?.asleep?.live ?? s?.preview;
     const record = this.opts.registry.get(id);
     if (!shown || !record) return;
-    const { modes, model, effort } = toSession(record, shown.session.state);
-    shown.setSession({ ...shown.session, modes, model, effort });
+    const { modes, model, effort, askFrom } = toSession(record, shown.session.state);
+    shown.setSession({ ...shown.session, modes, model, effort, askFrom });
   }
 
   /**
@@ -1190,7 +1199,7 @@ export class AgentManager {
       conversation = false,
       about,
       entry,
-      askFirst = false,
+      askFirst,
     }: {
       fromUser?: boolean;
       update?: boolean;
@@ -1210,8 +1219,11 @@ export class AgentManager {
       about?: TurnAbout | undefined;
       /** The inbox entry it delivers. */
       entry?: string;
-      /** Runs this turn, and those after it until the user writes, in Ask mode; see `setTurnMode`. */
-      askFirst?: boolean;
+      /**
+       * Runs this turn, and those after it until the user writes, in Ask mode, and names whose message it is; see
+       * `setTurnMode`.
+       */
+      askFirst?: string;
     } = {},
   ) {
     const update = news ?? fromUser;
@@ -1316,7 +1328,7 @@ export class AgentManager {
         sent,
         about: about ?? (goesOn ? undefined : {}),
         // Only what the user sends goes back from Ask: the link's words are still in the conversation, whatever starts the next turn.
-        askFirst: askFirst || ((sentByUser ?? fromUser) && !continues ? false : undefined),
+        askFirst: askFirst ?? ((sentByUser ?? fromUser) && !continues ? false : undefined),
       },
     );
   }
@@ -1535,7 +1547,7 @@ export class AgentManager {
       sent,
       about,
       askFirst,
-    }: { command: string; sent?: () => void; about?: TurnAbout | undefined; askFirst?: boolean | undefined },
+    }: { command: string; sent?: () => void; about?: TurnAbout | undefined; askFirst?: string | false | undefined },
   ) {
     const { id } = s;
     const { live, runtime } = loaded;
@@ -1550,9 +1562,9 @@ export class AgentManager {
       runtime.prompt(id, prompt, done, command);
       sent?.();
     };
-    const setsMode = askFirst || (askFirst === false && !!this.opts.registry.get(id)?.modeBefore);
+    const setsMode = !!askFirst || (askFirst === false && !!this.opts.registry.get(id)?.modeBefore);
     if (!turn.fast && !loaded.lowered && !setsMode) return send();
-    void (setsMode ? this.setTurnMode(id, loaded, !!askFirst) : Promise.resolve())
+    void (setsMode ? this.setTurnMode(id, loaded, askFirst || undefined) : Promise.resolve())
       .then(() => this.setTurnEffort(id, loaded, turn))
       .then(
         () => {
@@ -1566,24 +1578,29 @@ export class AgentManager {
   }
 
   /**
-   * Puts the session in Ask mode for a turn with `askFirst`, where its mode is looser. It stays so until the user
+   * Puts the session in Ask mode for a turn that has `askFrom`, where its mode is looser. It stays so until the user
    * writes (or picks a mode), which goes back to the mode it had.
    */
-  private async setTurnMode(id: string, { live, runtime }: Loaded, askFirst: boolean) {
+  private async setTurnMode(id: string, { live, runtime }: Loaded, askFrom: string | undefined) {
     const before = this.opts.registry.get(id)?.modeBefore;
     const current = () => live.session.modes?.currentModeId;
     const loose = () => looseness(current() ?? "") > looseness(SAFE_MODE);
-    if (askFirst) {
-      if (!loose()) return;
+    if (askFrom) {
       // An agent without modes can't be made to ask.
-      const own = current();
-      if (own) {
-        this.opts.registry.update(id, { modeBefore: own });
-        await this.applyMode(live, runtime, SAFE_MODE);
+      const own = loose() ? current() : undefined;
+      // One already held there for a message now says the newest's sender.
+      if (own || before) {
+        this.opts.registry.update(id, { ...(own && { modeBefore: own }), askFrom });
+        live.setSession({ ...live.session, askFrom });
       }
-      if (loose()) throw new SessionOptionError("it couldn't be put in Ask mode, so the message wasn't given to it");
+      if (!own) {
+        if (loose()) throw new SessionOptionError(NOT_ASKING);
+        return;
+      }
+      await this.applyMode(live, runtime, SAFE_MODE);
+      if (loose()) throw new SessionOptionError(NOT_ASKING);
     } else if (before) {
-      this.opts.registry.update(id, { modeBefore: undefined });
+      this.forgetModeBefore(id, live);
       // Unless it has left Ask by itself meanwhile.
       if (current() === SAFE_MODE)
         await this.applyMode(live, runtime, before).catch((e: Error) => live.addError(e.message));

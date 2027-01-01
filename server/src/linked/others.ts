@@ -74,7 +74,7 @@ export type OthersOptions = {
   tracker?: Pick<Tracker, "requests">;
   everyMs?: number;
   /** Told what's new in the spaces of a link whose alerts are on. */
-  news?: (news: LinkNews) => void;
+  news?: (news: LinkNews, read: () => Promise<LinkChat>) => void;
   /** Started on hold, as a copy of this Meatspace may be: it asks nothing, or it would take what's this one's. */
   onHold?: boolean;
 };
@@ -160,9 +160,10 @@ export class Others {
     return this.opts.links.get(linkId)?.name;
   }
 
-  /** Where the link's Sites are, as its user typed it. */
+  /** Where the link's Sites are: as its user typed it, or else as the other side says. */
   sitesAddress(linkId: string): string | undefined {
-    return this.opts.links.must(linkId).sitesAddress;
+    const { sitesAddress, saidAddress } = this.opts.links.must(linkId);
+    return sitesAddress ?? saidAddress ?? undefined;
   }
 
   /**
@@ -317,6 +318,7 @@ export class Others {
     link.operate = synced.operate === true;
     link.writes = synced.writes !== false;
     link.takesWorkers = synced.workers === true;
+    link.saidAddress = synced.address;
     link.contacts =
       synced.contacts ??
       synced.spaces.map(({ id, name, description }) => ({ id, name, ...(description && { description }) }));
@@ -335,7 +337,7 @@ export class Others {
     this.opts.workers?.heard(link, synced.made);
     const news = heardNews(link, synced, answered);
     if (JSON.stringify(link) !== before) this.opts.links.save();
-    for (const one of news) this.opts.news?.(one);
+    for (const one of news) this.opts.news?.(one, () => this.read(link, one.space.id));
     for (const message of synced.outbox) await this.collect(link, message);
     for (const sent of link.sent) {
       if (sent.state !== "waiting" || !this.due(sent.id)) continue;
@@ -569,6 +571,13 @@ export class Others {
       ...(cannotNotify && { cannotNotify }),
       ...(side && { behind: side }),
     };
+  }
+
+  /** A space's chat as it is now, leaving it unread: for a notification's words. */
+  private async read(link: LinkRecord, id: string): Promise<LinkChat> {
+    const channel = this.channel(link);
+    if (!channel) throw new DisconnectedError(`${link.name} can't be reached`);
+    return channel(`${LINK_PATH}/spaces/${id}/chat`, LinkChat, {}, ANSWER);
   }
 
   /** The chat of a space there, which the user now has seen, with what was sent that isn't in it yet. */

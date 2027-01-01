@@ -220,6 +220,19 @@ type Props = { link: LinkInfo; data: Spaces; onChanged: () => Promise<unknown>; 
 /** What was changed here and not saved yet. */
 type Edit = { name?: string; on?: boolean; notify?: boolean; sitesAddress?: string; gives?: Partial<LinkGives> };
 
+/** Where the other side's Sites are without anything typed, and what to type if that's nowhere. */
+function sitesHint({ name, saidAddress, operate }: LinkInfo, typed: boolean) {
+  if (typed)
+    return saidAddress
+      ? `What you type here is used. Empty it to use ${saidAddress}, which ${name} says it's at.`
+      : `What you type here is used. Empty it to use the one ${name} says.`;
+  if (saidAddress) return `${name} says it's at ${saidAddress}, which is used unless you type another.`;
+  if (saidAddress === null)
+    return `${name} hasn't been reached over https, so its Sites can't open here. Open it over https, or type its https address.`;
+  if (!operate) return `Comes by itself once ${name} gives you full access.`;
+  return `${name} hasn't said its address. Update it there, or type its https address.`;
+}
+
 /** What of the changes was made after `sent` was, and so isn't saved yet. */
 function unsent({ gives, ...now }: Edit, sent: Edit): Edit {
   const since = <T extends object>(a: T, b: T | undefined) =>
@@ -342,11 +355,11 @@ export function LinkSettings({ link, data, onChanged, onRemoved }: Props) {
                 inputMode="url"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="https://meatspace.example.com"
+                placeholder={link.saidAddress ?? "https://meatspace.example.com"}
                 value={sitesAddress}
                 error={badAddress ? "Enter an https address without a path." : undefined}
                 onChange={(e) => retype({ ...edit, sitesAddress: e.target.value })}
-                hint={`To open Sites of ${link.name}'s spaces here: the https address its Meatspace is reached at, without a path.`}
+                hint={sitesHint(link, !!sitesAddress.trim())}
               />
             )}
             <div className="ms-linked-who">

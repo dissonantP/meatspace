@@ -136,6 +136,8 @@ const Kept = z.object({
   heard: z.record(z.string(), LinkHappened).optional(),
   /** Where the other side's Sites are, as the user here typed it. */
   sitesAddress: z.string().optional(),
+  /** Where it last said it is reached (see `LinkSynced`). */
+  saidAddress: z.string().nullable().optional(),
   /** Counts up when what this link lets reach here gets narrower: addresses of Sites given before then end. */
   sitesEpoch: z.number().int().default(0),
   /** Whether it lets the user here operate its spaces. */
@@ -175,6 +177,7 @@ export type LinkRecord = z.infer<typeof Kept>;
 export const nothingYet = () => ({
   notify: false,
   sitesAddress: undefined,
+  saidAddress: undefined,
   heard: undefined,
   operate: false,
   writes: true,

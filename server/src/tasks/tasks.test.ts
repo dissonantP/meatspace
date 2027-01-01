@@ -460,3 +460,25 @@ test("a prompt run on a logged-out space with no agent waits, and succeeds after
   const [end] = await untilEnded(s, task.id);
   expect(end).toMatchObject({ outcome: "ok" });
 });
+
+test("a run whose agent only asks, its writer being one that may only chat here, isn't ok", async () => {
+  const s = makeServer();
+  const hosts = { box: { command: ["false"], roots: ["/"], level: "chat-only" } };
+  writeFileSync(join(s.dirs.config, "settings.json"), JSON.stringify({ hosts }));
+  const space = await createSpace(s, "W");
+  const asking = prompt(space.id, "reply with May I? <needs-you/>");
+  const theirs = s.tasks.create(asking, { writer: "box" });
+  const own = await create(s, asking);
+  const unmarked = s.tasks.create(prompt(space.id, "reply with May I?"), { writer: "box" });
+  for (const { id } of [theirs, own, unmarked]) {
+    await s.call(`/tasks/${id}/run`, { method: "POST" });
+    await untilEnded(s, id);
+  }
+  expect((await ended(s, theirs.id))[0]).toMatchObject({
+    outcome: "failed",
+    error: expect.stringContaining("asked you instead"),
+  });
+  expect((await ended(s, unmarked.id))[0]).toMatchObject({ outcome: "failed" });
+  // One of the user's may end on a question and has still run.
+  expect((await ended(s, own.id))[0]).toMatchObject({ outcome: "ok" });
+});

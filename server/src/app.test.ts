@@ -5,6 +5,7 @@ import { HealthResponse } from "@meatspace/shared";
 import { expect, test } from "vitest";
 import { makeTestAgents } from "./agents/testing/fake";
 import { createApp } from "./app";
+import { OwnAddress } from "./auth/own-address";
 import { makeTestAuth, sessionCookie } from "./auth/testing";
 import { FakeTerminalBackend } from "./terminals/testing/fake";
 
@@ -37,4 +38,17 @@ test("a site's page without a session shows the login page, as a 401", async () 
   const res = await app.request("/site/some-space/index.html");
   expect(res.status).toBe(401);
   expect(await res.text()).toContain("meatspace");
+});
+
+test("the address is learned from the user's browser alone, not from an agent or a link's user", async () => {
+  const ownAddress = new OwnAddress(mkdtempSync(join(tmpdir(), "meatspace-own-address-")));
+  const agentTokens = { sessionOf: () => "a-session" } as never;
+  const options = { auth, ...makeTestAgents(), webDist, terminals: new FakeTerminalBackend() };
+  const learning = createApp({ ...options, agentTokens, ownAddress });
+  const from = { "sec-fetch-site": "same-origin", referer: "https://one.example.com/" };
+  await learning.request("/api/health", { headers: { ...from, authorization: "Bearer an-agent" } });
+  await learning.request("/api/spaces", { headers: from }, { linkUser: "a-link" });
+  expect(ownAddress.get()).toBeUndefined();
+  await learning.request("/api/health", { headers: { ...from, ...headers } });
+  expect(ownAddress.get()).toBe("https://one.example.com");
 });

@@ -181,6 +181,22 @@ test("A's user chats with a space there in the App, and the agents message both 
   await expect.poll(() => heard(b, support), { timeout: 30_000 }).toContain("done, have a look");
 });
 
+test("A finds the space there by typing its name in the sidebar's search, and opens it", async ({ page }, info) => {
+  await logIn(page, a);
+  await page.goto(`${a.base}/s/${ours}`);
+  const search = page.getByRole("combobox", { name: "Jump to space" });
+  const sidebar = page.getByRole("button", { name: /Toggle spaces sidebar/ });
+  await expect(sidebar).toBeVisible();
+  if (info.project.name === "phone") await sidebar.click();
+  await search.fill("supp");
+  const found = page.getByRole("option", { name: "Support" });
+  await expect(found).toContainText("server");
+  await page.screenshot({ path: `test-results/shots/links-search-${info.project.name}.png` });
+  await search.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/linked/${onA}/${support}`));
+  await expect(page.getByRole("heading", { name: "Support" })).toBeVisible();
+});
+
 test("a second link to B keeps its words to itself", async () => {
   const theirs = await space(c, "Third");
   await prompt(c, theirs, "hi");

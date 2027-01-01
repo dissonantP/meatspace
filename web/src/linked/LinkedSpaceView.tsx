@@ -2,6 +2,7 @@ import type { LinkChatItem } from "@meatspace/shared";
 import { linkedId } from "@meatspace/shared";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
+import { ChatBell } from "../chat/ChatBell";
 import { loadDraftFiles, loadDraftText, saveDraftText } from "../chat/drafts";
 import { InboxRow } from "../chat/InboxRow";
 import { MessageBox } from "../chat/MessageBox";
@@ -196,6 +197,7 @@ export function LinkedSpaceView(props: ViewProps) {
             {linkName &&
               (chat.reachable ? <MachineChip space={{ host: linkName }} /> : <OfflineChip host={linkName} />)}
           </div>
+          <ChatBell chat={kept} />
         </div>
       </header>
       {body}

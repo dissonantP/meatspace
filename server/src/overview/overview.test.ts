@@ -176,6 +176,7 @@ test("only what was seen about logins and notifications", async () => {
     pushover: { userKey: false, appToken: false },
     pushDevices: 0,
     senders: [],
+    chats: [],
     sendMode: "some" as const,
   };
   expect(await ids({ notifications })).toEqual(["notifications"]);

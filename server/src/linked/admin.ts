@@ -77,10 +77,12 @@ export class LinkAdmin {
       on: !off,
       reachable,
       joined: link.peer !== undefined,
+      ...(link.peer && { peer: link.peer }),
       ...(error && { error }),
       changed: changed !== undefined,
       notify: link.notify,
       ...(link.sitesAddress && { sitesAddress: link.sitesAddress }),
+      ...(link.saidAddress !== undefined && { saidAddress: link.saidAddress }),
       ...(way.kind === "dial" && { key: way.key, command: way.command, canAsk: canAsk(way.command) }),
       ...(way.kind === "dial" &&
         way.ask &&

@@ -270,6 +270,24 @@ function usePageShowing() {
   );
 }
 
+function onFrontChange(on: () => void) {
+  const events = ["visibilitychange", "focus", "blur"] as const;
+  for (const e of events) window.addEventListener(e, on);
+  const every = setInterval(on, 1000);
+  return () => {
+    for (const e of events) window.removeEventListener(e, on);
+    clearInterval(every);
+  };
+}
+
+/**
+ * Whether the App is in front of you: showing, in the window that has focus. Also asked every second, as a window left
+ * while a frame in it had focus says nothing.
+ */
+function useInFront() {
+  return useSyncExternalStore(onFrontChange, () => document.visibilityState === "visible" && document.hasFocus());
+}
+
 /** The open space while you're looking at it: `shown` is whether it's on screen (on a phone the navigator can cover it). */
 export function useLookingAt<T>(open: T | undefined, shown: boolean): T | undefined {
   return usePageShowing() && shown ? open : undefined;
@@ -298,13 +316,14 @@ export function useReview(looking: Space | undefined, refresh: () => Promise<voi
   return unseen;
 }
 
-/** Tells the server you're looking at `spaceId`, so it sends no alerts about it, for as long as you are. */
+/** Tells the server you're looking at `spaceId`, so it sends no alerts about it, while the App is in front. */
 export function useWatching(spaceId: string | undefined) {
   const restarts = useRestarts();
+  const inFront = useInFront();
   useEffect(() => {
     void restarts;
-    if (!spaceId) return;
+    if (!spaceId || !inFront) return;
     const stream = new EventSource(`/api/notifications/watching/${encodeURIComponent(spaceId)}`);
     return () => stream.close();
-  }, [spaceId, restarts]);
+  }, [spaceId, restarts, inFront]);
 }

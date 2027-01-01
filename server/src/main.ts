@@ -30,6 +30,7 @@ import { ResumeCutOff, wasAtWork } from "./agents/resume-cut-off";
 import { readNotices } from "./agents/transcripts";
 import { CLIENT_INSTALLER, createApp, endTerminals } from "./app";
 import { MayEmbed } from "./auth/embedding";
+import { OwnAddress } from "./auth/own-address";
 import { ScriptToken } from "./auth/script-token";
 import { hasSessionCookie } from "./auth/session";
 import { Auth } from "./auth/store";
@@ -121,6 +122,7 @@ import { LoadMonitor } from "./system/load";
 import { loadReader } from "./system/read";
 import { Tasks } from "./tasks/tasks";
 import { HerdrCoreBackend } from "./terminals/herdr-core/backend";
+import { hcStarter } from "./terminals/herdr-core/start";
 import { attachTerminalSockets } from "./terminals/socket";
 import { isService, Updates } from "./updates/updates";
 import { readClaudeUsage } from "./usage/claude-usage";
@@ -391,6 +393,7 @@ const handoverStores: Stores = {
   get senders() {
     return notifications.store;
   },
+  chats: { handover: () => notifications.store.chatsHandover() },
   needsYou,
   pins,
   inbox,
@@ -402,6 +405,7 @@ const giving = new Giving({
   agents,
   // With no terminal server there are none open.
   terminals: () => terminals.list().catch(() => []),
+  closeTerminal: (id) => terminals.kill(id),
   // Only a machine with a client can be seen to be off.
   connected: (host) => !machines.has(host) || machines.connected(host),
   levelOf: (host) => levels.ofMachine(host),
@@ -455,7 +459,9 @@ const linkedWorkers = new LinkedWorkers({
     ),
   standings: () => statusesOf(standingOptions),
 });
+const ownAddress = new OwnAddress(dataDir);
 const served = new Served({
+  address: () => ownAddress.get(),
   workers: linkedWorkers,
   links,
   spaces,
@@ -576,7 +582,13 @@ others.start();
 taking.start();
 peers.start(peerSocketPath(config.configDir));
 linkRequests.start();
-sendAlerts({ agents, spaces, updates, ...notifications, happened: (space, event) => links.happened(space, event) });
+sendAlerts({
+  agents,
+  spaces,
+  updates,
+  ...notifications,
+  happened: (space, ...events) => links.happened(space, ...events),
+});
 const moves = new MachineMoves({
   spaces,
   folders: spaceFolders,
@@ -789,8 +801,11 @@ const checkHosts = () => {
 hostsChanged = checkHosts;
 checkHosts();
 // Shells live in herdr-core, or in another machine's client, so they outlive this server.
-const terminals = new TerminalsEverywhere(new HerdrCoreBackend(config.hcSocket), machines, (spaceId) =>
-  spaces.has(spaceId) ? hostOf(spaces.get(spaceId).settings) : undefined,
+// A socket the user named is a core they run themselves.
+const terminals = new TerminalsEverywhere(
+  new HerdrCoreBackend(config.hcSocket, config.hcSocketNamed ? undefined : hcStarter()),
+  machines,
+  (spaceId) => (spaces.has(spaceId) ? hostOf(spaces.get(spaceId).settings) : undefined),
 );
 // Those whose link stopped letting them be while this server was down.
 void linkTerminals.sweep();
@@ -1011,6 +1026,7 @@ const app = createApp({
   shared,
   machineSites,
   linkSites,
+  ownAddress,
   linkMay: linkMayFor(links, sites),
   moves,
   subscriptions,

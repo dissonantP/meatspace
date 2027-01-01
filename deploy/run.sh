@@ -44,9 +44,6 @@ if [[ ${1:-} == run-agents ]]; then
   cd "$(dirname "${BASH_SOURCE[0]}")"
   exec "$node" --title=meatspace-agent main.js "$@"
 fi
-# Terminals need herdr-core, and nothing else starts it after a boot. It runs in its own units, so it
-# outlives the server; best-effort, Terminals just report an error if it can't start.
-"$HOME/.local/bin/hc" server start >/dev/null 2>&1 || true
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # The name is what tools like earlyoom know a process by; only the deployed server has it, not one run for a test.
 exec "$node" --title=meatspace --enable-source-maps server/dist/main.js "$@"

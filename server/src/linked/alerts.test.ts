@@ -1,4 +1,4 @@
-import { LINK_LEVEL, linkApiRoute, type PushAlert } from "@meatspace/shared";
+import { LINK_LEVEL, linkApiRoute, linkedId, type PushAlert } from "@meatspace/shared";
 import { Hono } from "hono";
 import { afterEach, expect, test, vi } from "vitest";
 import { stopServers, until } from "../chain/testing/server";
@@ -10,6 +10,7 @@ import { linkedRoutes } from "./routes";
 import { newRecord } from "./store";
 import { link, type Meatspace, meatspace } from "./testing";
 
+const nothing = async () => ({ items: [] });
 vi.setConfig({ testTimeout: 90_000 });
 const made: Meatspace[] = [];
 afterEach(async () => {
@@ -109,6 +110,35 @@ test("a reply already there when this side hears its message got there still ale
   expect(alerts()).toHaveLength(1);
 });
 
+test("a chat with notifications on says the start of each reply, also of turns this one's user didn't begin", async () => {
+  const { a, b, support, builder, onA, sync, alerts } = await linked();
+  // The link's own notifications stay off: the bell is enough.
+  const key = linkedId(onA, support.id);
+  await a.s.call("/notifications", { method: "PATCH", body: { events: { updates: false }, chat: { key, on: true } } });
+  await sync();
+  await b.s.ask(builder, "hello there");
+  await sync();
+  await sync();
+  await until(() => alerts().length, "the reply");
+  expect(alerts()).toHaveLength(1);
+  expect(alerts()[0]).toMatchObject({ title: "server: Support", url: `/linked/${onA}/${support.id}` });
+  expect(alerts()[0]?.body).toContain("hello there");
+});
+
+test("a linked chat's old reply isn't quoted again for a turn whose words aren't passed on", async () => {
+  const sent: PushAlert[] = [];
+  const alert = linkedAlerts({
+    store: { watches: () => true } as never,
+    notifier: { notify: async (one: PushAlert) => void sent.push(one) } as never,
+    watching: new Watching(),
+  });
+  const space = { id: "s1" as never, name: "Support", state: "idle" as const };
+  const news = { link: { id: "l1", name: "server", notify: false }, space, since: "2030-01-01T00:00:01.000Z" };
+  const old = async () => ({ items: [{ kind: "agent" as const, at: "2030-01-01T00:00:00.000Z", text: "before" }] });
+  await alert({ ...news, events: ["replied"] }, old);
+  expect(sent).toEqual([]);
+});
+
 test("the switches of Admin › Notifications and a space in view hold these back too", async () => {
   const { a, b, support, builder, onA, sync, alerts } = await linked();
   a.links.change(onA, { notify: true });
@@ -175,12 +205,12 @@ test("an id of the other side's that names what every object has is only an id, 
 
   const sent: PushAlert[] = [];
   const alert = linkedAlerts({
-    store: { alerts: () => true } as never,
+    store: { alerts: () => true, watches: () => false } as never,
     notifier: { notify: async (one: PushAlert) => void sent.push(one) } as never,
     watching: new Watching(),
   });
   const space = { id: "s1" as never, name: "n".repeat(400), state: "idle" as const };
-  alert({ link: { id: "l1", name: "server" }, space, event: "updates" });
+  alert({ link: { id: "l1", name: "server", notify: true }, space, events: ["updates"] }, nothing);
   expect(sent[0]?.title).toHaveLength(250);
 });
 
@@ -203,14 +233,15 @@ test("what a peer says is limited, and an older one says nothing", () => {
 test("one link can only set off so many", () => {
   const sent: PushAlert[] = [];
   const alert = linkedAlerts({
-    store: { alerts: () => true } as never,
+    store: { alerts: () => true, watches: () => false } as never,
     notifier: { notify: async (one: PushAlert) => void sent.push(one) } as never,
     watching: new Watching(),
   });
   const space = { id: "s1" as never, name: "Support", state: "idle" as const };
-  for (let i = 0; i < 100; i++) alert({ link: { id: "l1", name: "server" }, space, event: "updates" });
+  for (let i = 0; i < 100; i++)
+    alert({ link: { id: "l1", name: "server", notify: true }, space, events: ["updates"] }, nothing);
   expect(sent).toHaveLength(30);
-  alert({ link: { id: "l2", name: "other" }, space, event: "updates" });
+  alert({ link: { id: "l2", name: "other", notify: true }, space, events: ["updates"] }, nothing);
   expect(sent).toHaveLength(31);
 });
 

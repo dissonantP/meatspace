@@ -277,7 +277,7 @@ export class HandoverTaker {
     if (under !== job.under) notes.push("The place picked for them is gone: they're under Home");
     const lost = new Set(this.lost(got).map((r) => r.id));
     const names = this.takeLibrary(job, parts.library);
-    const arrival = this.arrival(handed, job, under, lost, names, (path) =>
+    const arrival = this.arrival(handed, job, bundle.machine, under, lost, names, (path) =>
       notes.push(`The folder ${path} isn't there`),
     );
     for (const [name, state] of statesOf(stores))
@@ -358,6 +358,7 @@ export class HandoverTaker {
   private arrival(
     handed: Handed,
     { link, gone = [] }: Job,
+    machine: string | undefined,
     under: string,
     lost: ReadonlySet<string>,
     names: Names | undefined,
@@ -374,7 +375,7 @@ export class HandoverTaker {
       },
       under,
       from: link,
-      origin: arrivingOrigin(handed.spaces, link),
+      origin: arrivingOrigin(handed.spaces, link, machine),
       workflow: (id) => (names ? names.flows[id]?.id : id),
       role: (id) => names?.roles[id]?.id ?? id,
       words: (text) => (names ? renamedIn(names, text) : text),
@@ -469,7 +470,7 @@ export class HandoverTaker {
       notes,
       runs: shown,
       spaces: names,
-      seen: fingerprint(got, notes, shown),
+      seen: fingerprint(bundle.machine, got, notes, shown),
       gone: [
         ...spaces.map((s) => s.settings.folder?.path),
         ...sessions.map((r) => r.cwd),
@@ -591,6 +592,7 @@ export class HandoverTaker {
       ...(unrun.length ? [`${names(unrun)}: a schedule's folder is gone`] : []),
       ...(capped.length ? [`${names(capped)}: permission mode lowered to ${MODE_NAMES[cap] ?? cap}`] : []),
       ...unlimitedNotes(bundle.lower, name),
+      ...heldNotes(bundle, got, library.names, name),
       ...(sites.length ? [`${names(sites)}: Site pages run here with your full access`] : []),
       ...this.libraryNotes(got, library),
       ...(tasks.some((t) => t.enabled && !offBecause(t, library.names))
@@ -665,6 +667,29 @@ export const unlimitedNotes = (lower: Bundle["lower"], name: (id: string) => str
     const who = held.length > 5 ? `${held.length} spaces` : held.map((l) => name(l.space)).join(", ");
     return `${who}: no longer limited to ${LEVEL_NAMES[level]} toward other spaces`;
   });
+
+/** The schedules that arrive on and whose runs only ask, as who wrote their words isn't coming. */
+function heldNotes(
+  { machine }: Bundle,
+  { handed, tasks }: ReturnType<typeof read>,
+  names: Names,
+  name: (id: string) => string,
+): string[] {
+  // Which link it is changes nothing of who is held.
+  const origin = arrivingOrigin(handed.spaces, "old", machine);
+  return tasks.flatMap((t) =>
+    t.enabled &&
+    !offBecause(t, names) &&
+    t.action.kind !== "process" &&
+    !t.link &&
+    t.fromHost !== undefined &&
+    origin(t.fromHost, t.spaceId) !== undefined
+      ? [
+          `${name(t.spaceId)}: schedule ${t.name} was written by an agent that can only chat here, so each run asks you instead of doing it. Edit its prompt to make it yours`,
+        ]
+      : [],
+  );
+}
 
 const LEVEL_NAMES = { isolated: "Isolated", "replies-only": "Replies only", "chat-only": "Chat only", full: "Full" };
 
@@ -768,6 +793,7 @@ function runs({ spaces, sessions, tasks, waiting }: ReturnType<typeof read>, nam
 
 /** What was shown, and all of what's taken that decides what runs: a bundle that differs in it isn't the one read. */
 function fingerprint(
+  machine: string | undefined,
   { parts, spaces, sessions, tasks, waiting, senders }: ReturnType<typeof read>,
   notes: string[],
   shown: Run[],
@@ -782,6 +808,8 @@ function fingerprint(
     senders,
     notes,
     shown,
+    // Whose words arrive as this machine's own.
+    machine,
   ];
   return createHash("sha256").update(JSON.stringify(of)).digest("hex");
 }

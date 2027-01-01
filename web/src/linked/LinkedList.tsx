@@ -38,6 +38,16 @@ function rowsOf(spaces: LinkedSpaceRow[], isOpen: (s: LinkedSpaceRow) => boolean
   });
 }
 
+/** A linked space's mark: what it was doing when last heard isn't what it's doing now. */
+export function LinkedMark({ space, reachable }: { space: LinkedSpaceRow; reachable: boolean }) {
+  if (space.needsYou) return <NeedsYouMark />;
+  return (
+    <span className="ms-icon">
+      <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
+    </span>
+  );
+}
+
 function Link({
   linked,
   data,
@@ -128,14 +138,7 @@ function Link({
               icons={
                 <>
                   <Lines lines={lines} />
-                  {space.needsYou ? (
-                    <NeedsYouMark />
-                  ) : (
-                    <span className="ms-icon">
-                      {/* What it was doing when last heard isn't what it's doing now. */}
-                      <StateIndicator state={space.unread ? "new" : reachable ? space.state : "idle"} dot />
-                    </span>
-                  )}
+                  <LinkedMark space={space} reachable={reachable} />
                 </>
               }
               actions={

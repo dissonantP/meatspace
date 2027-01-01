@@ -31,6 +31,8 @@ export type Stores = {
   descriptions: SpaceDescriptions;
   summaries: SpaceSummaries;
   senders: NotificationStore;
+  /** The chats that notify. */
+  chats: { handover: () => ReturnType<NotificationStore["chatsHandover"]> };
   needsYou: NeedsYou;
   pins: PinsSetting;
   inbox: InboxStore;
@@ -56,6 +58,7 @@ export const ORDER = [
   "descriptions",
   "summaries",
   "senders",
+  "chats",
   "needsYou",
   "pins",
   "inbox",

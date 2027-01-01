@@ -22,6 +22,8 @@ export type Config = {
   claudeDir: string;
   /** herdr-core's client socket, which holds the terminals. */
   hcSocket: string;
+  /** The user said where it is (MEATSPACE_HC_SOCKET). */
+  hcSocketNamed: boolean;
   /** Where scripts/install-speech.sh put speech recognition, if it was run. */
   speechDir: string;
   /** When set, the only peer address served (the reverse proxy); others are dropped. */
@@ -60,6 +62,7 @@ export function loadConfig(env = process.env): Config {
     // Right from both server/src (dev, tsx) and server/dist (the bundle), which sit at the same depth.
     webDist: resolve(import.meta.dirname, "../../web/dist"),
     claudeDir: resolve(setting(env, "CLAUDE_DIR") ?? join(homedir(), ".claude")),
+    hcSocketNamed: setting(env, "HC_SOCKET") !== undefined,
     hcSocket: setting(env, "HC_SOCKET") ?? defaultHcSocket(env, process.getuid?.() ?? 0),
     speechDir: resolve(setting(env, "SPEECH_DIR") ?? join(homedir(), ".local/share/meatspace/speech")),
     ...(setting(env, "ALLOWED_SOURCE") ? { allowedSource: setting(env, "ALLOWED_SOURCE") } : {}),

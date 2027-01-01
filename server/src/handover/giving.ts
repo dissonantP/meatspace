@@ -5,6 +5,7 @@ import {
   type AgentSession,
   HandoverGrant,
   type HandoverGrantRequest,
+  type HandoverName,
   type HandoverPick,
   type HandoverPicked,
   HandoverScope,
@@ -38,7 +39,8 @@ export type GivingOptions = {
     sleepNow(id: string): Promise<unknown>;
     holdForMove(spaces: readonly string[], to: string, doing?: string): () => void;
   };
-  terminals: () => Promise<readonly { spaceId: string }[]>;
+  terminals: () => Promise<readonly { id: string; spaceId: string }[]>;
+  closeTerminal: (id: string) => Promise<unknown>;
   connected: (host: string) => boolean;
   levelOf: (host: string) => MachineLevel;
   /** Whether the space is being moved to another machine now. */
@@ -109,12 +111,39 @@ export class Giving {
     return this.grants.map(({ applied: _, pick: __, ...grant }) => grant);
   }
 
+  /** `list`, and what terminals are open in those still to be taken. */
+  async listed(): Promise<HandoverGrant[]> {
+    return Promise.all(
+      this.list().map(async (grant) =>
+        grant.state === "offered" || grant.state === "frozen"
+          ? { ...grant, terminals: (await this.terminalsIn(grant.spaces)).map((t) => t.space) }
+          : grant,
+      ),
+    );
+  }
+
   async pick(picked: HandoverPick): Promise<HandoverPicked> {
-    return this.spacesOf(picked);
+    const found = this.spacesOf(picked);
+    return { ...found, terminals: (await this.terminalsIn(found.spaces)).map((t) => t.space) };
+  }
+
+  private async terminalsIn(spaces: readonly HandoverName[]) {
+    const byId = new Map(spaces.map((s) => [s.id, s]));
+    return (await this.opts.terminals()).flatMap(({ id, spaceId }) => {
+      const space = byId.get(spaceId);
+      return space ? [{ id, space }] : [];
+    });
+  }
+
+  /** Ends the terminals open in the spaces of a grant that's still to be taken. */
+  async closeTerminals(id: string) {
+    const grant = this.must(id);
+    if (grant.state !== "offered" && grant.state !== "frozen") return;
+    for (const terminal of await this.terminalsIn(grant.spaces)) await this.opts.closeTerminal(terminal.id);
   }
 
   /** `but`: the grant whose own spaces aren't in its way. */
-  private spacesOf({ space, scope }: HandoverPick, but?: string): HandoverPicked {
+  private spacesOf({ space, scope }: HandoverPick, but?: string): Omit<HandoverPicked, "terminals"> {
     const { spaces } = this.opts.stores;
     const { settings } = spaces.get(space);
     const host = hostOf(settings);
@@ -137,7 +166,7 @@ export class Giving {
     return { spaces: picked, ...(!isMeatspaceHost(host) && { machine: host }), problems };
   }
 
-  async grant({ link: linkId, ...pick }: HandoverGrantRequest): Promise<HandoverGrant> {
+  async grant({ link: linkId, closeTerminals, ...pick }: HandoverGrantRequest): Promise<HandoverGrant> {
     this.expire();
     const link = this.linked(linkId);
     const { spaces, problems } = this.spacesOf(pick);
@@ -155,6 +184,7 @@ export class Giving {
     };
     this.grants.push(grant);
     this.save();
+    if (closeTerminals) await this.closeTerminals(grant.id);
     const { pick: _, ...made } = grant;
     return made;
   }
@@ -293,9 +323,11 @@ export class Giving {
       return level === "full" ? [] : [{ space: id, level }];
     });
     return this.blockers(grant).then((blockers) => {
+      const machine = this.spacesOf(grant.pick, grant.id).machine;
       const bundle = {
         version: BUNDLE_VERSION,
         zone: timeZone(),
+        ...(machine && this.opts.levelOf(machine) === "full" && { machine }),
         grant: grant.id,
         spaces: grant.spaces,
         parts,
@@ -372,8 +404,9 @@ export class Giving {
         ? [`${name(s.spaceId as string)}'s agent is working or waiting for an answer`]
         : [],
     );
-    const open = (await this.opts.terminals()).flatMap((t) =>
-      spaces.has(t.spaceId) ? [`A terminal is open in ${name(t.spaceId)}`] : [],
+    const open = (await this.terminalsIn(grant.spaces)).map(
+      ({ space }) =>
+        `A terminal is open in ${name(space.id)}: close it in Admin › Links on the Meatspace offering the spaces`,
     );
     const commands = stores.tasks
       .commandsRunning()

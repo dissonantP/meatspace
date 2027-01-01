@@ -1,5 +1,6 @@
 import type { Terminal } from "@meatspace/shared";
 import { useEffect, useId, useState } from "react";
+import { ToCopy } from "../admin/MachineStatus";
 import { errorText } from "../api";
 import { linkedParts } from "../linked/address";
 import type { Space } from "../spaces/spaces";
@@ -21,6 +22,17 @@ type Props = {
   /** Opens a terminal (none: the first); `replace` for a correction Back shouldn't stop at. */
   onOpen: (id: string | undefined, replace?: boolean) => void;
 };
+
+/** Why there are no terminals. A line after the first is the command that puts it right. */
+function Unavailable({ error, onRetry }: { error: string; onRetry: () => void }) {
+  const [why = "", command] = error.split("\n");
+  return (
+    <div className="ms-terminals-unavailable">
+      <ErrorState message={why} onRetry={onRetry} />
+      {command && <ToCopy label="Command" text={command} />}
+    </div>
+  );
+}
 
 /** A space's Terminals tab: a tab per terminal, with rename and close on the open one, New terminal (opens at once in the space's folder), and the open terminal. */
 export function Terminals({ space, open, onOpen }: Props) {
@@ -61,7 +73,7 @@ export function Terminals({ space, open, onOpen }: Props) {
     }
   };
 
-  if (!terminals) return listError ? <ErrorState message={listError} onRetry={refresh} /> : <LoadingState />;
+  if (!terminals) return listError ? <Unavailable error={listError} onRetry={refresh} /> : <LoadingState />;
   return (
     <div className="ms-terminals">
       <div className="ms-terminals-strip">

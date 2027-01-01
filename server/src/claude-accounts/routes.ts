@@ -14,7 +14,7 @@ import { usersOnly } from "../auth/middleware";
 import type { AccountsWork } from "../hosts/work";
 import { withBody, withQuery } from "../http";
 import type { AccountShare } from "../machines/account-share";
-import { type TerminalBackend, TerminalRequestError } from "../terminals/backend";
+import { type TerminalBackend, TerminalRequestError, TerminalsUnavailableError } from "../terminals/backend";
 import { AccountError } from "./files";
 import type { AccountWatch } from "./watch";
 
@@ -57,7 +57,7 @@ export function claudeAccountRoutes({ accounts, watch, terminals, spaces, share 
   return new Hono()
     .onError((e, c) => {
       if (e instanceof AccountError || e instanceof TerminalRequestError) return c.json({ error: e.message }, 400);
-      if (e instanceof HostError) return c.json({ error: e.message }, 503);
+      if (e instanceof HostError || e instanceof TerminalsUnavailableError) return c.json({ error: e.message }, 503);
       throw e;
     })
     .get("/", usersOnly, withQuery(Query), async (c) => c.json(await watch.look(c.var.query.host ?? meatspaceHost())))

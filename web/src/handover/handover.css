@@ -11,9 +11,15 @@
   border-bottom: var(--bw) solid var(--border);
 }
 .ms-handover-row {
-  justify-content: space-between;
   padding-bottom: var(--sp-4);
   border-bottom: var(--bw) solid var(--border);
+}
+/* What it says takes the room, so its buttons sit together. */
+.ms-handover-row > :first-child {
+  margin-right: auto;
+}
+.ms-handover-blocked {
+  color: var(--danger);
 }
 .ms-handover-muted {
   color: var(--muted);

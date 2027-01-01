@@ -15,7 +15,7 @@ What to know first:
 - **Claude Code** (the `claude` command on your `PATH`), logged in to a Claude subscription. Check with `claude auth status`; if it says you're not logged in, run `claude` once and sign in. Meatspace uses that login for every agent and never calls the Claude API itself. It can also be on [another machine](#background-work) instead of this one.
 - **Linux or macOS.** Windows isn't supported.
 
-Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. The server connects to an `hc` that is already running (set `MEATSPACE_HC_SOCKET` if its socket isn't in the default place). The Linux service also tries `~/.local/bin/hc server start` at launch, and the Terminals tab says so when it is down.
+Optional: herdr-core (`hc`, a separate program) holds the shells behind the Terminals tab. Without it everything else works and Terminals doesn't. Install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh` ([herdr-core](https://github.com/herdrdev/herdr-core)). The server starts it (`hc server start`, from `~/.local/bin` or the `PATH`) whenever Terminals need it, and the Terminals tab says why if it can't. With `MEATSPACE_HC_SOCKET` set, for a socket that isn't in the default place, running it is up to you.
 
 ## Install and run
 
@@ -290,10 +290,10 @@ A machine you've already added that runs a Meatspace of its own by the same acco
 
 The Sites of a linked Meatspace's spaces (those on its own machine) open in your App once it gives yours Full access. They're served by that Meatspace, so your browser has to reach it over https.
 
-1. In Admin › Links, on the link to it, enter that address under "Address for … Sites": https and the host, no path, such as `https://meatspace.example.com`.
+1. Sign in to that Meatspace over https once. It takes the address from your browser and tells the links it gives Full access, so there's nothing to type. One already signed in takes it from its next use; if you reach it at several addresses, sign in at the one to use. To use another one, enter it in Admin › Links, on the link to it, under "Address for … Sites": https and the host, no path, such as `https://meatspace.example.com`.
 2. A login proxy in front of that Meatspace has to let the paths starting `/linked-site/` through without its sign-in, and leave their `Content-Security-Policy` header as it is. Such a page is kept apart from everything else, so your browser sends no login with what it asks for. **The key in the address is then the protection**, as for [a Site on a machine](#sites-on-the-machine): a proxy's access log shows it.
 
-As there, pick an address outside the domain of any login cookie you use in front of your own Meatspace.
+As there, the address should be outside the domain of any login cookie you use in front of your own Meatspace: if the one it says is inside it, type one that isn't.
 
 ### Take from a linked Meatspace
 
@@ -402,6 +402,6 @@ To move such a machine to the client, open it in Admin › Ephemeral environment
 
 - **The page loads but every request is dropped:** `MEATSPACE_ALLOWED_SOURCE` is set to an address your browser doesn't connect from.
 - **First run says an agent CLI isn't ready:** `claude --version` and `claude auth status` must work in the environment the server runs in; under a service that has a smaller `PATH` than your shell.
-- **Terminals tab is empty or errors:** herdr-core isn't running or its socket isn't where the server looks (`MEATSPACE_HC_SOCKET`).
+- **Terminals tab errors:** it says whether herdr-core is missing or didn't start. With `MEATSPACE_HC_SOCKET` set, check that it's running at that socket.
 - **A Site on another machine doesn't show:** `meatspace-client status` there says where the client serves its Sites. Once a space there has one, `curl https://sites.example.com` has to answer "There's no Site at this address"; anything else comes from the web server or on the way to it.
 - **A machine doesn't connect:** Admin › Ephemeral environments says why. The same by hand, as the account Meatspace runs as: `ssh -o BatchMode=yes myhost '~/.local/bin/meatspace-client status'` has to answer without asking anything.

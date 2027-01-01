@@ -6,16 +6,19 @@ import type { SpaceState } from "../handover/state";
 import { writeJsonFile } from "../json-file";
 import { SpaceNotFoundError, type SpaceStore } from "./store";
 
+/** The turn that gave a space new updates: whether the user began it, and what it replied, if anything. */
+export type UpdateTurn = { fromUser: boolean; reply?: string | undefined };
+
 /**
  * Which spaces have new updates, in `<config>/space-updates.json`: a space gets them when a turn
  * of its agent that is news ends (the user's, or another agent's message, report, brief or task
- * result; not a briefing alone), and loses them when the user opens it (`seen`). Push alerts
- * follow only the user's turns (`fromUser`), so agents talking to each other don't buzz the phone.
+ * result; not a briefing alone), and loses them when the user opens it (`seen`). The listeners
+ * hear who began the turn (`fromUser`), so agents talking to each other don't buzz the phone.
  */
 export class SpaceUpdates {
   private readonly file: string;
   private readonly updated: Set<string>;
-  private readonly listeners = new Set<(spaceId: string) => void>();
+  private readonly listeners = new Set<(spaceId: string, turn: UpdateTurn) => void>();
 
   constructor(
     dataDir: string,
@@ -33,12 +36,12 @@ export class SpaceUpdates {
       if (!spaceId) return;
       if (e.quiet) return;
       this.change(() => this.updated.add(spaceId));
-      if (e.fromUser) for (const listener of this.listeners) listener(spaceId);
+      for (const listener of this.listeners) listener(spaceId, { fromUser: e.fromUser, reply: e.reply });
     });
   }
 
-  /** Calls `listener` with each space that gets new updates from a turn of the user's (again, if it already had some). */
-  onUpdated(listener: (spaceId: string) => void) {
+  /** Calls `listener` with each space that gets new updates (again, if it already had some). */
+  onUpdated(listener: (spaceId: string, turn: UpdateTurn) => void) {
     this.listeners.add(listener);
   }
 

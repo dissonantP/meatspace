@@ -2,7 +2,6 @@ import { EventEmitter } from "node:events";
 import { realpathSync } from "node:fs";
 import { relative, sep } from "node:path";
 import {
-  type AlertEvent,
   LINK_LEVEL,
   type LinkBehind,
   type LinkChange,
@@ -105,8 +104,10 @@ export class Links extends EventEmitter<{
   }
 
   /** A space here had an event that alerts, which the links that show it pass on. */
-  happened(space: string, event: AlertEvent) {
-    this.store.value.happened[space] = { ...this.happenedIn(space), [event]: new Date().toISOString() };
+  happened(space: string, ...events: (keyof LinkHappened)[]) {
+    const at = new Date().toISOString();
+    const now = Object.fromEntries(events.map((event) => [event, at]));
+    this.store.value.happened[space] = { ...this.happenedIn(space), ...now };
     this.store.save();
   }
 

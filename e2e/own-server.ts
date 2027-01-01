@@ -13,7 +13,8 @@ const root = join(import.meta.dirname, "..");
  * login` asks for a code, then makes it (and logs the host "fake", running the scripted agent, back in), and `logOut()`
  * removes it, with the agent's own `logged-out` file. `restart()` keeps the config.
  */
-export function ownServer(port: number, { home = false, level = "" } = {}) {
+/** `hc`: the socket of a herdr-core that's the run's own, for one with a home of its own to have terminals. */
+export function ownServer(port: number, { home = false, level = "", hc = "" } = {}) {
   const dir = join(tmpdir(), `meatspace-e2e-own-${port}`);
   rmSync(dir, { recursive: true, force: true });
   const bin = join(dir, "bin");
@@ -62,7 +63,7 @@ esac
       HOME: join(dir, "home"),
       XDG_RUNTIME_DIR: join(dir, "run"),
       XDG_CONFIG_HOME: join(dir, "home", ".config"),
-      MEATSPACE_HC_SOCKET: join(dir, "no-hc.sock"),
+      MEATSPACE_HC_SOCKET: hc || join(dir, "no-hc.sock"),
     }),
   };
   const base = `http://127.0.0.1:${port}`;

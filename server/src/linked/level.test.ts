@@ -17,7 +17,7 @@ test("what can be asked over a link changes only with its level", () => {
     .slice(0, 16);
   // If the other side needs this change for something to work, raise LINK_LEVEL (shared/src/linked.ts). Then put
   // the new pair here.
-  expect([LINK_LEVEL, hash]).toEqual([1, "1af2d67ad787b868"]);
+  expect([LINK_LEVEL, hash]).toEqual([2, "601790e906cdbf9c"]);
 });
 
 test("a release from before levels is level with this one only if it takes workers", () => {

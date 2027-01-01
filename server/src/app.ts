@@ -20,6 +20,7 @@ import { agentRoutes } from "./agents/routes";
 import { schemeRoutes } from "./appearance/scheme";
 import { framedOnlyBy, type MayEmbed, mayEmbedRoutes } from "./auth/embedding";
 import { requireSession, usersOnly } from "./auth/middleware";
+import type { OwnAddress } from "./auth/own-address";
 import { type AuthRouteOptions, authRoutes } from "./auth/routes";
 import type { ScriptToken } from "./auth/script-token";
 import type { Auth } from "./auth/store";
@@ -154,6 +155,7 @@ export function createApp({
   machineSites,
   moves,
   linkSites,
+  ownAddress,
   linkMay,
   activity,
   instructions,
@@ -237,6 +239,7 @@ export function createApp({
   moves?: MachineMoves;
   /** This one's Sites as linked Meatspaces open them; left out by tests that don't use them. */
   linkSites?: LinkSites;
+  ownAddress?: OwnAddress;
   /** Which docs a linked one's move may rewrite wiki links in; without it, none. */
   linkMay?: LinkMay;
   activity: ActivityLog;
@@ -296,7 +299,8 @@ export function createApp({
   // Without the user's setting it's closed.
   const decides =
     across ?? (spaces && new AcrossMachines({ spaces: spaces.store, agents, setting: () => "off", levels }));
-  const authApi = authRoutes(auth, { onLogout, setupToken, cliReady });
+  const onSignIn = (c: Context) => ownAddress?.seen(c, { signIn: true });
+  const authApi = authRoutes(auth, { onLogout, setupToken, cliReady, onSignIn });
   const sites = spaces && new Sites(spaces.store, spaces.folders);
   const approve = askOnPermissionCard(agents, spaces?.store);
   const open = new Set(authApi.open.routes.map((r) => `${r.method} /api${r.path}`));
@@ -350,6 +354,11 @@ export function createApp({
     .route("/api", scriptToken && spaceAgents ? scriptRoutes(scriptToken, spaceAgents) : new Hono())
     // Everything under /api after this needs a session: the user's, or an agent's.
     .use("/api/*", requireSession(auth, { agents: agentTokens }))
+    // Only the user's own browser says where they reach this Meatspace: not an agent, nor a link's user.
+    .use("/api/*", async (c, next) => {
+      if (!c.get("agentSession") && c.get("linkUser") === undefined) ownAddress?.seen(c);
+      await next();
+    })
     .use("/api/flows/*", flowBodyLimit)
     // An agent's calls act only on its own machine, but for what `across` allows.
     .use(

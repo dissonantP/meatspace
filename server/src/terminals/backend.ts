@@ -24,6 +24,9 @@ export interface AttachOptions {
 /** A request the backend refuses for a reason the caller can act on (a taken name, a missing folder). */
 export class TerminalRequestError extends Error {}
 
+/** There's nothing to hold shells here; the message says why, for the user. */
+export class TerminalsUnavailableError extends Error {}
+
 export type SpawnOptions = {
   spaceId: string;
   name?: string;

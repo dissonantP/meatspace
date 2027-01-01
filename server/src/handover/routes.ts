@@ -18,11 +18,15 @@ export const handoverRoutes = ({ giving, taker }: { giving: Giving; taker: Hando
       throw e;
     })
     .use(usersOnly)
-    .get("/", (c) => c.json({ grants: giving.list(), taking: taker.status() }))
+    .get("/", async (c) => c.json({ grants: await giving.listed(), taking: taker.status() }))
     .post("/pick", withBody(HandoverPick), async (c) => c.json(await giving.pick(c.var.body)))
     .post("/grants", withBody(HandoverGrantRequest), async (c) => c.json(await giving.grant(c.var.body), 201))
     .delete("/grants/:id", (c) => {
       giving.cancel(c.req.param("id"));
+      return c.body(null, 204);
+    })
+    .post("/grants/:id/close-terminals", async (c) => {
+      await giving.closeTerminals(c.req.param("id"));
       return c.body(null, 204);
     })
     .post("/grants/:id/remove", (c) => {

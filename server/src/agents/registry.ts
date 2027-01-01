@@ -31,6 +31,8 @@ export const SessionRecord = AgentSession.pick({
   mode: z.string().optional(),
   /** The mode to go back to, while it's in Ask mode for a turn over a link. */
   modeBefore: z.string().optional(),
+  /** Whose message it was, while `modeBefore` is there (see AgentSession). */
+  askFrom: z.string().optional(),
   /** The model picked for it in the App, restored when it's loaded. */
   model: z.string().optional(),
   /** The thinking level picked for it in the App, restored when it's loaded. */
@@ -124,7 +126,8 @@ export class Registry {
   handover(): SpaceState<SessionRecord[]> {
     return {
       schema: z.array(SessionRecord),
-      export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)),
+      // `askFrom` is this side's name for a link of its own: no other Meatspace's to hear.
+      export: ({ sessions }) => this.records.filter((r) => sessions.has(r.id)).map(({ askFrom: _, ...r }) => r),
       import: (part, { spaces, sessions, logs, mode, folder, lost, role: named }) => {
         for (const { id, role } of part) {
           if (!SESSION_ID.test(id)) throw new Error(`bad session id: ${id}`);
@@ -142,6 +145,7 @@ export class Registry {
               lost: ______,
               earlier,
               modeBefore,
+              askFrom: _______,
               role,
               ...r
             }) => ({

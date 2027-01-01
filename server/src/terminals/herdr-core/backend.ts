@@ -42,8 +42,26 @@ function ours(t: WireTerminal): Terminal | null {
 /** Shells held by herdr-core (the hc session-holder), so they outlive meatspace. */
 export class HerdrCoreBackend implements TerminalBackend {
   private readonly client: HcClient;
-  constructor(socketPath: string) {
+
+  /** `start`: starts a core that isn't running; without it, one is the user's to start. */
+  constructor(
+    socketPath: string,
+    private readonly start?: () => Promise<void>,
+  ) {
     this.client = new HcClient(socketPath);
+  }
+
+  /** Runs a call to the core, starting the core first if nothing answers at its socket. */
+  private async reach<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      // Its socket is missing or refuses: the call never left, so it can go again.
+      const { code } = e as NodeJS.ErrnoException;
+      if (!this.start || (code !== "ENOENT" && code !== "ECONNREFUSED")) throw e;
+      await this.start();
+      return call();
+    }
   }
 
   async spawn({ spaceId, name, cwd, remote }: SpawnOptions): Promise<Terminal> {
@@ -55,7 +73,7 @@ export class HerdrCoreBackend implements TerminalBackend {
         ...(remote && { [REMOTE_CWD_LABEL]: cwd }),
       };
       const shell = remote ? { argv: remote.argv, labels } : { cwd, labels };
-      return toTerminal(await this.client.runShell(shell), spaceId);
+      return toTerminal(await this.reach(() => this.client.runShell(shell)), spaceId);
     } catch (e) {
       // The core's own refusals (a taken name, a folder that isn't there) are the caller's to fix.
       if (e instanceof HcError) throw new TerminalRequestError(e.message);
@@ -64,13 +82,13 @@ export class HerdrCoreBackend implements TerminalBackend {
   }
 
   async list(spaceId?: string): Promise<Terminal[]> {
-    const all = (await this.client.listTerminals()).flatMap((t) => ours(t) ?? []);
+    const all = (await this.reach(() => this.client.listTerminals())).flatMap((t) => ours(t) ?? []);
     return all.filter((t) => spaceId === undefined || t.spaceId === spaceId);
   }
 
   async get(id: string): Promise<Terminal | null> {
     try {
-      const t = await this.client.getTerminal(id);
+      const t = await this.reach(() => this.client.getTerminal(id));
       return ours(t);
     } catch (e) {
       // The core refusing the id at all (`not_found`, or `machine_unknown` for `x/y`) means no such terminal.

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ActivityPage,
-  type AlertEvent,
   type HearAboutSubspaces,
   HOME_SPACE_ID,
   InboxEntryList,
+  type LinkHappened,
   type PromptRequest,
   type PushAlert,
   Space,
@@ -116,7 +116,7 @@ export function makeServer(
     happened,
   }: {
     /** What main.ts passes on to links. */
-    happened?: (space: string, event: AlertEvent) => void;
+    happened?: (space: string, ...events: (keyof LinkHappened)[]) => void;
     linkRefuses?: TrackerOptions["linkRefuses"] & TasksOptions["linkRefuses"];
     describeIdle?: boolean;
     judge?: Summarizer;

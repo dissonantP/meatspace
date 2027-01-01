@@ -278,6 +278,12 @@ export class Chain {
     return entry;
   }
 
+  /** Whether the agent `to` was told not to act on the entry `id`, but only to ask (see chatOnlyNote). */
+  heldTo(id: string, to: string): boolean {
+    const entry = this.opts.inbox.get(id);
+    return !!entry && !!this.limitedSource(entry, to);
+  }
+
   /** See MachineLevels.originIn. */
   originIn(origin: string, spaceId: string | undefined): string {
     return this.opts.levels.originIn(origin, spaceId);
@@ -660,7 +666,8 @@ export class Chain {
               fromHost: this.opts.levels.trustedFrom(saidElsewhere(entry)) ? undefined : saidElsewhere(entry),
             };
       // Forced, not just asked of it (chatOnlyNote).
-      const askFirst = isLinkedOrigin(hostIn(this.limitedSource(entry, to) ?? ""));
+      const saidFrom = hostIn(this.limitedSource(entry, to) ?? "");
+      const askFirst = isLinkedOrigin(saidFrom) ? this.opts.levels.linkNameOf(saidFrom) : undefined;
       // A turn that's running takes it as a steer; one that ended meanwhile is told so, and it goes as a prompt.
       // Not one that must run in Ask mode, which waits for a turn of its own.
       const steered =

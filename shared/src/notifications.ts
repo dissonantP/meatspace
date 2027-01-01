@@ -25,6 +25,11 @@ export const NotificationSettings = z.object({
   senders: z.array(z.string()),
   /** Whether every space (all), none (none) or only the `senders` (some) may send their own notifications. */
   sendMode: SendMode,
+  /**
+   * The chats that notify with each reply and question, whatever `events` says: space ids, and `linkedId`s for a
+   * linked Meatspace's spaces.
+   */
+  chats: z.array(z.string()),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
@@ -42,6 +47,8 @@ export const NotificationSettingsChange = z.object({
   senders: z.array(z.string()).optional(),
   /** Only the user can set it. */
   sendMode: SendMode.optional(),
+  /** Turns one chat's notifications on or off; only the user can. */
+  chat: z.object({ key: z.string().min(1).max(200), on: z.boolean() }).optional(),
 });
 export type NotificationSettingsChange = z.infer<typeof NotificationSettingsChange>;
 

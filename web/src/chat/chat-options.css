@@ -43,3 +43,16 @@
     background: var(--overlay);
   }
 }
+.ms-chat-bell-note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.ms button.ms-chat-bell.on {
+  color: var(--fg);
+}
+.ms-chat-options > .ms-state {
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-s);
+}

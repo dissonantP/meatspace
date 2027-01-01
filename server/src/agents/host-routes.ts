@@ -5,7 +5,7 @@ import { ZodError, z } from "zod";
 import { usersOnly } from "../auth/middleware";
 import { withBody } from "../http";
 import { SpaceNotFoundError, type SpaceStore } from "../spaces/store";
-import { TerminalRequestError } from "../terminals/backend";
+import { TerminalRequestError, TerminalsUnavailableError } from "../terminals/backend";
 import type { HostAdmin } from "./host-admin";
 import { HostError } from "./host-exec";
 import type { AgentLogins } from "./logins";
@@ -70,7 +70,7 @@ export const agentCliRoutes = (logins: AgentLogins, spaces: SpaceStore) => {
       if (e instanceof ZodError) return c.json({ error: e.issues[0]?.message ?? "invalid request body" }, 400);
       if (e instanceof NotFoundError || e instanceof SpaceNotFoundError) return c.json({ error: e.message }, 404);
       if (e instanceof TerminalRequestError) return c.json({ error: e.message }, 400);
-      if (e instanceof HostError) return c.json({ error: e.message }, 503);
+      if (e instanceof HostError || e instanceof TerminalsUnavailableError) return c.json({ error: e.message }, 503);
       throw e;
     })
     .get("/", async (c) => {

@@ -229,7 +229,7 @@ export class SpaceDescriptions {
           if (!spaces.has(id) || this.auto.has(id)) continue;
           // One kept as its text alone doesn't say whose work it's from: it's written again.
           if (typeof written === "string") continue;
-          const hosts = written.hosts.flatMap((h) => origin(h, undefined) ?? []);
+          const hosts = written.hosts.flatMap((h) => origin(h, id) ?? []);
           this.auto.set(id, { text: written.text, hosts: [...new Set(hosts)] });
         }
         save();

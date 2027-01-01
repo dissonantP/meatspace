@@ -74,6 +74,8 @@ export type ServedOptions = {
   /** Handing spaces to the other end; left out by tests that don't use it. */
   handover?: (link: string, ask: HandoverAsk) => Promise<unknown>;
   terminals?: OperatedOptions["terminals"];
+  /** The https address this Meatspace is reached at, if it has been. */
+  address?: () => string | undefined;
 };
 
 /**
@@ -229,6 +231,8 @@ export class Served {
       spaces: shown.map((s) => this.shown(s)),
       alerts: Object.fromEntries(shown.map((s) => [s.id, this.opts.links.happenedIn(s.id)])),
       contacts: this.contactsFor(link),
+      // Where its Sites are, for who may open them; null: never reached over https.
+      ...(this.levelOf(link.id) === "full" && this.opts.address && { address: this.opts.address() ?? null }),
       // A release from before looks here for whether to operate.
       operate: this.levelOf(link.id) === "full",
       writes: opensSpaces(this.levelOf(link.id)),

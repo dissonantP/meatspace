@@ -1,6 +1,7 @@
 import { HOME_SPACE_ID, isDocName } from "@meatspace/shared";
 import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
 import { Chat } from "../chat/Chat";
+import { ChatBell } from "../chat/ChatBell";
 import { ChatOptions } from "../chat/ChatOptions";
 import { Files } from "../files/Files";
 import { HandedStatus, handedText } from "../handover/HandedStatus";
@@ -14,7 +15,7 @@ import { SiteTab } from "../site/SiteTab";
 import { EnvironmentStatus } from "../spaces/EnvironmentStatus";
 import { OfflineChip } from "../spaces/HostOffline";
 import { MachineChip } from "../spaces/MachineMark";
-import { noSpaceMessage, type Space, type Spaces } from "../spaces/spaces";
+import { noSpaceMessage, type Space, type Spaces, useWatching } from "../spaces/spaces";
 import { Summary } from "../summary/Summary";
 import { PaneEditor } from "../tasks/PaneEditor";
 import { WorkflowsTab } from "../tasks/WorkflowsTab";
@@ -132,6 +133,8 @@ function SpaceView(props: Props & { space: Space }) {
   const paneSpace = other ?? space;
   const paneTabs = other ? TABS : OWN_SIDE_TABS;
   const paneTab = paneTabs.find((t) => t.value === side.tab)?.value ?? (other ? "chat" : "summary");
+  // Another space's chat beside this one is in front of you too.
+  useWatching(beside && other && paneTab === "chat" ? other.id : undefined);
   const editor = useKeptEditor(space.id, tab, props.workflow);
   const sideEditor = useSideEditor(paneSpace);
   const followSpace = (id: string | undefined, then: () => void) => {
@@ -221,7 +224,12 @@ function SpaceView(props: Props & { space: Space }) {
                 )
               }
             />
-            {tab === "chat" && <ChatOptions />}
+            {tab === "chat" && (
+              <>
+                <ChatBell key={space.id} chat={space.id} />
+                <ChatOptions />
+              </>
+            )}
             {/* A phone has one pane, and Search in the top bar for it: the tabs get the room. */}
             {!phone && (
               <PanePicker

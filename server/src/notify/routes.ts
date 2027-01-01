@@ -33,6 +33,8 @@ export const notificationRoutes = (
       // Who may send is the user's call: an agent can't add itself.
       if (c.get("agentSession") && (c.var.body.senders || c.var.body.sendMode))
         return c.json({ error: "only the user can change which spaces may send" }, 403);
+      if (c.get("agentSession") && c.var.body.chat)
+        return c.json({ error: "only the user can choose which chats notify them" }, 403);
       return c.json(store.change(c.var.body, origin(c)));
     })
     .get("/push/key", (c) => c.json({ publicKey: push.publicKey }))

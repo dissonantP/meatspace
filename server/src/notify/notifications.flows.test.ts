@@ -24,6 +24,29 @@ const devices = async (s: Server) =>
 const pushOff = async (s: Server, name: string) =>
   s.call(`/notifications/push/devices/${await pushDeviceId(device(name).endpoint)}`, { method: "DELETE" });
 
+test("a chat with notifications on tells of every reply, with its start, whatever the switches say", async () => {
+  const s = makeServer();
+  await pushOn(s, "phone");
+  const space = await s.createSpace("Alpha");
+  const agent = await s.startSpace(space);
+  await change(s, { events: { updates: false, blocked: false } });
+  s.alerts.length = 0;
+  await s.ask(agent, "unheard");
+  expect(s.alerts).toEqual([]);
+
+  expect((await change(s, { chat: { key: space.id, on: true } })).status).toBe(200);
+  await s.ask(agent, "hello");
+  await until(() => s.alerts.length, "the reply");
+  const [sent] = s.alerts.map((a) => a.alert);
+  expect(sent).toMatchObject({ title: "Alpha", url: `/s/${space.id}` });
+  expect(sent?.body).toContain("hello");
+
+  s.alerts.length = 0;
+  await change(s, { chat: { key: space.id, on: false } });
+  await s.ask(agent, "quiet again");
+  expect(s.alerts).toEqual([]);
+});
+
 test("push on a device: a test reaches only it; turned off, it gets nothing", async () => {
   const s = makeServer();
   const key = PushKey.parse(await (await s.call("/notifications/push/key")).json());

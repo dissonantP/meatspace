@@ -1,4 +1,11 @@
-import type { HandoverGrant, HandoverPicked, HandoverScope, LinkInfo, MachineLevel } from "@meatspace/shared";
+import type {
+  HandoverGrant,
+  HandoverName,
+  HandoverPicked,
+  HandoverScope,
+  LinkInfo,
+  MachineLevel,
+} from "@meatspace/shared";
 import { HOME_SPACE_ID } from "@meatspace/shared";
 import { useEffect, useState } from "react";
 import { Panel } from "../admin/Panel";
@@ -9,7 +16,17 @@ import { Dialog } from "../ui/Dialog";
 import { RadioOptions, Select, Switch } from "../ui/Field";
 import { ErrorState } from "../ui/StatePatterns";
 import { handedText, removeLabel } from "./HandedStatus";
-import { cancelOffer, giveUpTaking, offerSpaces, pick, someNames, takeOver, useHandover, useOffer } from "./handover";
+import {
+  cancelOffer,
+  closeTerminals,
+  giveUpTaking,
+  offerSpaces,
+  pick,
+  someNames,
+  takeOver,
+  useHandover,
+  useOffer,
+} from "./handover";
 import { RemoveOld } from "./RemoveOld";
 import "./handover.css";
 
@@ -82,6 +99,12 @@ function Tree({ spaces, under }: { spaces: readonly Offered[]; under?: string | 
   ) : null;
 }
 
+/** "2 terminals are open in Shop", one entry of `spaces` for each terminal. */
+function openTerminals(spaces: readonly HandoverName[]) {
+  const where = someNames([...new Map(spaces.map((s) => [s.id, s])).values()]);
+  return spaces.length === 1 ? `A terminal is open in ${where}` : `${spaces.length} terminals are open in ${where}`;
+}
+
 /** What this Meatspace hands to the other end of the link: offering, and how each offer stands. */
 function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
   const { value, refresh } = useHandover();
@@ -122,10 +145,21 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
               <div className="ms-handover-muted">
                 {counted(g.spaces.length)}: {someNames(g.spaces)}
               </div>
-              {g.state === "offered" && (
+              {g.state === "offered" && !g.terminals?.length && (
                 <div className="ms-handover-muted">Take it over in {link.name}'s Admin › Links</div>
               )}
+              {!!g.terminals?.length && (
+                <div role="status" className="ms-handover-blocked">
+                  {openTerminals(g.terminals)}, so {link.name} can't take the spaces. Closing{" "}
+                  {g.terminals.length === 1 ? "it" : "them"} ends whatever runs there.
+                </div>
+              )}
             </div>
+            {!!g.terminals?.length && (
+              <button type="button" className="primary" onClick={() => act(closeTerminals(g.id))}>
+                {g.terminals.length === 1 ? "Close terminal" : "Close terminals"}
+              </button>
+            )}
             {(g.state === "offered" || g.state === "frozen") && (
               <button type="button" onClick={() => act(cancelOffer(g.id))}>
                 Cancel offer
@@ -170,7 +204,16 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
                 type="button"
                 className="primary ms-handover-action"
                 disabled={picked.problems.length > 0}
-                onClick={() => setAsking(true)}
+                // Looked at again, as a terminal may have opened or ended since it was picked.
+                onClick={() =>
+                  pick({ space, scope }).then(
+                    (p) => {
+                      setPicked(p);
+                      setAsking(p.problems.length === 0);
+                    },
+                    (e) => setError(errorText(e)),
+                  )
+                }
               >
                 Offer
               </button>
@@ -183,11 +226,16 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
         <Dialog
           title={`Offer ${counted(picked.spaces.length)} to ${link.name}?`}
           narrow
-          primary="Offer"
+          primary={
+            picked.terminals.length
+              ? `Close ${picked.terminals.length === 1 ? "terminal" : "terminals"} and offer`
+              : "Offer"
+          }
           onPrimary={() => {
             setAsking(false);
             setSpace("");
-            act(offerSpaces({ link: link.id, space, scope }));
+            const close = picked.terminals.length > 0;
+            act(offerSpaces({ link: link.id, space, scope, ...(close && { closeTerminals: true }) }));
           }}
           onClose={() => setAsking(false)}
         >
@@ -196,6 +244,12 @@ function Give({ link, data }: { link: LinkInfo; data: Spaces }) {
             become read-only. {link.name} gets copies of the workflows and roles they use. This can't be undone. The
             offer lasts an hour.
           </p>
+          {picked.terminals.length > 0 && (
+            <p className="ms-dialog-text">
+              {openTerminals(picked.terminals)}. Offering closes {picked.terminals.length === 1 ? "it" : "them"}, which
+              ends whatever runs there.
+            </p>
+          )}
         </Dialog>
       )}
       {removing && (

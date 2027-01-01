@@ -23,7 +23,7 @@ const loads = (url: string) =>
 type Opened = { url?: string | undefined; problem?: string };
 
 /**
- * The Site of a linked Meatspace's space, served by that Meatspace at the address the user typed, never through this
+ * The Site of a linked Meatspace's space, served by that Meatspace at the address the user typed or else the one it says, never through this
  * one: the frame keeps its pages apart from the App, so there's no Back, and Home opens it anew with a new key.
  */
 export function LinkedSite({ link, name, space, hidden }: Props) {
@@ -65,7 +65,11 @@ export function LinkedSite({ link, name, space, hidden }: Props) {
     <div className="ms-site" hidden={hidden}>
       <SiteBar>
         <IconButton name="home" label="Home" className="ghost" onClick={again} />
-        <span className="ms-row-detail">Site on {name}</span>
+        {/* With where it comes from, which the other side may have said itself. */}
+        <span className="ms-row-detail">
+          Site on {name}
+          {url && ` · ${new URL(url).host}`}
+        </span>
         {url && !problem && (
           <IconButton
             name="external"
@@ -79,7 +83,7 @@ export function LinkedSite({ link, name, space, hidden }: Props) {
       {problem && <ErrorState message={problem} onRetry={again} />}
       {opened && !url && !problem && (
         <p className="ms-site-none">
-          To open {name}'s Sites, enter their https address in{" "}
+          {name} hasn't said an https address for its Sites. See{" "}
           <Link to={{ view: "admin", section: "links", item: name }}>Admin › Links › {name}</Link>.
         </p>
       )}

@@ -250,6 +250,27 @@ describe("a hand-over between two Meatspaces", () => {
     expect(m.old.giving.list()).toEqual([]);
   });
 
+  it("closes the open terminals of the spaces when offered so, or once offered, as they keep it from being taken", async () => {
+    const m = await setUp();
+    const { old, box, top, child, to, picked } = m;
+    const here = old.s.spaces.create({ parentId: HOME_SPACE_ID, name: "Stays" });
+    const open = (id: string, spaceId: string) => old.terminals.push({ id, spaceId });
+    open("one", top.id);
+    open("other", here.id);
+    expect((await old.giving.pick(picked)).terminals).toMatchObject([{ id: top.id }]);
+
+    const grant = await old.giving.grant({ ...picked, closeTerminals: true });
+    expect(old.terminals.map((t) => t.id)).toEqual(["other"]);
+
+    open("later", child.id);
+    expect((await old.giving.listed())[0]?.terminals).toMatchObject([{ name: "Child" }]);
+    const blocked = (await box.takingSide().preflight(to.onB)).offer?.blockers;
+    expect(blocked?.join()).toMatch(/A terminal is open in Child/);
+    await old.giving.closeTerminals(grant.id);
+    expect((await box.takingSide().preflight(to.onB)).offer?.blockers).toEqual([]);
+    expect(old.terminals.map((t) => t.id)).toEqual(["other"]);
+  });
+
   it("says why it can't, and leaves the old one as it was", async () => {
     const m = await setUp();
     m.box.s.spaces.create({ parentId: HOME_SPACE_ID, name: "Moved" });
@@ -614,6 +635,26 @@ describe("what a handed space runs", () => {
     expect(old.s.tasks.list().filter((t) => t.enabled)).toEqual([]);
     expect(box.s.tasks.get(run.id).nextRun).toBeDefined();
     expect(ran(box, run.id)).toEqual([]);
+  });
+
+  it("keeps a schedule an agent of that machine wrote the machine's own, and names one that arrives held", async () => {
+    const m = await setUp();
+    const { old, box, top, to } = m;
+    const action = { kind: "prompt" as const, text: "sweep" };
+    const add = (name: string, writer: string) =>
+      old.s.tasks.create({ name, spaceId: top.id, schedule: "0 0 1 1 *", action, enabled: true }, { writer });
+    const early = add("early", "box");
+    const stranger = add("stranger", "hub");
+    const grant = await old.giving.grant(m.picked);
+    const taker = box.takingSide();
+    const { offer } = await taker.preflight(to.onB);
+    const held = offer?.notes.filter((n) => n.includes("asks you instead"));
+    expect(held).toEqual([expect.stringContaining("Moved: schedule stranger")]);
+
+    await taker.take({ link: to.onB, grant: grant.id, seen: offer?.seen as string, under: HOME_SPACE_ID });
+    const tasks = new Map(box.s.tasks.list().map((t) => [t.id, t]));
+    expect(tasks.get(early.id)?.fromHost).toBeUndefined();
+    expect(tasks.get(stranger.id)?.fromHost).toMatch(/\.limited$/);
   });
 
   it("runs once, on the new side, a time that passed during the move", async () => {

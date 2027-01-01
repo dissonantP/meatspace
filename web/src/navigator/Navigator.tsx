@@ -1,5 +1,5 @@
 import type { LinkInfo } from "@meatspace/shared";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { LinkedList, listed, type NotMoved, type OpenLinked } from "../linked/LinkedList";
 import type { Pin } from "../shell/pins";
 import type { Spaces } from "../spaces/spaces";
@@ -50,10 +50,10 @@ export function Navigator({
   actions,
 }: NavigatorProps) {
   const listId = useId();
-  const search = useSpaceSearch(data.spaces ?? [], nav.openSpace);
+  const links = useMemo(() => linked.filter(listed), [linked]);
+  const search = useSpaceSearch(data.spaces ?? [], nav.openSpace, { shown: links, onOpen: nav.openLinked });
   if (!data.spaces)
     return data.error ? <ErrorState message={data.error} onRetry={() => void data.refresh()} /> : <LoadingState />;
-  const links = linked.filter(listed);
   const linkedParts = links.length
     ? (notMoved?: NotMoved) => (
         <LinkedList

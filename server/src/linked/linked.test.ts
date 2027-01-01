@@ -166,11 +166,13 @@ test("at Chat only, a turn started over the link runs in Ask mode, until the use
   const own = mode();
   expect(own).not.toBe("default");
 
+  const from = () => b.s.agents.get(builder)?.askFrom;
   await say("from the link");
   await got("from the link");
   expect(mode()).toBe("default");
   await b.s.idle(builder);
   expect(mode()).toBe("default");
+  expect(from()).toBe(b.links.must(onB).name);
   // Nor does anyone else's turn end it: an agent's, a schedule's, Meatspace's.
   await b.s.agents.prompt(builder, "not the user");
   await b.s.idle(builder);
@@ -178,12 +180,14 @@ test("at Chat only, a turn started over the link runs in Ask mode, until the use
   await b.s.agents.prompt(builder, "the user here", { fromUser: true });
   await b.s.idle(builder);
   expect(mode()).toBe(own);
+  expect(from()).toBeUndefined();
 
   // One the user picks meanwhile stays.
   await say("again");
   await got("again");
   await b.s.idle(builder);
   await b.s.agents.setMode(builder, "default");
+  expect(from()).toBeUndefined();
   await b.s.agents.prompt(builder, "the user once more", { fromUser: true });
   await b.s.idle(builder);
   expect(mode()).toBe("default");

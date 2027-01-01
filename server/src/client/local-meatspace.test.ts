@@ -52,11 +52,14 @@ test("only the link socket is passed on, and only while its owner allows it", as
 
 test("a Meatspace is found by its service or its usual folder", () => {
   const home = temp();
-  const { XDG_CONFIG_HOME: _, ...env } = process.env;
-  expect(meatspaceFolder(undefined, home)).toBeUndefined();
+  expect(meatspaceFolder(undefined, home, {})).toBeUndefined();
+  const xdg = temp();
+  mkdirSync(join(xdg, "meatspace"));
+  writeFileSync(join(xdg, "meatspace", "settings.json"), "{}");
+  expect(meatspaceFolder(undefined, home, { XDG_CONFIG_HOME: xdg })).toBe(join(xdg, "meatspace"));
   mkdirSync(join(home, ".config", "systemd", "user"), { recursive: true });
   writeFileSync(join(home, ".config", "systemd", "user", "meatspace.service"), "Environment=MEATSPACE_CONFIG=/srv/m\n");
-  if (!env.XDG_CONFIG_HOME) expect(meatspaceFolder(undefined, home)).toBe("/srv/m");
+  expect(meatspaceFolder(undefined, home, {})).toBe("/srv/m");
 });
 
 test("installing the client where a Meatspace runs leaves Claude on its own login", () => {

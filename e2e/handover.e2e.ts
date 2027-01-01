@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { projectsFixture } from "../playwright.config";
+import { hcEnv, projectsFixture, withHc } from "../playwright.config";
+import { defaultHcSocket } from "../server/src/terminals/herdr-core/client";
 import { json, linkFiles, linkNamed, linkUp, logIn, type Server, started } from "./linked-servers";
 
 const PROJECTS = ["phone", "tablet", "laptop", "wide"];
@@ -14,6 +15,7 @@ test.setTimeout(300_000);
 let old: Server;
 let box: Server;
 let support: string;
+let refunds: string;
 let schedule: string;
 /** When the moved schedule is next due: far enough on to be taken over first. */
 const due = () => new Date(Math.ceil((Date.now() + 90_000) / 60_000) * 60_000);
@@ -36,7 +38,9 @@ test.beforeAll(async ({ browserName: _ }, info) => {
   );
   const boxHome = join(tmpdir(), `meatspace-e2e-own-${port + 1}`, "home");
   siteStorage = join(boxHome, ".config", "meatspace-client", "site-storage");
-  old = await started(port);
+  // The run's own herdr-core, never the machine's.
+  const hc = withHc ? defaultHcSocket({ ...process.env, ...hcEnv }, process.getuid?.() ?? 0) : "";
+  old = await started(port, { hc });
   box = await started(port + 1);
   await linkUp(folder, old, box, "box", "old");
   expect(linkFiles(folder, "box")).toBeTruthy();
@@ -45,7 +49,7 @@ test.beforeAll(async ({ browserName: _ }, info) => {
   const add = async (data: object) => (await json<{ id: string }>(await old.api.post("/api/spaces", { data }))).id;
   const on = { host: "fake", folder: { kind: "existing", path: work } };
   support = await add({ name: "Support", settings: { ...on, preamble: "Answer briefly.", siteFolder: "site" } });
-  await add({ name: "Refunds", parentId: support, settings: on });
+  refunds = await add({ name: "Refunds", parentId: support, settings: on });
   // A workflow of the old one's, run by a schedule, and another of that name on the taking one.
   const flow = await json<{ id: string }>(await old.api.post("/api/flows", { data: { name: "release" } }));
   const theirs = { description: "Ships the week's changes" };
@@ -79,9 +83,27 @@ test("offered on one, taken on the other, and the old copy removed", async ({ pa
   await page.getByRole("treeitem", { name: "Support" }).click();
   await expect(give.getByText("Support, Refunds")).toBeVisible();
   await give.screenshot({ path: `test-results/shots/handover-pick-${info.project.name}.png` });
+  // An open terminal would keep them from being taken, so offering closes it, and one opened later can be closed too.
+  const openTerminals = async () => json<unknown[]>(await old.api.get(`/api/terminals?space=${refunds}`));
+  const open = async () =>
+    expect((await old.api.post("/api/terminals", { data: { spaceId: refunds } })).ok()).toBe(true);
+  if (withHc) await open();
   await give.getByRole("button", { name: "Offer" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Offer" }).click();
+  const dialog = page.getByRole("dialog");
+  if (withHc) await expect(dialog.getByText("A terminal is open in Refunds. Offering closes it")).toBeVisible();
+  await shot("ask");
+  await dialog.getByRole("button", { name: withHc ? "Close terminal and offer" : "Offer" }).click();
   await expect(give.getByText("Offered to box")).toBeVisible();
+  if (withHc) {
+    await expect.poll(openTerminals).toHaveLength(0);
+    await open();
+    await page.reload();
+    await expect(give.getByText("A terminal is open in Refunds, so box can't take the spaces.")).toBeVisible();
+    await shot("terminal");
+    await give.getByRole("button", { name: "Close terminal" }).click();
+    await expect(give.getByText("A terminal is open")).toBeHidden();
+    expect(await openTerminals()).toHaveLength(0);
+  }
   await shot("offered");
 
   await logIn(page, box);
